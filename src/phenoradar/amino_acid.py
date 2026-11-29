@@ -27,7 +27,7 @@ from phenoradar.amino_acid_frequency_cache import (
     release_frequency_maps,
 )
 from phenoradar.amino_acid_input_cache import AlignmentInputCache, alignment_stem
-from phenoradar.amino_acid_presence import SpeciesPresenceCache
+from phenoradar.amino_acid_presence import _COUNTS, SpeciesPresenceCache
 from phenoradar.amino_acid_resources import SparseUsage
 from phenoradar.amino_acid_tpm_cache import AlignedTPMCache
 from phenoradar.cache_identity import digest_key
@@ -47,6 +47,8 @@ _CODE = np.full(256, 255, dtype=np.uint8)
 _CODE[list(b"ABCDEFGHIJKLMNOPQRSTUVWXYZ*")] = 20
 _CODE[list(b"-.")] = 21
 _CODE[list(ALPHABET.encode())] = np.arange(20)
+_RESIDUE_BIT = np.zeros(256, dtype=np.uint32)
+_RESIDUE_BIT[list(ALPHABET.encode())] = np.left_shift(np.uint32(1), np.arange(20, dtype=np.uint32))
 
 
 class AlignmentError(ValueError):
@@ -910,6 +912,23 @@ def _quality_summary(
     return eligible, minor_present.sum(axis=0), support_groups
 
 
+def _representative_scoring_columns(og: AlignmentOG, matrix: np.ndarray, species: list[str],
+                                    columns: np.ndarray, min_states: int, block: int) -> np.ndarray:
+    """The first variation screen needs presence among candidate genes, not their frequencies."""
+    rows = np.array([row for sample in dict.fromkeys(species)
+                     for row in og.species_rows.get(sample, ())], dtype=np.intp)
+    eligible = np.zeros(len(columns), dtype=bool)
+    for start in range(0, len(columns), block):
+        selected = columns[start : start + block]
+        presence = np.zeros(len(selected), dtype=np.uint32)
+        for offset in range(0, len(rows), 256):
+            residues = matrix[np.ix_(rows[offset : offset + 256], selected)]
+            presence |= np.bitwise_or.reduce(_RESIDUE_BIT[residues], axis=0)
+        states = _COUNTS[presence.view(np.uint8)].reshape(-1, 4).sum(axis=1)
+        eligible[start : start + len(selected)] = states >= min_states
+    return columns[eligible]
+
+
 def fit_amino_acid(
     store: AlignmentStore,
     species: list[str],
@@ -926,16 +945,18 @@ def fit_amino_acid(
     """Every reduction and decision below uses exactly these training species."""
     if len(species) != len(y) or len(groups) != len(y) or not species:
         raise AlignmentError("Invalid AA training sample schema")
+    representative = settings.aggregation == "best_covered"
     if n_jobs > 1 and len(store.ogs) > 1 and settings.ranked_site_filter.method == "none":
         weighted = settings.aggregation == "tpm_weighted_frequency"
         warm = any(c.length for (_, is_weighted), c in store._frequency_caches.items()
                    if is_weighted == weighted)
-        if store.cache_frequencies and not warm and store._frequency_directory is not None:
+        if (not representative and store.cache_frequencies and not warm
+                and store._frequency_directory is not None):
             # A fresh store may still have validated frequency segments on disk.
             cached, _, _ = store._frequency_cache(next(iter(store.ogs.values())), weighted)
             warm = bool(cached.length)
         # Cold cache creation avoids the per-OG assembly overhead.
-        if not store.cache_frequencies or warm:
+        if representative or not store.cache_frequencies or warm:
             from phenoradar.amino_acid_og_parallel import fit_orthogroups
 
             return fit_orthogroups(store, species, settings, n_jobs=n_jobs, encoding=_encoding,
@@ -947,7 +968,6 @@ def fit_amino_acid(
     blocks: list[dict[str, Any]] = []
     qc = []
     ordinal = 0
-    representative = settings.aggregation == "best_covered"
     representative_columns: dict[str, np.ndarray] | None = {} if representative else None
     groups = groups.astype(str)
     block = min(SITE_BLOCK_SIZE, max(1, MAX_MATRIX_CELLS // (len(species) * 20)))
@@ -969,19 +989,15 @@ def fit_amino_acid(
         if representative:
             # Learn an unsupervised scoring mask before phenotype ranking.
             # Freeze gene choices on this mask, even if later filters remove sites.
-            parts = []
-            for start in range(0, len(columns), block):
-                selected = columns[start : start + block]
-                q, _, _ = store.frequencies(og, species, selected)
-                eligible, _, _ = _quality_summary(q, groups, quality, audit=False)
-                parts.append(selected[eligible])
-            scoring = np.concatenate(parts) if parts else np.empty(0, dtype=int)
+            matrix = og.matrix()
+            scoring = _representative_scoring_columns(
+                og, matrix, species, columns, quality.min_residue_states, block,
+            )
             counts["n_representative_scoring_sites"] = len(scoring)
             if not len(scoring):
                 continue
             assert representative_columns is not None
             chosen_rows = store.representatives(og, species, scoring)
-            matrix = og.matrix()
             calls = np.zeros(og.width, dtype=np.int32)
             for row in chosen_rows:
                 if row is not None:
@@ -991,13 +1007,24 @@ def fit_amino_acid(
         variant_count = 0
         samples = species if _encoding is None else _encoding.species
         block_choices = chosen_rows
-        if _encoding is not None and representative:
-            block_choices = store.representatives(og, samples, scoring)
+        if _encoding is not None and chosen_rows is not None and samples != species:
+            choices = dict(zip(species, chosen_rows, strict=True))
+            extra = [sample for sample in samples if sample not in choices]
+            choices.update(zip(extra, store.representatives(og, extra, scoring), strict=True))
+            block_choices = [choices[sample] for sample in samples]
         sample_index = {s: i for i, s in enumerate(samples)}
         training_rows = [sample_index[s] for s in species]
         for start in range(0, len(columns), block):
             selected = columns[start : start + block]
-            if _encoding is not None and not representative and store.cache_frequencies:
+            statistics = None
+            if _encoding is not None and block_choices is not None and ranked.method == "none":
+                from phenoradar.amino_acid_binary import encode_representative_block
+
+                statistics = encode_representative_block(
+                    matrix, selected, block_choices, species, groups, quality, _encoding,
+                    audit=audit,
+                )
+            elif _encoding is not None and not representative and store.cache_frequencies:
                 from phenoradar.amino_acid_encoding import compact_statistics
 
                 candidates = store.frequency_candidates(
@@ -1026,6 +1053,7 @@ def fit_amino_acid(
                     if eligible.any():
                         _encoding.add_compact(values, state_sites, residues, eligible,
                                               means, known, active)
+            if statistics is not None:
                 eligible, minor_samples, minor_groups, fractions, means, known, active = statistics
                 variant_count += int(eligible.sum())
                 if eligible.any():

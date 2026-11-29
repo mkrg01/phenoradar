@@ -65,6 +65,33 @@ fail:
     release(b, 3); return NULL;
 }
 
+static PyObject *residue_masks(PyObject *self, PyObject *args) {
+    PyObject *o[2]; Py_buffer b[2] = {{0}};
+    Py_ssize_t sites, samples;
+    if (!PyArg_ParseTuple(args, "OOnn", &o[0], &o[1], &sites, &samples)) return NULL;
+    GET(0, 1, 0); GET(1, 1, 1);
+    REQUIRE(sites >= 0 && samples > 0 && samples <= PY_SSIZE_T_MAX - 7);
+    Py_ssize_t words = (samples + 7) / 8;
+    REQUIRE(words <= PY_SSIZE_T_MAX / 20 && shape(&b[0], sites, samples, 1));
+    REQUIRE(shape(&b[1], sites, 20 * words, 1));
+    const uint8_t *codes = b[0].buf;
+    uint8_t *masks = b[1].buf;
+    Py_BEGIN_ALLOW_THREADS
+    memset(masks, 0, (size_t)b[1].len);
+    for (Py_ssize_t site = 0; site < sites; ++site) {
+        uint8_t *out = masks + site * 20 * words;
+        const uint8_t *row = codes + site * samples;
+        for (Py_ssize_t i = 0; i < samples; ++i) {
+            unsigned code = row[i];
+            if (code < 20) out[code * words + i / 8] |= (uint8_t)(1U << (i % 8));
+        }
+    }
+    Py_END_ALLOW_THREADS
+    release(b, 2); Py_RETURN_NONE;
+fail:
+    release(b, 2); return NULL;
+}
+
 static PyObject *decode(PyObject *self, PyObject *args) {
     PyObject *o[4]; Py_buffer b[4] = {{0}};
     Py_ssize_t nr, width; uint64_t *starts = NULL, *prefix = NULL;
@@ -340,6 +367,7 @@ static PyMethodDef methods[] = {{"decode", decode, METH_VARARGS, NULL},
     {"scan_validated_packed_columns", scan_validated_packed_columns, METH_VARARGS, NULL},
     {"gather_packed_columns", gather_packed_columns, METH_VARARGS, NULL},
     {"masked_counts", masked_counts, METH_VARARGS, NULL},
+    {"residue_masks", residue_masks, METH_VARARGS, NULL},
     {"observed_state_statistics", compact_statistics_kernel, METH_VARARGS, NULL},
     {"compact_minor_support", compact_minor_support, METH_VARARGS, NULL},
     {NULL, NULL, 0, NULL}};

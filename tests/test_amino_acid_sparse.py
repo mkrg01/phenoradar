@@ -61,6 +61,46 @@ def test_sparse_encoding_preserves_filters_missing_novel_and_duplicate_rows(
         assert representatives == expected_representatives
 
 
+@pytest.mark.parametrize("use_native_masks", [False, True])
+def test_best_covered_uses_presence_and_skips_frequency_arrays(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, use_native_masks: bool,
+) -> None:
+    from phenoradar import amino_acid_binary
+
+    if not use_native_masks:
+        monkeypatch.setattr(amino_acid_binary, "native", None)
+    path = alignment(tmp_path / "aa", [
+        ("a_z", "VAA-"), ("a_a", "AAAA"), ("b_a", "AVRV"), ("c_a", "AV--"),
+        ("held_a", "-WRX"), ("held_z", "AARD"),
+    ])
+    cfg = settings("best_covered")
+    cfg.site_filter.min_sample_fraction = 0.6
+    training = ["c", "a", "b", "a", "missing"]
+    valid = ["held", "absent", "c"]
+    kwargs = dict(y=np.array([0, 1, 0, 1, 0]), groups=np.array(["1", "2", "1", "2", "3"]))
+    samples = list(dict.fromkeys(training + valid))
+    with AlignmentStore(path, samples, cache_frequencies=True) as store:
+        expected = fit_amino_acid(store, training, cfg, **kwargs)
+        # The first site's V occurs only in a candidate that is not selected.
+        np.testing.assert_array_equal(expected.scoring_columns("OG1"), [0, 1, 2, 3])
+        np.testing.assert_array_equal([site.column for site in expected.sites], [1, 2, 3])
+        dense_train = expected.matrix(store, training)
+        dense_valid = expected.matrix(store, valid)
+
+        def unexpected_frequencies(*args: object, **kwargs: object) -> None:
+            pytest.fail("best_covered should build sparse training matrices without frequencies")
+
+        monkeypatch.setattr(store, "frequencies", unexpected_frequencies)
+        fitted, (train, validation), shift = fit_sparse_encoded(
+            store, training, cfg, [training, valid], **kwargs,
+        )
+        assert fitted.features == expected.features
+        assert fitted.qc == expected.qc
+        np.testing.assert_array_equal(shift, modal_shift(dense_train))
+        np.testing.assert_array_equal(train.toarray(), dense_train + shift)
+        np.testing.assert_array_equal(validation.toarray(), dense_valid + shift)
+
+
 def test_modes_are_training_only_and_sparse_files_survive_encoder_close() -> None:
     with np.errstate(all="raise"):
         encoder = SparseFoldEncoding([["a", "b", "a"], ["held"], []], ["a", "b", "a"])

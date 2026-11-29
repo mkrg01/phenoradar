@@ -1,4 +1,4 @@
-"""Exact statistics and shifted CSC columns for cached 0/1/missing compositions."""
+"""Exact statistics and shifted sparse columns for 0/1/missing compositions."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -174,6 +174,38 @@ def _encode(binary: _Binary, training: list[str], targets: list[list[str]],
         indptr = np.r_[0, np.cumsum(np.bincount(columns, minlength=len(mu)))]
         matrices.append(sparse.csc_matrix((values, indices, indptr), shape=shape))
     return EncodedBlock(matrices, shift)
+
+
+def encode_representative_block(matrix: np.ndarray, columns: np.ndarray,
+                                chosen_rows: list[int | None], species: list[str],
+                                groups: np.ndarray, quality: AminoAcidSiteFilter,
+                                encoding: FoldEncoding, *, audit: bool) -> tuple[Any, ...] | None:
+    from phenoradar.amino_acid import _CODE
+    from phenoradar.amino_acid_packed_encoding import PackedFoldEncoding
+    from phenoradar.amino_acid_sparse import SparseFoldEncoding
+
+    if not isinstance(encoding, SparseFoldEncoding) or len(species) > 2**24:
+        return None
+    samples = len(encoding.species)
+    codes = np.full((len(columns), samples), 255, dtype=np.uint8)
+    destinations = [i for i, row in enumerate(chosen_rows) if row is not None]
+    sources = [row for row in chosen_rows if row is not None]
+    codes[:, destinations] = _CODE[matrix[np.ix_(sources, columns)]].T
+    masks = np.empty((len(columns), 20, (samples + 7) // 8), dtype=np.uint8)
+    pack = getattr(native, "residue_masks", None)
+    if pack is not None:
+        pack(codes, masks, len(columns), samples)
+    else:
+        for residue in range(20):
+            masks[:, residue] = np.packbits(codes == residue, axis=1, bitorder="little")
+    sites, residues = np.nonzero(masks.any(axis=2))
+    binary = _Binary(sites, residues, masks[sites, residues], np.bitwise_or.reduce(masks, axis=1),
+                     {sample: i for i, sample in enumerate(encoding.species)})
+    statistics = _statistics(binary, species, groups, quality, audit=audit)
+    if statistics[0].any():
+        encoding.extend(_encode(binary, species, encoding.groups, *statistics[4:],
+                                packed=isinstance(encoding, PackedFoldEncoding)))
+    return statistics
 
 
 def _interleave_csc(bit_matrix: sparse.csc_matrix, float_matrix: sparse.csc_matrix,
