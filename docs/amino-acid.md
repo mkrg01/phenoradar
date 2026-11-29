@@ -228,6 +228,9 @@ candidate selection, coefficients, predictions, and the model bundle are unchang
 - `amino_acid_site_scores.tsv` stores PSS, its per-model normalization and ranks.
   Rows with zero PSS are implicit. OG QC and
   global site/filter summaries remain available.
+- `best_covered` retains representative genes in selected-site coordinate maps.
+  Request `report.amino_acid_tables: full` for the complete representative gene,
+  scoring-site, and prediction representative tables.
 
 For Python analysis, `phenoradar.amino_acid_compact_reports.read_model_coefficients`
 reads the compact coefficients and derives feature names and importance. Request

@@ -828,16 +828,17 @@ class AATransform:
         return self._transform(store, species, with_information=False)[0]
 
     def transform(
-        self, store: AlignmentStore, species: list[str]
+        self, store: AlignmentStore, species: list[str], *, with_representatives: bool = True,
     ) -> tuple[np.ndarray, np.ndarray, list[dict[str, Any]]]:
         matrix, information, representatives = self._transform(
-            store, species, with_information=True
+            store, species, with_information=True, with_representatives=with_representatives,
         )
         assert information is not None
         return matrix, information, representatives
 
     def _transform(
-        self, store: AlignmentStore, species: list[str], *, with_information: bool
+        self, store: AlignmentStore, species: list[str], *, with_information: bool,
+        with_representatives: bool = False,
     ) -> tuple[np.ndarray, np.ndarray | None, list[dict[str, Any]]]:
         counts = (self.sites.active.sum(axis=1) if isinstance(self.sites, AASiteTable)
                   else np.array([np.count_nonzero(site.active) for site in self.sites]))
@@ -847,7 +848,7 @@ class AATransform:
         information = _matrix((len(species), len(self.sites))) if with_information else None
         representatives: list[dict[str, Any]] = []
         for indices, raw, coverage in self.raw_blocks(
-            store, species, representatives if with_information else None
+            store, species, representatives if with_representatives else None
         ):
             if isinstance(self.sites, AASiteTable):
                 selected = slice(indices[0], indices[-1] + 1)

@@ -369,6 +369,7 @@ def fit_scope(
     selection = _select_training_groups(config, y, groups, scope=scope, fold_id=scope)
     _write(tables / "training_group_subsets.tsv", selection.audit_rows)
     sampled = _sample_training_sets(config, y, groups, scope, warnings, selection.group_ids)
+    compact = compact_reports(config)
     source_results: dict[int, SourceSelectionResult] = {}
     members = []
     for sample_set_id, indices in enumerate(sampled):
@@ -414,10 +415,14 @@ def fit_scope(
         expr = None
         aa_std = None
         representatives: list[dict[str, Any]] = []
-        if expression is not None or config.preprocess.amino_acid.aggregation == "best_covered":
+        representative_audit = (
+            not compact and config.preprocess.amino_acid.aggregation == "best_covered"
+        )
+        if expression is not None or representative_audit:
             aa_std, representatives = training_information(
                 fitted, store, train_species, matrix, shift,
                 standard_deviation=expression is not None,
+                with_representatives=representative_audit,
             )
         if expression is not None:
             expr, xe, counts, scores = fit_expression(
@@ -432,10 +437,13 @@ def fit_scope(
         _write(tables / "amino_acid_og_qc.tsv", ({**context, **q} for q in fitted.qc))
         if progress:
             progress(f"{scope}: refit matrix ready; write preprocessing audits.")
-        if not compact_reports(config):
+        if not compact:
             write_preprocessing_audits(tables, fitted, context, expr, audit=audit)
-        _write(tables / "representative_sequences.tsv", ({**context, **r} for r in representatives))
-        if fitted.representative_columns is not None:
+        if representative_audit:
+            _write(tables / "representative_sequences.tsv", (
+                {**context, **r} for r in representatives
+            ))
+        if representative_audit and fitted.representative_columns is not None:
             _write(
                 tables / "representative_scoring_sites.tsv",
                 (
@@ -552,6 +560,7 @@ def predict_members(
     members = prediction_members(
         members, padding_sites=config.figures.top_features if tables is not None else 0
     )
+    representative_audit = tables is not None and not compact_reports(config)
     output = []
     size = PREDICTION_BATCH_SIZE
     for start in range(0, len(species), size):
@@ -566,9 +575,11 @@ def predict_members(
         for model_index, member in enumerate(members):
             key = id(member.transform)
             if key not in matrices:
-                x, observed, representatives = member.transform.transform(store, samples)
+                x, observed, representatives = member.transform.transform(
+                    store, samples, with_representatives=representative_audit,
+                )
                 matrices[key] = x, observed
-                if tables is not None:
+                if tables is not None and representative_audit:
                     _write(
                         tables / "prediction_representative_sequences.tsv",
                         (

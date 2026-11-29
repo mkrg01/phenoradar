@@ -409,7 +409,11 @@ def test_nested_cv_refit_bundle_and_coordinates(
     assert set(coordinates["sequence_pos_1based"]) == {2, 3}
     assert set(coordinates["residue"]) == {"A", "V"}
     if aggregation == "best_covered":
-        assert (destination / "cv/tables/representative_sequences.tsv").exists()
+        for scope in ("cv", "model"):
+            for name in ("representative_sequences.tsv", "representative_scoring_sites.tsv"):
+                assert (destination / scope / "tables" / name).exists() == (output_mode == "full")
+        assert (destination / "inference/tables/prediction_representative_sequences.tsv"
+                ).exists() == (output_mode == "full")
     if aggregation == "tpm_weighted_frequency":
         assert set(coordinates["sequence_tpm"]) == {1, 9}
         np.testing.assert_allclose(sorted(set(coordinates["site_tpm_fraction"])), [0.1, 0.9])
@@ -454,6 +458,7 @@ def test_representative_bundle_and_coordinates_keep_pre_rank_gene_choices(tmp_pa
         with fasta.open("a") as handle:
             handle.write(f"{other}\n-X{residue}-*--\n")
     payload["preprocess"]["amino_acid"]["ranked_site_filter"]["max_sites"] = 1
+    payload.setdefault("report", {})["amino_acid_tables"] = "full"
     config_path.write_text(yaml.safe_dump(payload))
     destination = run_amino_acid(load_and_resolve_config([config_path]), tmp_path / "run")
     manifest = json.loads((destination / "model_bundle/bundle_manifest.json").read_text())

@@ -240,12 +240,15 @@ def fit_sparse_encoded(
 def training_information(
     fitted: AATransform, store: AlignmentStore, species: list[str],
     matrix: Any, shift: np.ndarray, *, standard_deviation: bool,
+    with_representatives: bool = True,
 ) -> tuple[np.ndarray | None, list[dict[str, Any]]]:
     """Compute optional interpretation metadata in bounded site blocks."""
     representatives: list[dict[str, Any]] = []
     scales = []
     offset = 0
-    for indices, raw, coverage in fitted.raw_blocks(store, species, representatives):
+    for indices, raw, coverage in fitted.raw_blocks(
+        store, species, representatives if with_representatives else None,
+    ):
         sites = [fitted.sites[j] for j in indices]
         counts = [int(site.active.sum()) for site in sites]
         width = sum(counts)
