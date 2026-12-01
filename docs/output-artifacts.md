@@ -313,11 +313,10 @@ types and both selected and unselected OGs with atlas counts.
 
 ### Expression and residue frequency
 
-Expression and residue-frequency distributions also share their renderer: two
-columns, TP/FN/TN/FP order (also used by tree legends), one point per observed species,
-available / total counts,
-and matching PDFs with at most six panels per page. Expression uses `log2(TPM + 1)`;
-AA uses residue frequency (0–1). Missing observations are excluded from the plotted
+Expression and residue-frequency distributions use the same two-column layout in
+PDF and SVG. They show TP/FN/TN/FP in the same order as tree legends, with one point
+per observed species and available / total counts. Expression uses `log2(TPM + 1)`
+and AA uses residue frequency (0–1). Missing observations are excluded from the plotted
 values. Boxes require at least three observations. Combined runs show both input
 types; their expression plots use the existing raw-expression cache.
 
@@ -391,13 +390,12 @@ Groups follow ascending ID order (numeric for numeric IDs). Full annotation name
 the legend groups residues sharing a Zappo color.
 
 All feature modes also write CV OG-expression diagnostics when
-`dataset.orthogroup_tpm.path` contains the selected species and OGs. PDF output
-includes `og_expression_by_group_trait.pdf` with four OGs per page. SVG output
-includes one file per OG under `cv/figures/og_expression_by_group_trait/`,
-such as `01_17392at3193.svg`. The heatmap
-`og_expression_group_trait_heatmap` uses the requested formats.
+`dataset.orthogroup_tpm.path` contains the selected species and OGs. Each OG
+gets a plot per requested format under `cv/figures/og_expression_by_group_trait/`,
+such as `01_17392at3193.pdf` or `01_17392at3193.svg`. The shared heatmap
+`og_expression_group_trait_heatmap` is saved directly under `cv/figures/`.
 Groups follow ascending ID order (numeric for numeric IDs) in all of these displays,
-regardless of tree order. Regeneration removes the retired numbered page SVGs.
+regardless of tree order.
 Observed classes use the configured trait name in figure headings and legends,
 such as `C4: 0` and `C4: 1`.
 AA selects unique OGs among the PSS-ranked sites;

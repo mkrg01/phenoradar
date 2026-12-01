@@ -12,7 +12,6 @@ import numpy as np
 import polars as pl
 from matplotlib import pyplot as plt
 from matplotlib.backends.backend_agg import FigureCanvasAgg
-from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.colors import to_rgba
 from matplotlib.figure import Figure
 from matplotlib.font_manager import FontProperties
@@ -147,11 +146,11 @@ def _wrap_title(title: str, font: FontProperties, width: float) -> str:
     return "\n".join([*lines, line])
 
 
-def _distribution_page(
-    summary: pl.DataFrame, points: pl.DataFrame, ranks: list[int], *, trait_name: str = "Trait",
+def _distribution_figure(
+    summary: pl.DataFrame, points: pl.DataFrame, rank: int, *, trait_name: str = "Trait",
 ) -> Figure:
     groups = summary.select("group_index", "group_id").unique().sort("group_index")["group_id"]
-    ogs = [summary.filter(pl.col("og_rank") == rank).row(0, named=True) for rank in ranks]
+    og = summary.filter(pl.col("og_rank") == rank).row(0, named=True)
     name_font = FontProperties(size=9, weight="bold")
     tick_font = FontProperties(size=7)
     measure = TextToPath().get_text_width_height_descent
@@ -160,92 +159,80 @@ def _distribution_page(
     legend_labels = [f"{trait_name}: {trait}" for trait in [0, 1]]
     legend_width = max(1.25, (sum(measure(label, tick_font, ismath=False)[0]
                                   for label in legend_labels) + 32) / 72)
-    names = [
-        " ".join((og["orthogroup_annotation"] or "").split()) for og in ogs
-    ]
-    titles = [
-        f"{name} ({og['orthogroup']})" if name else og["orthogroup"]
-        for name, og in zip(names, ogs, strict=True)
-    ]
+    name = " ".join((og["orthogroup_annotation"] or "").split())
+    title = f"{name} ({og['orthogroup']})" if name else og["orthogroup"]
     # A long word or ID still has a place on the same page as the legend.
-    longest_word = max(measure(word, name_font, ismath=False)[0]
-                       for title in titles for word in title.split())
+    longest_word = max(measure(word, name_font, ismath=False)[0] for word in title.split())
     width = max(5.0, len(groups) * group_width + left + right,
                 longest_word / 72 + left + right + legend_width)
     plot_width = width - left - right
-    titles = [
-        _wrap_title(title, name_font, (plot_width - (legend_width if i == 0 else 0)) * 72)
-        for i, title in enumerate(titles)
-    ]
-    # Reserve two count rows between each title and its plot.
-    header_heights = [.39 + .16*len(title.splitlines()) for title in titles]
-    plot_height = 1.75 if len(ranks) == 1 else 1.35
-    footer = .30
-    height = .13 + sum(header_heights) + (plot_height + footer)*len(ranks) + .22
+    title = _wrap_title(title, name_font, (plot_width - legend_width) * 72)
+    # Reserve two count rows between the title and the plot.
+    header_height = .39 + .16 * len(title.splitlines())
+    plot_height = 1.75
+    height = .13 + header_height + plot_height + .52
     fig = plt.figure(figsize=(width, height), facecolor="white")
     handles = [
         Line2D([], [], marker="o", ms=4, lw=0, color=BINARY_TRAIT_COLORS[trait],
                markeredgecolor="none", label=label)
         for trait, label in enumerate(legend_labels)
     ]
-    cursor = height - .13
+    top = height - .13
     fig.legend(handles=handles, ncol=2, frameon=False, loc="upper right",
-               bbox_to_anchor=(1 - right/width, cursor/height), borderaxespad=0,
+               bbox_to_anchor=(1 - right/width, top/height), borderaxespad=0,
                fontsize=7, handlelength=.8, handletextpad=.4, columnspacing=.9)
-    for og, title, header_height in zip(ogs, titles, header_heights, strict=True):
-        fig.text(left/width, cursor/height, title, fontproperties=name_font, va="top",
-                 color="#222222")
-        bottom = cursor - header_height - plot_height
-        ax = fig.add_axes((left/width, bottom/height, plot_width/width, plot_height/height))
-        cursor = bottom - footer
-        values = points.filter(pl.col("orthogroup") == og["orthogroup"])
-        maximum = values["log2_tpm_plus1"].to_numpy().max() if values.height else 0
-        upper = max(3., float(maximum) * 1.05)
-        ax.set(xlim=(-.5, len(groups)-.5), ylim=(-.34, upper))
-        ax.set_xticks(range(len(groups)), groups, fontproperties=tick_font)
-        ax.tick_params(axis="x", length=0, pad=3, colors="#303030")
-        ax.tick_params(axis="y", labelsize=7, length=2.5, width=.55, colors="#303030")
-        ax.set_ylabel(r"$\log_2(\mathrm{TPM}+1)$", fontsize=8, labelpad=5)
-        for spine in ("top", "right"):
-            ax.spines[spine].set_visible(False)
-        for spine in ("bottom", "left"):
-            ax.spines[spine].set_color("#666666")
-            ax.spines[spine].set_linewidth(.55)
-        ticks = MaxNLocator(nbins=4, integer=True).tick_values(0, upper)
-        ax.set_yticks([tick for tick in ticks if 0 <= tick <= upper])
-        ax.grid(axis="y", color="#e5e5e5", lw=.45)
-        ax.set_axisbelow(True)
-        for boundary in np.arange(.5, len(groups)-.5):
-            ax.axvline(boundary, color="#e5e5e5", lw=.45, zorder=0)
+    fig.text(left/width, top/height, title, fontproperties=name_font, va="top",
+             color="#222222")
+    bottom = top - header_height - plot_height
+    ax = fig.add_axes((left/width, bottom/height, plot_width/width, plot_height/height))
+    values = points.filter(pl.col("orthogroup") == og["orthogroup"])
+    maximum = values["log2_tpm_plus1"].to_numpy().max() if values.height else 0
+    upper = max(3., float(maximum) * 1.05)
+    ax.set(xlim=(-.5, len(groups)-.5), ylim=(-.34, upper))
+    ax.set_xticks(range(len(groups)), groups, fontproperties=tick_font)
+    ax.tick_params(axis="x", length=0, pad=3, colors="#303030")
+    ax.tick_params(axis="y", labelsize=7, length=2.5, width=.55, colors="#303030")
+    ax.set_ylabel(r"$\log_2(\mathrm{TPM}+1)$", fontsize=8, labelpad=5)
+    for spine in ("top", "right"):
+        ax.spines[spine].set_visible(False)
+    for spine in ("bottom", "left"):
+        ax.spines[spine].set_color("#666666")
+        ax.spines[spine].set_linewidth(.55)
+    ticks = MaxNLocator(nbins=4, integer=True).tick_values(0, upper)
+    ax.set_yticks([tick for tick in ticks if 0 <= tick <= upper])
+    ax.grid(axis="y", color="#e5e5e5", lw=.45)
+    ax.set_axisbelow(True)
+    for boundary in np.arange(.5, len(groups)-.5):
+        ax.axvline(boundary, color="#e5e5e5", lw=.45, zorder=0)
 
-        strata = values.partition_by(["group_index", "label"], as_dict=True)
-        for trait, offset in [(0, -.19), (1, .19)]:
-            color = BINARY_TRAIT_COLORS[trait]
-            count_color = ("#8F3C00", "#005582")[trait]
-            count_y = 13 - trait * 8
-            count_transform = offset_copy(ax.get_xaxis_transform(), fig=fig,
-                                          y=count_y, units="points")
-            count_key = offset_copy(ax.transAxes, fig=fig, x=-5, y=count_y, units="points")
-            ax.text(0, 1, rf"$n_{trait}$", transform=count_key,
-                    ha="right", va="bottom", fontsize=6.5, color=count_color)
-            for i in range(len(groups)):
-                part = strata.get((i, trait))
-                n = part.height if part is not None else 0
-                ax.text(i, 1, str(n), transform=count_transform, ha="center", va="bottom",
-                        fontsize=6.5, color=count_color if n else "#777777")
-                if part is None:
-                    continue
-                y = part["log2_tpm_plus1"].to_numpy()
-                if n >= 3:
-                    line = {"color": color, "linewidth": .65}
-                    ax.boxplot([y], positions=[i+offset], widths=.29, manage_ticks=False,
-                               patch_artist=True, showfliers=False, zorder=2,
-                               boxprops={"facecolor": to_rgba(color, .13), "edgecolor": color,
-                                         "linewidth": .65},
-                               medianprops={"color": "#222222", "linewidth": .8, "zorder": 4},
-                               whiskerprops=line, capprops=line)
-                ax.scatter(part["plot_x"], y, s=6 if n < 45 else 4, color=color,
-                           alpha=.69 if n < 45 else .48, edgecolors="none", zorder=3)
+    strata = values.partition_by(["group_index", "label"], as_dict=True)
+    for trait, offset in [(0, -.19), (1, .19)]:
+        color = BINARY_TRAIT_COLORS[trait]
+        count_color = ("#8F3C00", "#005582")[trait]
+        count_y = 13 - trait * 8
+        count_transform = offset_copy(ax.get_xaxis_transform(), fig=fig,
+                                      y=count_y, units="points")
+        count_key = offset_copy(ax.transAxes, fig=fig, x=-5, y=count_y, units="points")
+        ax.text(0, 1, rf"$n_{trait}$", transform=count_key,
+                ha="right", va="bottom", fontsize=6.5, color=count_color)
+        for i in range(len(groups)):
+            part = strata.get((i, trait))
+            n = part.height if part is not None else 0
+            ax.text(i, 1, str(n), transform=count_transform, ha="center", va="bottom",
+                    fontsize=6.5, color=count_color if n else "#777777")
+            if part is None:
+                continue
+            y = part["log2_tpm_plus1"].to_numpy()
+            if n >= 3:
+                line = {"color": color, "linewidth": .65}
+                ax.boxplot([y], positions=[i+offset], widths=.29, manage_ticks=False,
+                           patch_artist=True, showfliers=False, zorder=2,
+                           boxprops={"facecolor": to_rgba(color, .13), "edgecolor": color,
+                                     "linewidth": .65},
+                           medianprops={"color": "#222222", "linewidth": .8, "zorder": 4},
+                           whiskerprops=line, capprops=line)
+            ax.scatter(part["plot_x"], y, s=6 if n < 45 else 4, color=color,
+                       alpha=.69 if n < 45 else .48, edgecolors="none", zorder=3)
     fig.text((left + plot_width/2)/width, .14/height, "Group", ha="center",
              va="bottom", fontsize=8)
     return fig
@@ -354,23 +341,17 @@ def write_group_trait_expression(
         figure_dir.mkdir(parents=True, exist_ok=True)
         table_dir.mkdir(parents=True, exist_ok=True)
         og_dir = figure_dir / _DISTRIBUTION
-        if "svg" in formats:
-            og_dir.mkdir(parents=True, exist_ok=True)
-        # Remove retired page SVGs, stale OG plots and the previous format selection.
+        og_dir.mkdir(exist_ok=True)
+        # Clear previous diagnostics, including the former multipage PDF.
         for path in [*figure_dir.glob(f"{_DISTRIBUTION}_*.svg"),
                      *og_dir.glob("*.svg"), *og_dir.glob("*.pdf"),
                      figure_dir / f"{_DISTRIBUTION}.pdf",
                      figure_dir / f"{_HEATMAP}.svg", figure_dir / f"{_HEATMAP}.pdf"]:
             path.unlink(missing_ok=True)
         if population["cv"].is_empty():
-            if "svg" in formats:
-                write_population_message(
-                    og_dir / "no_accepted_species.svg", "No accepted species.", formats=("svg",),
-                )
-            if "pdf" in formats:
-                write_population_message(
-                    figure_dir / f"{_DISTRIBUTION}.pdf", "No accepted species.", formats=("pdf",),
-                )
+            write_population_message(
+                og_dir / "no_accepted_species.svg", "No accepted species.", formats=formats,
+            )
             write_population_message(
                 figure_dir / f"{_HEATMAP}.svg", "No accepted species.", formats=formats,
             )
@@ -384,31 +365,17 @@ def write_group_trait_expression(
         with plt.rc_context({"font.family": "DejaVu Sans", "font.size": 8, "svg.fonttype": "none",
                              "pdf.fonttype": 42, "axes.spines.top": False,
                              "axes.spines.right": False, "axes.linewidth": .65}):
-            ranks = summary["og_rank"].unique(maintain_order=True).to_list()
-            rank_width = max(2, len(str(max(ranks))))
-            if "svg" in formats:
-                for og in summary.unique("og_rank", maintain_order=True).iter_rows(named=True):
-                    rank = og["og_rank"]
-                    fig = _distribution_page(
-                        summary, points, [rank], trait_name=config.dataset.metadata.trait_col,
-                    )
-                    og_id = quote(og["orthogroup"], safe="")
-                    _save_figure(
-                        fig, og_dir / f"{rank:0{rank_width}d}_{og_id}.svg",
-                        formats=("svg",), layout=False,
-                    )
-            if "pdf" in formats:
-                with PdfPages(
-                    figure_dir / f"{_DISTRIBUTION}.pdf",
-                    metadata={"CreationDate": None, "ModDate": None},
-                ) as pdf:
-                    for start in range(0, len(ranks), 4):
-                        fig = _distribution_page(
-                            summary, points, ranks[start:start + 4],
-                            trait_name=config.dataset.metadata.trait_col,
-                        )
-                        pdf.savefig(fig)
-                        plt.close(fig)
+            ranked_ogs = summary.select("og_rank", "orthogroup").unique(maintain_order=True)
+            rank_width = max(2, len(str(ranked_ogs.height)))
+            for rank, orthogroup in ranked_ogs.iter_rows():
+                fig = _distribution_figure(
+                    summary, points, rank, trait_name=config.dataset.metadata.trait_col,
+                )
+                og_id = quote(orthogroup, safe="")
+                _save_figure(
+                    fig, og_dir / f"{rank:0{rank_width}d}_{og_id}.svg",
+                    formats=formats, layout=False,
+                )
             fig = _heatmap_figure(summary, trait_name=config.dataset.metadata.trait_col)
             _save_figure(fig, figure_dir / f"{_HEATMAP}.svg", formats=formats, layout=False)
     return []

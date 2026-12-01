@@ -242,8 +242,10 @@ def test_run_writes_atlas_figures(
                 f".{extension}" for extension in selected
             }
         distributions = cv_figures / "og_expression_by_group_trait"
-        assert distributions.with_suffix(".pdf").exists() == ("pdf" in selected)
-        assert bool(list(distributions.glob("*.svg"))) == ("svg" in selected)
+        assert {p.suffix for p in distributions.iterdir()} == {
+            f".{extension}" for extension in selected
+        }
+        assert not distributions.with_suffix(".pdf").exists()
 
 
 def test_combined_atlas_uses_both_rankings_and_displays_overlap_once(tmp_path: Path) -> None:

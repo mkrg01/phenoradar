@@ -20,7 +20,6 @@ import matplotlib
 import numpy as np
 import polars as pl
 from matplotlib.backends.backend_agg import FigureCanvasAgg
-from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.colors import LinearSegmentedColormap, to_rgba
 from matplotlib.figure import Figure
 from matplotlib.font_manager import FontProperties
@@ -1864,52 +1863,30 @@ def _write_feature_values_by_confusion(
     value_limits: tuple[float, float] | None = None,
     orthogroup_annotations: pl.DataFrame | None = None,
     label_col: str = "label",
-    context: str = "OOF",
 ) -> None:
-    """Share population selection, SVG layout and six-panel PDF pages across modes."""
+    """Use the same population and layout for every requested format."""
     if not features:
         raise FigureError("Feature distributions require at least one feature")
     for suffix, frames in prediction_figure_populations({"predictions": predictions}):
         path = population_figure_path(out_path, suffix)
         frame = frames["predictions"]
 
-        def render(
-            selected: list[str],
-            *,
-            frame: pl.DataFrame = frame,
-            suffix: str = suffix,
-        ) -> Figure:
-            if suffix and frame.is_empty():
-                fig, axis = plt.subplots(figsize=(7.2, 2.2))
-                axis.axis("off")
-                axis.text(0.02, 0.5, "No accepted species. No data to evaluate.")
-                return fig
-            return _feature_values_by_confusion_figure(
+        if suffix and frame.is_empty():
+            fig, axis = plt.subplots(figsize=(7.2, 2.2))
+            axis.axis("off")
+            axis.text(0.02, 0.5, "No accepted species. No data to evaluate.")
+        else:
+            fig = _feature_values_by_confusion_figure(
                 values,
                 frame,
-                selected,
+                features,
                 value_label=value_label,
                 value_limits=value_limits,
                 orthogroup_annotations=orthogroup_annotations,
                 label_col=label_col,
             )
 
-        formats = figure_formats.get()
-        if "svg" in formats:
-            # Use the single-page plot for SVG and the paginated layout for PDF.
-            _save_figure(render(features), path, formats=("svg",))
-        if "pdf" in formats:
-            pdf_path = path.with_suffix(".pdf")
-            pdf_path.parent.mkdir(parents=True, exist_ok=True)
-            with PdfPages(pdf_path, metadata={
-                "CreationDate": None, "ModDate": None, "Title": f"{context} feature distributions",
-            }) as pdf:
-                for start in range(0, len(features) if not frame.is_empty() else 1, 6):
-                    page = render(features[start : start + 6])
-                    _publication_layout(page)
-                    pdf.savefig(page)
-                    plt.close(page)
-            remove_legacy_population_figure(pdf_path)
+        _save_figure(fig, path)
 
 
 def _top_feature_expression_by_confusion(
@@ -1985,7 +1962,6 @@ def _top_feature_expression_by_confusion(
         value_label="log2(TPM + 1)",
         orthogroup_annotations=orthogroup_annotations,
         label_col=label_col,
-        context="OOF" if label_col == "label" else "External-test",
     )
 
 

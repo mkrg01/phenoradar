@@ -129,9 +129,19 @@ def test_expression_and_frequency_share_layout_counts_and_species_values(
     assert expression_path.with_suffix(".pdf").exists()
 
 
-def test_distribution_artwork_has_no_prose_or_caption_sidecar(tmp_path: Path) -> None:
+def test_distribution_artwork_shares_layout_without_caption_sidecars(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     predictions = pl.DataFrame({"species": ["sp1"], "label": [1], "prob": [0.7]})
     path = tmp_path / "distribution.svg"
+    saved: list[tuple[Figure, Path]] = []
+    savefig = Figure.savefig
+
+    def record(fig: Figure, filename: Path, **kwargs) -> None:
+        saved.append((fig, filename))
+        savefig(fig, filename, **kwargs)
+
+    monkeypatch.setattr(Figure, "savefig", record)
     with use_figure_formats(("svg", "pdf")):
         figures._write_feature_values_by_confusion(
             values=pl.DataFrame({"species": ["sp1"], "feature": ["OG1"], "value": [0.0]}),
@@ -140,6 +150,8 @@ def test_distribution_artwork_has_no_prose_or_caption_sidecar(tmp_path: Path) ->
             out_path=path,
             value_label="Residue frequency",
         )
+    assert [filename for _, filename in saved] == [path, path.with_suffix(".pdf")]
+    assert saved[0][0] is saved[1][0]
     svg = path.read_text()
     assert "Classification outcome" in svg
     assert "n=1/1" in svg

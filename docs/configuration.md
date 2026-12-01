@@ -416,9 +416,10 @@ report:
     formats: [pdf, svg]
 ```
 
-Most figures share a basename across formats. OG expression uses one multipage
-PDF or individual SVGs per OG, depending on the selected formats. Candidate
-evidence and structure reports use dedicated PDFs.
+Figures use the same layout and basename in both formats. OG expression
+distributions are saved one file per OG and format under
+`cv/figures/og_expression_by_group_trait/`. Candidate evidence and structure
+reports use dedicated PDFs.
 
 Candidate-evidence PDF rendering uses up to `runtime.n_jobs` workers, bounded by
 the number of PDFs and 80% of the available memory budget at an estimated 1.5 GiB

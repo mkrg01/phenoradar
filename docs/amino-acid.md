@@ -559,7 +559,7 @@ per species having an available OOF residue frequency (0–1). Horizontal offset
 are fixed by species order. Each group reports available / total species, so
 missing observations remain visible in the counts; missing values are excluded
 from distributions. Boxes require at least three observations and show median,
-IQR and 1.5-IQR whiskers. The PDF has at most six panels per page.
+IQR and 1.5-IQR whiskers. PDF and SVG use the same layout.
 Abstention adds accepted-only variants. All-species groups use raw
 fixed-0.5 decisions, including decisions withheld by abstention.
 
