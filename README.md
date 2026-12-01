@@ -31,3 +31,4 @@ This runs CV on the bundled example data and saves results under `runs/`.
 - [Configuration](docs/configuration.md): settings, defaults, and condition comparisons.
 - [Outputs and interpretation](docs/output-artifacts.md): results and how to read them.
 - [All guides](docs/README.md): input formats, CLI, methods, and optional features.
+- [Release notes](https://github.com/mkrg01/phenoradar/releases)
