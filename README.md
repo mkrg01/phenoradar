@@ -2,13 +2,12 @@
 
 [![CI](https://github.com/mkrg01/phenoradar/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mkrg01/phenoradar/actions/workflows/ci.yml) [![PyPI](https://img.shields.io/pypi/v/phenoradar.svg)](https://pypi.org/project/phenoradar/) [![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13%20%7C%203.14-blue.svg)](https://www.python.org/downloads/) [![License](https://img.shields.io/github/license/mkrg01/phenoradar.svg)](LICENSE)
 
-> [!WARNING]
-> This repository is under active development and may change without notice.
+PhenoRadar uses orthogroup expression (TPM) to predict whether a species has a
+given trait. It holds out groups of species during cross-validation. You can
+save a fitted model and use it to make predictions for new species.
 
-PhenoRadar predicts binary phenotypes from orthogroup-level TPM using grouped
-cross-validation and reusable model bundles.
-Prepare input data in the separate `phenoradar_prep` repository, then supply the
-metadata and expression TSVs to PhenoRadar.
+Use [phenoradar_prep](https://github.com/mkrg01/phenoradar_prep) to prepare the
+species metadata and expression tables.
 
 For prediction from orthogroup amino-acid alignments, alone or jointly with
 expression, see [amino-acid and combined modes](docs/amino-acid.md).
