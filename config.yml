@@ -2,23 +2,23 @@ feature_mode: expression  # choices: expression, amino_acid, combined
 
 dataset:
   metadata:
-    path: c4_dataset/species_metadata.tsv
+    path: c4_dataset/metadata/species_metadata.tsv
     species_col: species
     trait_col: C4
-    contrast_group_col: phylogenetic_block_id  # type: string or null
+    contrast_group_col: phylogenetic_block_id  # Use phylogenetic_block_id_all for multi-tree prep outputs.
   orthogroup_tpm:
-    path: c4_dataset/tpm.tsv  # TSV or gzip-compressed TSV (.tsv.gz)
+    path: c4_dataset/orthogroups/expression/tpm.tsv.gz
     species_col: species
     orthogroup_col: orthogroup
     value_col: tpm
-  tree_path: c4_dataset/ncbi_tree.nwk  # type: string or null
-  orthogroup_annotation_path: c4_dataset/odb12v2_OGs.tab.gz  # type: string or null
+  tree_path: c4_dataset/phylogeny/all/dating/species_tree.dated.nwk
+  orthogroup_annotation_path: null  # Optional annotation file from the matching OrthoDB release.
   amino_acid:
-    alignment_dir: null  # type: string or null
-    sequence_tpm_path: null  # type: string or null; species/sequence_id/tpm TSV[.gz]
+    alignment_dir: c4_dataset/orthogroups/alignments
+    sequence_tpm_path: c4_dataset/expression/sequence_tpm.tsv.gz
 
 split:
-  group_col: phylogenetic_block_id
+  group_col: phylogenetic_block_id  # Use the same all-tree metadata column as above.
   exclude_col: null  # type: string or null
   require_both_labels_per_group: false  # choices: true, false
   outer_cv_strategy: logo  # choices: logo, group_kfold, stratified_group_kfold
@@ -113,7 +113,7 @@ figures:
 
 phylogenetic_imputation:
   enabled: true  # choices: true, false; expression inference only
-  branch_length_mode: unit  # The example NCBI taxonomy tree has no branch lengths.
+  branch_length_mode: input  # Use the dated tree's branch lengths.
   model: ER  # choices: ER, ARD
   root_prior: equal  # choices: equal, empirical
 

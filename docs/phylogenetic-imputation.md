@@ -24,11 +24,11 @@ executable alongside PhenoRadar is also detected. For a checkout, use
 
 ```yaml
 dataset:
-  tree_path: species_tree.nwk
+  tree_path: c4_dataset/phylogeny/all/dating/species_tree.dated.nwk
 
 phylogenetic_imputation:
   enabled: true
-  branch_length_mode: unit
+  branch_length_mode: input
   model: ER
   root_prior: equal
 ```

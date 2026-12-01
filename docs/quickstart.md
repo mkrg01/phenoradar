@@ -30,25 +30,32 @@ See [outputs and interpretation](output-artifacts.md) for the complete guide.
 
 ## Use your own data
 
-Prepare inputs with the separate `phenoradar_prep` repository, then edit the
-paths in your config. See [data format](data-format.md) for required columns.
+Point `c4_dataset` at one completed `phenoradar_prep` analysis directory, or
+replace that prefix in the paths below. Use the metadata, expression data and
+dated tree from the same analysis. See [data format](data-format.md) for
+required columns.
 
 ```yaml
 dataset:
   metadata:
-    path: data/species_metadata.tsv
+    path: c4_dataset/metadata/species_metadata.tsv
+    contrast_group_col: phylogenetic_block_id
   orthogroup_tpm:
-    path: data/tpm.tsv
+    path: c4_dataset/orthogroups/expression/tpm.tsv.gz
+  tree_path: c4_dataset/phylogeny/all/dating/species_tree.dated.nwk
 
 split:
   group_col: phylogenetic_block_id
+phylogenetic_imputation:
+  branch_length_mode: input
 runtime:
   n_jobs: 4
 ```
 
-Choose a grouping column present in the metadata. Other omitted settings use
-built-in defaults, and unknown keys are rejected. To validate
-and inspect settings before training:
+If the analysis exports contrasts for multiple tree branches, use
+`phylogenetic_block_id_all` in both settings. The `all` tree includes
+selected samples with unknown traits. To validate and inspect settings before
+training:
 
 ```bash
 phenoradar config -c demo.yml --out resolved.yml

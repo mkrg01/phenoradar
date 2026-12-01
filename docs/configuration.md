@@ -13,13 +13,14 @@ and unknown keys are rejected. Generated configs list all user-facing settings,
 including inactive and nullable fields. Each run saves its effective settings in
 `resolved_config.yml`.
 
-The repository's working `config.yml` differs from built-in defaults: it uses
-custom data paths, neutral missing-expression handling, abstention, and model
-selection. The defaults below describe `phenoradar config` without `-c`.
+The repository's working `config.yml` uses
+[PhenoRadar Prep analysis outputs](https://github.com/mkrg01/phenoradar_prep/blob/v0.8.19/docs/phenoradar_inputs.md),
+neutral missing-expression handling, abstention, and model selection.
+The defaults below describe `phenoradar config` without `-c`.
 
 Use these sections to find settings:
 
-- [Dataset](#dataset), [features](#features), [splits](#split), and [sampling](#sampling)
+- [Dataset](#dataset), [feature mode](#feature_mode), [splits](#split), and [sampling](#sampling)
 - [Expression preprocessing](#preprocess) and [missing expression](#missing-expression-and-abstention)
 - [Models](#model) and [model selection](#model_selection)
 - [Output and runtime settings](#output-and-runtime-settings)
@@ -430,8 +431,8 @@ Python invocations must set Polars limits before import when a strict cap matter
 
 `phylogenetic_imputation` defaults to `enabled: true` for expression inference.
 The other defaults are `branch_length_mode: input`, `model: ER`, and
-`root_prior: equal`. The example `config.yml` uses `unit` for its NCBI taxonomy
-tree. See the
+`root_prior: equal`. The example `config.yml` uses the input lengths of the
+dated all-sample tree. See the
 [phylogenetic guide](phylogenetic-imputation.md) for options and requirements.
 Sequence and combined runs save nonzero model coefficients, feature membership,
 selected-site details, and global summaries. Classification uses a fixed
