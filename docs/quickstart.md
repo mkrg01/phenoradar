@@ -34,9 +34,12 @@ Prepare inputs with the separate `phenoradar_prep` repository, then edit the
 paths in your config. See [data format](data-format.md) for required columns.
 
 ```yaml
-data:
-  metadata_path: data/species_metadata.tsv
-  tpm_path: data/tpm.tsv
+dataset:
+  metadata:
+    path: data/species_metadata.tsv
+  orthogroup_tpm:
+    path: data/tpm.tsv
+
 split:
   group_col: phylogenetic_block_id
 runtime:

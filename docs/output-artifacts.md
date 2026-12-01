@@ -372,7 +372,7 @@ is `probability_by_<group>.svg`; for example, `order` produces
 `probability_by_order.svg`. Filename suffixes are normalized to lowercase with
 underscores for punctuation.
 
-With `data.tree_path`, tree tables include `tree_prediction_cv_annotation.tsv`,
+With `dataset.tree_path`, tree tables include `tree_prediction_cv_annotation.tsv`,
 `tree_contrast_pairs_annotation.tsv`, `tree_feature_heatmap_annotation.tsv`, and
 stage-specific external/predict annotations. They support ggtree reuse; predicted
 species absent from the tree stay in annotation tables.
@@ -390,7 +390,7 @@ observed trait, with species counts, mean OOF probability and observed-site frac
 Groups follow ascending ID order (numeric for numeric IDs). Full annotation names are retained and
 the legend groups residues sharing a Zappo color.
 
-All feature modes also write CV OG-expression diagnostics when `data.tpm_path`
+All feature modes also write CV OG-expression diagnostics when `dataset.orthogroup_tpm.path`
 contains the selected species/OGs: one SVG per OG in
 `cv/figures/og_expression_by_group_trait/<rank>_<OG>.svg` (for example,
 `01_17392at3193.svg`), plus the four-OG-per-page summary

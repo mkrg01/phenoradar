@@ -21,31 +21,31 @@ from phenoradar.split import SplitError, build_split_artifacts
 def test_legacy_settings_resolve_to_canonical_configuration() -> None:
     legacy = AppConfig.model_validate(
         {
-            "data": {"contrast_pair_col": "expanded_pair_clade_id"},
+            "dataset": {"metadata": {"contrast_pair_col": "expanded_pair_clade_id"}},
             "split": {"group_col": "expanded_pair_clade_id"},
             "preprocess": {
-                "expression": {"ranked_feature_filter": {"min_contrast_pairs": 3}},
                 "amino_acid": {"ranked_site_filter": {"min_contrast_pairs": 4}},
+                "expression": {"ranked_feature_filter": {"min_contrast_pairs": 3}},
             },
         }
     )
     canonical = AppConfig.model_validate(
         {
-            "data": {"contrast_group_col": "phylogenetic_block_id"},
+            "dataset": {"metadata": {"contrast_group_col": "phylogenetic_block_id"}},
             "split": {"group_col": "phylogenetic_block_id"},
             "preprocess": {
-                "expression": {"ranked_feature_filter": {"min_contrast_groups": 3}},
                 "amino_acid": {"ranked_site_filter": {"min_contrast_groups": 4}},
+                "expression": {"ranked_feature_filter": {"min_contrast_groups": 3}},
             },
         }
     )
     assert legacy.model_dump() == canonical.model_dump()
-    assert "contrast_pair_col" not in legacy.model_dump()["data"]
+    assert "contrast_pair_col" not in legacy.model_dump()["dataset"]["metadata"]
     assert "min_contrast_pairs" not in legacy.model_dump_json()
     assert (
         PredictConfig.model_validate(
-            {"data": {"contrast_pair_col": "expanded_pair_clade_id"}}
-        ).data.contrast_group_col
+            {"dataset": {"metadata": {"contrast_pair_col": "expanded_pair_clade_id"}}}
+        ).dataset.metadata.contrast_group_col
         == "phylogenetic_block_id"
     )
 
@@ -53,37 +53,43 @@ def test_legacy_settings_resolve_to_canonical_configuration() -> None:
 def test_legacy_configuration_objects_in_model_bundles_remain_readable() -> None:
     config = AppConfig.model_validate(
         {
-            "data": {"contrast_group_col": "phylogenetic_block_id"},
+            "dataset": {"metadata": {"contrast_group_col": "phylogenetic_block_id"}},
             "split": {"group_col": "phylogenetic_block_id"},
-            "preprocess": {"expression": {"ranked_feature_filter": {"min_contrast_groups": 3}}},
+            "preprocess": {
+                "expression": {"ranked_feature_filter": {"min_contrast_groups": 3}},
+            },
         }
     )
     expected = config.model_dump()
-    config.data.__dict__["contrast_pair_col"] = "expanded_pair_clade_id"
-    del config.data.__dict__["contrast_group_col"]
-    config.data.__pydantic_fields_set__ = {"contrast_pair_col"}
+    config.dataset.metadata.__dict__["contrast_pair_col"] = "expanded_pair_clade_id"
+    del config.dataset.metadata.__dict__["contrast_group_col"]
+    config.dataset.metadata.__pydantic_fields_set__ = {"contrast_pair_col"}
     config.split.__dict__["group_col"] = "expanded_pair_clade_id"
     ranked = config.preprocess.expression.ranked_feature_filter
     ranked.__dict__["min_contrast_pairs"] = ranked.__dict__.pop("min_contrast_groups")
     ranked.__pydantic_fields_set__ = {"min_contrast_pairs"}
     restored = pickle.loads(pickle.dumps(config))
     assert restored.model_dump() == expected
-    assert restored.data.model_fields_set == {"contrast_group_col"}
+    assert restored.dataset.metadata.model_fields_set == {"contrast_group_col"}
 
 
 @pytest.mark.parametrize("section", ["data", "expression", "amino_acid"])
 def test_conflicting_configuration_aliases_fail(section: str) -> None:
     if section == "data":
         payload = {
-            "data": {
-                "contrast_pair_col": "contrast_pair_id",
-                "contrast_group_col": "phylogenetic_block_id",
-            }
+            "dataset": {
+                "metadata": {
+                    "contrast_pair_col": "contrast_pair_id",
+                    "contrast_group_col": "phylogenetic_block_id",
+                },
+            },
         }
     else:
         key = "ranked_feature_filter" if section == "expression" else "ranked_site_filter"
         payload = {
-            "preprocess": {section: {key: {"min_contrast_pairs": 2, "min_contrast_groups": 3}}}
+            "preprocess": {
+                section: {key: {"min_contrast_pairs": 2, "min_contrast_groups": 3}}
+            }
         }
     with pytest.raises(ValidationError, match="conflicting configuration aliases"):
         AppConfig.model_validate(payload)
@@ -92,21 +98,27 @@ def test_conflicting_configuration_aliases_fail(section: str) -> None:
 def test_equal_aliases_are_accepted_and_layers_override_by_canonical_name(tmp_path: Path) -> None:
     config = AppConfig.model_validate(
         {
-            "data": {
-                "contrast_pair_col": "expanded_pair_clade_id",
-                "contrast_group_col": "phylogenetic_block_id",
-            }
+            "dataset": {
+                "metadata": {
+                    "contrast_pair_col": "expanded_pair_clade_id",
+                    "contrast_group_col": "phylogenetic_block_id",
+                },
+            },
         }
     )
-    assert config.data.contrast_group_col == "phylogenetic_block_id"
+    assert config.dataset.metadata.contrast_group_col == "phylogenetic_block_id"
     base, override = tmp_path / "old.yml", tmp_path / "new.yml"
-    base.write_text("data:\n  contrast_pair_col: expanded_pair_clade_id\n")
-    override.write_text("data:\n  contrast_group_col: contrast_pair_id\n")
-    assert load_and_resolve_config([base, override]).data.contrast_group_col == "contrast_pair_id"
+    base.write_text("dataset:\n  metadata:\n    contrast_pair_col: expanded_pair_clade_id\n")
+    override.write_text("dataset:\n  metadata:\n    contrast_group_col: contrast_pair_id\n")
+    resolved = load_and_resolve_config([base, override])
+    assert resolved.dataset.metadata.contrast_group_col == "contrast_pair_id"
     assert (
-        load_and_resolve_config([override, base]).data.contrast_group_col == "phylogenetic_block_id"
+        load_and_resolve_config([override, base]).dataset.metadata.contrast_group_col
+        == "phylogenetic_block_id"
     )
-    base.write_text("data:\n  contrast_pair_col: old\n  contrast_group_col: new\n")
+    base.write_text(
+        "dataset:\n  metadata:\n    contrast_pair_col: old\n    contrast_group_col: new\n"
+    )
     with pytest.raises(ConfigError, match="conflicting configuration aliases"):
         load_and_resolve_config([base, override])
 
@@ -140,12 +152,12 @@ def test_legacy_condition_lists_use_canonical_dimension_names(tmp_path: Path) ->
 def test_condition_ids_agree_for_legacy_and_canonical_group_columns(tmp_path: Path) -> None:
     old, new = tmp_path / "old.yml", tmp_path / "new.yml"
     old.write_text(
-        "data:\n  contrast_pair_col: expanded_pair_clade_id\n"
+        "dataset:\n  metadata:\n    contrast_pair_col: expanded_pair_clade_id\n"
         "split:\n  group_col: expanded_pair_clade_id\n"
         "preprocess:\n  expression:\n    ranked_feature_filter:\n      min_contrast_pairs: [1, 2]\n"
     )
     new.write_text(
-        "data:\n  contrast_group_col: phylogenetic_block_id\n"
+        "dataset:\n  metadata:\n    contrast_group_col: phylogenetic_block_id\n"
         "split:\n  group_col: phylogenetic_block_id\n"
         "preprocess:\n  expression:\n    ranked_feature_filter:\n"
         "      min_contrast_groups: [1, 2]\n"
@@ -177,7 +189,10 @@ def test_old_and_new_metadata_produce_identical_folds_and_pools(tmp_path: Path) 
     for path, column in [(old, "expanded_pair_clade_id"), (new, "phylogenetic_block_id")]:
         config = AppConfig.model_validate(
             {
-                "data": {"metadata_path": str(path), "tpm_path": str(expression)},
+                "dataset": {
+                    "metadata": {"path": str(path)},
+                    "orthogroup_tpm": {"path": str(expression)},
+                },
                 "split": {"group_col": column},
             }
         )
@@ -194,7 +209,10 @@ def test_old_and_new_metadata_produce_identical_folds_and_pools(tmp_path: Path) 
         build_split_artifacts(
             AppConfig.model_validate(
                 {
-                    "data": {"metadata_path": str(old), "tpm_path": str(expression)},
+                    "dataset": {
+                        "metadata": {"path": str(old)},
+                        "orthogroup_tpm": {"path": str(expression)},
+                    },
                     "split": {"group_col": "phylogenetic_block_id"},
                 }
             )

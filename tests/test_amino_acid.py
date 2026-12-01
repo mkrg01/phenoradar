@@ -33,7 +33,7 @@ def settings(aggregation: str = "aa_frequency", **extra: object) -> AminoAcidCon
     )
 
 
-def test_site_score_exports_preserve_model_scores_ranks_and_zero_states(tmp_path: Path) -> None:
+def test_site_score_exports_preserve_nonzero_model_scores_and_ranks(tmp_path: Path) -> None:
     from phenoradar.amino_acid import AASite, AATransform
     from phenoradar.amino_acid_outputs import write_site_scores
     from phenoradar.amino_acid_run import AAMember
@@ -54,21 +54,18 @@ def test_site_score_exports_preserve_model_scores_ranks_and_zero_states(tmp_path
         model.coef_ = beta
         members.append(AAMember(transform, model, f"outer_fold_{index + 1}", 0, Candidate(0, {})))
     write_site_scores(tmp_path, members)
-    expected = [4, 3, 0, 3]
-    table = pl.read_csv(tmp_path / "amino_acid_site_pss.tsv", separator="\t")
-    assert table.height == 12
+    expected = [4, 3, 3]
+    table = pl.read_csv(tmp_path / "amino_acid_site_scores.tsv", separator="\t")
+    assert table.height == 6
     first = table.filter(pl.col("scope") == "outer_fold_1").sort("alignment_pos_1based")
     assert first["pss"].to_list() == expected
-    assert first["rank"].to_list() == [1, 2, None, 2]
-    assert first["n_known_residue_states"].to_list() == [4, 2, 2, 2]
-    np.testing.assert_allclose(first["normalized_score"], np.array(expected) / sum(expected))
+    assert first["pss_rank"].to_list() == [1, 2, 2]
+    assert first["n_known_residue_states"].to_list() == [4, 2, 2]
+    np.testing.assert_allclose(first["normalized_pss"], np.array(expected) / sum(expected))
     # Opposite-signed models must not cancel before absolute values.
     second = table.filter(pl.col("scope") == "outer_fold_2").sort("alignment_pos_1based")
-    assert first.drop("scope").equals(second.drop("scope"))
-    zero = table.filter(pl.col("scope") == "outer_fold_3")
-    assert zero["normalized_score"].to_list() == [0, 0, 0, 0]
-    assert zero["rank"].null_count() == 4
-    assert not (tmp_path / "amino_acid_site_effect_range.tsv").exists()
+    assert first.drop("model_id", "scope").equals(second.drop("model_id", "scope"))
+    assert table.filter(pl.col("scope") == "outer_fold_3").is_empty()
 
 
 def test_default_coverage_uses_ceiling_and_allows_singleton_residues(tmp_path: Path) -> None:
@@ -338,33 +335,38 @@ def fixture_config(tmp_path: Path, aggregation: str, *, full: bool = True) -> Pa
     metadata.write_text("\n".join(lines) + "\n")
     aa = alignment(tmp_path / "alignments", records)
     config = {
-        "data": {
-            "feature_mode": "amino_acid",
-            "metadata_path": str(metadata),
-            "alignment_dir": str(aa),
+        "feature_mode": "amino_acid",
+        "dataset": {
+            "metadata": {"path": str(metadata)},
+            "amino_acid": {"alignment_dir": str(aa)},
+        },
+        "preprocess": {
+            "amino_acid": {
+                "aggregation": aggregation,
+                "site_filter": {"min_sample_fraction": 0.5},
+                "ranked_site_filter": {
+                        "method": "pair_aware",
+                        "max_sites": 10,
+                        "min_contrast_groups": 1,
+                    },
+            },
+        },
+        "sampling": {
+                "strategy": "all_samples",
+                "sampled_set_count": 1,
+                "max_samples_per_label_per_group": None,
+            },
+        "model_selection": {
+                "selected_candidate_count": 1,
+                "inner_cv_strategy": "logo",
+                "search_space": {"lambda": [0.01, 0.1], "alpha": [0.95]},
+            },
+        "split": {"group_col": "contrast_pair_id"},
+        "runtime": {
+            "execution_stage": "full_run" if full else "cv_only",
+            "n_jobs": 1,
             "sequence_tpm_cache_dir": str(tmp_path / "tpm_cache"),
         },
-        "preprocess": {"amino_acid": {
-            "aggregation": aggregation,
-            "site_filter": {"min_sample_fraction": 0.5},
-            "ranked_site_filter": {
-                "method": "pair_aware",
-                "max_sites": 10,
-                "min_contrast_groups": 1,
-            },
-        }},
-        "sampling": {
-            "strategy": "all_samples",
-            "sampled_set_count": 1,
-            "max_samples_per_label_per_group": None,
-        },
-        "model_selection": {
-            "selected_candidate_count": 1,
-            "inner_cv_strategy": "logo",
-            "search_space": {"lambda": [0.01, 0.1], "alpha": [0.95]},
-        },
-        "split": {"group_col": "contrast_pair_id"},
-        "runtime": {"execution_stage": "full_run" if full else "cv_only", "n_jobs": 1},
         "evaluation": {"group_bootstrap": {"enabled": True, "n_resamples": 10}},
     }
     if aggregation == "tpm_weighted_frequency":
@@ -375,16 +377,15 @@ def fixture_config(tmp_path: Path, aggregation: str, *, full: bool = True) -> Pa
                 handle.write(
                     f"{name.rsplit('_', 1)[0]}\t{name}\t{9 if name.endswith('_gene') else 1}\n"
                 )
-        config["data"]["sequence_tpm_path"] = str(tpm)
+        config["dataset"]["amino_acid"]["sequence_tpm_path"] = str(tpm)
     path = tmp_path / "config.yml"
     path.write_text(yaml.safe_dump(config))
     return path
 
 
 @pytest.mark.parametrize("aggregation", ["aa_frequency", "best_covered", "tpm_weighted_frequency"])
-@pytest.mark.parametrize("output_mode", ["compact", "full"])
 def test_nested_cv_refit_bundle_and_coordinates(
-    tmp_path: Path, aggregation: str, output_mode: str,
+    tmp_path: Path, aggregation: str,
 ) -> None:
     config_path = fixture_config(tmp_path, aggregation)
     if aggregation == "tpm_weighted_frequency":
@@ -392,7 +393,6 @@ def test_nested_cv_refit_bundle_and_coordinates(
         del payload["preprocess"]["amino_acid"]["aggregation"]
         config_path.write_text(yaml.safe_dump(payload))
     config = load_and_resolve_config([config_path])
-    config.report.amino_acid_tables = output_mode
     destination = run_amino_acid(config, tmp_path / "run")
     oof = pl.read_csv(destination / "cv/tables/prediction_cv.tsv", separator="\t")
     assert oof.height == 8
@@ -408,18 +408,12 @@ def test_nested_cv_refit_bundle_and_coordinates(
     assert set(coordinates["alignment_pos_1based"]) == {3, 4}
     assert set(coordinates["sequence_pos_1based"]) == {2, 3}
     assert set(coordinates["residue"]) == {"A", "V"}
-    if aggregation == "best_covered":
-        for scope in ("cv", "model"):
-            for name in ("representative_sequences.tsv", "representative_scoring_sites.tsv"):
-                assert (destination / scope / "tables" / name).exists() == (output_mode == "full")
-        assert (destination / "inference/tables/prediction_representative_sequences.tsv"
-                ).exists() == (output_mode == "full")
     if aggregation == "tpm_weighted_frequency":
         assert set(coordinates["sequence_tpm"]) == {1, 9}
         np.testing.assert_allclose(sorted(set(coordinates["site_tpm_fraction"])), [0.1, 0.9])
         assert (destination / "model/tables/sequence_tpm_input.tsv").exists()
         # A portable bundle needs only selected OGs' weights, not the original input.
-        Path(config.data.sequence_tpm_path).unlink()
+        Path(config.dataset.amino_acid.sequence_tpm_path).unlink()
     subset = tmp_path / "subset.tsv"
     subset.write_text("species\nunknown\n")
     predicted = predict_amino_acid(
@@ -428,13 +422,12 @@ def test_nested_cv_refit_bundle_and_coordinates(
     after = pl.read_csv(predicted / "predict/tables/pred_predict.tsv", separator="\t")
     before = pl.read_csv(destination / "inference/tables/pred_inference.tsv", separator="\t")
     np.testing.assert_array_equal(after["prob"].to_numpy(), before["prob"].to_numpy())
-    name = ("amino_acid_site_scores.tsv" if output_mode == "compact" else
-            "amino_acid_site_pss.tsv")
+    name = "amino_acid_site_scores.tsv"
     for stage in ["cv", "model"]:
         scores = pl.read_csv(destination / stage / "tables" / name, separator="\t")
         assert set(scores["alignment_pos_1based"]) == {3, 4}
         assert scores["pss"].is_finite().all()
-        assert (scores["pss"] >= 0).all()
+        assert (scores["pss"] > 0).all()
         assert not any("effect_range" in column for column in scores.columns)
         assert not (destination / stage / "tables/amino_acid_site_effect_range.tsv").exists()
     fitted_scores = pl.read_csv(destination / "model/tables" / name, separator="\t")
@@ -450,7 +443,7 @@ def test_nested_cv_refit_bundle_and_coordinates(
 def test_representative_bundle_and_coordinates_keep_pre_rank_gene_choices(tmp_path: Path) -> None:
     config_path = fixture_config(tmp_path, "best_covered")
     payload = yaml.safe_load(config_path.read_text())
-    fasta = Path(payload["data"]["alignment_dir"]) / "OG1.faa"
+    fasta = Path(payload["dataset"]["amino_acid"]["alignment_dir"]) / "OG1.faa"
     lines = fasta.read_text().splitlines()
     for name, sequence in zip(lines[::2], lines[1::2], strict=True):
         other = name.removesuffix("_gene") + "_a"
@@ -458,27 +451,16 @@ def test_representative_bundle_and_coordinates_keep_pre_rank_gene_choices(tmp_pa
         with fasta.open("a") as handle:
             handle.write(f"{other}\n-X{residue}-*--\n")
     payload["preprocess"]["amino_acid"]["ranked_site_filter"]["max_sites"] = 1
-    payload.setdefault("report", {})["amino_acid_tables"] = "full"
     config_path.write_text(yaml.safe_dump(payload))
     destination = run_amino_acid(load_and_resolve_config([config_path]), tmp_path / "run")
     manifest = json.loads((destination / "model_bundle/bundle_manifest.json").read_text())
     assert manifest["bundle_format_version"] == "aa-3"
     assert manifest["representative_selection"] == "quality_filtered_sites"
-    scoring = pl.read_csv(
-        destination / "model/tables/representative_scoring_sites.tsv", separator="\t"
-    )
-    assert set(scoring["alignment_pos_1based"]) == {3, 4}
     subset = tmp_path / "subset.tsv"
     subset.write_text("species\nunknown\n")
     predicted = predict_amino_acid(
         destination / "model_bundle", tmp_path / "prediction", metadata_path=subset
     )
-    selected = pl.read_csv(
-        predicted / "predict/tables/prediction_representative_sequences.tsv", separator="\t"
-    )
-    assert selected["sequence_id"].to_list() == ["unknown_gene"]
-    assert selected["n_valid_scoring_sites"].to_list() == [2]
-    assert selected["n_valid_model_sites"].to_list() == [1]
     coordinates = pl.read_csv(
         predicted / "predict/tables/selected_site_sequence_map.tsv", separator="\t"
     )
@@ -704,7 +686,7 @@ def test_weighted_bundle_override_and_checksums(tmp_path: Path, monkeypatch) -> 
 def test_tpm_cache_is_automatic_without_a_config_key(tmp_path: Path, monkeypatch) -> None:
     config_path = fixture_config(tmp_path, "tpm_weighted_frequency")
     payload = yaml.safe_load(config_path.read_text())
-    payload["data"].pop("sequence_tpm_cache_dir")
+    payload["runtime"].pop("sequence_tpm_cache_dir")
     config_path.write_text(yaml.safe_dump(payload))
     monkeypatch.chdir(tmp_path)
     config = load_and_resolve_config([config_path])
@@ -725,30 +707,34 @@ def test_weighted_config_requires_tpm() -> None:
     with pytest.raises(ValueError, match="sequence_tpm_path"):
         AppConfig.model_validate(
             {
-                "data": {"feature_mode": "amino_acid", "alignment_dir": "aa"},
+                "feature_mode": "amino_acid",
+                "dataset": {"amino_acid": {"alignment_dir": "aa"}},
                 "preprocess": {"amino_acid": {"aggregation": "tpm_weighted_frequency"}},
             }
         )
 
 
 def test_sequence_config_preserves_expression_defaults() -> None:
-    assert AppConfig().data.feature_mode == "expression"
+    assert AppConfig().feature_mode == "expression"
     with pytest.raises(ValueError, match="alignment_dir"):
-        AppConfig.model_validate({"data": {"feature_mode": "amino_acid"}})
+        AppConfig.model_validate({"feature_mode": "amino_acid"})
 
 
 @pytest.mark.parametrize("mode", ["expression", "amino_acid", "combined"])
 def test_default_weighted_aggregation_requires_tpm_only_when_active(mode: str) -> None:
     raw = {
-        "data": {"feature_mode": mode, "alignment_dir": "aa"},
-        "preprocess": {"expression": {
-            "absent_feature_fill": "nan", "missing_expression": {"method": "neutral"},
-        }},
+        "feature_mode": mode,
+        "dataset": {"amino_acid": {"alignment_dir": "aa"}},
+        "preprocess": {
+            "expression": {
+                    "absent_feature_fill": "nan", "missing_expression": {"method": "neutral"},
+                },
+        },
     }
     if mode != "expression":
         with pytest.raises(ValueError, match="sequence_tpm_path"):
             AppConfig.model_validate(raw)
-        raw["data"]["sequence_tpm_path"] = "sequence_tpm.tsv.gz"
+        raw["dataset"]["amino_acid"]["sequence_tpm_path"] = "sequence_tpm.tsv.gz"
     config = AppConfig.model_validate(raw)
     assert config.preprocess.amino_acid.aggregation == "tpm_weighted_frequency"
 
@@ -779,11 +765,13 @@ def test_condition_comparison_uses_shared_split(tmp_path: Path, monkeypatch) -> 
     ]
     records = [
         line[1:]
-        for line in (Path(payload["data"]["alignment_dir"]) / "OG1.faa").read_text().splitlines()
+        for line in (
+            Path(payload["dataset"]["amino_acid"]["alignment_dir"]) / "OG1.faa"
+        ).read_text().splitlines()
         if line.startswith(">")
     ]
     tpm = tpm_table(tmp_path / "tpm.tsv", [(r.rsplit("_", 1)[0], r, 1) for r in records])
-    payload["data"]["sequence_tpm_path"] = str(tpm)
+    payload["dataset"]["amino_acid"]["sequence_tpm_path"] = str(tpm)
     config_path.write_text(yaml.safe_dump(payload))
     monkeypatch.chdir(tmp_path)
     result = CliRunner().invoke(app, ["run", "-c", str(config_path), "--quiet"])
@@ -807,7 +795,7 @@ def test_frozen_coordinate_hash_is_required(tmp_path: Path) -> None:
     config_path = fixture_config(tmp_path, "aa_frequency")
     config = load_and_resolve_config([config_path])
     run_amino_acid(config, tmp_path / "run")
-    aa = Path(config.data.alignment_dir) / "OG1.faa"
+    aa = Path(config.dataset.amino_acid.alignment_dir) / "OG1.faa"
     aa.write_text(aa.read_text().replace("-XAA*--", "-XAW*--", 1))
     with pytest.raises(AlignmentError, match="coordinate identity"):
         predict_amino_acid(tmp_path / "run/model_bundle", tmp_path / "bad")
@@ -837,7 +825,8 @@ def test_empty_site_after_representative_choice_is_filtered(tmp_path: Path) -> N
         model = GlmnetLogisticRegression(lambda_=0.1).fit(x, np.array([0, 1]))
         config = AppConfig.model_validate(
             {
-                "data": {"feature_mode": "amino_acid", "alignment_dir": str(path)},
+                "feature_mode": "amino_acid",
+                "dataset": {"amino_acid": {"alignment_dir": str(path)}},
                 "preprocess": {"amino_acid": {"aggregation": "best_covered"}},
                 "abstention": {"enabled": True},
             }

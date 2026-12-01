@@ -54,25 +54,30 @@ def _config(tmp_path: Path) -> AppConfig:
     tpm_path.write_text("\n".join(expression) + "\n")
     return AppConfig.model_validate(
         {
-            "data": {"metadata_path": str(metadata_path), "tpm_path": str(tpm_path)},
+            "dataset": {
+                "metadata": {"path": str(metadata_path)},
+                "orthogroup_tpm": {"path": str(tpm_path)},
+            },
             "runtime": {"execution_stage": "full_run", "n_jobs": 2},
             "sampling": {
-                "strategy": "all_samples",
-                "sampled_set_count": 1,
-                "max_samples_per_label_per_group": None,
-            },
-            "preprocess": {"expression": {
-                "sparse_feature_filter": {
-                    "enabled": True,
-                    "scope": "all_samples",
-                    "min_nonzero_fraction": 0.25,
+                    "strategy": "all_samples",
+                    "sampled_set_count": 1,
+                    "max_samples_per_label_per_group": None,
                 },
-            }},
             "model_selection": {
-                "selected_candidate_count": 1,
-                "inner_cv_strategy": "group_kfold",
-                "inner_cv_n_splits": 2,
-                "search_space": {"lambda": [0.01, 0.1]},
+                    "selected_candidate_count": 1,
+                    "inner_cv_strategy": "group_kfold",
+                    "inner_cv_n_splits": 2,
+                    "search_space": {"lambda": [0.01, 0.1]},
+                },
+            "preprocess": {
+                "expression": {
+                        "sparse_feature_filter": {
+                            "enabled": True,
+                            "scope": "all_samples",
+                            "min_nonzero_fraction": 0.25,
+                        },
+                    },
             },
         }
     )
@@ -170,12 +175,12 @@ def test_gzip_matches_plain_cv_refit_and_shared_cache(tmp_path: Path, neutral: b
         expected_cv = run_outer_cv(config, split, expression_cache=cache)
         expected_refit = run_final_refit(config, split, expression_cache=cache)
 
-    plain = Path(config.data.tpm_path)
+    plain = Path(config.dataset.orthogroup_tpm.path)
     compressed = tmp_path / "tpm.tsv.gz"
     with gzip.open(compressed, "wb") as handle:
         handle.write(plain.read_bytes())
     plain.unlink()
-    config.data.tpm_path = str(compressed)
+    config.dataset.orthogroup_tpm.path = str(compressed)
     with RunExpressionCache() as cache:
         actual_cv = run_outer_cv(config, split, expression_cache=cache)
         actual_refit = run_final_refit(config, split, expression_cache=cache)
@@ -193,7 +198,7 @@ def test_gzip_matches_plain_cv_refit_and_shared_cache(tmp_path: Path, neutral: b
 def test_cv_only_cache_does_not_consume_target_rows(tmp_path: Path) -> None:
     config = _config(tmp_path)
     config.runtime.execution_stage = "cv_only"
-    tpm_path = Path(config.data.tpm_path)
+    tpm_path = Path(config.dataset.orthogroup_tpm.path)
     with tpm_path.open("a") as out:
         out.write("external\tBAD\t-1\ninference\tBAD\tnot_numeric\n")
     split = build_split_artifacts(config).split_manifest
@@ -225,7 +230,7 @@ def test_full_run_cache_validates_ignored_target_features_and_cleans_up(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     config = _config(tmp_path)
-    with Path(config.data.tpm_path).open("a") as out:
+    with Path(config.dataset.orthogroup_tpm.path).open("a") as out:
         out.write("external\tUNUSED_BAD\t-1\n")
     split = build_split_artifacts(config).split_manifest
     paths: list[Path] = []
@@ -277,7 +282,7 @@ def test_streamed_cache_preserves_wide_matrix_and_duplicate_coordinates(
     rows.append("ignored\t\tbad")
     for species in ["b", "a"]:
         rows.extend(f"{species}\t{feature}\t0.5" for feature in reversed(features))
-    Path(config.data.tpm_path).write_text("\n".join(rows) + "\n")
+    Path(config.dataset.orthogroup_tpm.path).write_text("\n".join(rows) + "\n")
     order = ["ONLY_A", *reversed(features), "ABSENT"]
     species_order = ["b", "a", "b"]
     direct = cv_mod.ExpressionMatrixBuilder(config)
@@ -317,7 +322,7 @@ def test_streamed_cache_preserves_invalid_duplicate_diagnostics(
     config = _config(tmp_path)
     rows = ["species\torthogroup\ttpm", *(f"a\t{feature}\t{v}" for v in values)]
     rows.extend(["a\tVALID\t1", "ignored\t\tbad"])
-    Path(config.data.tpm_path).write_text("\n".join(rows) + "\n")
+    Path(config.dataset.orthogroup_tpm.path).write_text("\n".join(rows) + "\n")
     with pytest.raises(CVError) as direct_error:
         cv_mod.ExpressionMatrixBuilder(config).build_matrix(["a"], feature_order=["VALID"])
     with RunExpressionCache() as cache, pytest.raises(CVError) as cached_error:
@@ -339,7 +344,7 @@ def test_streamed_cache_sums_many_floating_point_duplicates(tmp_path: Path) -> N
         for row in values
         for feature, value in enumerate(row)
     )
-    Path(config.data.tpm_path).write_text("\n".join(rows) + "\n")
+    Path(config.dataset.orthogroup_tpm.path).write_text("\n".join(rows) + "\n")
     direct, names = cv_mod.ExpressionMatrixBuilder(config).build_matrix(["a"])
     with RunExpressionCache() as cache:
         builder = cache.get_builder(config)
@@ -352,17 +357,18 @@ def test_streamed_cache_sums_many_floating_point_duplicates(tmp_path: Path) -> N
 
 
 @pytest.mark.parametrize(
-    "setting", ["tpm_path", "value_col", "absent_feature_fill"]
+    "setting", ["path", "value_col", "absent_feature_fill"]
 )
 def test_run_cache_rejects_changed_input_settings(tmp_path: Path, setting: str) -> None:
     config = _config(tmp_path)
     with RunExpressionCache() as cache:
         cache.get_builder(config)
         owner = (
-            config.data if setting in {"tpm_path", "value_col"} else config.preprocess.expression
+            config.dataset.orthogroup_tpm if setting in {"path", "value_col"}
+            else config.preprocess.expression
         )
         value = {
-            "tpm_path": "different.tsv",
+            "path": "different.tsv",
             "value_col": "other",
             "absent_feature_fill": "nan",
         }[setting]
@@ -407,7 +413,8 @@ def test_deferred_inference_matches_eager_full_matrix(
         config.preprocess.expression.ranked_feature_filter.method = "none"
         config.preprocess.expression.correlation_filter.enabled = False
     elif mode == "sampled":
-        metadata_path, tpm_path = Path(config.data.metadata_path), Path(config.data.tpm_path)
+        metadata_path = Path(config.dataset.metadata.path)
+        tpm_path = Path(config.dataset.orthogroup_tpm.path)
         with metadata_path.open("a") as out:
             for line in metadata_path.read_text().splitlines()[1:]:
                 species, label, group = line.split("\t")

@@ -151,8 +151,8 @@ def _build_run_fingerprint_metadata(
     input_hashes = input_hashes_by_role(
         input_files,
         {
-            "metadata": Path(config.data.metadata_path),
-            "tpm": Path(config.data.tpm_path),
+            "metadata": Path(config.dataset.metadata.path),
+            "tpm": Path(config.dataset.orthogroup_tpm.path),
         },
     )
     dataset_sha256 = dataset_fingerprint(input_hashes)
@@ -160,7 +160,7 @@ def _build_run_fingerprint_metadata(
     evaluation_contract = {
         "evaluation_contract_version": _EVALUATION_CONTRACT_VERSION,
         "label_unit": "species",
-        "trait_col": config.data.trait_col,
+        "trait_col": config.dataset.metadata.trait_col,
         "group_col": config.split.group_col,
         "metric_contract": evaluation_metric_contract(),
     }
@@ -194,12 +194,12 @@ def _prepare_run_inputs(
 ) -> tuple[list[dict[str, Any]], SplitArtifacts, ExpressionSource | None]:
     """Hash run inputs while independently constructing split artifacts."""
 
-    tree_path = getattr(config.data, "tree_path", None)
-    orthogroup_annotation_path = getattr(config.data, "orthogroup_annotation_path", None)
-    tpm_path = Path(config.data.tpm_path).resolve()
+    tree_path = config.dataset.tree_path
+    orthogroup_annotation_path = config.dataset.orthogroup_annotation_path
+    tpm_path = Path(config.dataset.orthogroup_tpm.path).resolve()
     provenance_paths = [
         *config_paths,
-        Path(config.data.metadata_path),
+        Path(config.dataset.metadata.path),
         tpm_path,
         *([] if tree_path is None else [Path(tree_path)]),
         *([] if orthogroup_annotation_path is None else [Path(orthogroup_annotation_path)]),
@@ -218,7 +218,8 @@ def _prepare_run_inputs(
             if signature is None:
                 raise ProvenanceError(f"Expression input appeared during provenance: {tpm_path}")
             return files, identify_source(
-                Path(config.data.tpm_path), digest=record["sha256"], expected_signature=signature,
+                Path(config.dataset.orthogroup_tpm.path), digest=record["sha256"],
+                expected_signature=signature,
             )
         finally:
             timing_recorder.record_since(
@@ -888,16 +889,18 @@ def _run_single(
     )
     _log(f"Configuration resolved (execution_stage={resolved.runtime.execution_stage}).")
 
-    atlas_config = getattr(resolved.report, "cell_type_expression", None)
-    if atlas_config is not None:
+    atlas_enabled = resolved.report.cell_type_expression.enabled
+    if atlas_enabled:
         from phenoradar.cell_type_expression import validate_atlas_inputs
 
+        atlas_config = resolved.report.cell_type_expression.atlas
+        assert atlas_config is not None
         try:
             validate_atlas_inputs(atlas_config)
         except FigureError as exc:
             raise typer.BadParameter(str(exc)) from exc
 
-    if getattr(resolved.data, "feature_mode", "expression") in {"amino_acid", "combined"}:
+    if resolved.feature_mode in {"amino_acid", "combined"}:
         from phenoradar.amino_acid import AlignmentError
         from phenoradar.amino_acid_run import run_amino_acid
 
@@ -909,11 +912,11 @@ def _run_single(
             )
         except (AlignmentError, CVError, FigureError, SplitError, OSError) as exc:
             raise typer.BadParameter(str(exc)) from exc
-        typer.echo(f"Wrote {resolved.data.feature_mode} run artifacts at {result}")
+        typer.echo(f"Wrote {resolved.feature_mode} run artifacts at {result}")
         return result
 
-    tree_path = getattr(resolved.data, "tree_path", None)
-    orthogroup_annotation_path = getattr(resolved.data, "orthogroup_annotation_path", None)
+    tree_path = resolved.dataset.tree_path
+    orthogroup_annotation_path = resolved.dataset.orthogroup_annotation_path
     _log("Collect input file identities and build split artifacts.")
     try:
         input_files, split_artifacts, expression_source = _prepare_run_inputs(
@@ -1764,7 +1767,7 @@ def _run_single(
                         else final_refit_artifacts.pred_inference
                     ),
                     classification_summary=classification_summary,
-                    trait_name=resolved.data.trait_col,
+                    trait_name=resolved.dataset.metadata.trait_col,
                     feature_filter_counts_summary=feature_filter_counts_summary_table,
                     feature_filter_funnel_stage_order=_feature_filter_funnel_stage_order(resolved),
                     model_sparsity=model_sparsity_table,
@@ -1825,7 +1828,7 @@ def _run_single(
                     cv_artifacts.feature_importance, resolved.figures.top_features),
                 annotations=orthogroup_annotations,
             ))
-        if atlas_config is not None:
+        if atlas_enabled:
             from phenoradar.cell_type_enrichment import expression_candidates
             from phenoradar.cell_type_expression import write_cell_type_expression_figures
 
@@ -1859,7 +1862,7 @@ def _run_single(
                             features=cv_species_feature_evidence,
                             reference_expression=cv_species_reference_expression,
                             ensemble_model_probs=cv_artifacts.ensemble_model_probs,
-                            trait_name=resolved.data.trait_col,
+                            trait_name=resolved.dataset.metadata.trait_col,
                             orthogroup_annotations=orthogroup_annotations,
                             parallel_workers=_artifact_parallel_workers(resolved),
                             timing_recorder=timing_recorder,
@@ -1886,7 +1889,7 @@ def _run_single(
                             cross_fold_predictions=(
                                 candidate_evidence_artifacts.cross_fold_predictions
                             ),
-                            trait_name=resolved.data.trait_col,
+                            trait_name=resolved.dataset.metadata.trait_col,
                             orthogroup_annotations=orthogroup_annotations,
                             parallel_workers=resolved.runtime.n_jobs,
                             timing_recorder=timing_recorder,
@@ -1905,12 +1908,13 @@ def _run_single(
                         zero_as_missing=resolved.preprocess.expression.missing_expression.zero_as_missing,
                         run_dir=run_dir,
                         tree_path=Path(tree_path),
-                        metadata_path=Path(resolved.data.metadata_path),
-                        tpm_path=Path(resolved.data.tpm_path),
-                        species_col=resolved.data.species_col,
-                        feature_col=resolved.data.feature_col,
-                        value_col=resolved.data.value_col,
-                        trait_col=resolved.data.trait_col,
+                        metadata_path=Path(resolved.dataset.metadata.path),
+                        tpm_path=Path(resolved.dataset.orthogroup_tpm.path),
+                        species_col=resolved.dataset.metadata.species_col,
+                        tpm_species_col=resolved.dataset.orthogroup_tpm.species_col,
+                        feature_col=resolved.dataset.orthogroup_tpm.orthogroup_col,
+                        value_col=resolved.dataset.orthogroup_tpm.value_col,
+                        trait_col=resolved.dataset.metadata.trait_col,
                         group_col=resolved.split.group_col,
                         oof_predictions=cv_artifacts.oof_predictions,
                         thresholds=cv_artifacts.thresholds,
@@ -2441,7 +2445,7 @@ def predict(
             exists=True,
             dir_okay=False,
             readable=True,
-            help="TPM TSV[.gz]. Defaults to data.tpm_path in the optional config.",
+            help="TPM TSV[.gz]. Defaults to dataset.orthogroup_tpm.path in the optional config.",
         ),
     ] = None,
     metadata_path: Annotated[
@@ -2513,55 +2517,58 @@ def predict(
         if tpm_path is not None and not combined:
             raise typer.BadParameter("--tpm-path is not used by an amino-acid model bundle")
         try:
-            sequence_overrides: dict[str, Any] = {"data": {}}
+            sequence_overrides: dict[str, Any] = {"dataset": {"amino_acid": {}}}
+            amino_acid_overrides = sequence_overrides["dataset"]["amino_acid"]
             if metadata_path is not None:
-                sequence_overrides["data"]["metadata_path"] = str(metadata_path)
+                sequence_overrides["dataset"]["metadata"] = {"path": str(metadata_path)}
             if alignment_dir is not None:
-                sequence_overrides["data"]["alignment_dir"] = str(alignment_dir)
+                amino_acid_overrides["alignment_dir"] = str(alignment_dir)
             if sequence_tpm_path is not None:
-                sequence_overrides["data"]["sequence_tpm_path"] = str(sequence_tpm_path)
+                amino_acid_overrides["sequence_tpm_path"] = str(sequence_tpm_path)
             if tpm_path is not None:
-                sequence_overrides["data"]["tpm_path"] = str(tpm_path)
+                sequence_overrides["dataset"]["orthogroup_tpm"] = {"path": str(tpm_path)}
             if n_jobs is not None:
                 sequence_overrides["runtime"] = {"n_jobs": n_jobs}
             sequence_inputs = load_predict_config(
                 config_paths, overrides=sequence_overrides, require_tpm=combined
             )
+            amino_acid_inputs = sequence_inputs.dataset.amino_acid
             sequence_warnings: list[str] = []
             destination = predict_amino_acid(
                 model_bundle,
                 _build_run_dir("predict"),
                 metadata_path=(
-                    Path(sequence_inputs.data.metadata_path)
-                    if sequence_inputs.data.metadata_path
+                    Path(sequence_inputs.dataset.metadata.path)
+                    if sequence_inputs.dataset.metadata.path
                     else None
                 ),
                 alignment_dir=(
-                    Path(sequence_inputs.data.alignment_dir)
-                    if sequence_inputs.data.alignment_dir
+                    Path(amino_acid_inputs.alignment_dir)
+                    if amino_acid_inputs.alignment_dir
                     else None
                 ),
                 sequence_tpm_path=(
-                    Path(sequence_inputs.data.sequence_tpm_path)
-                    if sequence_inputs.data.sequence_tpm_path and (
+                    Path(amino_acid_inputs.sequence_tpm_path)
+                    if amino_acid_inputs.sequence_tpm_path and (
                         bundle_manifest.get("bundle_format_version") == "aa-2"
                         or bundle_manifest.get("sequence_tpm_source") is not None
                     )
                     else sequence_tpm_path
                 ),
                 sequence_tpm_cache_dir=(
-                    Path(sequence_inputs.data.sequence_tpm_cache_dir)
-                    if sequence_inputs.data.sequence_tpm_cache_dir else None
+                    Path(sequence_inputs.runtime.sequence_tpm_cache_dir)
+                    if sequence_inputs.runtime.sequence_tpm_cache_dir else None
                 ),
                 n_jobs=sequence_inputs.runtime.n_jobs,
                 summary_group_col=(sequence_inputs.summary.group_col
                                    if "summary" in sequence_inputs.model_fields_set else None),
                 warning_messages=sequence_warnings,
-                tree_path=(Path(sequence_inputs.data.tree_path)
-                           if sequence_inputs.data.tree_path else None),
-                tpm_path=(Path(sequence_inputs.data.tpm_path)
-                          if combined and sequence_inputs.data.tpm_path else None),
+                tree_path=(Path(sequence_inputs.dataset.tree_path)
+                           if sequence_inputs.dataset.tree_path else None),
+                tpm_path=(Path(sequence_inputs.dataset.orthogroup_tpm.path)
+                          if combined and sequence_inputs.dataset.orthogroup_tpm.path else None),
                 figure_formats=sequence_inputs.figures.formats,
+                prediction_dataset=sequence_inputs.dataset,
             )
         except (AlignmentError, CVError, OSError, ValueError) as exc:
             raise typer.BadParameter(str(exc)) from exc
@@ -2573,11 +2580,11 @@ def predict(
         raise typer.BadParameter("--alignment-dir requires an amino-acid model bundle")
     if sequence_tpm_path is not None:
         raise typer.BadParameter("--sequence-tpm-path requires an amino-acid model bundle")
-    overrides: dict[str, Any] = {"data": {}}
+    overrides: dict[str, Any] = {"dataset": {}}
     if tpm_path is not None:
-        overrides["data"]["tpm_path"] = str(tpm_path)
+        overrides["dataset"]["orthogroup_tpm"] = {"path": str(tpm_path)}
     if metadata_path is not None:
-        overrides["data"]["metadata_path"] = str(metadata_path)
+        overrides["dataset"]["metadata"] = {"path": str(metadata_path)}
     if n_jobs is not None:
         overrides["runtime"] = {"n_jobs": n_jobs}
 
@@ -2647,7 +2654,9 @@ def predict(
             phylogenetic_artifacts = interpret_unknown_predictions(
                 resolved, predictions=pred_predict, run_dir=run_dir,
                 bundled_traits=bundle.observed_traits,
-                trait_name=str(bundle.manifest.get("trait_name", resolved.data.trait_col)),
+                trait_name=str(bundle.manifest.get(
+                    "trait_name", resolved.dataset.metadata.trait_col,
+                )),
             )
     except (ValueError, OSError, pl.exceptions.PolarsError) as exc:
         raise typer.BadParameter(str(exc)) from exc
@@ -2673,7 +2682,7 @@ def predict(
             )
         )
     _log("Generate prediction figures.")
-    tree_path = getattr(resolved.data, "tree_path", None)
+    tree_path = resolved.dataset.tree_path
     figures_started = timing_recorder.start()
     try:
         with use_figure_formats(resolved.figures.formats):
@@ -2698,7 +2707,7 @@ def predict(
         except FigureError as exc:
             raise typer.BadParameter(str(exc)) from exc
         predict_warnings.extend(evidence_warnings)
-    contrast_group_col = resolved.data.contrast_group_col
+    contrast_group_col = resolved.dataset.metadata.contrast_group_col
     if tree_path is not None:
         try:
             from phenoradar.bundle import bundle_preprocess_entries
@@ -2714,16 +2723,18 @@ def predict(
                     run_dir=run_dir,
                     tree_path=Path(tree_path),
                     metadata_path=(
-                        Path(resolved.data.metadata_path)
-                        if resolved.data.metadata_path is not None
+                        Path(resolved.dataset.metadata.path)
+                        if resolved.dataset.metadata.path is not None
                         else None
                     ),
-                    species_col=resolved.data.species_col,
-                    trait_col=resolved.data.trait_col,
+                    species_col=resolved.dataset.metadata.species_col,
+                    tpm_species_col=resolved.dataset.orthogroup_tpm.species_col,
+                    trait_col=resolved.dataset.metadata.trait_col,
                     group_col=contrast_group_col or "group_id",
                     pred_predict=pred_predict,
-                    tpm_path=Path(resolved.data.tpm_path),
-                    feature_col=resolved.data.feature_col, value_col=resolved.data.value_col,
+                    tpm_path=Path(resolved.dataset.orthogroup_tpm.path),
+                    feature_col=resolved.dataset.orthogroup_tpm.orthogroup_col,
+                    value_col=resolved.dataset.orthogroup_tpm.value_col,
                     feature_importance=interpretation.feature_importance,
                     coefficients=interpretation.coefficients,
                     feature_limit=resolved.figures.top_features,
@@ -2743,10 +2754,10 @@ def predict(
                 *evidence.input_paths,
                 *(
                     []
-                    if resolved.data.metadata_path is None
-                    else [Path(resolved.data.metadata_path)]
+                    if resolved.dataset.metadata.path is None
+                    else [Path(resolved.dataset.metadata.path)]
                 ),
-                Path(resolved.data.tpm_path),
+                Path(resolved.dataset.orthogroup_tpm.path),
                 *([] if tree_path is None else [Path(tree_path)]),
                 model_bundle / "bundle_manifest.json",
             ]

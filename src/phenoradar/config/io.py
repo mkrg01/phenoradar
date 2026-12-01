@@ -142,8 +142,7 @@ def serialize_resolved_config(
     if not include_internal:
         if "sampling" in payload:
             payload["sampling"].pop("group_subsample_repeat_index", None)
-        if "data" in payload:
-            payload["data"].pop("sequence_tpm_cache_dir", None)
+        payload["runtime"].pop("sequence_tpm_cache_dir", None)
     serialized = yaml.safe_dump(
         payload,
         sort_keys=False,
@@ -183,8 +182,6 @@ def serialize_resolved_config(
         annotate(root, [schema])
     lines: list[str] = []
     for index, line in enumerate(serialized.splitlines()):
-        if line == "  amino_acid:" and "preprocess" in payload:
-            lines.append("")
         if index in preceding_comments:
             indent = len(line) - len(line.lstrip())
             lines.append(" " * indent + "# " + preceding_comments[index])

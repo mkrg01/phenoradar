@@ -23,13 +23,13 @@ def write_group_summary_artifacts(
     timing_recorder: TimingRecorder | None = None,
 ) -> list[str]:
     summary_started = None if timing_recorder is None else timing_recorder.start()
-    if config.data.metadata_path is None:
+    if config.dataset.metadata.path is None:
         return []
     try:
         artifacts = build_group_summary_artifacts(
             predictions=predictions,
-            metadata_path=Path(config.data.metadata_path),
-            species_col=config.data.species_col,
+            metadata_path=Path(config.dataset.metadata.path),
+            species_col=config.dataset.metadata.species_col,
             group_col=config.summary.group_col,
             source_table_name=source_table_name,
         )

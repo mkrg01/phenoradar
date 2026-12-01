@@ -115,12 +115,6 @@ def write_amino_acid_figures(
     expression: ExpressionInput | None = None,
 ) -> list[str]:
     """Reuse common plots, without loading millions of zero coefficients into RAM."""
-    for path in run_dir.glob("*/figures/**/amino_acid_site_effect_range_top.svg"):
-        path.unlink()
-    for suffix in ("summary", "by_fold"):
-        (run_dir / "cv/tables" / f"amino_acid_site_effect_range_top_{suffix}.tsv").unlink(
-            missing_ok=True,
-        )
     cv = run_dir / "cv/tables"
     model = run_dir / "model/tables"
     limit = config.figures.top_features
@@ -202,34 +196,15 @@ def write_amino_acid_figures(
     oof = _read(cv, "prediction_cv")
     assert oof is not None
     oof = with_cv_groups(
-        oof, metadata_path=Path(config.data.metadata_path), species_col=config.data.species_col,
+        oof, metadata_path=Path(config.dataset.metadata.path),
+        species_col=config.dataset.metadata.species_col,
         group_col=config.split.group_col,
     )
     sparsity = _read(cv, "model_sparsity")
-    sparsity_warnings = []
-    if sparsity is None:
-        # Older runs retain fold means, which recover model counts only for singleton folds.
-        sparsity = (
-            _scan(cv, "coefficients_by_fold").group_by("fold_id")
-            .agg((pl.col("coef_mean").abs() > 1e-12).sum().alias("n_nonzero_features"),
-                 pl.col("n_models").first())
-            .with_columns(pl.lit("outer_fold").alias("scope"))
-            .collect(engine="streaming")
-        )
-        if sparsity.filter(pl.col("n_models") > 1).height:
-            sparsity_warnings.append(
-                "Non-zero feature counts: omitted folds without saved per-model counts; "
-                "fold-mean coefficients cannot recover individual model sparsity."
-            )
-            sparsity = sparsity.filter(pl.col("n_models") == 1)
     counts = _selection(cv, "model_selection_selected")
     assert counts is not None
-    site_source = (
-        report.sites.scan() if report is not None else _scan(
-            cv, "amino_acid_site_scores" if (cv / "amino_acid_site_scores.tsv").exists()
-            else "amino_acid_site_pss",
-        )
-    )
+    site_source = (report.sites.scan() if report is not None
+                   else _scan(cv, "amino_acid_site_scores"))
     top_sites, site_folds = site_score_summary(site_source, counts, "pss", limit)
     from phenoradar.orthogroup_annotation import load_orthogroup_annotations
 
@@ -245,8 +220,8 @@ def write_amino_acid_figures(
     ogs = {figures._feature_address(f)[0] for f in annotation_features}
     ogs.update(top_sites["orthogroup"])
     annotations = load_orthogroup_annotations(
-        Path(config.data.orthogroup_annotation_path)
-        if config.data.orthogroup_annotation_path
+        Path(config.dataset.orthogroup_annotation_path)
+        if config.dataset.orthogroup_annotation_path
         else None,
         feature_names=sorted(ogs),
     )
@@ -274,11 +249,10 @@ def write_amino_acid_figures(
         group_bootstrap_metrics=_read(cv, "group_bootstrap_metrics"),
         pred_external_test=external,
         pred_inference=inference,
-        trait_name=config.data.trait_col,
+        trait_name=config.dataset.metadata.trait_col,
         top_features=limit,
         orthogroup_annotations=annotations,
     )
-    warnings.extend(sparsity_warnings)
     if expression is not None and expression_importance is not None:
         _write_combined_expression_figures(
             run_dir,
@@ -319,7 +293,7 @@ def write_amino_acid_figures(
         list(dict.fromkeys([*top_sites["orthogroup"].to_list(), *expression_ogs])),
         annotations=annotations,
     ))
-    if getattr(config.report, "cell_type_expression", None) is not None:
+    if config.report.cell_type_expression.enabled:
         from phenoradar.cell_type_enrichment import amino_acid_candidates
         from phenoradar.cell_type_expression import write_cell_type_expression_figures
 
@@ -331,19 +305,20 @@ def write_amino_acid_figures(
             ) if expression is not None else None,
             enrichment_candidates=(
                 amino_acid_candidates(members)
-                if config.data.feature_mode == "amino_acid" and members is not None else None
+                if config.feature_mode == "amino_acid" and members is not None else None
             ),
         ))
     warnings.extend(
         write_run_tree_prediction_artifacts(
             run_dir=run_dir,
-            tree_path=Path(config.data.tree_path) if config.data.tree_path else None,
-            metadata_path=Path(config.data.metadata_path),
-            tpm_path=Path(config.data.tpm_path),
-            species_col=config.data.species_col,
-            feature_col=config.data.feature_col,
-            value_col=config.data.value_col,
-            trait_col=config.data.trait_col,
+            tree_path=Path(config.dataset.tree_path) if config.dataset.tree_path else None,
+            metadata_path=Path(config.dataset.metadata.path),
+            tpm_path=Path(config.dataset.orthogroup_tpm.path),
+            species_col=config.dataset.metadata.species_col,
+            tpm_species_col=config.dataset.orthogroup_tpm.species_col,
+            feature_col=config.dataset.orthogroup_tpm.orthogroup_col,
+            value_col=config.dataset.orthogroup_tpm.value_col,
+            trait_col=config.dataset.metadata.trait_col,
             group_col=config.split.group_col,
             oof_predictions=oof,
             thresholds=pl.DataFrame(
@@ -365,20 +340,20 @@ def write_amino_acid_figures(
         warnings.extend(
             write_residue_tree(
                 run_dir,
-                Path(config.data.tree_path) if config.data.tree_path else None,
+                Path(config.dataset.tree_path) if config.dataset.tree_path else None,
                 store,
                 top_sites,
                 oof,
                 aggregation=config.preprocess.amino_acid.aggregation,
                 annotations=annotations,
-                trait_name=config.data.trait_col,
+                trait_name=config.dataset.metadata.trait_col,
             )
         )
         warnings.extend(write_group_trait_composition(
             run_dir, store, top_sites, oof,
             aggregation=config.preprocess.amino_acid.aggregation,
             annotations=annotations,
-            trait_name=config.data.trait_col,
+            trait_name=config.dataset.metadata.trait_col,
         ))
     _frequency_by_confusion(run_dir, oof, limit, annotations)
     _site_filter_funnel(

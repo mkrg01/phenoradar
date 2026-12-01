@@ -42,11 +42,10 @@ def test_full_run_and_predict_phylogeny_leave_model_predictions_unchanged(
     tree = tmp_path / "tree.nwk"
     tree.write_text("((a,c,u),(b,d,e));")
     config = {
-        "data": {
-            "metadata_path": str(metadata),
-            "tpm_path": str(tpm),
+        "dataset": {
+            "metadata": {"path": str(metadata), "trait_col": "phenotype"},
+            "orthogroup_tpm": {"path": str(tpm)},
             "tree_path": str(tree),
-            "trait_col": "phenotype",
         },
         "split": {"group_col": "contrast_pair_id"},
         "runtime": {"execution_stage": "full_run", "n_jobs": 2},
@@ -107,10 +106,10 @@ def test_full_run_and_predict_phylogeny_leave_model_predictions_unchanged(
     predicted = run(
         "predict",
         {
-            "data": {
-                "tpm_path": str(target_tpm),
+            "dataset": {
+                "orthogroup_tpm": {"path": str(target_tpm)},
                 "tree_path": str(tree),
-                "contrast_group_col": None,
+                "metadata": {"contrast_group_col": None},
             },
             "phylogenetic_imputation": {"branch_length_mode": "unit"},
         },
@@ -152,7 +151,10 @@ def test_cv_only_does_not_invoke_imputation_or_require_a_tree(
     config.write_text(
         yaml.safe_dump(
             {
-                "data": {"metadata_path": str(metadata), "tpm_path": str(tpm)},
+                "dataset": {
+                    "metadata": {"path": str(metadata)},
+                    "orthogroup_tpm": {"path": str(tpm)},
+                },
                 "split": {"group_col": "contrast_pair_id"},
                 "phylogenetic_imputation": {"enabled": True},
             }

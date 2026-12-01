@@ -6,7 +6,7 @@ Sequence inputs are described in [amino-acid and combined modes](amino-acid.md#i
 
 ## Metadata TSV
 
-Set `data.metadata_path` to a table with one row per species:
+Set `dataset.metadata.path` to a table with one row per species:
 
 ```tsv
 species	C4	contrast_pair_id	family
@@ -25,7 +25,7 @@ sp4			Poaceae
 | `family` | No | Readable annotation for grouped summaries and plots |
 
 `split.group_col` must be specified and name an existing column.
-`data.contrast_group_col` controls pair-aware features and may be `null` when
+`dataset.metadata.contrast_group_col` controls pair-aware features and may be `null` when
 contrast groups are unused. These groups can contain several samples of each
 trait state. A contrast pair identifies two clades, not necessarily two samples.
 
@@ -72,14 +72,16 @@ Sequence bundles have [additional target restrictions](amino-acid.md#prediction)
 
 ## Expression TSV
 
-Set `data.tpm_path` to a long-format TSV, either uncompressed (`.tsv`) or
+Set `dataset.orthogroup_tpm.path` to a long-format TSV, either uncompressed (`.tsv`) or
 gzip-compressed (`.tsv.gz`). Compression is detected automatically; no separate
 option or manual extraction is needed. Training, combined mode, and prediction
 accept both formats, including prediction via `--tpm-path`.
 
 ```yaml
-data:
-  tpm_path: data/tpm.tsv.gz
+dataset:
+  orthogroup_tpm:
+    path: data/tpm.tsv.gz
+
 ```
 
 The decompressed table has this format:
@@ -114,13 +116,13 @@ zero. Validate measurement coverage upstream when this distinction matters.
 
 ## Orthogroup annotations
 
-`data.orthogroup_annotation_path` optionally accepts a **headerless** TSV or
+`dataset.orthogroup_annotation_path` optionally accepts a **headerless** TSV or
 TSV.GZ with three columns: orthogroup ID, annotation taxid, annotation text.
 Feature figures and tree heatmaps use these annotations as labels.
 
 ## Tree Newick
 
-Set `data.tree_path` to enable tree prediction annotation TSVs and Toytree SVGs.
+Set `dataset.tree_path` to enable tree prediction annotation TSVs and Toytree SVGs.
 Tip labels must match species IDs. Annotation TSVs retain predicted species
 missing from the tree; figures include only matching tips.
 
@@ -132,14 +134,18 @@ references and follow the [rooting and branch-length rules](phylogenetic-imputat
 Map different headers in the config:
 
 ```yaml
-data:
-  metadata_path: data/metadata.tsv
-  tpm_path: data/expression.tsv
-  species_col: taxon_id
-  feature_col: og_id
-  value_col: abundance
-  trait_col: phenotype
-  contrast_group_col: contrast_id
+dataset:
+  metadata:
+    path: data/metadata.tsv
+    species_col: taxon_id
+    trait_col: phenotype
+    contrast_group_col: contrast_id
+  orthogroup_tpm:
+    path: data/expression.tsv
+    species_col: taxon_id
+    orthogroup_col: og_id
+    value_col: abundance
+
 split:
   group_col: contrast_id
   exclude_col: final_exclude

@@ -64,9 +64,11 @@ def _candidate_fixture(tmp_path: Path) -> tuple[Path, Path, Path]:
     config = _write(
         tmp_path / "config.yml",
         f"""
-data:
-  metadata_path: {metadata}
-  tpm_path: {tpm}
+dataset:
+  metadata:
+    path: {metadata}
+  orthogroup_tpm:
+    path: {tpm}
 preprocess:
   expression:
     ranked_feature_filter:

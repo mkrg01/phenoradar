@@ -232,11 +232,13 @@ def _build(request: Mapping[str, Any]) -> None:
     species_col, feature_col, value_col = request["columns"]
     config = AppConfig.model_validate(
         {
-            "data": {
-                "tpm_path": request["path"],
-                "species_col": species_col,
-                "feature_col": feature_col,
-                "value_col": value_col,
+            "dataset": {
+                "orthogroup_tpm": {
+                    "path": request["path"],
+                    "species_col": species_col,
+                    "orthogroup_col": feature_col,
+                    "value_col": value_col,
+                },
             }
         }
     )

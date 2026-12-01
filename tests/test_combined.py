@@ -34,7 +34,7 @@ from phenoradar.model_selection import Candidate, active_search_space, generate_
 def combined_config(tmp_path: Path, aggregation: str = "aa_frequency") -> Path:
     path = fixture_config(tmp_path, aggregation)
     raw = yaml.safe_load(path.read_text())
-    raw["data"]["feature_mode"] = "combined"
+    raw["feature_mode"] = "combined"
     tpm = tmp_path / "expression.tsv"
     rows = ["species\torthogroup\ttpm"]
     for i, sample in enumerate([*[f"s{j}" for j in range(8)], "external", "unknown"]):
@@ -43,7 +43,7 @@ def combined_config(tmp_path: Path, aggregation: str = "aa_frequency") -> Path:
                      f"{sample}\tNOISE\t{2 + i // 2}"])
     rows.append("external\tTARGET_ONLY\t999999")
     tpm.write_text("\n".join(rows) + "\n")
-    raw["data"]["tpm_path"] = str(tpm)
+    raw["dataset"].setdefault("orthogroup_tpm", {})["path"] = str(tpm)
     raw.setdefault("preprocess", {})["expression"] = {
         "absent_feature_fill": "nan",
         "missing_expression": {"method": "neutral", "zero_as_missing": True},
@@ -92,13 +92,13 @@ def test_ratio_paths_remain_separate_with_fold_specific_feature_counts(monkeypat
 
     config = AppConfig.model_validate(
         {
-            "data": {"feature_mode": "combined", "alignment_dir": "aa",
-                     "sequence_tpm_path": "unused.tsv"},
+            "feature_mode": "combined",
+            "dataset": {"amino_acid": {"alignment_dir": "aa", "sequence_tpm_path": "unused.tsv"}},
             "preprocess": {
                 "expression": {
-                    "absent_feature_fill": "nan",
-                    "missing_expression": {"method": "neutral"},
-                }
+                        "absent_feature_fill": "nan",
+                        "missing_expression": {"method": "neutral"},
+                    },
             },
         }
     )
@@ -161,22 +161,20 @@ def test_combined_workers_share_read_only_expression_and_keep_row_order(tmp_path
 
 
 @pytest.mark.parametrize("aggregation", ["best_covered", "aa_frequency", "tpm_weighted_frequency"])
-@pytest.mark.parametrize("output_mode", ["compact", "full"])
 def test_combined_full_run_and_frozen_predictions(
-    tmp_path: Path, aggregation: str, output_mode: str,
+    tmp_path: Path, aggregation: str,
 ) -> None:
     config_path = combined_config(tmp_path, aggregation)
     if aggregation == "tpm_weighted_frequency":
         payload = yaml.safe_load(config_path.read_text())
-        plain = Path(payload["data"]["tpm_path"])
+        plain = Path(payload["dataset"]["orthogroup_tpm"]["path"])
         compressed = plain.with_suffix(".tsv.gz")
         with gzip.open(compressed, "wb") as handle:
             handle.write(plain.read_bytes())
         plain.unlink()
-        payload["data"]["tpm_path"] = str(compressed)
+        payload["dataset"].setdefault("orthogroup_tpm", {})["path"] = str(compressed)
         config_path.write_text(yaml.safe_dump(payload))
     config = load_and_resolve_config([config_path])
-    config.report.amino_acid_tables = output_mode
     messages = []
     destination = run_amino_acid(config, tmp_path / "run", progress=messages.append)
     assert any("prepare inner fold" in message for message in messages)
@@ -194,20 +192,17 @@ def test_combined_full_run_and_frozen_predictions(
         assert member.model.alpha == 1
         assert all(json.loads(f)[0] == "expression" for f in member.expression.features)
     schema = pl.read_csv(destination / "model/tables/feature_schema.tsv", separator="\t")
-    assert set(schema["modality"]) == ({"expression", "amino_acid"} if output_mode == "full"
-                                       else {"expression"})
+    assert set(schema["modality"]) == {"expression"}
     assert "TARGET_ONLY" not in schema["orthogroup"].to_list()
     for stage in ["cv", "model"]:
         tables = destination / stage / "tables"
         coefficients = pl.read_csv(tables / "combined_coefficients.tsv", separator="\t")
         aa = coefficients.filter(pl.col("modality") == "amino_acid")
         np.testing.assert_array_equal(aa["coefficient"], aa["coefficient_original_unit"])
-        if output_mode == "full":
-            assert (tables / "amino_acid_site_pss.tsv").is_file()
-        else:
-            assert (tables / "amino_acid_site_scores.tsv").is_file()
-            assert set(pl.read_parquet(tables / "feature_dictionary.parquet")["modality"]) == {
-                "expression", "amino_acid"}
+        assert (tables / "amino_acid_site_scores.tsv").is_file()
+        assert set(pl.read_parquet(tables / "feature_dictionary.parquet")["modality"]) == {
+            "expression", "amino_acid",
+        }
         if stage == "cv":
             for modality in ["expression", "amino_acid"]:
                 assert (tables / f"{modality}_feature_importance.tsv").is_file()
@@ -227,7 +222,7 @@ def test_combined_full_run_and_frozen_predictions(
                                    + local["amino_acid_contribution"] + local["intercept"])
         np.testing.assert_allclose(np.mean(expit(local["logit"].to_numpy())), predicted["prob"][0])
     cli = CliRunner().invoke(app, ["predict", "--model-bundle", str(bundle),
-                                  "--tpm-path", config.data.tpm_path, "--quiet"])
+                                  "--tpm-path", config.dataset.orthogroup_tpm.path, "--quiet"])
     assert cli.exit_code == 0, cli.output
 
 
@@ -262,12 +257,12 @@ def test_missing_modality_and_unused_modality_coverage(tmp_path: Path) -> None:
     run_amino_acid(config, tmp_path / "run")
     member = joblib.load(tmp_path / "run/model_bundle/model_state.joblib")[0]
     config.abstention.enabled = True
-    expression_path = Path(config.data.tpm_path)
+    expression_path = Path(config.dataset.orthogroup_tpm.path)
     data = pl.read_csv(expression_path, separator="\t").filter(pl.col("species") != "unknown")
     data.write_csv(expression_path, separator="\t")
     all_species = [*[f"s{i}" for i in range(8)], "external", "unknown"]
     with (ExpressionInput(config, all_species, []) as source,
-          AlignmentStore(Path(config.data.alignment_dir), all_species) as store):
+          AlignmentStore(Path(config.dataset.amino_acid.alignment_dir), all_species) as store):
         member.model.coef_[:] = np.arange(1, len(member.model.coef_) + 1)
         result = predict_members(config, store, ["unknown"], [member], expression=source)
         assert result["expression_information_coverage"][0] == 0
@@ -320,8 +315,10 @@ def test_joint_model_uses_both_independent_signals_and_preserves_aa_offsets(tmp_
     state = rng.integers(0, 2, len(species))
     y = rng.binomial(1, expit(2 * expression + 2 * (2 * state - 1)))
     pl.DataFrame({"species": species, "orthogroup": ["EXPR"] * len(species),
-                  "tpm": np.exp(expression)}).write_csv(config.data.tpm_path, separator="\t")
-    aa_path = Path(config.data.alignment_dir) / "OG1.faa"
+                  "tpm": np.exp(expression)}).write_csv(
+        config.dataset.orthogroup_tpm.path, separator="\t",
+    )
+    aa_path = Path(config.dataset.amino_acid.alignment_dir) / "OG1.faa"
     aa_path.write_text("".join(f">{s}_gene\n{'A' if value else 'V'}\n"
                                for s, value in zip(species, state, strict=True)))
     rows = pl.DataFrame({"species": species, "label": y,
@@ -358,13 +355,13 @@ def test_inactive_ratio_never_changes_candidate_generation(
 ) -> None:
     ratios = [0.1, 0.3, 1, 3, 10]
     raw = {
-        "data": {"feature_mode": mode, "alignment_dir": "unused",
-                 "sequence_tpm_path": "unused.tsv"},
+        "feature_mode": mode,
+        "dataset": {"amino_acid": {"alignment_dir": "unused", "sequence_tpm_path": "unused.tsv"}},
         "model": {"name": model},
         "model_selection": {
-            "search_strategy": strategy, "trial_count": 3 if strategy != "grid" else None,
-            "search_space": {param: values, "amino_acid_penalty_ratio": ratios},
-        },
+                "search_strategy": strategy, "trial_count": 3 if strategy != "grid" else None,
+                "search_space": {param: values, "amino_acid_penalty_ratio": ratios},
+            },
     }
     with_ratio = AppConfig.model_validate(raw)
     assert with_ratio.model_selection.search_space["amino_acid_penalty_ratio"] == ratios
@@ -383,17 +380,17 @@ def test_inactive_ratio_never_changes_candidate_generation(
 @pytest.mark.parametrize("mode", ["expression", "amino_acid"])
 def test_inactive_continuous_ratio_does_not_disable_grid(mode: str) -> None:
     raw = {
-        "data": {"feature_mode": mode, "alignment_dir": "unused",
-                 "sequence_tpm_path": "unused.tsv"},
+        "feature_mode": mode,
+        "dataset": {"amino_acid": {"alignment_dir": "unused", "sequence_tpm_path": "unused.tsv"}},
         "model_selection": {"search_strategy": "grid", "search_space": {
-            "lambda": [0.01], "amino_acid_penalty_ratio": {
-                "type": "continuous_range", "start": 0.1, "end": 10,
-            },
-        }},
+                "lambda": [0.01], "amino_acid_penalty_ratio": {
+                    "type": "continuous_range", "start": 0.1, "end": 10,
+                },
+            }},
     }
     config = AppConfig.model_validate(raw)
     assert active_search_space(config) == {"lambda": [0.01]}
-    raw["data"]["feature_mode"] = "combined"
+    raw["feature_mode"] = "combined"
     raw.setdefault("preprocess", {})["expression"] = {"absent_feature_fill": "nan",
                          "missing_expression": {"method": "neutral"}}
     with pytest.raises(ValueError, match="grid.*continuous.*amino_acid_penalty_ratio"):
@@ -407,7 +404,7 @@ def test_single_mode_cli_ignores_configured_ratio(
 ) -> None:
     path = combined_config(tmp_path)
     raw = yaml.safe_load(path.read_text())
-    raw["data"]["feature_mode"] = mode
+    raw["feature_mode"] = mode
     raw["runtime"]["execution_stage"] = "cv_only"
     raw["evaluation"]["group_bootstrap"]["enabled"] = False
     raw["model_selection"]["search_strategy"] = strategy

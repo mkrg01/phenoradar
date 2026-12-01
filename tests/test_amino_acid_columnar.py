@@ -114,7 +114,7 @@ def test_combined_refit_keeps_penalty_factors_and_matching_ratio() -> None:
 
 
 @pytest.mark.parametrize("combined", [False, True])
-def test_columnar_audit_matches_complete_legacy_tables(tmp_path: Path, combined: bool) -> None:
+def test_site_qc_and_expression_schema(tmp_path: Path, combined: bool) -> None:
     path = alignment(tmp_path / "aa", [("s1_a", "AAV"), ("s2_a", "VAA")])
     (path / "OG1.faa").rename(path / 'OG_é".faa')
     with aa.AlignmentStore(path, ["s1", "s2"]) as store:
@@ -126,7 +126,7 @@ def test_columnar_audit_matches_complete_legacy_tables(tmp_path: Path, combined:
         write_preprocessing_audits(tmp_path / "new", fitted, context, expr)
         keys = ["feature", "modality", "orthogroup", "alignment_pos_1based", "residue",
                 "aggregation", "training_mean"]
-        rows = ([] if expr is None else expr.schema()) + list(fitted.schema_rows())
+        rows = [] if expr is None else expr.schema()
         _write(tmp_path / "old/feature_schema.tsv",
                ({**context, **{key: row.get(key) for key in keys}} for row in rows))
         _write(tmp_path / "old/amino_acid_site_qc.tsv", (
@@ -136,7 +136,10 @@ def test_columnar_audit_matches_complete_legacy_tables(tmp_path: Path, combined:
              "minor_samples": s.minor_samples, "minor_groups": s.minor_groups, "score": s.score,
              "n_active_states": int(np.sum(s.active))} for s in fitted.sites
         ))
-    for name in ["feature_schema.tsv", "amino_acid_site_qc.tsv"]:
+    names = ["amino_acid_site_qc.tsv"]
+    if combined:
+        names.append("feature_schema.tsv")
+    for name in names:
         assert_frame_equal(pl.read_csv(tmp_path / "new" / name, separator="\t"),
                            pl.read_csv(tmp_path / "old" / name, separator="\t"), abs_tol=1e-15)
 

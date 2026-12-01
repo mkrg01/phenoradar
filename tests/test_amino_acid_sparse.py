@@ -10,7 +10,7 @@ from phenoradar.amino_acid_sparse import (
     SparseFoldEncoding,
     fit_sparse_encoded,
     modal_shift,
-    training_information,
+    training_standard_deviations,
 )
 from phenoradar.glmnet import fit_glmnet_path
 
@@ -48,9 +48,8 @@ def test_sparse_encoding_preserves_filters_missing_novel_and_duplicate_rows(
             original = expected.matrix(store, samples)
             np.testing.assert_array_equal(matrix.toarray(), original + shift)
         np.testing.assert_array_equal(shift, modal_shift(expected.matrix(store, training)))
-        scales, representatives = training_information(fitted, store, training, matrices[0],
-                                                       shift, standard_deviation=True)
-        dense, observed, expected_representatives = fitted.transform(store, training)
+        scales = training_standard_deviations(fitted, store, training, matrices[0], shift)
+        dense, observed, _ = fitted.transform(store, training)
         expected_scales = []
         offset = 0
         for j, site in enumerate(fitted.sites):
@@ -58,7 +57,6 @@ def test_sparse_encoding_preserves_filters_missing_novel_and_duplicate_rows(
             expected_scales.extend(np.std(dense[observed[:, j] > 0, offset:offset+width], axis=0))
             offset += width
         np.testing.assert_allclose(scales, expected_scales, atol=2e-16)
-        assert representatives == expected_representatives
 
 
 @pytest.mark.parametrize("use_native_masks", [False, True])

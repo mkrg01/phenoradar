@@ -41,9 +41,9 @@ def write_preprocessing_audits(
     fitted: AATransform,
     context: dict[str, Any],
     expression: ExpressionTransform | None = None,
-    *, audit: ColumnarAudits | None = None, compact: bool = False,
+    *, audit: ColumnarAudits | None = None,
 ) -> None:
-    """Write every eligible site and feature without per-residue Python dictionaries."""
+    """Write selected-site QC and the expression schema for combined models."""
     keys = ["feature", "modality", "orthogroup", "alignment_pos_1based", "residue",
             "aggregation", "training_mean"]
     schema_path = destination / "feature_schema.tsv"
@@ -62,19 +62,6 @@ def write_preprocessing_audits(
             "score": block["score"], "n_active_states": np.count_nonzero(active, axis=1),
         })
         _append_frame(destination / "amino_acid_site_qc.tsv", qc, audit)
-        if compact:
-            # Selected sites' means and active states live beside their effects.
-            continue
-        rows, states = np.nonzero(active)
-        if not len(rows):
-            continue
-        frame = feature_axes(block, active).with_columns(
-            pl.lit("amino_acid").alias("modality"),
-            pl.lit(fitted.settings.aggregation).alias("aggregation"),
-            pl.Series("training_mean", block["mean"][rows, states]),
-            *[pl.lit(value).alias(key) for key, value in context.items()],
-        ).select([*context, *keys])
-        _append_frame(schema_path, frame, audit)
 
 
 def write_preprocessing_summary(
@@ -114,7 +101,7 @@ def _member_context(member: AAMember) -> list[pl.Expr]:
 
 def write_site_effects(
     destination: Path, member: AAMember, matrix: Any, shift: np.ndarray | None = None,
-    *, audit: ColumnarAudits | None = None, compact: bool = False,
+    *, audit: ColumnarAudits | None = None,
 ) -> None:
     """Retain all known states, computing each site's effect and contribution once."""
     alphabet = np.array(list(ALPHABET))
@@ -125,7 +112,7 @@ def write_site_effects(
         member.transform.sites, member.model.coef_, member.expression_width,
     ):
         known, active = block["known"], block["active"]
-        retained = known & np.any(beta != 0, axis=1)[:, None] if compact else known
+        retained = known & np.any(beta != 0, axis=1)[:, None]
         rows, states = np.nonzero(retained)
         if not len(rows):
             continue
@@ -148,17 +135,16 @@ def write_site_effects(
             pl.Series("effect_vs_reference", beta[rows, states] - beta[rows, reference[rows]]),
             pl.Series("mean_abs_site_contribution", contribution[rows]),
         ).select(keys)
-        if compact:
-            frame = frame.with_columns(
-                pl.Series("training_mean", block["mean"][rows, states]),
-                pl.Series("active", active[rows, states]),
-                pl.lit(member.transform.settings.aggregation).alias("aggregation"),
-            )
+        frame = frame.with_columns(
+            pl.Series("training_mean", block["mean"][rows, states]),
+            pl.Series("active", active[rows, states]),
+            pl.lit(member.transform.settings.aggregation).alias("aggregation"),
+        )
         _append_frame(destination / "amino_acid_site_effects.tsv", frame, audit)
 
 
 def write_combined_coefficients(
-    destination: Path, member: AAMember, *, compact: bool = False,
+    destination: Path, member: AAMember,
 ) -> None:
     from phenoradar.cv import _glmnet_candidate_params
 
@@ -181,8 +167,7 @@ def write_combined_coefficients(
     keys = ["scope", "sample_set_id", "candidate_index", "feature", "modality", "orthogroup",
             "coefficient", "coefficient_original_unit", "coefficient_standardized",
             "original_unit", "penalty_factor"]
-    if compact:
-        frame = frame.filter(pl.col("coefficient") != 0)
+    frame = frame.filter(pl.col("coefficient") != 0)
     _append_frame(destination / "combined_coefficients.tsv",
                   frame.with_columns(*_member_context(member)).select(keys))
     for block, beta, offset in coefficient_blocks(member.transform.sites, member.model.coef_, n):
@@ -200,16 +185,15 @@ def write_combined_coefficients(
             pl.lit("residue_frequency").alias("original_unit"),
             pl.lit(ratio).alias("penalty_factor"),
         ).select(keys)
-        if compact:
-            frame = frame.filter(pl.col("coefficient") != 0)
+        frame = frame.filter(pl.col("coefficient") != 0)
         _append_frame(destination / "combined_coefficients.tsv", frame)
 
 
-def write_site_scores(destination: Path, members: list[AAMember], *, compact: bool = False) -> None:
-    """Write both scores without accumulating all site dictionaries in memory."""
+def write_site_scores(destination: Path, members: list[AAMember]) -> None:
+    """Write nonzero site scores without accumulating site dictionaries in memory."""
     from phenoradar.amino_acid_reporting import AAReportWriter
 
-    with AAReportWriter(destination, compact=compact) as writer:
+    with AAReportWriter(destination) as writer:
         writer.add(members, features=False)
         writer.write_site_scores()
 

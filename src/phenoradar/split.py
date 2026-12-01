@@ -84,13 +84,13 @@ def _hold_out_single_label_groups(metadata: pl.DataFrame) -> pl.DataFrame:
 
 def _normalize_metadata(config: AppConfig) -> pl.DataFrame:
     try:
-        metadata = canonical_metadata(_load_tsv(Path(config.data.metadata_path)))
+        metadata = canonical_metadata(_load_tsv(Path(config.dataset.metadata.path)))
     except ValueError as exc:
         raise SplitError(str(exc)) from exc
-    species_col = config.data.species_col
-    trait_col = config.data.trait_col
+    species_col = config.dataset.metadata.species_col
+    trait_col = config.dataset.metadata.trait_col
     split_group_col = config.split.group_col
-    contrast_group_col = config.data.contrast_group_col
+    contrast_group_col = config.dataset.metadata.contrast_group_col
     exclude_col = config.split.exclude_col
 
     required = [species_col, trait_col, split_group_col]
@@ -243,8 +243,8 @@ def _normalize_metadata(config: AppConfig) -> pl.DataFrame:
 def _expression_species_and_excluded_rows(
     config: AppConfig, metadata_species: list[str]
 ) -> tuple[set[str], int]:
-    expression_path = Path(config.data.tpm_path)
-    species_col = config.data.species_col
+    expression_path = Path(config.dataset.orthogroup_tpm.path)
+    species_col = config.dataset.orthogroup_tpm.species_col
     try:
         scan = pl.scan_csv(expression_path, separator="\t")
     except FileNotFoundError as exc:
@@ -598,7 +598,7 @@ def build_split_artifacts(config: AppConfig) -> SplitArtifacts:
     coverage_metadata = metadata.filter(pl.col("__pool") != _POOL_EXCLUDED)
     metadata_species = coverage_metadata.select("__species").to_series().to_list()
     excluded_rows = 0
-    if getattr(config.data, "feature_mode", "expression") == "expression":
+    if config.feature_mode == "expression":
         expression_species, excluded_rows = _expression_species_and_excluded_rows(
             config, metadata_species
         )

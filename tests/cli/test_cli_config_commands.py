@@ -96,9 +96,9 @@ def _stub_resolved_config(
                 confidence_level=0.95,
             )
         ),
-        report=SimpleNamespace(),
+        report=SimpleNamespace(cell_type_expression=SimpleNamespace(enabled=False)),
         summary=SimpleNamespace(group_col="family"),
-        figures=SimpleNamespace(top_features=top_features),
+        figures=SimpleNamespace(top_features=top_features, formats=None),
         phylogenetic_imputation=SimpleNamespace(enabled=False),
         model_selection=SimpleNamespace(),
         preprocess=SimpleNamespace(expression=SimpleNamespace(
@@ -108,16 +108,18 @@ def _stub_resolved_config(
             ranked_feature_filter=SimpleNamespace(method="none"),
             correlation_filter=SimpleNamespace(enabled=False),
         )),
-        data=SimpleNamespace(
-            metadata_path="metadata.tsv",
-            tpm_path="tpm.tsv",
+        dataset=SimpleNamespace(
+            metadata=SimpleNamespace(
+                path="metadata.tsv", species_col="species", trait_col="C4",
+                contrast_group_col="contrast_pair_id",
+            ),
+            orthogroup_tpm=SimpleNamespace(
+                path="tpm.tsv", species_col="species", orthogroup_col="orthogroup", value_col="tpm",
+            ),
             tree_path=tree_path,
-            species_col="species",
-            feature_col="orthogroup",
-            value_col="tpm",
-            trait_col="C4",
-            contrast_group_col="contrast_pair_id",
+            orthogroup_annotation_path=None,
         ),
+        feature_mode="expression",
     )
 
 
@@ -218,7 +220,12 @@ def test_expression_cache_reuses_the_provenance_digest(
 ) -> None:
     metadata, tpm = _write_split_fixture(tmp_path)
     config = AppConfig.model_validate(
-        {"data": {"metadata_path": str(metadata), "tpm_path": str(tpm)}}
+        {
+            "dataset": {
+                "metadata": {"path": str(metadata)},
+                "orthogroup_tpm": {"path": str(tpm)},
+            },
+        }
     )
     input_files, splits, source = cli_mod._prepare_run_inputs(
         config_paths=[], config=config, timing_recorder=TimingRecorder(),
@@ -243,7 +250,12 @@ def test_prepare_run_inputs_rejects_tpm_modified_during_provenance(
 ) -> None:
     metadata, tpm = _write_split_fixture(tmp_path)
     config = AppConfig.model_validate(
-        {"data": {"metadata_path": str(metadata), "tpm_path": str(tpm)}}
+        {
+            "dataset": {
+                "metadata": {"path": str(metadata)},
+                "orthogroup_tpm": {"path": str(tpm)},
+            },
+        }
     )
     collect_input_files = cli_mod.collect_input_files
 
@@ -505,10 +517,10 @@ def test_config_without_config_writes_default_yaml(
     payload = yaml.safe_load(out.read_text(encoding="utf-8"))
     assert payload["runtime"]["seed"] == 42
     assert payload["runtime"]["execution_stage"] == "cv_only"
-    assert payload["data"]["metadata_path"] == "testdata/c4_tiny/species_metadata.tsv"
-    assert payload["data"]["tpm_path"] == "testdata/c4_tiny/tpm.tsv"
-    assert payload["data"]["tree_path"] is None
-    assert payload["data"]["orthogroup_annotation_path"] is None
+    assert payload["dataset"]["metadata"]["path"] == "testdata/c4_tiny/species_metadata.tsv"
+    assert payload["dataset"]["orthogroup_tpm"]["path"] == "testdata/c4_tiny/tpm.tsv"
+    assert payload["dataset"]["tree_path"] is None
+    assert payload["dataset"]["orthogroup_annotation_path"] is None
     assert payload["preprocess"]["expression"]["absent_feature_fill"] == 0
     assert payload["preprocess"]["expression"]["sparse_feature_filter"]["scope"] == "any_trait"
     assert (
@@ -520,7 +532,7 @@ def test_config_without_config_writes_default_yaml(
         mode="python",
         exclude={
             "sampling": {"group_subsample_repeat_index"},
-            "data": {"sequence_tpm_cache_dir"},
+            "runtime": {"sequence_tpm_cache_dir"},
         },
     )
     assert list(payload["preprocess"]) == ["expression", "amino_acid"]
@@ -718,9 +730,11 @@ def test_run_respects_execution_stage_override(
         f"""
 split:
   group_col: contrast_pair_id
-data:
-  metadata_path: {metadata}
-  tpm_path: {tpm}
+dataset:
+  metadata:
+    path: {metadata}
+  orthogroup_tpm:
+    path: {tpm}
 evaluation:
   group_bootstrap:
     enabled: true
@@ -1101,9 +1115,11 @@ def test_run_cv_only_does_not_emit_final_prediction_tables(
         f"""
 split:
   group_col: contrast_pair_id
-data:
-  metadata_path: {metadata}
-  tpm_path: {tpm}
+dataset:
+  metadata:
+    path: {metadata}
+  orthogroup_tpm:
+    path: {tpm}
 """.strip()
         + "\n",
     )
@@ -1191,9 +1207,11 @@ def test_run_default_progress_is_compact_without_stage_level_logs(
         f"""
 split:
   group_col: contrast_pair_id
-data:
-  metadata_path: {metadata}
-  tpm_path: {tpm}
+dataset:
+  metadata:
+    path: {metadata}
+  orthogroup_tpm:
+    path: {tpm}
 """.strip()
         + "\n",
     )
@@ -1276,9 +1294,11 @@ def test_run_emits_model_selection_artifacts_when_selection_active(
     config = _write(
         tmp_path / "config.yml",
         f"""
-data:
-  metadata_path: {metadata}
-  tpm_path: {tpm}
+dataset:
+  metadata:
+    path: {metadata}
+  orthogroup_tpm:
+    path: {tpm}
 split:
   group_col: contrast_pair_id
   outer_cv_strategy: group_kfold
@@ -1437,9 +1457,11 @@ def test_run_rejects_verbose_and_quiet_together(
         f"""
 split:
   group_col: contrast_pair_id
-data:
-  metadata_path: {metadata}
-  tpm_path: {tpm}
+dataset:
+  metadata:
+    path: {metadata}
+  orthogroup_tpm:
+    path: {tpm}
 """.strip()
         + "\n",
     )
@@ -1463,9 +1485,11 @@ def test_predict_uses_model_bundle_and_emits_predict_artifacts(
         f"""
 split:
   group_col: contrast_pair_id
-data:
-  metadata_path: {metadata}
-  tpm_path: {tpm}
+dataset:
+  metadata:
+    path: {metadata}
+  orthogroup_tpm:
+    path: {tpm}
 """.strip()
         + "\n",
     )
@@ -1555,9 +1579,11 @@ def test_report_aggregates_run_and_predict_outputs(
         f"""
 split:
   group_col: contrast_pair_id
-data:
-  metadata_path: {metadata}
-  tpm_path: {tpm}
+dataset:
+  metadata:
+    path: {metadata}
+  orthogroup_tpm:
+    path: {tpm}
 """.strip()
         + "\n",
     )
@@ -1829,9 +1855,11 @@ def test_predict_fails_when_predict_figure_generation_fails(
     config = _write(
         tmp_path / "config.yml",
         f"""
-data:
-  metadata_path: {metadata}
-  tpm_path: {tpm}
+dataset:
+  metadata:
+    path: {metadata}
+  orthogroup_tpm:
+    path: {tpm}
 """.strip()
         + "\n",
     )
@@ -2455,7 +2483,12 @@ def test_predict_fails_when_bundle_loading_raises(
     monkeypatch.setattr(
         "phenoradar.cli.load_predict_config",
         lambda *_args, **_kwargs: PredictConfig.model_validate(
-            {"data": {"metadata_path": "metadata.tsv", "tpm_path": "tpm.tsv"}}
+            {
+                "dataset": {
+                    "metadata": {"path": "metadata.tsv"},
+                    "orthogroup_tpm": {"path": "tpm.tsv"},
+                },
+            }
         ),
     )
     monkeypatch.setattr(
@@ -2481,7 +2514,12 @@ def test_predict_fails_when_input_provenance_collection_raises(
     monkeypatch.setattr(
         "phenoradar.cli.load_predict_config",
         lambda *_args, **_kwargs: PredictConfig.model_validate(
-            {"data": {"metadata_path": "metadata.tsv", "tpm_path": "tpm.tsv"}}
+            {
+                "dataset": {
+                    "metadata": {"path": "metadata.tsv"},
+                    "orthogroup_tpm": {"path": "tpm.tsv"},
+                },
+            }
         ),
     )
     monkeypatch.setattr(
@@ -2534,9 +2572,11 @@ def test_predict_reuses_bundle_without_invoking_training_paths(
         f"""
 split:
   group_col: contrast_pair_id
-data:
-  metadata_path: {metadata}
-  tpm_path: {tpm}
+dataset:
+  metadata:
+    path: {metadata}
+  orthogroup_tpm:
+    path: {tpm}
 """.strip()
         + "\n",
     )

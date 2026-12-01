@@ -50,7 +50,7 @@ def run_site_annotation_report(
     """Save a separate status so an optional annotation cannot invalidate model results."""
     started = perf_counter()
     inputs = run / "site_annotation_inputs"
-    status: dict[str, Any] = {"scope": scope, "render": options.render}
+    status: dict[str, Any] = {"scope": scope, "render": True}
     try:
         top = (
             selected_sites(run, scope).group_by("orthogroup").agg(pl.col("pss").max())
@@ -63,13 +63,14 @@ def run_site_annotation_report(
             return
         if progress:
             progress(f"Annotate protein structures for {len(names):,} selected orthogroups.")
-        _check_annotation_tools(options.mafft_exe, options.pymol_exe, options.render)
+        _check_annotation_tools("mafft", "pymol", render=True)
         config, species, training = _run_inputs(run)
-        release = _run_orthodb_release(config, options.orthodb_release, required=False)
+        release = _run_orthodb_release(config, None, required=False)
         inventory = pl.read_csv(run / "model/tables/alignment_inputs.tsv", separator="\t")
         expected = {str(row["orthogroup"]): row for row in inventory.iter_rows(named=True)}
         with AlignmentStore(
-            Path(config["data"]["alignment_dir"]), species, cache_species=training,
+            Path(config["dataset"]["amino_acid"]["alignment_dir"]),
+            species, cache_species=training,
             only_orthogroups=set(names),
         ) as store:
             rows = []
@@ -91,8 +92,8 @@ def run_site_annotation_report(
         )
         annotate_sites(
             run=run, catalog=catalog, out=run / "site_annotations", scope=scope,
-            orthogroups=names, policy=ReferencePolicy(), cache=cache, mafft=options.mafft_exe,
-            pymol=options.pymol_exe, render=options.render, orthodb_release=release,
+            orthogroups=names, policy=ReferencePolicy(), cache=cache, render=True,
+            orthodb_release=release,
         )
         status.update(status="completed", manifest="site_annotations/manifest.json")
     except Exception as exc:

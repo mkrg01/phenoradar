@@ -393,8 +393,8 @@ def export_model_bundle(
 
     try:
         observed_traits = read_observed_traits(
-            config.data.metadata_path, species_col=config.data.species_col,
-            trait_col=config.data.trait_col, exclude_col=config.split.exclude_col,
+            config.dataset.metadata.path, species_col=config.dataset.metadata.species_col,
+            trait_col=config.dataset.metadata.trait_col, exclude_col=config.split.exclude_col,
         )
     except (ValueError, OSError, pl.exceptions.PolarsError) as exc:
         raise BundleError(f"Failed to snapshot observed traits: {exc}") from exc
@@ -429,7 +429,7 @@ def export_model_bundle(
         "source_git_dirty": build["git_dirty"],
         "source_git_worktree_patch_sha256": build["git_worktree_patch_sha256"],
         "model_name": config.model.name,
-        "trait_name": config.data.trait_col,
+        "trait_name": config.dataset.metadata.trait_col,
         "calibration": _calibration_for_model(config.model.name),
         "ensemble_size": final_refit_artifacts.ensemble_size,
         "ensemble_probability_aggregation": config.ensemble.probability_aggregation,
@@ -783,16 +783,18 @@ def _aggregate_probabilities(probs: list[np.ndarray], aggregation: str) -> np.nd
 
 
 def _prediction_species(config: AppConfig | PredictConfig) -> list[str]:
-    metadata_path = config.data.metadata_path
-    path = metadata_path if metadata_path is not None else config.data.tpm_path
+    metadata_path = config.dataset.metadata.path
+    path = metadata_path if metadata_path is not None else config.dataset.orthogroup_tpm.path
     source = "Metadata" if metadata_path is not None else "TPM"
+    species_col = (config.dataset.metadata.species_col if metadata_path is not None
+                   else config.dataset.orthogroup_tpm.species_col)
     try:
         frame = pl.scan_csv(path, separator="\t")
-        if config.data.species_col not in frame.collect_schema().names():
-            raise BundleError(f"{source} is missing species column: {config.data.species_col}")
+        if species_col not in frame.collect_schema().names():
+            raise BundleError(f"{source} is missing species column: {species_col}")
         species = (
             frame.select(
-                pl.col(config.data.species_col)
+                pl.col(species_col)
                 .cast(pl.String, strict=False)
                 .str.strip_chars()
                 .alias("species")

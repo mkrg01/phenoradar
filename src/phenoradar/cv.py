@@ -1337,10 +1337,10 @@ class ExpressionMatrixBuilder:
         self._cache_workers = max(1, min(4, int(config.runtime.n_jobs)))
         self._timing_recorder: TimingRecorder | None = None
         self._timing_scope = "expression_input"
-        self._tpm_path = Path(config.data.tpm_path)
-        self._species_col = config.data.species_col
-        self._feature_col = config.data.feature_col
-        self._value_col = config.data.value_col
+        self._tpm_path = Path(config.dataset.orthogroup_tpm.path)
+        self._species_col = config.dataset.orthogroup_tpm.species_col
+        self._feature_col = config.dataset.orthogroup_tpm.orthogroup_col
+        self._value_col = config.dataset.orthogroup_tpm.value_col
         self._max_pivot_cells = MAX_PIVOT_CELLS
         if absent_feature_fill is None:
             absent_feature_fill = (
@@ -1969,10 +1969,10 @@ class RunExpressionCache:
 
     def get_builder(self, config: AppConfig) -> ExpressionMatrixBuilder:
         signature = (
-            Path(config.data.tpm_path).resolve(),
-            config.data.species_col,
-            config.data.feature_col,
-            config.data.value_col,
+            Path(config.dataset.orthogroup_tpm.path).resolve(),
+            config.dataset.orthogroup_tpm.species_col,
+            config.dataset.orthogroup_tpm.orthogroup_col,
+            config.dataset.orthogroup_tpm.value_col,
             config.preprocess.expression.absent_feature_fill,
         )
         if self._builder is None:
@@ -3232,7 +3232,7 @@ def _glmnet_candidate_params(
     native = dict(params)
     value = native.pop("amino_acid_penalty_ratio", 1.0)
     ratio = 1.0
-    if config.data.feature_mode == "combined":
+    if config.feature_mode == "combined":
         if isinstance(value, (bool, np.bool_)) or not isinstance(value, Real):
             raise CVError("amino_acid_penalty_ratio must be a finite number > 0")
         ratio = float(value)
@@ -4229,9 +4229,9 @@ def _score_glmnet_paths(
         started = None if timing_recorder is None else timing_recorder.start()
         params, ratio = _glmnet_candidate_params(config, path[0].params)
         penalty_options: dict[str, Any] = {}
-        if config.data.feature_mode in {"amino_acid", "combined"}:
+        if config.feature_mode in {"amino_acid", "combined"}:
             penalty_options["compact_coefficients"] = True
-        if config.data.feature_mode == "combined":
+        if config.feature_mode == "combined":
             if fold.n_expression_features is None:
                 raise CVError("Combined inner fold is missing its feature block boundary")
             penalty_options["penalty_factor"] = np.concatenate((
@@ -5742,7 +5742,7 @@ def _run_final_refit_impl(
     groups_train = np.array(train_pool.select("group_id").to_series().to_list(), dtype=str)
     contrast_groups_train: np.ndarray | None = None
     if (
-        config.data.contrast_group_col is not None
+        config.dataset.metadata.contrast_group_col is not None
         or config.preprocess.expression.ranked_feature_filter.method == "pair_aware"
     ):
         contrast_values = train_pool.select("contrast_group_id").to_series().to_list()
@@ -6322,7 +6322,7 @@ def _run_outer_fold(
     groups_train = np.array(train_df.select("group_id").to_series().to_list(), dtype=str)
     contrast_groups_train: np.ndarray | None = None
     if (
-        config.data.contrast_group_col is not None
+        config.dataset.metadata.contrast_group_col is not None
         or config.preprocess.expression.ranked_feature_filter.method == "pair_aware"
     ):
         contrast_values = train_df.select("contrast_group_id").to_series().to_list()

@@ -15,9 +15,9 @@ def test_cli_writes_raw_og_expression_for_cv_species_in_every_mode(
 ) -> None:
     path = fixture_config(tmp_path, "aa_frequency", full=False)
     config = yaml.safe_load(path.read_text())
-    config["data"]["feature_mode"] = mode
+    config["feature_mode"] = mode
     if mode == "combined":
-        config["preprocess"]["expression"] = {
+        config.setdefault("preprocess", {})["expression"] = {
             "absent_feature_fill": "nan",
             "missing_expression": {"method": "neutral", "zero_as_missing": False},
         }
@@ -26,7 +26,7 @@ def test_cli_writes_raw_og_expression_for_cv_species_in_every_mode(
     tpm.write_text("species\torthogroup\ttpm\n" + "".join(
         f"s{i}\tOG1\t{100 if i % 2 else 0}\n" for i in range(8)) +
         "external\tOG1\t1000000000\nunknown\tOG1\t1000000000\n")
-    config["data"]["tpm_path"] = str(tpm)
+    config["dataset"].setdefault("orthogroup_tpm", {})["path"] = str(tpm)
     path.write_text(yaml.safe_dump(config))
     monkeypatch.chdir(tmp_path)
     result = CliRunner().invoke(app, ["run", "-c", str(path), "--quiet"])

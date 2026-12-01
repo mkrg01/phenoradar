@@ -373,7 +373,7 @@ def _prepare_phylogenetic_fit(
     if reference.height:
         if tree_path is None:
             raise PhylogeneticImputationError(
-                "Phylogenetic imputation requires data.tree_path when unknown targets exist."
+                "Phylogenetic imputation requires dataset.tree_path when unknown targets exist."
             )
         artifacts.tree = prepare_tree(Path(tree_path), settings.branch_length_mode)
         names = sorted(node.name for node in artifacts.tree.leaves())
@@ -551,7 +551,7 @@ def background_phylogenetic_fit(
         config.runtime.execution_stage != "full_run"
         or config.runtime.n_jobs < 2
         or not config.phylogenetic_imputation.enabled
-        or config.data.tree_path is None
+        or config.dataset.tree_path is None
     ):
         yield None
         return
@@ -566,14 +566,14 @@ def background_phylogenetic_fit(
     with TemporaryDirectory(prefix="phenoradar-asr-") as scratch:
         try:
             reference = read_observed_traits(
-                config.data.metadata_path, species_col=config.data.species_col,
-                trait_col=config.data.trait_col, exclude_col=config.split.exclude_col,
+                config.dataset.metadata.path, species_col=config.dataset.metadata.species_col,
+                trait_col=config.dataset.metadata.trait_col, exclude_col=config.split.exclude_col,
             )
             prepared = _prepare_phylogenetic_fit(
                 settings=config.phylogenetic_imputation, target_species=targets,
-                reference=reference, tree_path=config.data.tree_path,
+                reference=reference, tree_path=config.dataset.tree_path,
                 directory=Path(scratch) / "phylogenetic_imputation",
-                trait_name=config.data.trait_col,
+                trait_name=config.dataset.metadata.trait_col,
             )
         except (OSError, ValueError, pl.exceptions.PolarsError):
             # Report input errors in the normal inference stage using actual predictions.
@@ -613,21 +613,24 @@ def interpret_unknown_predictions(
     """Shared inference-stage entry point, deliberately absent from CV and testing."""
     if not config.phylogenetic_imputation.enabled or predictions.height == 0:
         return PhylogeneticImputationArtifacts()
-    if config.data.tree_path is None:
+    if config.dataset.tree_path is None:
         return PhylogeneticImputationArtifacts(
-            warnings=["Skipped phylogenetic imputation: data.tree_path is unset."]
+            warnings=["Skipped phylogenetic imputation: dataset.tree_path is unset."]
         )
     from phenoradar.figure_runtime import use_figure_formats
     from phenoradar.phylogenetic_figures import write_phylogenetic_figures
 
-    metadata_trait = config.data.trait_col
-    if isinstance(config, PredictConfig) and "trait_col" not in config.data.model_fields_set:
+    metadata_trait = config.dataset.metadata.trait_col
+    if (
+        isinstance(config, PredictConfig)
+        and "trait_col" not in config.dataset.metadata.model_fields_set
+    ):
         metadata_trait = trait_name or metadata_trait
     reference = merge_observed_traits(
         bundled_traits,
         read_observed_traits(
-            config.data.metadata_path,
-            species_col=config.data.species_col,
+            config.dataset.metadata.path,
+            species_col=config.dataset.metadata.species_col,
             trait_col=metadata_trait,
             exclude_col=config.split.exclude_col if isinstance(config, AppConfig) else None,
         ),
@@ -637,9 +640,9 @@ def interpret_unknown_predictions(
             settings=config.phylogenetic_imputation,
             predictions=predictions,
             observed_traits=reference,
-            tree_path=config.data.tree_path,
+            tree_path=config.dataset.tree_path,
             run_dir=run_dir,
-            trait_name=trait_name or config.data.trait_col,
+            trait_name=trait_name or config.dataset.metadata.trait_col,
             prepared_fit=background_fit.result() if background_fit is not None else None,
         )
     except PhylogeneticImputationUnavailable as exc:

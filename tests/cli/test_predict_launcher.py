@@ -62,7 +62,7 @@ def test_predict_applies_path_overrides_before_resolving_thread_count(
 ) -> None:
     monkeypatch.setenv("POLARS_MAX_THREADS", "20")
     config = tmp_path / "config.yml"
-    config.write_text("data:\n  tpm_path: null\n  metadata_path: 42\n")
+    config.write_text("dataset:\n  orthogroup_tpm:\n    path: null\n  metadata:\n    path: 42\n")
     _maybe_set_polars_max_threads(
         [
             "predict",

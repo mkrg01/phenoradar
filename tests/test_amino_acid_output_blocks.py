@@ -18,7 +18,7 @@ from phenoradar.model_selection import Candidate
 
 
 @pytest.mark.parametrize("combined", [False, True])
-def test_columnar_effects_and_units_match_all_states_and_append_contexts(
+def test_columnar_effects_and_units_for_selected_sites_and_appended_contexts(
     tmp_path: Path, combined: bool,
 ) -> None:
     sites = []
@@ -48,7 +48,8 @@ def test_columnar_effects_and_units_match_all_states_and_append_contexts(
             contribution = float(np.mean(np.abs(matrix[:, offset:offset + count]
                                                 @ coefficients[site.active])))
             reference = int(np.argmax(site.mean))
-            for state in np.flatnonzero(site.known):
+            selected_states = site.known & np.any(coefficients != 0)
+            for state in np.flatnonzero(selected_states):
                 effects.append({**context, "orthogroup": site.orthogroup,
                                 "alignment_pos_1based": site.column + 1,
                                 "residue": ALPHABET[state], "coefficient": coefficients[state],
@@ -56,20 +57,27 @@ def test_columnar_effects_and_units_match_all_states_and_append_contexts(
                                 "effect_vs_reference": float(
                                     coefficients[state] - coefficients[reference]
                                 ),
-                                "mean_abs_site_contribution": contribution})
+                                "mean_abs_site_contribution": contribution,
+                                "training_mean": site.mean[state],
+                                "active": bool(site.active[state]),
+                                "aggregation": member.transform.settings.aggregation})
             offset += count
         _write(tmp_path / "old/amino_acid_site_effects.tsv", effects)
         if combined:
             write_combined_coefficients(tmp_path / "new", member)
             table = pl.read_csv(tmp_path / "new/combined_coefficients.tsv", separator="\t")
             local = table.filter(pl.col("candidate_index") == candidate)
-            assert local["feature"].to_list() == member.features
-            assert local["coefficient"].to_list() == beta.tolist()
-            np.testing.assert_array_equal(local["coefficient_original_unit"],
-                                          np.r_[beta[:2] / scaler.scale_, beta[2:]])
-            np.testing.assert_array_equal(local["coefficient_standardized"],
-                                          np.r_[beta[:2], beta[2:] * scales])
-            assert [json.loads(f)[0] for f in local["feature"][2:]] == ['OG_é"'] * 7
+            selected = beta != 0
+            assert local["feature"].to_list() == np.asarray(member.features)[selected].tolist()
+            assert local["coefficient"].to_list() == beta[selected].tolist()
+            np.testing.assert_array_equal(
+                local["coefficient_original_unit"],
+                np.r_[beta[:2] / scaler.scale_, beta[2:]][selected],
+            )
+            np.testing.assert_array_equal(
+                local["coefficient_standardized"], np.r_[beta[:2], beta[2:] * scales][selected],
+            )
+            assert [json.loads(f)[0] for f in local["feature"][2:]] == ['OG_é"'] * 3
     frames = [pl.read_csv(tmp_path / d / "amino_acid_site_effects.tsv", separator="\t")
               for d in ["old", "new"]]
     assert_frame_equal(*frames, check_exact=True)

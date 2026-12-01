@@ -32,8 +32,7 @@ def model(beta: np.ndarray) -> GlmnetLogisticRegression:
     return fitted
 
 
-@pytest.mark.parametrize("compact", [False, True])
-def test_pss_controls_coverage_selection_and_coordinates(tmp_path: Path, compact: bool) -> None:
+def test_pss_controls_coverage_selection_and_coordinates(tmp_path: Path) -> None:
     from phenoradar.amino_acid_run import _coordinate_rows, predict_members
 
     path = alignment(tmp_path / "aa", [
@@ -60,7 +59,7 @@ def test_pss_controls_coverage_selection_and_coordinates(tmp_path: Path, compact
         ]
         coordinates = list(_coordinate_rows(store, [member], species))
         assert {row["alignment_pos_1based"] for row in coordinates} == {1, 2, 3}
-        with AAReportWriter(tmp_path / "tables", compact=compact) as writer:
+        with AAReportWriter(tmp_path / "tables") as writer:
             writer.add([member])
             writer.write_site_stability()
         stability = pl.read_csv(tmp_path / "tables/amino_acid_site_stability.tsv", separator="\t")
@@ -70,7 +69,7 @@ def test_pss_controls_coverage_selection_and_coordinates(tmp_path: Path, compact
 @pytest.mark.parametrize("combined", [False, True])
 @pytest.mark.parametrize("zero", [False, True])
 @pytest.mark.parametrize("isolated", [False, True])
-def test_streamed_interpretation_matches_full_tables(
+def test_streamed_interpretation_matches_dense_reference(
     tmp_path: Path, monkeypatch, combined: bool, zero: bool, isolated: bool,
 ) -> None:
     import phenoradar.amino_acid_reporting as reporting
@@ -139,11 +138,10 @@ def test_streamed_interpretation_matches_full_tables(
         actual = pl.read_csv(tmp_path / f"{name}.tsv", separator="\t",
                              schema_overrides={c: t for c, t in expected.schema.items()
                                                if t == pl.String})
+        if "feature" in actual.columns:
+            features = actual["feature"].unique().to_list()
+            expected = expected.filter(pl.col("feature").is_in(features))
         assert_frame_equal(actual, expected, check_dtypes=False, abs_tol=1e-13)
-    actual = pl.read_csv(tmp_path / "retained_features.tsv", separator="\t",
-                         schema_overrides={"fold_id": pl.String})
-    assert_frame_equal(actual.sort(actual.columns), retained.sort(retained.columns),
-                       check_dtypes=False)
     expected = outputs["amino_acid_feature_importance" if combined else "feature_importance"]
     assert_frame_equal(top, expected.sort(["importance_mean", "feature"],
                                          descending=[True, False]).head(3), check_dtypes=False)
@@ -168,11 +166,15 @@ def test_sparse_predictions_match_full_inputs_and_local_explanations(
         (name.rsplit("_", 1)[0], name, i + 1) for i, (name, _) in enumerate(records)
     ])
     config = AppConfig.model_validate({
-        "data": {"feature_mode": "amino_acid", "alignment_dir": str(path),
-                 "sequence_tpm_path": str(tpm)},
+        "feature_mode": "amino_acid",
+        "dataset": {
+            "amino_acid": {
+                "alignment_dir": str(path),
+                "sequence_tpm_path": str(tpm),
+            },
+        },
         "preprocess": {"amino_acid": {"aggregation": aggregation}},
         "figures": {"top_features": 3},
-        "report": {"amino_acid_tables": "full"},
     })
     with AlignmentStore(path, [*train, "held", "absent"],
                         sequence_tpm_path=str(tpm)) as store:
@@ -230,8 +232,8 @@ def test_sparse_predictions_match_full_inputs_and_local_explanations(
             dest = predict_amino_acid(bundle, tmp_path / "frozen", metadata_path=metadata)
             frozen = pl.read_csv(dest / "predict/tables/pred_predict.tsv", separator="\t")
             assert_frame_equal(frozen, expected.filter(pl.col("species") == "held"))
-            audit = pl.read_csv(dest / "predict/tables/amino_acid_site_pss.tsv", separator="\t")
-            assert set(audit["orthogroup"]) == {"OG1", "OG2"}
+            scores = pl.read_csv(dest / "predict/tables/amino_acid_site_scores.tsv", separator="\t")
+            assert scores.is_empty()
 
 
 @pytest.mark.parametrize("aggregation", ["best_covered", "aa_frequency", "tpm_weighted_frequency"])

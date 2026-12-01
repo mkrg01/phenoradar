@@ -16,14 +16,14 @@ from scipy import sparse
 
 from phenoradar.cell_type_enrichment import write_cell_type_enrichment
 from phenoradar.config import AppConfig
-from phenoradar.config.schema import CellTypeExpressionConfig
+from phenoradar.config.schema import CellTypeAtlasConfig
 from phenoradar.figure_runtime import use_figure_formats
 from phenoradar.figures import FigureError, _feature_axis_labels, _save_figure
 from phenoradar.og_expression_figures import expression_orthogroups
 from phenoradar.orthogroup_annotation import load_orthogroup_annotations
 
 
-def validate_atlas_inputs(config: CellTypeExpressionConfig) -> None:
+def validate_atlas_inputs(config: CellTypeAtlasConfig) -> None:
     """Catch missing report inputs before fitting the models."""
     if find_spec("anndata") is None:
         raise FigureError("Cell-type expression requires AnnData. Install phenoradar[atlas].")
@@ -34,18 +34,16 @@ def validate_atlas_inputs(config: CellTypeExpressionConfig) -> None:
 
 def rank_site_orthogroups(tables_dir: Path, limit: int) -> list[str]:
     """Rank by summed within-model PSS shares over all sites and fitted models."""
-    path = tables_dir / "amino_acid_site_scores.tsv"
-    score = "normalized_pss"
-    if not path.is_file():
-        path = tables_dir / "amino_acid_site_pss.tsv"
-        score = "normalized_score"
+    score = pl.col("normalized_pss")
     return (
         pl.scan_csv(
-            path, separator="\t", schema_overrides={"orthogroup": pl.String, score: pl.Float64},
+            tables_dir / "amino_acid_site_scores.tsv",
+            separator="\t",
+            schema_overrides={"orthogroup": pl.String, "normalized_pss": pl.Float64},
         )
-        .filter(pl.col(score).is_finite() & (pl.col(score) > 0))
+        .filter(score.is_finite() & (score > 0))
         .group_by("orthogroup")
-        .agg(pl.col(score).sum().alias("score"))
+        .agg(score.sum().alias("score"))
         .sort(["score", "orthogroup"], descending=[True, False])
         .head(limit)
         .collect(engine="streaming")["orthogroup"].to_list()
@@ -53,8 +51,8 @@ def rank_site_orthogroups(tables_dir: Path, limit: int) -> list[str]:
 
 
 def _read_cpm(
-    config: CellTypeExpressionConfig, orthogroups: list[str], *,
-    ranked_orthogroups: list[str] | None = None,
+    config: CellTypeAtlasConfig, orthogroups: list[str], *,
+    cell_types: list[str] | None = None, ranked_orthogroups: list[str] | None = None,
 ) -> tuple[list[str], NDArray[np.float64], list[str]]:
     try:
         ad = import_module("anndata")
@@ -79,12 +77,12 @@ def _read_cpm(
         if config.cell_type_col not in atlas.obs:
             raise FigureError(f"Cell-type atlas obs has no column {config.cell_type_col!r}.")
         observed = atlas.obs[config.cell_type_col].astype("string").fillna("").str.strip()
-        if config.cell_types is None:
+        if cell_types is None:
             labels: list[str] = [
                 label for label in observed.unique() if label and label.casefold() != "unknown"
             ]
         else:
-            labels = config.cell_types
+            labels = cell_types
             available = set(observed)
             missing = [label for label in labels if label not in available]
             if missing:
@@ -213,9 +211,11 @@ def write_cell_type_expression_figures(
     enrichment_candidates: pl.DataFrame | None = None,
 ) -> list[str]:
     """Write ranked heatmaps and, when final-model candidates are supplied, enrichment."""
-    atlas = getattr(config.report, "cell_type_expression", None)
-    if atlas is None:
+    options = config.report.cell_type_expression
+    if not options.enabled:
         return []
+    atlas = config.report.cell_type_expression.atlas
+    assert atlas is not None
     stage = "model" if config.runtime.execution_stage == "full_run" else "cv"
     limit = config.figures.top_features
     orthogroups = []
@@ -226,11 +226,11 @@ def write_cell_type_expression_figures(
         active = expression_importance.filter(
             pl.col("importance_mean").is_finite() & (pl.col("importance_mean") > 0),
         )
-        if config.data.feature_mode == "combined":
+        if config.feature_mode == "combined":
             active = active.filter(pl.col("feature").str.starts_with('["expression",'))
         orthogroups = expression_orthogroups(active, limit)
     try:
-        if config.data.feature_mode in {"amino_acid", "combined"}:
+        if config.feature_mode in {"amino_acid", "combined"}:
             ranked_sites = rank_site_orthogroups(run_dir / stage / "tables", limit)
             orthogroups = list(dict.fromkeys([*orthogroups, *ranked_sites]))
         if not orthogroups:
@@ -243,7 +243,7 @@ def write_cell_type_expression_figures(
         if not atlas_ogs and enrichment_candidates is None:
             return warnings
         cell_types, cpm, atlas_warnings = _read_cpm(
-            atlas, atlas_ogs, ranked_orthogroups=orthogroups,
+            atlas, atlas_ogs, cell_types=options.cell_types, ranked_orthogroups=orthogroups,
         )
         warnings.extend(atlas_warnings)
     except (OSError, ValueError, TypeError, KeyError, pl.exceptions.PolarsError) as exc:
@@ -252,7 +252,7 @@ def write_cell_type_expression_figures(
     out = run_dir / stage / "figures"
     with use_figure_formats(config.figures.formats):
         if orthogroups:
-            annotation_path = config.data.orthogroup_annotation_path
+            annotation_path = config.dataset.orthogroup_annotation_path
             annotations = load_orthogroup_annotations(
                 Path(annotation_path) if annotation_path is not None else None,
                 feature_names=orthogroups,

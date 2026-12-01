@@ -52,15 +52,15 @@ def write_prediction_interpretation(
     if predictions.is_empty():
         return []
     context = with_prediction_context(
-        predictions, metadata_path=metadata_path or Path(config.data.metadata_path),
-        species_col=config.data.species_col, group_col=config.split.group_col,
-        trait_col=config.data.trait_col,
+        predictions, metadata_path=metadata_path or Path(config.dataset.metadata.path),
+        species_col=config.dataset.metadata.species_col, group_col=config.split.group_col,
+        trait_col=config.dataset.metadata.trait_col,
     ).with_columns(pl.col("true_label").alias("label"))
     limit = config.figures.top_features
     sites = final_model_sites(members, limit)
     importance, coefficients = _final_features(members)
-    annotation_path = (Path(config.data.orthogroup_annotation_path)
-                       if config.data.orthogroup_annotation_path else None)
+    annotation_path = (Path(config.dataset.orthogroup_annotation_path)
+                       if config.dataset.orthogroup_annotation_path else None)
     annotations = load_orthogroup_annotations(
         annotation_path if annotation_path is not None and annotation_path.is_file() else None,
         feature_names=sorted({site.orthogroup for member in prediction_members(members)
@@ -68,11 +68,11 @@ def write_prediction_interpretation(
                              {og for member in members if member.expression is not None
                               for og in member.expression.orthogroups}),
     )
-    tree_path = Path(config.data.tree_path) if config.data.tree_path else None
+    tree_path = Path(config.dataset.tree_path) if config.dataset.tree_path else None
     warnings = write_residue_tree(
         run_dir, tree_path, store, sites, context, stage=stage,
         aggregation=config.preprocess.amino_acid.aggregation, annotations=annotations,
-        trait_name=config.data.trait_col,
+        trait_name=config.dataset.metadata.trait_col,
     )
     tables = run_dir / stage / "tables"
     tables.mkdir(parents=True, exist_ok=True)
@@ -89,7 +89,7 @@ def write_prediction_interpretation(
         run_dir, store, sites, context, stage=stage,
         aggregation=config.preprocess.amino_acid.aggregation, annotations=annotations,
         prediction_labels=stage in {"inference", "predict"},
-        trait_name=config.data.trait_col,
+        trait_name=config.dataset.metadata.trait_col,
     ))
     if expression is not None:
         from phenoradar import figures
@@ -122,10 +122,11 @@ def write_prediction_interpretation(
             warnings.extend(write_expression_tree_heatmaps(
                 run_dir=run_dir, stage=stage, tree_path=tree_path, predictions=context,
                 feature_importance=top, coefficients=coefficients,
-                tpm_path=Path(config.data.tpm_path),
-                species_col=config.data.species_col, feature_col=config.data.feature_col,
-                value_col=config.data.value_col, top_feature_expression=raw,
-                trait_name=config.data.trait_col,
+                tpm_path=Path(config.dataset.orthogroup_tpm.path),
+                species_col=config.dataset.orthogroup_tpm.species_col,
+                feature_col=config.dataset.orthogroup_tpm.orthogroup_col,
+                value_col=config.dataset.orthogroup_tpm.value_col, top_feature_expression=raw,
+                trait_name=config.dataset.metadata.trait_col,
                 feature_limit=limit, orthogroup_annotations=annotations,
                 preserve_missing=missing.method == "neutral",
                 zero_as_missing=config.preprocess.expression.missing_expression.zero_as_missing,

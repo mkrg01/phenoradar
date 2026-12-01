@@ -28,7 +28,7 @@ def context() -> pl.DataFrame:
 def source(tmp_path: Path, text: str) -> AppConfig:
     path = tmp_path / "tpm.tsv"
     path.write_text("species\torthogroup\ttpm\n"+text)
-    return AppConfig.model_validate({"data": {"tpm_path": str(path)}})
+    return AppConfig.model_validate({"dataset": {"orthogroup_tpm": {"path": str(path)}}})
 
 
 def test_selected_reader_custom_columns_gzip_duplicates_and_explicit_zero(tmp_path: Path) -> None:
@@ -36,8 +36,17 @@ def test_selected_reader_custom_columns_gzip_duplicates_and_explicit_zero(tmp_pa
     with gzip.open(path, "wt") as stream:
         stream.write("sample\tog\tvalue\n s0 \t OG1 \t0\ns1\tOG1\t2\ns1\tOG1\t3\n"
                      "s0\tOTHER\tbad\nexternal\tOG1\tbad\n")
-    config = AppConfig.model_validate({"data": {"tpm_path": str(path),
-        "species_col": "sample", "feature_col": "og", "value_col": "value"}})
+    config = AppConfig.model_validate({
+        "dataset": {
+            "orthogroup_tpm": {
+                "path": str(path),
+                "species_col": "sample",
+                "orthogroup_col": "og",
+                "value_col": "value",
+            },
+            "metadata": {"species_col": "sample"},
+        },
+    })
     values = read_og_expression(config, ["s0", "s1", "s2"], ["OG1"])
     assert values.sort("species").to_dicts() == [
         {"species": "s0", "orthogroup": "OG1", "tpm": 0.},
@@ -154,7 +163,7 @@ def test_population_with_only_missing_expression(tmp_path: Path) -> None:
 def test_optional_missing_or_invalid_input_does_not_block_training(tmp_path: Path) -> None:
     config = source(tmp_path, "s0\tOG1\tbad\n")
     assert "skipped" in write_group_trait_expression(tmp_path, config, context(), ["OG1"])[0]
-    Path(config.data.tpm_path).unlink()
+    Path(config.dataset.orthogroup_tpm.path).unlink()
     assert write_group_trait_expression(tmp_path, config, context(), ["OG1"]) == []
     assert not (tmp_path / "cv/figures").exists()
 
@@ -177,7 +186,7 @@ def test_numeric_group_order_shared_by_points_distributions_and_heatmap(tmp_path
                 "1", "2", "10"]
         plt.close(fig)
     config = source(tmp_path, "s0\tOG1\t1\n")
-    config.data.tree_path = str(tmp_path / "unused_tree.nwk")
+    config.dataset.tree_path = str(tmp_path / "unused_tree.nwk")
     assert write_group_trait_expression(tmp_path, config, predictions, ["OG1"]) == []
 
 

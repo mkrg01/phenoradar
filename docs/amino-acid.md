@@ -30,11 +30,15 @@ phenoradar config --out sequence.yml
 ```
 
 ```yaml
-data:
-  feature_mode: amino_acid
-  metadata_path: data/species_metadata.tsv
-  alignment_dir: data/alignments
-  sequence_tpm_path: data/sequence_tpm.tsv.gz
+feature_mode: amino_acid
+
+dataset:
+  metadata:
+    path: data/species_metadata.tsv
+  amino_acid:
+    alignment_dir: data/alignments
+    sequence_tpm_path: data/sequence_tpm.tsv.gz
+
 preprocess:
   amino_acid:
     aggregation: tpm_weighted_frequency
@@ -44,13 +48,13 @@ preprocess:
 phenoradar run -c sequence.yml
 ```
 
-Expression `data.tpm_path` and `preprocess.expression` settings are inactive in
+Expression `dataset.orthogroup_tpm.path` and `preprocess.expression` settings are inactive in
 sequence-only mode. Metadata follows the usual [training format](data-format.md#metadata-tsv).
 
 ## Inputs
 
 Each `.faa`, `.fa`, or `.fasta` file, optionally gzip-compressed (`.gz`),
-directly in `data.alignment_dir` is one OG;
+directly in `dataset.amino_acid.alignment_dir` is one OG;
 its name after removing the FASTA and optional `.gz` suffixes is the OG ID.
 No manifest is needed. Records within each OG
 must have unique IDs and equal alignment lengths.
@@ -75,8 +79,10 @@ species/OG combinations remain unknown, not evidence of gene absence.
 Weighted mode additionally requires:
 
 ```yaml
-data:
-  sequence_tpm_path: data/sequence_tpm.tsv.gz
+dataset:
+  amino_acid:
+    sequence_tpm_path: data/sequence_tpm.tsv.gz
+
 preprocess:
   amino_acid:
     aggregation: tpm_weighted_frequency
@@ -138,17 +144,22 @@ Minor-sample/group counts remain descriptive QC fields, without filtering sites.
 
 ## Joint expression and amino-acid mode
 
-Set `data.feature_mode: combined`, supply both `data.tpm_path` for OG expression
-and `data.alignment_dir`, and use neutral expression preprocessing. The default
-TPM-weighted aggregation also requires `data.sequence_tpm_path`:
+Set `feature_mode: combined`, supply both `dataset.orthogroup_tpm.path` for OG expression
+and `dataset.amino_acid.alignment_dir`, and use neutral expression preprocessing. The default
+TPM-weighted aggregation also requires `dataset.amino_acid.sequence_tpm_path`:
 
 ```yaml
-data:
-  feature_mode: combined
-  metadata_path: data/species_metadata.tsv
-  tpm_path: data/tpm.tsv
-  alignment_dir: data/alignments
-  sequence_tpm_path: data/sequence_tpm.tsv.gz
+feature_mode: combined
+
+dataset:
+  metadata:
+    path: data/species_metadata.tsv
+  orthogroup_tpm:
+    path: data/tpm.tsv
+  amino_acid:
+    alignment_dir: data/alignments
+    sequence_tpm_path: data/sequence_tpm.tsv.gz
+
 preprocess:
   expression:
     absent_feature_fill: nan
@@ -167,7 +178,7 @@ model_selection:
     amino_acid_penalty_ratio: [0.1, 0.3, 1, 3, 10]
 ```
 
-`preprocess.expression` controls expression; `preprocess.amino_acid` controls sequence. All three
+Use `preprocess.expression` for expression and `preprocess.amino_acid` for sequences. All three
 sequence aggregations are supported. Both blocks share species, sampling,
 weights, and splits, with filters/scalers/representatives fitted separately in
 each training fold. OGs need not occur in both modalities. Every training species
@@ -206,8 +217,8 @@ still include every OOF species, independently of selective decisions.
 
 ## Outputs
 
-AA and combined runs default to `report.amino_acid_tables: compact`. Training,
-candidate selection, coefficients, predictions, and the model bundle are unchanged.
+AA and combined runs write nonzero coefficients in Parquet and selected-site
+details and summaries in TSV.
 
 - `model_nonzero_coefficients.parquet` stores every exactly nonzero model coefficient,
   including values below the stability tolerance. `report_models.parquet` gives its
@@ -228,15 +239,11 @@ candidate selection, coefficients, predictions, and the model bundle are unchang
 - `amino_acid_site_scores.tsv` stores PSS, its per-model normalization and ranks.
   Rows with zero PSS are implicit. OG QC and
   global site/filter summaries remain available.
-- `best_covered` retains representative genes in selected-site coordinate maps.
-  Request `report.amino_acid_tables: full` for the complete representative gene,
-  scoring-site, and prediction representative tables.
+- `best_covered` includes the representative gene in each selected-site coordinate
+  map row.
 
 For Python analysis, `phenoradar.amino_acid_compact_reports.read_model_coefficients`
-reads the compact coefficients and derives feature names and importance. Request
-`report.amino_acid_tables: full` before a run to retain every preprocessing/audit
-row and the previous dense TSV layout. The following table describes that full
-layout; compact runs retain its small tables and selected-site details as above.
+reads the coefficients and derives feature names and importance.
 
 Standard split, CV metric, coefficient, feature-stability, and optional bootstrap
 tables use the normal stage directories. Sequence-specific tables include:
@@ -245,11 +252,10 @@ tables use the normal stage directories. Sequence-specific tables include:
 | --- | --- |
 | `alignment_inputs.tsv`, `sequence_correspondence.tsv` | Input hashes and sequence/species mapping |
 | `sequence_tpm_input.tsv` | Weighted input identity, matched/zero counts, cache path/hit status |
-| `amino_acid_og_qc.tsv`, `amino_acid_site_qc.tsv` | Train-only coverage, variation, and scoring diagnostics |
-| `feature_schema.tsv`, `representative_sequences.tsv` | State columns and gene choices |
-| `representative_scoring_sites.tsv` | Pre-ranking columns frozen for gene selection |
+| `amino_acid_og_qc.tsv`, `amino_acid_site_qc.tsv` | OG-level and selected-site coverage, variation, and scoring diagnostics |
+| `amino_acid_site_qc_summary.tsv` | Aggregate diagnostics for all retained sites |
 | `amino_acid_site_effects.tsv` | Effects versus training major residue and local contribution summaries |
-| `amino_acid_site_pss.tsv` | Per-model/site sum of absolute residue coefficients |
+| `amino_acid_site_scores.tsv` | Per-model/site sum of absolute residue coefficients for sites with nonzero scores |
 | `amino_acid_site_stability.tsv`, `amino_acid_og_stability.tsv` | Selected-fold fractions, including fractions conditional on eligibility |
 | `amino_acid_local_contributions.tsv` | Leading per-model site effects, observation fractions, and gene counts |
 | `selected_site_sequence_map.tsv` | Original residues, sequence checksums, and coordinates; weighted mode adds gene TPM and callable-site weight fractions |
@@ -258,8 +264,7 @@ PSS scores are written in `cv/tables/`, `model/tables/` for
 refits, and `predict/tables/` for bundle predictions. Keys include model scope,
 sampled set, candidate, OG, and original alignment position. Scores are computed
 per model, normalized by that model's total, and ranked with shared ranks for
-ties. Zero scores have blank rank; all-zero models have zero normalized scores.
-These describe coefficients, not predictive performance. Site selection,
+ties. Site selection,
 stability, and coverage use PSS. Selection and stability require PSS > `1e-12`.
 
 Coordinates are one-based: alignment positions refer to the original MSA;
@@ -290,7 +295,7 @@ phenoradar predict --model-bundle runs/RUN_ID/model_bundle \
 ```
 
 For a combined bundle, also pass `--tpm-path data/tpm_predict.tsv` or provide
-`data.tpm_path` through `-c`. Metadata is optional; without it, sequence/combined
+`dataset.orthogroup_tpm.path` through `-c`. Metadata is optional; without it, sequence/combined
 prediction targets the bundle's original species. With it, targets must be a
 subset of those species. Required OG alignments must match saved content hashes;
 new sequences or alignments require retraining.
@@ -301,7 +306,7 @@ use `external_test/tables/pred_external_test.tsv` and
 
 Weighted bundles include gene TPMs for required OGs and original species. The
 source TPM file is unnecessary for reproducing predictions. Override weights with
-`--sequence-tpm-path new_tpm.tsv.gz` or `data.sequence_tpm_path` in `-c`; only
+`--sequence-tpm-path new_tpm.tsv.gz` or `dataset.amino_acid.sequence_tpm_path` in `-c`; only
 target species/required OGs need matching TPMs, and the actual hash is recorded.
 Input overrides do not refit preprocessing.
 
@@ -403,7 +408,8 @@ in-memory copies; disk backing does not cap total process memory. No sites are r
 to meet an internal matrix-size threshold.
 
 Weighted mode converts sequence TPM once into compressed Parquet parts under
-`runs/.phenoradar_cache/sequence_tpm`, relative to the working directory. This
+`runs/.phenoradar_cache/sequence_tpm`, relative to the working directory. Set
+`runtime.sequence_tpm_cache_dir` to change the location or to `null` to disable it. This
 persistent cache stores raw input only, with no labels or learned preprocessing,
 and can be reused across metadata/CV changes. Changed sources or incomplete parts
 are rebuilt; source files must remain available. Delete cache directories to
@@ -528,7 +534,7 @@ do not correspond one-to-one. Dashed lines separate adjacent groups and folds.
 remain available. External-test predictions also receive a tree when at least two
 predicted species occur in the tree. These plots use saved predictions; they do not refit models.
 
-With `data.tree_path`, `cv/figures/tree_feature_heatmap_amino_acid.svg` shows
+With `dataset.tree_path`, `cv/figures/tree_feature_heatmap_amino_acid.svg` shows
 OOF species and the top sites by mean outer-fold PSS (absent sites score zero),
 up to `figures.top_features`. Each column is one original, 1-based MSA site.
 Letters use the [Zappo physicochemical colors](https://www.jalview.org/help/html/colourSchemes/zappo.html).
@@ -544,7 +550,7 @@ sequence IDs, TPM, selection rule, residue status, PSS and MSA/ungapped coordina
 Species absent from the tree are omitted with a warning; accepted-only variants
 follow the existing abstention figure policy.
 
-When `data.orthogroup_annotation_path` is supplied, AA/combined importance,
+When `dataset.orthogroup_annotation_path` is supplied, AA/combined importance,
 coefficient, frequency and PSS figures include the annotation name
 alongside the OG/site/residue ID. Tree headers may shorten the annotation text; OG IDs and input-MSA site numbers
 are always kept in full. SVG tooltips and the annotation TSV retain the complete name. Missing annotations retain IDs.

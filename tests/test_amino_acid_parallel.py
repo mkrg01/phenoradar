@@ -27,16 +27,15 @@ def test_process_outer_folds_match_serial_and_render_common_figures(
     path = (combined_config(tmp_path, aggregation) if combined
             else fixture_config(tmp_path, aggregation))
     config = load_and_resolve_config([path])
-    config.report.amino_acid_tables = "full"
     # Noncontiguous numeric IDs exercise seed-ID transport into spawned workers.
-    metadata_path = Path(config.data.metadata_path)
+    metadata_path = Path(config.dataset.metadata.path)
     pl.read_csv(metadata_path, separator="\t").with_columns(
         pl.col(config.split.group_col).replace_strict(
             {"g0": "0", "g1": "2", "g2": "10", "g3": "20"}, default=None,
         )
     ).write_csv(metadata_path, separator="\t")
     config.preprocess.amino_acid.ranked_site_filter.method = "none"
-    alignments = Path(config.data.alignment_dir)
+    alignments = Path(config.dataset.amino_acid.alignment_dir)
     (alignments / "OG2.faa").write_text((alignments / "OG1.faa").read_text())
     # This OG fails coverage in the pilot (g0 held out), but passes in later folds.
     # OG threads allocate its cache entry before its data file has been created.
@@ -69,21 +68,26 @@ def test_process_outer_folds_match_serial_and_render_common_figures(
 
     monkeypatch.setattr(parallel, "snapshot", snapshot_with_empty_cache)
     second = run_amino_acid(config, tmp_path / "parallel")
-    later_sites = pl.read_csv(
-        second / "cv/tables/amino_acid_site_pss.tsv", separator="\t",
-    ).filter(pl.col("orthogroup") == "OG_later")
-    assert later_sites["scope"].n_unique() == 2
+    tables = second / "cv/tables"
+    ogs = pl.read_csv(tables / "report_orthogroups.tsv", separator="\t")
+    later_id = ogs.filter(pl.col("orthogroup") == "OG_later")["orthogroup_id"].item()
+    retained = pl.read_parquet(tables / "feature_dictionary.parquet").filter(
+        pl.col("orthogroup_id") == later_id,
+    )
+    assert retained["retained_word_0"].bitwise_or().bit_count() == 2
     for stage, names in {
         "cv": ["prediction_cv", "model_selection_trials", "model_selection_selected",
                "loss_by_split_cv", "training_loss_by_sample_set",
-               "feature_importance", "coefficients", "coefficients_by_fold", "amino_acid_site_pss",
-               "amino_acid_site_stability",
+               "feature_importance", "coefficients", "coefficients_by_fold",
+               "amino_acid_site_scores", "amino_acid_site_stability",
                "selected_site_sequence_map", "amino_acid_site_effects"],
         "external_test": ["pred_external_test"], "inference": ["pred_inference"],
     }.items():
         for name in names:
             frames = [pl.read_csv(root / stage / "tables" / f"{name}.tsv", separator="\t")
                       for root in [first, second]]
+            if name == "amino_acid_site_scores":
+                frames = [frame.drop("model_id") for frame in frames]
             columns = frames[0].columns
             assert_frame_equal(frames[0].sort(columns), frames[1].sort(columns), abs_tol=1e-14)
     for name in ["roc_curve_cv", "pr_curve_cv",

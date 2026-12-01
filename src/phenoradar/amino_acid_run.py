@@ -29,7 +29,7 @@ from phenoradar.amino_acid import (
 )
 from phenoradar.amino_acid_audits import ColumnarAudits
 from phenoradar.amino_acid_blocks import coefficient_blocks
-from phenoradar.amino_acid_compact_reports import compact_reports, write_dictionary
+from phenoradar.amino_acid_compact_reports import write_dictionary
 from phenoradar.amino_acid_outputs import (
     write_combined_coefficients,
     write_frequency_table,
@@ -44,11 +44,12 @@ from phenoradar.amino_acid_resources import record_sparse_usage
 from phenoradar.amino_acid_sparse import (
     combine_sparse_features,
     fit_sparse_encoded,
-    training_information,
+    training_standard_deviations,
 )
 from phenoradar.combined import ExpressionInput, ExpressionTransform, fit_expression
 from phenoradar.config import AppConfig
 from phenoradar.config.io import write_resolved_config
+from phenoradar.config.predict import PredictDatasetConfig
 from phenoradar.config.schema import FigureFormat
 from phenoradar.cv import (
     InnerCvPreprocessedFold,
@@ -160,7 +161,7 @@ def _prepare_inner_fold(
     train_species = [species[i] for i in train]
     valid_species = [species[i] for i in valid]
     packed = config.runtime.amino_acid_matrix == "packed"
-    deferred = (packed and expression is None and config.data.feature_mode == "amino_acid"
+    deferred = (packed and expression is None and config.feature_mode == "amino_acid"
                 and config.model_selection.search_strategy == "grid")
     fit = partial(
         fit_sparse_encoded, store, train_species, config.preprocess.amino_acid,
@@ -369,7 +370,6 @@ def fit_scope(
     selection = _select_training_groups(config, y, groups, scope=scope, fold_id=scope)
     _write(tables / "training_group_subsets.tsv", selection.audit_rows)
     sampled = _sample_training_sets(config, y, groups, scope, warnings, selection.group_ids)
-    compact = compact_reports(config)
     source_results: dict[int, SourceSelectionResult] = {}
     members = []
     for sample_set_id, indices in enumerate(sampled):
@@ -414,17 +414,8 @@ def fit_scope(
         context = {"scope": scope, "sample_set_id": sample_set_id}
         expr = None
         aa_std = None
-        representatives: list[dict[str, Any]] = []
-        representative_audit = (
-            not compact and config.preprocess.amino_acid.aggregation == "best_covered"
-        )
-        if expression is not None or representative_audit:
-            aa_std, representatives = training_information(
-                fitted, store, train_species, matrix, shift,
-                standard_deviation=expression is not None,
-                with_representatives=representative_audit,
-            )
         if expression is not None:
+            aa_std = training_standard_deviations(fitted, store, train_species, matrix, shift)
             expr, xe, counts, scores = fit_expression(
                 config, expression, train_species, y[indices], pairs[indices], warnings
             )
@@ -437,21 +428,6 @@ def fit_scope(
         _write(tables / "amino_acid_og_qc.tsv", ({**context, **q} for q in fitted.qc))
         if progress:
             progress(f"{scope}: refit matrix ready; write preprocessing audits.")
-        if not compact:
-            write_preprocessing_audits(tables, fitted, context, expr, audit=audit)
-        if representative_audit:
-            _write(tables / "representative_sequences.tsv", (
-                {**context, **r} for r in representatives
-            ))
-        if representative_audit and fitted.representative_columns is not None:
-            _write(
-                tables / "representative_scoring_sites.tsv",
-                (
-                    {**context, "orthogroup": name, "alignment_pos_1based": int(column) + 1}
-                    for name, columns in sorted(fitted.representative_columns.items())
-                    for column in columns
-                ),
-            )
         sample_members = []
         train_probabilities = []
         for result in selected:
@@ -506,29 +482,26 @@ def fit_scope(
                     }
                 ],
             )
-            write_site_effects(tables, members[-1], matrix, shift, audit=audit,
-                               compact=compact_reports(config))
+            write_site_effects(tables, members[-1], matrix, shift, audit=audit)
             if expr is not None:
-                write_combined_coefficients(tables, members[-1], compact=compact_reports(config))
+                write_combined_coefficients(tables, members[-1])
         _write(tables / "training_loss_by_sample_set.tsv", [{
             **context, "metric": "log_loss", "n_species": len(indices),
             "metric_value": binary_log_loss(y[indices], _aggregate_probabilities(
                 train_probabilities, config.ensemble.probability_aggregation)),
         }])
-        if compact_reports(config):
-            write_preprocessing_summary(tables, fitted, context, audit=audit)
-            selected_indices: set[int] = set()
-            for member in sample_members:
-                start = 0
-                for block, beta, _ in coefficient_blocks(fitted.sites, member.model.coef_,
-                                                        member.expression_width):
-                    selected_indices.update(start + int(i)
-                                            for i in np.flatnonzero(np.any(beta != 0, axis=1)))
-                    start += len(block["column"])
-            selected_transform = replace(fitted, sites=[fitted.sites[i]
-                                                       for i in sorted(selected_indices)])
-            write_preprocessing_audits(tables, selected_transform, context, expr,
-                                       audit=audit, compact=True)
+        write_preprocessing_summary(tables, fitted, context, audit=audit)
+        selected_indices: set[int] = set()
+        for member in sample_members:
+            start = 0
+            for block, beta, _ in coefficient_blocks(fitted.sites, member.model.coef_,
+                                                    member.expression_width):
+                selected_indices.update(start + int(i)
+                                        for i in np.flatnonzero(np.any(beta != 0, axis=1)))
+                start += len(block["column"])
+        selected_transform = replace(fitted, sites=[fitted.sites[i]
+                                                   for i in sorted(selected_indices)])
+        write_preprocessing_audits(tables, selected_transform, context, expr, audit=audit)
     return members
 
 
@@ -560,7 +533,6 @@ def predict_members(
     members = prediction_members(
         members, padding_sites=config.figures.top_features if tables is not None else 0
     )
-    representative_audit = tables is not None and not compact_reports(config)
     output = []
     size = PREDICTION_BATCH_SIZE
     for start in range(0, len(species), size):
@@ -575,18 +547,10 @@ def predict_members(
         for model_index, member in enumerate(members):
             key = id(member.transform)
             if key not in matrices:
-                x, observed, representatives = member.transform.transform(
-                    store, samples, with_representatives=representative_audit,
+                x, observed, _ = member.transform.transform(
+                    store, samples, with_representatives=False,
                 )
                 matrices[key] = x, observed
-                if tables is not None and representative_audit:
-                    _write(
-                        tables / "prediction_representative_sequences.tsv",
-                        (
-                            {"scope": member.scope, "sample_set_id": member.sample_set_id, **r}
-                            for r in representatives
-                        ),
-                    )
             x, observed = matrices[key]
             expr_observed = None
             if member.expression_width:
@@ -835,8 +799,10 @@ def run_amino_acid(
     splits = split_override or build_split_artifacts(config)
     configure_fold_seed_ids(config, splits.split_manifest)
     manifest = splits.split_manifest
-    metadata = pl.read_csv(config.data.metadata_path, separator="\t")
-    all_species = metadata[config.data.species_col].cast(pl.String).str.strip_chars().to_list()
+    metadata = pl.read_csv(config.dataset.metadata.path, separator="\t")
+    all_species = (
+        metadata[config.dataset.metadata.species_col].cast(pl.String).str.strip_chars().to_list()
+    )
     training_species = sorted(
         manifest.filter(pl.col("pool").is_in(["train", "validation"]))["species"].unique().to_list()
     )
@@ -862,23 +828,25 @@ def run_amino_acid(
     coordinate_members: list[AAMember] = []
     if progress:
         progress("Import alignment bytes and packed observation masks.")
+    sequence = config.dataset.amino_acid
     weighted = config.preprocess.amino_acid.aggregation == "tpm_weighted_frequency"
-    tpm_path = config.data.sequence_tpm_path if weighted else None
-    tpm_cache = (
-        Path(config.data.sequence_tpm_cache_dir) if config.data.sequence_tpm_cache_dir else None
-    )
+    tpm_path = sequence.sequence_tpm_path if weighted else None
+    cache_dir = config.runtime.sequence_tpm_cache_dir
+    tpm_cache = Path(cache_dir) if cache_dir else None
     with use_figure_formats(config.figures.formats), ExitStack() as stack:
-        reports = stack.enter_context(AAReportWriter(tables, compact=compact_reports(config)))
+        reports = stack.enter_context(AAReportWriter(tables))
         expression = (
             stack.enter_context(ExpressionInput(config, all_species, training_species))
-            if config.data.feature_mode == "combined" else None
+            if config.feature_mode == "combined" else None
         )
-        expression_identity = file_identity(Path(config.data.tpm_path)) if expression else None
+        expression_identity = (
+            file_identity(Path(config.dataset.orthogroup_tpm.path)) if expression else None
+        )
         if expression_identity:
             _write(model_dir / "expression_input.tsv", [expression_identity])
         store = stack.enter_context(
             AlignmentStore(
-                Path(config.data.alignment_dir or ""),
+                Path(sequence.alignment_dir or ""),
                 all_species,
                 cache_species=training_species,
                 cache_frequencies=True,
@@ -996,15 +964,12 @@ def run_amino_acid(
                     config, store, train, "final_refit", model_dir, warnings,
                     expression, progress=progress,
                 )
-                if not compact_reports(config):
-                    write_site_scores(model_dir, final)
             else:
                 warnings.extend(final_messages)
-            if compact_reports(config):
-                with AAReportWriter(model_dir, compact=True) as final_report:
-                    final_report.add(final)
-                    write_dictionary(final_report, final_report.features.scan())
-                    final_report.write_site_scores()
+            with AAReportWriter(model_dir) as final_report:
+                final_report.add(final)
+                write_dictionary(final_report, final_report.features.scan())
+                final_report.write_site_scores()
             needed = _prediction_orthogroups(config, final)
             target_species = (
                 sorted(set(all_species) - set(training_species))
@@ -1025,7 +990,7 @@ def run_amino_acid(
                 expression.matrix(target_species, needed_expression)
             if target_species:
                 with AlignmentStore(
-                    Path(config.data.alignment_dir or ""),
+                    Path(config.dataset.amino_acid.alignment_dir or ""),
                     all_species,
                     cache_species=target_species,
                     only_orthogroups=needed,
@@ -1113,12 +1078,12 @@ def run_amino_acid(
         contract = {
             "evaluation_contract_version": 1,
             "label_unit": "species",
-            "trait_col": config.data.trait_col,
+            "trait_col": config.dataset.metadata.trait_col,
             "group_col": config.split.group_col,
             "metric_contract": evaluation_metric_contract(),
         }
         input_hashes = {
-            "metadata": sha256_file(Path(config.data.metadata_path)),
+            "metadata": sha256_file(Path(config.dataset.metadata.path)),
             **({"tpm": expression_identity["sha256"]} if expression_identity else {}),
             **{f"alignment:{i['orthogroup']}": i["sha256"] for i in identities},
             **(
@@ -1129,13 +1094,12 @@ def run_amino_acid(
         }
         dataset = dataset_fingerprint(
             input_hashes,
-            feature_mode=config.data.feature_mode,
+            feature_mode=config.feature_mode,
         )
         split_hash = split_fingerprint(manifest)
         metadata_out = {
             "run_id": run_dir.name,
-            "feature_mode": config.data.feature_mode,
-            "amino_acid_tables": "compact" if compact_reports(config) else "full",
+            "feature_mode": config.feature_mode,
             "aggregation": config.preprocess.amino_acid.aggregation,
             "status": "full_run_completed"
             if config.runtime.execution_stage == "full_run"
@@ -1205,9 +1169,9 @@ def _save_bundle(
                                 seen.add(key)
         payload_files.append("sequence_tpm.tsv.gz")
     manifest = {
-        "feature_mode": config.data.feature_mode,
+        "feature_mode": config.feature_mode,
         "bundle_format_version": (
-            "combined-1" if config.data.feature_mode == "combined" else
+            "combined-1" if config.feature_mode == "combined" else
             "aa-3"
             if any(member.transform.representative_columns is not None for member in members)
             else "aa-2"
@@ -1216,8 +1180,8 @@ def _save_bundle(
         ),
         "sequence_tpm_source": store.tpm_identity,
         "expression_source": (
-            file_identity(Path(config.data.tpm_path))
-            if config.data.feature_mode == "combined" else None
+            file_identity(Path(config.dataset.orthogroup_tpm.path))
+            if config.feature_mode == "combined" else None
         ),
         "representative_selection": (
             "quality_filtered_sites"
@@ -1258,6 +1222,7 @@ def predict_amino_acid(
     warning_messages: list[str] | None = None,
     tree_path: Path | None = None,
     figure_formats: list[FigureFormat] | None = None,
+    prediction_dataset: PredictDatasetConfig | None = None,
 ) -> Path:
     from phenoradar.config import load_and_resolve_config
 
@@ -1273,15 +1238,24 @@ def predict_amino_acid(
             raise AlignmentError(f"Bundle checksum mismatch: {name}")
     config = load_and_resolve_config([bundle / "resolved_config.yml"])
     config.figures.formats = figure_formats
+    if prediction_dataset is not None:
+        config.dataset.metadata = config.dataset.metadata.model_copy(
+            update=prediction_dataset.metadata.model_dump(exclude={"path"}, exclude_unset=True)
+        )
+        config.dataset.orthogroup_tpm = config.dataset.orthogroup_tpm.model_copy(
+            update=prediction_dataset.orthogroup_tpm.model_dump(
+                exclude={"path"}, exclude_unset=True,
+            )
+        )
     if tree_path is not None:
-        config.data.tree_path = str(tree_path)
+        config.dataset.tree_path = str(tree_path)
     combined = manifest.get("feature_mode") == "combined"
-    if combined != (config.data.feature_mode == "combined"):
+    if combined != (config.feature_mode == "combined"):
         raise AlignmentError("Bundle feature mode does not match its frozen configuration")
     if tpm_path is not None:
         if not combined:
             raise AlignmentError("OG expression input requires a combined model bundle")
-        config.data.tpm_path = str(tpm_path)
+        config.dataset.orthogroup_tpm.path = str(tpm_path)
     weighted = config.preprocess.amino_acid.aggregation == "tpm_weighted_frequency"
     if weighted and "sequence_tpm.tsv.gz" not in manifest["files"]:
         raise AlignmentError("Weighted bundle is missing its sequence TPM payload")
@@ -1298,7 +1272,7 @@ def predict_amino_acid(
     targets = (
         species
         if metadata_path is None
-        else pl.read_csv(metadata_path, separator="\t")[config.data.species_col]
+        else pl.read_csv(metadata_path, separator="\t")[config.dataset.metadata.species_col]
         .cast(pl.String)
         .str.strip_chars()
         .to_list()
@@ -1318,7 +1292,7 @@ def predict_amino_acid(
             expression.matrix(targets, names)
         store = stack.enter_context(
             AlignmentStore(
-                alignment_dir or Path(config.data.alignment_dir or ""),
+                alignment_dir or Path(config.dataset.amino_acid.alignment_dir or ""),
                 species,
                 cache_species=targets,
                 only_orthogroups=required_ogs,
@@ -1330,11 +1304,13 @@ def predict_amino_acid(
         destination.mkdir(parents=True, exist_ok=True)
         tables = destination / "predict/tables"
         tables.mkdir(parents=True, exist_ok=True)
-        write_site_scores(tables, members, compact=compact_reports(config))
+        write_site_scores(tables, members)
         if expression is not None:
             for member in members:
-                write_combined_coefficients(tables, member, compact=compact_reports(config))
-            _write(tables / "expression_input.tsv", [file_identity(Path(config.data.tpm_path))])
+                write_combined_coefficients(tables, member)
+            _write(tables / "expression_input.tsv", [
+                file_identity(Path(config.dataset.orthogroup_tpm.path)),
+            ])
         if store.tpm_identity:
             _write(
                 tables / "sequence_tpm_input.tsv",
@@ -1356,7 +1332,7 @@ def predict_amino_acid(
 
         summary_config = config.model_copy(deep=True)
         if metadata_path is not None:
-            summary_config.data.metadata_path = str(metadata_path)
+            summary_config.dataset.metadata.path = str(metadata_path)
         if summary_group_col is not None:
             summary_config.summary.group_col = summary_group_col
         summary_warnings = write_group_summary_artifacts(

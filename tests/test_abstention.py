@@ -203,7 +203,9 @@ def test_cv_refit_bundle_with_real_missingness(tmp_path: Path, prune: bool) -> N
     metadata_path.write_text("\n".join(metadata) + "\n")
     tpm_path.write_text("\n".join(expression) + "\n")
     config = neutral_config(
-        data={"metadata_path": str(metadata_path), "tpm_path": str(tpm_path)},
+        dataset={
+            "metadata": {"path": str(metadata_path)}, "orthogroup_tpm": {"path": str(tpm_path)},
+        },
         runtime={"execution_stage": "full_run", "n_jobs": 2},
         model_selection={
             "selected_candidate_count": 1,
@@ -242,7 +244,7 @@ def test_cv_refit_bundle_with_real_missingness(tmp_path: Path, prune: bool) -> N
     )
     bundle = load_model_bundle(exported.bundle_dir)
     # Predict config must not override bundled missingness or gate policies.
-    predict_config = AppConfig.model_validate({"data": config.data.model_dump()})
+    predict_config = AppConfig.model_validate({"dataset": config.dataset.model_dump()})
     predicted, _ = predict_with_bundle(predict_config, bundle)
     for expected in (refit.pred_external_test, refit.pred_inference):
         actual = predicted.filter(pl.col("species").is_in(expected["species"].to_list()))
@@ -293,9 +295,9 @@ def test_cli_run_and_predict_preserve_abstention_and_missing_evidence(
     tpm_path.write_text("\n".join(expression) + "\n")
     tree_path.write_text("(" + ",".join(f"{s}:1" for s in species_names) + ");\n")
     config = neutral_config(
-        data={
-            "metadata_path": str(metadata_path),
-            "tpm_path": str(tpm_path),
+        dataset={
+            "metadata": {"path": str(metadata_path)},
+            "orthogroup_tpm": {"path": str(tpm_path)},
             "tree_path": str(tree_path),
         },
         runtime={"execution_stage": "full_run"},

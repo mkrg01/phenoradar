@@ -48,7 +48,8 @@ class ConfigConditionSet:
 
 
 _FORBIDDEN_DIMENSION_PREFIXES = (
-    ("data",),
+    ("dataset",),
+    ("feature_mode",),
     ("split",),
     ("runtime",),
     ("evaluation",),

@@ -55,8 +55,8 @@ def test_cv_losses_use_actual_sampled_species_and_frozen_model_predictions(
     species = manifest["species"].unique().to_list()
     with ExitStack() as stack:
         store = stack.enter_context(AlignmentStore(
-            Path(config.data.alignment_dir), species,
-            sequence_tpm_path=config.data.sequence_tpm_path
+            Path(config.dataset.amino_acid.alignment_dir), species,
+            sequence_tpm_path=config.dataset.amino_acid.sequence_tpm_path
             if aggregation == "tpm_weighted_frequency" else None,
         ))
         expression = stack.enter_context(ExpressionInput(

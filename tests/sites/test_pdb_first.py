@@ -141,7 +141,7 @@ def test_automatic_report_uses_top_og_and_training_rows(
         {"orthogroup": ["OG1"], "sha256": [sha256(aln)], "alignment_length": [4]},
     )
     inventory.write_csv(run / "model/tables/alignment_inputs.tsv", separator="\t")
-    score_path = run / "model/tables/amino_acid_site_pss.tsv"
+    score_path = run / "model/tables/amino_acid_site_scores.tsv"
     scores = pl.read_csv(score_path, separator="\t")
     lower_scores = scores.with_columns(pl.lit("OG2").alias("orthogroup"), pl.lit(0.3).alias("pss"))
     pl.concat([scores, lower_scores]).write_csv(score_path, separator="\t")
@@ -150,7 +150,10 @@ def test_automatic_report_uses_top_og_and_training_rows(
         pl.when(pl.col("species") == "s3").then(pl.lit("external_test"))
         .otherwise(pl.col("pool")).alias("pool")
     ).write_csv(split_path, separator="\t")
-    monkeypatch.setattr(site_annotation_run, "_check_annotation_tools", lambda *args: None)
+    def check_tools(mafft: str, pymol: str, render: bool) -> None:
+        assert (mafft, pymol, render) == ("mafft", "pymol", True)
+
+    monkeypatch.setattr(site_annotation_run, "_check_annotation_tools", check_tools)
     calls = []
 
     def prepare(**kwargs: Any) -> None:
@@ -170,10 +173,11 @@ def test_automatic_report_uses_top_og_and_training_rows(
 
     monkeypatch.setattr(site_annotation_run, "prepare_pdb_catalog", prepare)
     monkeypatch.setattr(site_annotation_run, "annotate_sites", annotate)
-    options = StructureReportConfig(top_orthogroups=1, render=True, cache_dir=str(tmp_path))
+    options = StructureReportConfig(top_orthogroups=1, cache_dir=str(tmp_path))
     site_annotation_run.run_site_annotation_report(run, options, "final")
     status = json.loads((run / "site_annotation_inputs/status.json").read_text())
     assert status["status"] == ("failed" if fails else "completed")
+    assert status["render"] is True
     assert status["orthogroups"] == ["OG1"]
     assert json.loads((run / "run_metadata.json").read_text())["status"] == "full_run_completed"
     assert calls == ([] if fails else ["prepared", "annotated"])
@@ -309,7 +313,7 @@ def test_homolog_pdb_annotation_and_lazy_fallback(tmp_path: Path, scenario: str)
     if not requires_fallback:
         config_path = run / "resolved_config.yml"
         config = yaml.safe_load(config_path.read_text())
-        config["data"].pop("orthogroup_annotation_path", None)
+        config["dataset"].pop("orthogroup_annotation_path", None)
         config_path.write_text(yaml.safe_dump(config))
     queries = tmp_path / "query.fa"
     queries.write_text(f">OG1\n{REFERENCE[:12] if scenario == 'no_hits' else REFERENCE}\n")

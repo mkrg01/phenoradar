@@ -6,54 +6,47 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from pydantic import Field, PositiveInt, ValidationError, field_validator, model_validator
-
-from phenoradar.contrast_metadata import canonical_column, canonical_config_fields
+from pydantic import Field, PositiveInt, ValidationError
 
 from .io import ConfigError, _deep_merge_dicts, _load_yaml_mapping
 from .schema import (
+    DEFAULT_SEQUENCE_TPM_CACHE_DIR,
+    AminoAcidInputsConfig,
     AppConfig,
     FiguresConfig,
+    MetadataColumns,
+    OrthogroupTPMConfig,
     PhylogeneticImputationConfig,
     StrictModel,
     SummaryConfig,
 )
 
 
-class PredictDataConfig(StrictModel):
-    feature_mode: str = "expression"
-    alignment_dir: str | None = None
-    sequence_tpm_path: str | None = None
-    sequence_tpm_cache_dir: str | None = "runs/.phenoradar_cache/sequence_tpm"
-    tpm_path: str = ""
-    metadata_path: str | None = None
+class PredictMetadataConfig(MetadataColumns):
+    path: str | None = None
+
+
+class PredictOrthogroupTPMConfig(OrthogroupTPMConfig):
+    path: str = ""
+
+
+class PredictDatasetConfig(StrictModel):
+    metadata: PredictMetadataConfig = Field(default_factory=PredictMetadataConfig)
+    orthogroup_tpm: PredictOrthogroupTPMConfig = Field(default_factory=PredictOrthogroupTPMConfig)
+    amino_acid: AminoAcidInputsConfig = Field(default_factory=AminoAcidInputsConfig)
     tree_path: str | None = None
     orthogroup_annotation_path: str | None = None
-    species_col: str = Field(default="species", min_length=1)
-    feature_col: str = Field(default="orthogroup", min_length=1)
-    value_col: str = Field(default="tpm", min_length=1)
-    trait_col: str = Field(default="C4", min_length=1)
-    contrast_group_col: str | None = "contrast_pair_id"
-
-    @model_validator(mode="before")
-    @classmethod
-    def accept_legacy_names(cls, value: Any) -> Any:
-        return canonical_config_fields(value)
-
-    @field_validator("contrast_group_col")
-    @classmethod
-    def normalize_contrast_column(cls, value: str | None) -> str | None:
-        return canonical_column(value) if value is not None else None
 
 
 class PredictRuntimeConfig(StrictModel):
     n_jobs: PositiveInt = 1
+    sequence_tpm_cache_dir: str | None = DEFAULT_SEQUENCE_TPM_CACHE_DIR
 
 
 class PredictConfig(StrictModel):
     """Inputs and execution settings; learned state comes only from the bundle."""
 
-    data: PredictDataConfig = Field(default_factory=PredictDataConfig)
+    dataset: PredictDatasetConfig = Field(default_factory=PredictDatasetConfig)
     runtime: PredictRuntimeConfig = Field(default_factory=PredictRuntimeConfig)
     summary: SummaryConfig = Field(default_factory=SummaryConfig)
     figures: FiguresConfig = Field(default_factory=FiguresConfig)
@@ -109,6 +102,6 @@ def load_predict_config(
         config = PredictConfig.model_validate(selected)
     except ValidationError as exc:
         raise ConfigError(str(exc)) from exc
-    if require_tpm and not config.data.tpm_path.strip():
-        raise ConfigError("Provide --tpm-path or data.tpm_path in --config.")
+    if require_tpm and not config.dataset.orthogroup_tpm.path.strip():
+        raise ConfigError("Provide --tpm-path or dataset.orthogroup_tpm.path in --config.")
     return config

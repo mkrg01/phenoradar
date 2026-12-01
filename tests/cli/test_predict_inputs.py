@@ -39,7 +39,12 @@ def trained_bundle(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path
         "novel\tOG1\t5\nnovel\tOG1\t1\n"
     )
     config = AppConfig.model_validate(
-        {"data": {"metadata_path": str(metadata), "tpm_path": str(tpm)}}
+        {
+            "dataset": {
+                "metadata": {"path": str(metadata)},
+                "orthogroup_tpm": {"path": str(tpm)},
+            },
+        }
     )
     split = build_split_artifacts(config)
     cv = run_outer_cv(config, split.split_manifest)
@@ -72,7 +77,12 @@ def test_predict_all_tpm_species_without_metadata_or_training(
 ) -> None:
     bundle_dir, tpm, metadata = trained_bundle
     expected, _ = predict_with_bundle(
-        AppConfig.model_validate({"data": {"metadata_path": str(metadata), "tpm_path": str(tpm)}}),
+        AppConfig.model_validate({
+            "dataset": {
+                "metadata": {"path": str(metadata)},
+                "orthogroup_tpm": {"path": str(tpm)},
+            },
+        }),
         load_model_bundle(bundle_dir),
     )
     if compressed:
@@ -91,7 +101,8 @@ def test_predict_all_tpm_species_without_metadata_or_training(
     if use_config:
         config = tmp_path / "predict.yml"
         config.write_text(yaml.safe_dump({
-            "data": {"tpm_path": str(tpm)}, "figures": {"formats": ["pdf"]},
+            "dataset": {"orthogroup_tpm": {"path": str(tpm)}},
+            "figures": {"formats": ["pdf"]},
         }))
         args += ["-c", str(config)]
     else:
@@ -110,9 +121,11 @@ def test_predict_all_tpm_species_without_metadata_or_training(
     assert actual["species"].to_list() == expected["species"].to_list()
     np.testing.assert_allclose(actual["prob"], expected["prob"], atol=1e-8)
     resolved = yaml.safe_load((run / "resolved_config.yml").read_text())
-    assert resolved["data"]["tpm_path"] == str(tpm)
-    assert resolved["data"]["metadata_path"] is None
-    assert resolved["runtime"] == {"n_jobs": 2}
+    assert resolved["dataset"]["orthogroup_tpm"]["path"] == str(tpm)
+    assert resolved["dataset"]["metadata"]["path"] is None
+    assert resolved["runtime"] == {
+        "n_jobs": 2, "sequence_tpm_cache_dir": "runs/.phenoradar_cache/sequence_tpm",
+    }
     assert "model" not in resolved and "split" not in resolved
     assert "preprocess" not in resolved
     provenance = json.loads((run / "run_metadata.json").read_text())
@@ -176,11 +189,15 @@ def test_predict_cli_overrides_config_and_selects_metadata_species(
     config.write_text(
         yaml.safe_dump(
             {
-                "data": {"tpm_path": "missing.tsv", "metadata_path": "missing-metadata.tsv"},
+                "dataset": {
+                    "orthogroup_tpm": {"path": "missing.tsv"},
+                    "metadata": {"path": "missing-metadata.tsv"},
+                },
                 "runtime": {"n_jobs": 0},
-                # Training settings have no effect and need not satisfy training validation.
-                "preprocess": {"expression": {"missing_expression": {"method": "neutral"}}},
                 "model": {"name": "random_forest"},
+                "preprocess": {
+                    "expression": {"missing_expression": {"method": "neutral"}},
+                },
             }
         )
     )
@@ -205,8 +222,8 @@ def test_predict_cli_overrides_config_and_selects_metadata_species(
     prediction = pl.read_csv(run / "inference/tables/prediction_inference.tsv", separator="\t")
     assert prediction["species"].to_list() == ["novel"]
     resolved = yaml.safe_load((run / "resolved_config.yml").read_text())
-    assert resolved["data"]["tpm_path"] == str(tpm)
-    assert resolved["data"]["metadata_path"] == str(metadata)
+    assert resolved["dataset"]["orthogroup_tpm"]["path"] == str(tpm)
+    assert resolved["dataset"]["metadata"]["path"] == str(metadata)
     assert resolved["runtime"]["n_jobs"] == 2
 
 
@@ -222,13 +239,15 @@ def test_predict_accepts_custom_columns_with_explicit_null_metadata(
     config.write_text(
         yaml.safe_dump(
             {
-                "data": {
-                    "tpm_path": str(tpm),
-                    "metadata_path": None,
-                    "species_col": "taxon",
-                    "feature_col": "og",
-                    "value_col": "expression",
-                }
+                "dataset": {
+                    "orthogroup_tpm": {
+                        "path": str(tpm),
+                        "species_col": "taxon",
+                        "orthogroup_col": "og",
+                        "value_col": "expression",
+                    },
+                    "metadata": {"path": None, "species_col": "taxon"},
+                },
             }
         )
     )
@@ -287,7 +306,10 @@ def test_predict_rejects_invalid_tpm_without_metadata(
     [
         (None, "Provide --tpm-path"),
         ("{}\n", "Provide --tpm-path"),
-        ("data:\n  tpm_paths: file.tsv\n", "Unknown data field"),
+        (
+            "dataset:\n  orthogroup_tpm:\n    paths: file.tsv\n",
+            "Unknown dataset.orthogroup_tpm field",
+        ),
         ("runtime:\n  n_jobs: 0\n", "greater than 0"),
     ],
 )
@@ -319,13 +341,20 @@ def test_predict_tree_accepts_missing_metadata_and_species_only_metadata(
     monkeypatch.chdir(tmp_path)
     tree = tmp_path / "tree.nwk"
     tree.write_text("((sp1:1,sp2:1):1,(sp3:1,sp4:1):1,novel:1);")
-    data = {"tpm_path": str(tpm), "tree_path": str(tree)}
+    target_tpm = tmp_path / "predict-tpm.tsv"
+    pl.read_csv(tpm, separator="\t").rename({"species": "expression_species"}).write_csv(
+        target_tpm, separator="\t",
+    )
+    dataset = {
+        "orthogroup_tpm": {"path": str(target_tpm), "species_col": "expression_species"},
+        "tree_path": str(tree),
+    }
     if with_metadata:
         metadata = tmp_path / "metadata.tsv"
-        metadata.write_text("species\nnovel\n")
-        data["metadata_path"] = str(metadata)
+        metadata.write_text("metadata_species\nnovel\n")
+        dataset["metadata"] = {"path": str(metadata), "species_col": "metadata_species"}
     config = tmp_path / "predict.yml"
-    config.write_text(yaml.safe_dump({"data": data}))
+    config.write_text(yaml.safe_dump({"dataset": dataset}))
     result = CliRunner().invoke(
         app,
         [

@@ -57,11 +57,10 @@ def _write_table(path: Path, rows: list[dict[str, Any]]) -> None:
 
 
 def _site_pss_path(tables: Path) -> Path:
-    for name in ("amino_acid_site_scores.tsv", "amino_acid_site_pss.tsv"):
-        path = tables / name
-        if path.is_file():
-            return path
-    raise SiteAnnotationError(f"Site PSS is not available: {tables}")
+    path = tables / "amino_acid_site_scores.tsv"
+    if not path.is_file():
+        raise SiteAnnotationError(f"Site PSS is not available: {path}")
+    return path
 
 
 def selected_sites(run: Path, scope: str) -> pl.DataFrame:
@@ -70,17 +69,13 @@ def selected_sites(run: Path, scope: str) -> pl.DataFrame:
         raise SiteAnnotationError("Scope must be final or cv.")
     tables = run / ("model/tables" if scope == "final" else "cv/tables")
     scores = _site_pss_path(tables)
-    context = ["scope", "sample_set_id", "candidate_index"]
     scan = pl.scan_csv(scores, separator="\t", infer_schema_length=10000,
                        schema_overrides={"pss": pl.Float64, "orthogroup": pl.String,
                                          "alignment_pos_1based": pl.Int64})
     models = tables / "report_models.parquet"
-    if models.is_file():
-        count = pl.scan_parquet(models).select(pl.len()).collect().item()
-    elif scores.name == "amino_acid_site_pss.tsv":
-        count = scan.select(context).unique().select(pl.len()).collect().item()
-    else:
-        raise SiteAnnotationError(f"Compact site PSS requires model counts: {models}")
+    if not models.is_file():
+        raise SiteAnnotationError(f"Site PSS requires model counts: {models}")
+    count = pl.scan_parquet(models).select(pl.len()).collect().item()
     if not count:
         raise SiteAnnotationError("Site PSS table has no models.")
     frame = (
@@ -92,7 +87,12 @@ def selected_sites(run: Path, scope: str) -> pl.DataFrame:
     stability = run / "cv/tables/amino_acid_site_stability.tsv"
     if stability.is_file():
         freq = (
-            pl.scan_csv(stability, separator="\t")
+            pl.scan_csv(
+                stability, separator="\t", schema_overrides={
+                    "orthogroup": pl.String, "alignment_pos_1based": pl.Int64,
+                    "selection_frequency": pl.Float64,
+                },
+            )
             .select("orthogroup", "alignment_pos_1based", "selection_frequency")
             .collect(engine="streaming")
         )
@@ -111,7 +111,7 @@ def _run_inputs(run: Path) -> tuple[dict[str, Any], list[str], list[str]]:
     if not status.endswith("completed"):
         raise SiteAnnotationError(f"Run is not complete: {status}")
     config = yaml.safe_load((run / "resolved_config.yml").read_text())
-    if config["data"].get("feature_mode") not in {"amino_acid", "combined"}:
+    if config["feature_mode"] not in {"amino_acid", "combined"}:
         raise SiteAnnotationError("Site annotation requires amino_acid or combined mode.")
     manifest = pl.read_csv(
         run / "split/tables/split_manifest.tsv",
@@ -131,7 +131,7 @@ def _run_orthodb_release(
     config: dict[str, Any], explicit_release: str | None, *, required: bool = True,
 ) -> str | None:
     match = re.search(
-        r"odb(\d+)v(\d+)_OGs", str(config["data"].get("orthogroup_annotation_path", ""))
+        r"odb(\d+)v(\d+)_OGs", str(config["dataset"].get("orthogroup_annotation_path", ""))
     )
     inferred = f"v{match[1]}.{match[2]}" if match else None
     release = explicit_release or inferred
@@ -139,8 +139,7 @@ def _run_orthodb_release(
         if not required:
             return None
         raise SiteAnnotationError(
-            "Set report.structure.orthodb_release or supply --orthodb-release "
-            "when the run does not identify its release."
+            "Supply --orthodb-release when the run does not identify its release."
         )
     release = "v" + release.removeprefix("v")
     if inferred is not None and inferred != release:
@@ -534,7 +533,7 @@ def annotate_sites(
     annotation_source = data.get("orthogroup_annotation_source")
     if annotations is None:
         annotations = {}
-        raw_path = config["data"].get("orthogroup_annotation_path")
+        raw_path = config["dataset"].get("orthogroup_annotation_path")
         if raw_path:
             annotation_path = Path(raw_path)
             if not annotation_path.is_absolute() and not annotation_path.is_file():
@@ -561,9 +560,7 @@ def annotate_sites(
         ]
     ]
     score_path = _site_pss_path(run / ("model/tables" if scope == "final" else "cv/tables"))
-    artifact_paths.append(score_path)
-    if score_path.name == "amino_acid_site_scores.tsv":
-        artifact_paths.append(score_path.parent / "report_models.parquet")
+    artifact_paths.extend([score_path, score_path.parent / "report_models.parquet"])
     from phenoradar.provenance import phenoradar_build_snapshot
 
     manifest: dict[str, Any] = dict(
@@ -636,7 +633,7 @@ def annotate_sites(
             best_pdb = None
             audit: list[dict[str, Any]] = []
             with AlignmentStore(
-                Path(config["data"]["alignment_dir"]),
+                Path(config["dataset"]["amino_acid"]["alignment_dir"]),
                 species,
                 cache_species=training,
                 only_orthogroups={name},

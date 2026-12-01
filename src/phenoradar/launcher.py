@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 from phenoradar.config import (
     ConfigError,
@@ -65,10 +66,10 @@ def _maybe_set_polars_max_threads(argv: list[str]) -> None:
         # and an inherited pool size for this prediction process.
         option_fields = {
             "--n-jobs": ("runtime", "n_jobs"),
-            "--tpm-path": ("data", "tpm_path"),
-            "--metadata-path": ("data", "metadata_path"),
+            "--tpm-path": ("dataset", "orthogroup_tpm", "path"),
+            "--metadata-path": ("dataset", "metadata", "path"),
         }
-        overrides: dict[str, dict[str, str]] = {}
+        overrides: dict[str, Any] = {}
         for index, token in enumerate(argv):
             option, separator, value = token.partition("=")
             if option not in option_fields:
@@ -77,8 +78,11 @@ def _maybe_set_polars_max_threads(argv: list[str]) -> None:
                 if index + 1 >= len(argv):
                     continue
                 value = argv[index + 1]
-            section, field = option_fields[option]
-            overrides.setdefault(section, {})[field] = value
+            *sections, field = option_fields[option]
+            target = overrides
+            for section in sections:
+                target = target.setdefault(section, {})
+            target[field] = value
         try:
             prediction = load_predict_config(
                 config_paths,

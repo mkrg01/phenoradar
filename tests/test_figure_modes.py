@@ -20,7 +20,7 @@ def test_all_feature_modes_generate_shared_diagnostics_once(
     monkeypatch.chdir(tmp_path)
     path = combined_config(tmp_path, "aa_frequency")
     raw = yaml.safe_load(path.read_text())
-    raw["data"]["feature_mode"] = mode
+    raw["feature_mode"] = mode
     raw["model_selection"]["search_space"] = {"lambda": [0.01], "alpha": [1.0]}
     raw["evaluation"]["group_bootstrap"]["enabled"] = False
     raw["phylogenetic_imputation"] = {"enabled": False}

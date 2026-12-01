@@ -146,7 +146,7 @@ def active_search_space(config: AppConfig) -> dict[str, SearchSpaceValue]:
     """Keep inactive modality settings in config, but exclude them from search."""
     return {
         name: value for name, value in config.model_selection.search_space.items()
-        if name != "amino_acid_penalty_ratio" or config.data.feature_mode == "combined"
+        if name != "amino_acid_penalty_ratio" or config.feature_mode == "combined"
     }
 
 

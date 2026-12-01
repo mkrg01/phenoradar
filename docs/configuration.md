@@ -19,30 +19,34 @@ selection. The defaults below describe `phenoradar config` without `-c`.
 
 Use these sections to find settings:
 
-- [Inputs](#data), [splits](#split), and [sampling](#sampling)
+- [Dataset](#dataset), [features](#features), [splits](#split), and [sampling](#sampling)
 - [Expression preprocessing](#preprocess) and [missing expression](#missing-expression-and-abstention)
 - [Models](#model) and [model selection](#model_selection)
 - [Output and runtime settings](#output-and-runtime-settings)
 - [Prediction settings](#prediction-settings) and [condition comparisons](#ordered-multi-condition-runs)
 
-## `data`
+## `feature_mode`
+
+Choose `expression` (default), `amino_acid`, or `combined`.
+
+## `dataset`
 
 Keys in each table are relative to the section heading.
 
 | Key | Default | Purpose / accepted values |
 | --- | --- | --- |
-| `metadata_path` | `testdata/c4_tiny/species_metadata.tsv` | Species metadata TSV |
-| `tpm_path` | `testdata/c4_tiny/tpm.tsv` | Long-format OG expression TSV or gzip-compressed TSV |
-| `species_col` | `species` | Species ID column |
-| `feature_col` | `orthogroup` | Expression feature column |
-| `value_col` | `tpm` | Expression value column |
-| `trait_col` | `C4` | Binary label column |
-| `contrast_group_col` | `contrast_pair_id`, or `phylogenetic_block_id` when chosen in `split.group_col` | Metadata group for within-group trait comparisons; `null` disables pair-aware features |
+| `metadata.path` | `testdata/c4_tiny/species_metadata.tsv` | Species metadata TSV |
+| `metadata.species_col` | `species` | Species ID column in the metadata |
+| `metadata.trait_col` | `C4` | Binary label column in the metadata |
+| `metadata.contrast_group_col` | `contrast_pair_id`, or `phylogenetic_block_id` when chosen in `split.group_col` | Metadata group for within-group trait comparisons. Use `null` to disable contrasts. |
+| `orthogroup_tpm.path` | `testdata/c4_tiny/tpm.tsv` | Long-format OG expression TSV or gzip-compressed TSV |
+| `orthogroup_tpm.species_col` | `species` | Species ID column in the expression table |
+| `orthogroup_tpm.orthogroup_col` | `orthogroup` | Orthogroup ID column in the expression table |
+| `orthogroup_tpm.value_col` | `tpm` | Expression value column |
 | `tree_path` | `null` | Optional Newick tree for annotations and figures |
 | `orthogroup_annotation_path` | `null` | Optional headerless annotation TSV/TSV.GZ |
-| `feature_mode` | `expression` | `expression`, `amino_acid`, or `combined` |
-| `alignment_dir` | `null` | Required for sequence and combined modes |
-| `sequence_tpm_path` | `null` | Gene-level TPM TSV/TSV.GZ for weighted sequence frequencies |
+| `amino_acid.alignment_dir` | `null` | Required for sequence and combined modes |
+| `amino_acid.sequence_tpm_path` | `null` | Gene-level TPM TSV/TSV.GZ for weighted sequence frequencies |
 
 See [data format](data-format.md) for input validation and
 [amino-acid and combined modes](amino-acid.md) for sequence-specific behavior.
@@ -118,10 +122,8 @@ all-groups (`null`) condition runs once. See [condition comparisons](#ordered-mu
 
 ## `preprocess`
 
-Group settings under `expression` and `amino_acid`, in that order. Expression-only
-runs use `preprocess.expression`; sequence-only runs use `preprocess.amino_acid`;
-combined runs use both. All modes share one config file. Flat preprocessing keys,
-top-level `amino_acid`, and removed settings are rejected.
+Expression preprocessing settings are under `preprocess.expression`.
+Sequence-only runs use `preprocess.amino_acid`. Combined runs use both.
 
 The settings below are relative to `preprocess.expression`; see the
 [sequence guide](amino-acid.md#preprocessing) for `preprocess.amino_acid`.
@@ -189,7 +191,7 @@ trait-0 species has prevalence 0.6 overall and 1.0 in trait 1. At a 0.8 threshol
 | `higher_in_trait` | `null` | Both directions (`null`), higher in trait `1`, or higher in trait `0` |
 
 `pair_aware` ranks stabilized t-like scores from within-pair label contrasts.
-It requires `data.contrast_group_col`, independently of `split.group_col`.
+It requires `dataset.metadata.contrast_group_col`, independently of `split.group_col`.
 `unpaired` ranks label-mean differences divided by stabilized Welch standard
 errors. Both fall back to effect magnitude when usable standard errors are
 unavailable. `variance` ranks training sample variance without labels.
@@ -431,10 +433,9 @@ The other defaults are `branch_length_mode: input`, `model: ER`, and
 `root_prior: equal`. The example `config.yml` uses `unit` for its NCBI taxonomy
 tree. See the
 [phylogenetic guide](phylogenetic-imputation.md) for options and requirements.
-`report.amino_acid_tables` defaults to `compact`: nonzero model coefficients,
-shared feature membership, selected-site details, and global summaries. Use `full`
-for all AA audit rows and the legacy dense TSV tables. This changes reporting only;
-classification uses a fixed probability threshold of 0.5 throughout.
+Sequence and combined runs save nonzero model coefficients, feature membership,
+selected-site details, and global summaries. Classification uses a fixed
+probability threshold of 0.5.
 
 Set `report.structure.enabled: true` to map sites after amino-acid or combined
 runs. See [structure annotation](site-structure-annotation.md) for options and
@@ -443,25 +444,31 @@ PyMOL outputs.
 ### Cell-type expression
 
 Install the optional AnnData reader with `pip install 'phenoradar[atlas]'` (or
-`uv sync --extra atlas` from a checkout). Add the atlas to the run YAML:
+`uv sync --extra atlas` from a checkout). Set the atlas inputs and enable the
+report in the run YAML:
 
 ```yaml
 report:
   cell_type_expression:
-    h5ad_path: atlas.h5ad
-    gene_to_orthogroup_path: gene_to_orthogroup.tsv.gz
-    cell_type_col: cell_type
+    enabled: true
+    atlas:
+      h5ad_path: atlas.h5ad
+      gene_to_orthogroup_path: gene_to_orthogroup.tsv.gz
+      cell_type_col: cell_type
+      counts_layer: null
     cell_types: [mesophyll, bundle_sheath, epidermis, guard, phloem, xylem]
 ```
 
 The H5AD can contain individual cells or nuclei, or raw counts already summed
 into pseudobulks. Put gene IDs in `var_names`, cell-type labels in
-`obs[cell_type_col]` (default `cell_type`), and raw counts in `X` or in the layer
-named by `counts_layer`. The TSV or TSV.GZ must have `gene_id` and `orthogroup`
+`obs[cell_type_col]` (default `cell_type`). With `counts_layer: null`, PhenoRadar
+reads raw counts from `X`. Enter a layer name such as `counts` if the raw counts
+are in `layers["counts"]`. The TSV or TSV.GZ must have `gene_id` and `orthogroup`
 headers. Gene IDs must match `var_names` and OG IDs must use the same OrthoDB
 release and level as the model. Each distinct gene–OG pair is counted once.
 Omit `cell_types` to use first appearance order, excluding blank and `unknown`
-labels. An explicit list sets both the subset and the order.
+labels. An explicit list sets both the subset and the order. Set `enabled: false`
+to skip the report while keeping the input paths in the YAML.
 
 With an atlas, full runs in expression mode with signed coefficients or in
 amino-acid mode also test cell-type enrichment using all selected final-model
@@ -473,16 +480,17 @@ for the ranking, scaling, and file names.
 ## Prediction settings
 
 Expression `predict` requires a bundle and an explicit TPM path through
-`--tpm-path` or `data.tpm_path`; it never falls back to example data. Config and
+`--tpm-path` or `dataset.orthogroup_tpm.path`; it never falls back to example data. Config and
 metadata are optional. CLI input paths and `--n-jobs` override config values.
 
 | Setting | Prediction default / behavior |
 | --- | --- |
-| `data.tpm_path` | Required expression TSV or gzip-compressed TSV |
-| `data.metadata_path` | `null`; predict all TPM species, or select metadata species |
-| `data.species_col`, `data.feature_col`, `data.value_col` | `species`, `orthogroup`, `tpm` |
-| `data.tree_path`, `data.orthogroup_annotation_path` | `null`; optional tree and labels |
-| `data.trait_col`, `data.contrast_group_col` | `C4`, `contrast_pair_id`; optional annotations |
+| `dataset.orthogroup_tpm.path` | Required expression TSV or gzip-compressed TSV |
+| `dataset.metadata.path` | `null`; predict all TPM species, or select metadata species |
+| `dataset.metadata.species_col` and `dataset.orthogroup_tpm.species_col` | `species` in each table |
+| `dataset.orthogroup_tpm.orthogroup_col`, `dataset.orthogroup_tpm.value_col` | `orthogroup`, `tpm` |
+| `dataset.tree_path`, `dataset.orthogroup_annotation_path` | `null`; optional tree and labels |
+| `dataset.metadata.trait_col`, `dataset.metadata.contrast_group_col` | `C4`, `contrast_pair_id`; optional annotations |
 | `runtime.n_jobs` | `1`; also overrides inherited `POLARS_MAX_THREADS` for expression prediction |
 | `summary.group_col` | `family`; summaries require metadata with this column |
 | `figures.top_features` | Saved training value if `figures` is omitted. If `figures` is supplied, defaults to 20. |
@@ -491,8 +499,10 @@ metadata are optional. CLI input paths and `--n-jobs` override config values.
 For example:
 
 ```yaml
-data:
-  tpm_path: data/tpm_predict.tsv
+dataset:
+  orthogroup_tpm:
+    path: data/tpm_predict.tsv
+
 runtime:
   n_jobs: 4
 ```

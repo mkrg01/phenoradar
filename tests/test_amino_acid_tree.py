@@ -112,12 +112,12 @@ def test_aa_run_generates_annotated_figures_and_tree(tmp_path: Path) -> None:
 
     path = fixture_config(tmp_path, 'tpm_weighted_frequency')
     config = yaml.safe_load(path.read_text())
-    metadata = pl.read_csv(config['data']['metadata_path'], separator='\t')
+    metadata = pl.read_csv(config['dataset']['metadata']['path'], separator='\t')
     tree = tmp_path / 'tree.nwk'
     tree.write_text('(' + ','.join(f'{s}:1' for s in metadata['species']) + ');')
     annotation = tmp_path / 'og.tab'
     annotation.write_text('OG1\t1\tTest kinase\n')
-    config['data'].update(tree_path=str(tree), orthogroup_annotation_path=str(annotation))
+    config['dataset'].update(tree_path=str(tree), orthogroup_annotation_path=str(annotation))
     path.write_text(yaml.safe_dump(config))
     out = run_amino_acid(load_and_resolve_config([path]), tmp_path / 'run')
     for figure in ['tree_feature_heatmap_amino_acid', 'feature_importance_top',
@@ -150,8 +150,8 @@ def test_sequence_modes_write_group_and_cv_prediction_trees(
     raw['runtime']['execution_stage'] = 'full_run' if full else 'cv_only'
     if mode == 'amino_acid':
         # Context trees must never read the inactive expression input.
-        raw['data']['tpm_path'] = str(tmp_path / 'does-not-exist.tsv')
-    metadata = Path(raw['data']['metadata_path'])
+        raw['dataset']['orthogroup_tpm'] = {'path': str(tmp_path / 'does-not-exist.tsv')}
+    metadata = Path(raw['dataset']['metadata']['path'])
     frame = pl.read_csv(metadata, separator='\t').with_columns(
         pl.col('contrast_pair_id').replace(
             {'g0': '1', 'g1': '10', 'g2': '2', 'g3': '20'})
@@ -159,7 +159,7 @@ def test_sequence_modes_write_group_and_cv_prediction_trees(
     frame.write_csv(metadata, separator='\t')
     tree = tmp_path / 'tree.nwk'
     tree.write_text('(' + ','.join(f'{s}:1' for s in frame['species']) + ');')
-    raw['data']['tree_path'] = str(tree)
+    raw['dataset']['tree_path'] = str(tree)
     path.write_text(yaml.safe_dump(raw))
     out = run_amino_acid(load_and_resolve_config([path]), tmp_path / 'run')
 
@@ -252,13 +252,13 @@ def test_sequence_context_trees_fall_back_to_split_group_without_contrast_pairs(
         tmp_path, 'aa_frequency', full=False)
     raw = yaml.safe_load(path.read_text())
     raw['runtime']['execution_stage'] = 'cv_only'
-    raw['data']['contrast_group_col'] = None
+    raw['dataset']['metadata']['contrast_group_col'] = None
     raw['split'] = {'group_col': 'family'}
     raw['preprocess']['amino_acid']['ranked_site_filter']['method'] = 'none'
-    metadata = pl.read_csv(raw['data']['metadata_path'], separator='\t')
+    metadata = pl.read_csv(raw['dataset']['metadata']['path'], separator='\t')
     tree = tmp_path / 'tree.nwk'
     tree.write_text('(' + ','.join(f'{s}:1' for s in metadata['species']) + ');')
-    raw['data']['tree_path'] = str(tree)
+    raw['dataset']['tree_path'] = str(tree)
     path.write_text(yaml.safe_dump(raw))
     out = run_amino_acid(load_and_resolve_config([path]), tmp_path / 'run')
     assert not (out / 'cv/figures/tree_group.svg').exists()

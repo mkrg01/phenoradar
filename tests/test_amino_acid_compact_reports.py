@@ -6,7 +6,6 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 import pytest
-from polars.testing import assert_frame_equal
 from test_amino_acid import settings
 from test_amino_acid_streaming import model
 
@@ -39,34 +38,20 @@ def members_for_test(combined: bool = False, zero: bool = False) -> list[AAMembe
     return result
 
 
-def test_default_and_older_pickled_report_settings() -> None:
-    from phenoradar.amino_acid_compact_reports import compact_reports
-
-    config = AppConfig()
-    assert compact_reports(config)
-    del config.report.__dict__['amino_acid_tables']
-    assert not compact_reports(config)
-
-
 @pytest.mark.parametrize("combined", [False, True])
 @pytest.mark.parametrize("zero", [False, True])
-def test_compact_values_membership_and_global_summaries_match_full(
+def test_report_preserves_exact_coefficients_and_membership(
     tmp_path: Path, combined: bool, zero: bool,
 ) -> None:
     members = members_for_test(combined, zero)
-    tops = []
-    for compact in [False, True]:
-        destination = tmp_path / ("compact" if compact else "full")
-        with AAReportWriter(destination, compact=compact) as writer:
-            writer.add(members)
-            tops.append(writer.finalize(combined=combined, top_features=3))
-    assert_frame_equal(*tops, check_exact=True)
-    compact, full = tmp_path / "compact", tmp_path / "full"
-    for directory in [compact, full]:
-        sparsity = pl.read_csv(directory / "model_sparsity.tsv", separator="\t")
-        assert sparsity["n_nonzero_features"].to_list() == ([0] * 4 if zero else [2] * 4)
-        assert sparsity.filter(pl.col("fold_id") == 1).height == 2
-        assert sparsity["scope"].unique().to_list() == ["outer_fold"]
+    compact = tmp_path / "compact"
+    with AAReportWriter(compact) as writer:
+        writer.add(members)
+        writer.finalize(combined=combined, top_features=3)
+    sparsity = pl.read_csv(compact / "model_sparsity.tsv", separator="\t")
+    assert sparsity["n_nonzero_features"].to_list() == ([0] * 4 if zero else [2] * 4)
+    assert sparsity.filter(pl.col("fold_id") == 1).height == 2
+    assert sparsity["scope"].unique().to_list() == ["outer_fold"]
     values = read_model_coefficients(compact)
     actual = {(r['model_id'], r['feature']): r['coefficient'] for r in values.to_dicts()}
     expected = {(i, feature): float(value) for i, member in enumerate(members)
@@ -96,38 +81,12 @@ def test_compact_values_membership_and_global_summaries_match_full(
                 retained.add((i, feature))
     assert retained == {(i, feature) for i, member in enumerate(members)
                         for feature in member.features}
-    for name in ['feature_stability_summary', 'feature_stability_by_fold_pair',
-                 'amino_acid_og_stability']:
-        assert_frame_equal(*[pl.read_csv(p / f'{name}.tsv', separator='\t')
-                             for p in [compact, full]], check_exact=True)
-    for name in ['feature_stability_by_feature', 'coefficients', 'coefficients_by_fold',
-                 'feature_importance', 'feature_importance_by_fold']:
-        current, previous = [pl.read_csv(p / f'{name}.tsv', separator='\t',
-                                         schema_overrides={'fold_id': pl.String})
-                             for p in [compact, full]]
-        previous = previous.filter(pl.col('feature').is_in(current['feature'].to_list()))
-        columns = current.columns
-        assert_frame_equal(current.sort(columns), previous.sort(columns), check_exact=True)
-    assert not (compact / 'retained_features.tsv').exists()
-    assert not (compact / 'amino_acid_site_pss.tsv').exists()
-    assert not (compact / 'amino_acid_site_effect_range.tsv').exists()
-    keys = ['scope', 'sample_set_id', 'candidate_index', 'orthogroup', 'alignment_pos_1based']
-    score_schema = {**dict.fromkeys(keys[1:3] + [keys[-1], 'n_known_residue_states',
-                                                'n_nonzero_coefficients'], pl.Int64),
-                    **dict.fromkeys(['pss', 'normalized_pss', 'pss_rank',
-                                     'normalized_score', 'rank'], pl.Float64)}
-    scores = pl.read_csv(compact / 'amino_acid_site_scores.tsv', separator='\t',
-                         schema_overrides=score_schema)
-    assert not any('effect_range' in column for column in scores.columns)
-    expected_scores = pl.read_csv(full / 'amino_acid_site_pss.tsv', separator='\t',
-                                  schema_overrides=score_schema)
-    expected_scores = expected_scores.join(scores.select(keys), on=keys, how='semi')
-    actual_scores = scores.rename({'normalized_pss': 'normalized_score',
-                                   'pss_rank': 'rank'}).select(expected_scores.columns)
-    assert_frame_equal(actual_scores.sort(keys), expected_scores.sort(keys), check_exact=True)
-    if not combined:
-        assert sum(p.stat().st_size for p in compact.iterdir()) < \
-            sum(p.stat().st_size for p in full.iterdir()) * .15
+    scores = pl.read_csv(compact / "amino_acid_site_scores.tsv", separator="\t")
+    assert scores.is_empty() == zero
+    if not zero:
+        assert (scores["pss"] > 0).all()
+        sums = scores.group_by("model_id").agg(pl.col("normalized_pss").sum())
+        np.testing.assert_allclose(sums["normalized_pss"], 1.0)
 
 
 @pytest.mark.parametrize("count", [4, 19, 129])
@@ -138,12 +97,11 @@ def test_worker_bit_words_and_empty_coefficients_survive_merge(
     member = members_for_test(zero=True)[0]
     member.transform.sites = member.transform.sites[:1]
     member.model = model(np.array([0. if zero else 1e-15, 0.]))
-    with AAReportWriter(tmp_path / 'merged', compact=True) as merged:
+    with AAReportWriter(tmp_path / 'merged') as merged:
         for index in range(count):
             model_id = index * 1_000_000
             member.scope = f'outer_fold_{index + 1}'
-            with AAReportWriter(tmp_path / f'worker{model_id}', model_base=model_id,
-                                compact=True) as writer:
+            with AAReportWriter(tmp_path / f'worker{model_id}', model_base=model_id) as writer:
                 writer.add([member])
                 writer.export(tmp_path / f'spool{model_id}')
             merged.merge(tmp_path / f'spool{model_id}')
@@ -176,13 +134,8 @@ def test_selected_site_keeps_zero_alternative_and_training_mean(tmp_path: Path) 
                       model(np.array([2., 0., 0., 0., 1e-15, 0.])),
                       'outer_fold_1', 0, Candidate(0, {}))
     matrix = np.arange(24, dtype=float).reshape(4, 6)
-    for compact in [False, True]:
-        write_site_effects(tmp_path / str(compact), member, matrix, compact=compact)
-    current, previous = [pl.read_csv(tmp_path / str(value) / 'amino_acid_site_effects.tsv',
-                                     separator='\t') for value in [True, False]]
-    assert_frame_equal(current.select(previous.columns),
-                       previous.filter(pl.col('alignment_pos_1based').is_in([1, 3])),
-                       check_exact=True)
+    write_site_effects(tmp_path, member, matrix)
+    current = pl.read_csv(tmp_path / "amino_acid_site_effects.tsv", separator="\t")
     assert current.height == 6
     alternative = current.filter((pl.col('alignment_pos_1based') == 1) &
                                  (pl.col('residue') == 'C')).row(0, named=True)
@@ -196,10 +149,9 @@ def test_selected_site_keeps_zero_alternative_and_training_mean(tmp_path: Path) 
     ('tpm_weighted_frequency', True),
 ])
 @pytest.mark.parametrize('n_jobs', [1, 4])
-def test_report_modes_leave_training_predictions_and_coordinates_unchanged(
+def test_sequence_run_writes_report_artifacts(
     tmp_path: Path, monkeypatch, aggregation: str, combined: bool, n_jobs: int,
 ) -> None:
-    import joblib
     from test_amino_acid import fixture_config
     from test_combined import combined_config
 
@@ -210,35 +162,14 @@ def test_report_modes_leave_training_predictions_and_coordinates_unchanged(
     config_path = (combined_config(tmp_path, aggregation) if combined else
                    fixture_config(tmp_path, aggregation))
     config = load_and_resolve_config([config_path])
-    assert config.report.amino_acid_tables == 'compact'
     config.runtime.n_jobs = n_jobs
     config.preprocess.amino_acid.ranked_site_filter.method = 'none'
     if n_jobs == 4 and not combined and aggregation == 'tpm_weighted_frequency':
         config.runtime.amino_acid_matrix = 'packed'
     config.figures.top_features = 3
-    for mode in ['full', 'compact']:
-        config.report.amino_acid_tables = mode
-        run_amino_acid(config, tmp_path / mode)
-    for relative in ['split/tables/split_manifest.tsv', 'cv/tables/prediction_cv.tsv',
-                     'cv/tables/metrics_cv.tsv', 'cv/tables/model_selection_selected.tsv',
-                     'cv/tables/model_selection_trials.tsv',
-                     'cv/tables/selected_site_sequence_map.tsv',
-                     'cv/tables/feature_stability_summary.tsv',
-                     'cv/tables/amino_acid_site_filter_counts_summary.tsv',
-                     'model/tables/model_selection_selected.tsv',
-                     'external_test/tables/pred_external_test.tsv',
-                     'inference/tables/pred_inference.tsv']:
-        old, new = [pl.read_csv(tmp_path / mode / relative, separator='\t',
-                               schema_overrides={'fold_id': pl.String})
-                    for mode in ['full', 'compact']]
-        assert_frame_equal(old, new, check_exact=True)
-    old, new = [joblib.load(tmp_path / mode / 'model_bundle/model_state.joblib')
-                for mode in ['full', 'compact']]
-    for a, b in zip(old, new, strict=True):
-        np.testing.assert_array_equal(a.model.coef_, b.model.coef_)
-        assert a.model.intercept_.hex() == b.model.intercept_.hex()
+    run = run_amino_acid(config, tmp_path / "run")
     for stage in ['cv', 'model']:
-        directory = tmp_path / 'compact' / stage / 'tables'
+        directory = run / stage / "tables"
         assert (directory / 'compact_report_manifest.json').exists()
         assert (directory / 'feature_dictionary.parquet').exists()
         assert not (directory / 'retained_features.tsv').exists()
@@ -290,12 +221,4 @@ def test_intercept_only_cv_can_replot_empty_compact_site_scores(
         assert pl.read_csv(directory / 'amino_acid_site_scores.tsv', separator='\t').is_empty()
         assert pl.read_csv(directory / 'amino_acid_site_qc_summary.tsv',
                            separator='\t')['n_retained_sites'].sum() > 0
-    retired = [run / 'cv/figures/amino_acid_site_effect_range_top.svg',
-               run / 'cv/figures/accepted_only/amino_acid_site_effect_range_top.svg',
-               run / 'cv/tables/amino_acid_site_effect_range_top_summary.tsv',
-               run / 'cv/tables/amino_acid_site_effect_range_top_by_fold.tsv']
-    for path in retired:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text('obsolete')
     write_amino_acid_figures(run, config)
-    assert not any(path.exists() for path in retired)

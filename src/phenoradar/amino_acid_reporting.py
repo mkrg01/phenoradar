@@ -17,6 +17,7 @@ import numpy as np
 import polars as pl
 
 from phenoradar.amino_acid_blocks import coefficient_blocks, feature_axes
+from phenoradar.amino_acid_compact_reports import write_dictionary, write_site_scores
 from phenoradar.feature_stability import (
     _BY_FEATURE_SCHEMA,
     _BY_FOLD_PAIR_SCHEMA,
@@ -80,9 +81,7 @@ def _concat_csv(parts: list[Path], destination: Path) -> None:
 class AAReportWriter:
     """Spool each model once; retain no full feature names or fitted fold models."""
 
-    def __init__(self, destination: Path, *, model_base: int = 0,
-                 compact: bool = False) -> None:
-        self.compact = compact
+    def __init__(self, destination: Path, *, model_base: int = 0) -> None:
         self.model_base = model_base
         self.destination = destination
         destination.mkdir(parents=True, exist_ok=True)
@@ -92,7 +91,6 @@ class AAReportWriter:
         self.sites = _Spool(self.path / "sites")
         self.models: list[tuple[str, str, int]] = []
         self.model_details: list[dict[str, Any]] = []
-        self.contexts: set[tuple[str, int, int]] = set()
         self.transforms: dict[tuple[str, int, int], tuple[int, Path | None]] = {}
 
     def __enter__(self) -> AAReportWriter:
@@ -111,7 +109,6 @@ class AAReportWriter:
             fold = member.scope.removeprefix("outer_fold_")
             self.models.append((fold, member.scope, member.sample_set_id))
             context = member.scope, member.sample_set_id, member.candidate.candidate_index
-            self.contexts.add(context)
             key = id(member.transform)
             if key not in transforms:
                 path = None
@@ -180,14 +177,13 @@ class AAReportWriter:
         shutil.move(str(self.path), destination)
         transforms = {key: (index, None if path is None else path.name)
                       for key, (index, path) in self.transforms.items()}
-        joblib.dump((self.models, self.contexts, transforms, self.model_details),
+        joblib.dump((self.models, transforms, self.model_details),
                     destination / "index.joblib")
 
     def merge(self, source: Path) -> None:
-        models, contexts, transforms, details = joblib.load(source / "index.joblib")
+        models, transforms, details = joblib.load(source / "index.joblib")
         self.models.extend(models)
         self.model_details.extend(details)
-        self.contexts.update(contexts)
         for key, (index, filename) in transforms.items():
             path = None
             if filename is not None:
@@ -245,45 +241,19 @@ class AAReportWriter:
             pl.lit(modality).alias("modality"), pl.lit(model).alias("_model"),
             pl.lit(fold).alias("fold_id"), pl.lit(sample).alias("sample_set_id"),
         )
-        if self.compact:
-            frame = frame.with_columns(
-                pl.lit(None, dtype=pl.String).alias("orthogroup") if axes is None else
-                axes["orthogroup"],
-                pl.lit(None, dtype=pl.Int64).alias("alignment_pos_1based") if axes is None else
-                axes["alignment_pos_1based"].cast(pl.Int64),
-                pl.lit(None, dtype=pl.String).alias("residue") if axes is None else axes["residue"],
-                pl.col("feature").alias("expression_feature") if axes is None else
-                pl.lit(None, dtype=pl.String).alias("expression_feature"),
-            )
+        frame = frame.with_columns(
+            pl.lit(None, dtype=pl.String).alias("orthogroup") if axes is None else
+            axes["orthogroup"],
+            pl.lit(None, dtype=pl.Int64).alias("alignment_pos_1based") if axes is None else
+            axes["alignment_pos_1based"].cast(pl.Int64),
+            pl.lit(None, dtype=pl.String).alias("residue") if axes is None else axes["residue"],
+            pl.col("feature").alias("expression_feature") if axes is None else
+            pl.lit(None, dtype=pl.String).alias("expression_feature"),
+        )
         self.features.add(frame)
 
     def write_site_scores(self) -> None:
-        raw = self.sites.scan()
-        if self.compact:
-            from phenoradar.amino_acid_compact_reports import write_site_scores
-
-            write_site_scores(raw, self.destination)
-            return
-        context = ["scope", "sample_set_id", "candidate_index"]
-        with (self.destination / "amino_acid_site_pss.tsv").open("wb") as output:
-            for index, (scope, sample, candidate) in enumerate(sorted(self.contexts)):
-                frame = raw.filter(
-                    (pl.col("scope") == scope) & (pl.col("sample_set_id") == sample)
-                    & (pl.col("candidate_index") == candidate)
-                ).with_columns(pl.col("pss").sum().over("_model").alias("_total"))
-                frame = frame.with_columns(
-                    pl.when(pl.col("_total") > 0).then(pl.col("pss") / pl.col("_total"))
-                    .otherwise(0.0).alias("normalized_score"),
-                    pl.when(pl.col("pss") > 0)
-                    .then(pl.col("pss").rank(method="min", descending=True).over(context))
-                    .otherwise(None).alias("rank"),
-                ).select(*context, "orthogroup", "alignment_pos_1based",
-                         "n_known_residue_states", "n_nonzero_coefficients",
-                         "pss", "normalized_score", "rank")
-                frame.sort(["pss", "orthogroup", "alignment_pos_1based"],
-                           descending=[True, False, False]).sink_csv(
-                    output, separator="\t", engine="streaming", include_header=index == 0,
-                )
+        write_site_scores(self.sites.scan(), self.destination)
 
     def write_site_stability(self) -> None:
         raw = self.sites.scan()
@@ -303,7 +273,7 @@ class AAReportWriter:
                 .then(pl.col("n_selected_folds") / pl.col("n_eligible_folds"))
                 .otherwise(0.0).alias("selection_frequency_when_eligible"),
             )
-            if self.compact and name == "site":
+            if name == "site":
                 summary = frame.select(
                     pl.lit(n).alias("n_outer_folds"), pl.len().alias("n_eligible_sites"),
                     (pl.col("n_selected_folds") > 0).sum().alias("n_selected_sites"),
@@ -321,10 +291,7 @@ class AAReportWriter:
             .then(pl.lit("outer_fold")).otherwise(pl.col("scope")).alias("scope"),
             "fold_id", "model_id", "sample_set_id", "candidate_index", "n_nonzero_features",
         ).write_csv(self.destination / "model_sparsity.tsv", separator="\t")
-        if self.compact:
-            from phenoradar.amino_acid_compact_reports import write_dictionary
-
-            write_dictionary(self, raw)
+        write_dictionary(self, raw)
         counts: dict[str, int] = {}
         for fold, _, _ in self.models:
             counts[fold] = counts.get(fold, 0) + 1
@@ -332,29 +299,18 @@ class AAReportWriter:
         means_directory = self.path / "means"
         means_directory.mkdir(exist_ok=True)
         means_parts = []
-        retained_path = self.destination / "retained_features.tsv"
-        # A fold's feature keys need not coexist with every other fold's keys.
-        # Preserve every input coefficient and the original fold denominators.
-        with retained_path.open("wb") as retained_output:
-            for index, fold in enumerate(sorted(counts)):
-                local = raw.filter(pl.col("fold_id") == fold)
-                means = local.group_by("fold_id", "feature", "modality").agg(
-                    pl.col("coefficient").sum(), pl.col("importance").sum(),
-                ).with_columns(
-                    (pl.col("coefficient") / counts[fold]).alias("coefficient"),
-                    (pl.col("importance") / counts[fold]).alias("importance"),
-                )
-                path = means_directory / f"{index:06d}.parquet"
-                means.sink_parquet(path, engine="streaming")
-                means_parts.append(path)
-                if not self.compact:
-                    local.select(pl.lit("outer_fold").alias("scope"), "fold_id", "sample_set_id",
-                                 "feature").unique().sink_csv(
-                        retained_output, separator="\t", engine="streaming",
-                        include_header=index == 0,
-                    )
-        if self.compact:
-            retained_path.unlink()
+        # Fold-local aggregation keeps sparse features from other folds off this axis.
+        for index, fold in enumerate(sorted(counts)):
+            local = raw.filter(pl.col("fold_id") == fold)
+            means = local.group_by("fold_id", "feature", "modality").agg(
+                pl.col("coefficient").sum(), pl.col("importance").sum(),
+            ).with_columns(
+                (pl.col("coefficient") / counts[fold]).alias("coefficient"),
+                (pl.col("importance") / counts[fold]).alias("importance"),
+            )
+            path = means_directory / f"{index:06d}.parquet"
+            means.sink_parquet(path, engine="streaming")
+            means_parts.append(path)
         means = pl.scan_parquet(means_parts)
         union = means.select("feature", "modality").unique()
         union.sink_parquet(self.path / "union.parquet", engine="streaming")
@@ -415,19 +371,18 @@ class AAReportWriter:
         stats_path = self.path / f"{prefix}feature_statistics.parquet"
         stats.sink_parquet(stats_path, engine="streaming")
         stats = pl.scan_parquet(stats_path)
-        if self.compact:
-            keys = pl.concat([
-                self.features.scan().filter((pl.col("modality") ==
-                    ("amino_acid" if not prefix else prefix[:-1])) &
-                    (pl.col("coefficient") != 0)).select("feature", "modality"),
-                *[stats.sort([column, "feature"], descending=[True, False])
-                  .head(self.top_features).select("feature", "modality")
-                  for column in ["importance_mean", "coefficient_mean"]],
-            ]).unique()
-            keys.sink_parquet(self.path / f"{prefix}compact_keys.parquet", engine="streaming")
-            keys = pl.scan_parquet(self.path / f"{prefix}compact_keys.parquet")
-            stats = stats.join(keys, on=["feature", "modality"], how="semi")
-            union = union.join(keys, on=["feature", "modality"], how="semi")
+        keys = pl.concat([
+            self.features.scan().filter((pl.col("modality") ==
+                ("amino_acid" if not prefix else prefix[:-1])) &
+                (pl.col("coefficient") != 0)).select("feature", "modality"),
+            *[stats.sort([column, "feature"], descending=[True, False])
+              .head(self.top_features).select("feature", "modality")
+              for column in ["importance_mean", "coefficient_mean"]],
+        ]).unique()
+        keys.sink_parquet(self.path / f"{prefix}compact_keys.parquet", engine="streaming")
+        keys = pl.scan_parquet(self.path / f"{prefix}compact_keys.parquet")
+        stats = stats.join(keys, on=["feature", "modality"], how="semi")
+        union = union.join(keys, on=["feature", "modality"], how="semi")
         for kind, col in [("feature_importance", "importance"), ("coefficients", "coefficient")]:
             coefficient = col == "coefficient"
             label = "coef" if coefficient else "importance"
@@ -459,13 +414,12 @@ class AAReportWriter:
                 (self.destination / f"{prefix}{kind}_by_fold.tsv").open("wb")
             ) for kind, *_ in kinds]
             for index, fold in enumerate(sorted(counts)):
-                local_scan = means.filter((pl.col("fold_id") == fold) & explicit).select(
-                    "feature", *columns,
+                local = (
+                    means.filter((pl.col("fold_id") == fold) & explicit)
+                    .select("feature", *columns)
+                    .join(axis.lazy().select("feature"), on="feature", how="semi")
+                    .collect(engine="streaming")
                 )
-                if self.compact:
-                    local_scan = local_scan.join(axis.lazy().select("feature"),
-                                                 on="feature", how="semi")
-                local = local_scan.collect(engine="streaming")
                 if local.height * 32 < axis.height:
                     positions = axis["feature"].search_sorted(local["feature"]).to_numpy()
                 else:
@@ -522,10 +476,8 @@ class AAReportWriter:
             pl.lit(tolerance).alias("nonzero_tolerance"),
         ).select(list(_BY_FEATURE_SCHEMA)).cast(pl.Schema(_BY_FEATURE_SCHEMA))
         destination = self.destination / "feature_stability_by_feature.tsv"
-        detailed = frame
-        if self.compact:
-            keys = pl.scan_parquet(self.path / "*compact_keys.parquet").select("feature")
-            detailed = frame.join(keys, on="feature", how="semi")
+        keys = pl.scan_parquet(self.path / "*compact_keys.parquet").select("feature")
+        detailed = frame.join(keys, on="feature", how="semi")
         _sink(detailed.sort(["selection_frequency", "retained_frequency", "feature"],
                          descending=[True, True, False]), destination)
         pair_rows = []
@@ -546,9 +498,7 @@ class AAReportWriter:
             })
         pairs = pl.DataFrame(pair_rows, schema=_BY_FOLD_PAIR_SCHEMA)
         pairs.write_csv(self.destination / "feature_stability_by_fold_pair.tsv", separator="\t")
-        numeric_source = (frame if self.compact else pl.scan_csv(
-            destination, separator="\t", schema_overrides=_BY_FEATURE_SCHEMA))
-        numeric = numeric_source.select(
+        numeric = frame.select(
             pl.len().alias("n_features_evaluated"),
             (pl.col("n_retained_folds") > 0).sum().alias("n_features_ever_retained"),
             (pl.col("n_nonzero_folds") > 0).sum().alias("n_features_ever_selected"),

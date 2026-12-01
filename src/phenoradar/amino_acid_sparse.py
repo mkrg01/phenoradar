@@ -250,29 +250,24 @@ def fit_sparse_encoded(
         encoding.close()
 
 
-def training_information(
+def training_standard_deviations(
     fitted: AATransform, store: AlignmentStore, species: list[str],
-    matrix: Any, shift: np.ndarray, *, standard_deviation: bool,
-    with_representatives: bool = True,
-) -> tuple[np.ndarray | None, list[dict[str, Any]]]:
-    """Compute optional interpretation metadata in bounded site blocks."""
-    representatives: list[dict[str, Any]] = []
+    matrix: Any, shift: np.ndarray,
+) -> np.ndarray:
+    """Compute observed-residue standard deviations for combined coefficients."""
     scales = []
     offset = 0
-    for indices, raw, coverage in fitted.raw_blocks(
-        store, species, representatives if with_representatives else None,
-    ):
+    for indices, raw, coverage in fitted.raw_blocks(store, species):
         sites = [fitted.sites[j] for j in indices]
         counts = [int(site.active.sum()) for site in sites]
         width = sum(counts)
-        if standard_deviation:
-            known = np.stack([site.known for site in sites])
-            mass = np.asarray(np.sum(np.nan_to_num(raw) * known, axis=2, dtype=np.float64))
-            centered = matrix[:, offset:offset + width].toarray() - shift[offset:offset + width]
-            left = 0
-            for j, count in enumerate(counts):
-                scales.extend(np.std(centered[(coverage[:, j] * mass[:, j]) > 0,
-                                               left:left + count], axis=0))
-                left += count
+        known = np.stack([site.known for site in sites])
+        mass = np.asarray(np.sum(np.nan_to_num(raw) * known, axis=2, dtype=np.float64))
+        centered = matrix[:, offset:offset + width].toarray() - shift[offset:offset + width]
+        left = 0
+        for j, count in enumerate(counts):
+            scales.extend(np.std(centered[(coverage[:, j] * mass[:, j]) > 0,
+                                           left:left + count], axis=0))
+            left += count
         offset += width
-    return (np.asarray(scales) if standard_deviation else None), representatives
+    return np.asarray(scales)

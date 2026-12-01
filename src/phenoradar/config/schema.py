@@ -38,6 +38,7 @@ AbsentFeatureFill = Literal[0, "nan"]
 SparseFeatureScope = Literal["all_samples", "any_trait", "trait_0", "trait_1"]
 
 DEFAULT_TOP_FEATURES = 20
+DEFAULT_SEQUENCE_TPM_CACHE_DIR = "runs/.phenoradar_cache/sequence_tpm"
 _PHYLOGENETIC_BLOCK_COL = "phylogenetic_block_id"
 
 
@@ -151,22 +152,21 @@ SearchSpaceValue = (
 )
 
 
-class DataConfig(StrictModel):
-    """Input data locations and column names."""
+class CellTypeAtlasConfig(StrictModel):
+    """An annotated count atlas and its gene-to-orthogroup mapping."""
 
-    metadata_path: str = "testdata/c4_tiny/species_metadata.tsv"
-    tpm_path: str = "testdata/c4_tiny/tpm.tsv"
-    tree_path: str | None = None
-    orthogroup_annotation_path: str | None = None
-    species_col: str = "species"
-    feature_col: str = "orthogroup"
-    value_col: str = "tpm"
-    trait_col: str = "C4"
+    h5ad_path: str = Field(min_length=1)
+    gene_to_orthogroup_path: str = Field(min_length=1)
+    cell_type_col: str = Field(default="cell_type", min_length=1)
+    counts_layer: str | None = Field(default=None, min_length=1)
+
+
+class MetadataColumns(StrictModel):
+    """Column names in the species metadata table."""
+
+    species_col: str = Field(default="species", min_length=1)
+    trait_col: str = Field(default="C4", min_length=1)
     contrast_group_col: str | None = "contrast_pair_id"
-    feature_mode: Literal["expression", "amino_acid", "combined"] = "expression"
-    alignment_dir: str | None = None
-    sequence_tpm_path: str | None = None
-    sequence_tpm_cache_dir: str | None = "runs/.phenoradar_cache/sequence_tpm"
 
     @model_validator(mode="before")
     @classmethod
@@ -177,6 +177,36 @@ class DataConfig(StrictModel):
     @classmethod
     def normalize_contrast_column(cls, value: str | None) -> str | None:
         return canonical_column(value) if value is not None else None
+
+
+class MetadataConfig(MetadataColumns):
+    path: str = "testdata/c4_tiny/species_metadata.tsv"
+
+
+class OrthogroupTPMConfig(StrictModel):
+    """Long-form expression input and its column names."""
+
+    path: str = "testdata/c4_tiny/tpm.tsv"
+    species_col: str = Field(default="species", min_length=1)
+    orthogroup_col: str = Field(default="orthogroup", min_length=1)
+    value_col: str = Field(default="tpm", min_length=1)
+
+
+class AminoAcidInputsConfig(StrictModel):
+    """Sequence inputs for amino-acid and combined runs."""
+
+    alignment_dir: str | None = None
+    sequence_tpm_path: str | None = None
+
+
+class DatasetConfig(StrictModel):
+    """Shared inputs for fitting, evaluation, and reporting."""
+
+    metadata: MetadataConfig = Field(default_factory=MetadataConfig)
+    orthogroup_tpm: OrthogroupTPMConfig = Field(default_factory=OrthogroupTPMConfig)
+    amino_acid: AminoAcidInputsConfig = Field(default_factory=AminoAcidInputsConfig)
+    tree_path: str | None = None
+    orthogroup_annotation_path: str | None = None
 
 
 class SplitConfig(StrictModel):
@@ -510,20 +540,14 @@ class StructureReportConfig(StrictModel):
 
     enabled: bool = False
     top_orthogroups: PositiveInt = DEFAULT_TOP_FEATURES
-    orthodb_release: str | None = None
     cache_dir: str = "runs/.phenoradar_cache/site_resources"
-    mafft_exe: str = "mafft"
-    pymol_exe: str = "pymol"
-    render: bool = False
 
 
 class CellTypeExpressionConfig(StrictModel):
-    """An annotated count atlas and its gene-to-orthogroup mapping."""
+    """Controls for cell-type expression reports."""
 
-    h5ad_path: str = Field(min_length=1)
-    gene_to_orthogroup_path: str = Field(min_length=1)
-    cell_type_col: str = Field(default="cell_type", min_length=1)
-    counts_layer: str | None = Field(default=None, min_length=1)
+    enabled: bool = False
+    atlas: CellTypeAtlasConfig | None = None
     cell_types: list[str] | None = None
 
     @field_validator("cell_types")
@@ -540,9 +564,8 @@ class CellTypeExpressionConfig(StrictModel):
 class ReportConfig(StrictModel):
     """Interpretation table retention; independent of fitting and prediction."""
 
-    amino_acid_tables: Literal["compact", "full"] = "compact"
     structure: StructureReportConfig = Field(default_factory=StructureReportConfig)
-    cell_type_expression: CellTypeExpressionConfig | None = None
+    cell_type_expression: CellTypeExpressionConfig = Field(default_factory=CellTypeExpressionConfig)
 
 
 class GroupBootstrapConfig(StrictModel):
@@ -591,6 +614,7 @@ class RuntimeConfig(StrictModel):
     n_jobs: int = 1
     execution_stage: ExecutionStage = "cv_only"
     amino_acid_matrix: Literal["csc", "packed"] = "csc"
+    sequence_tpm_cache_dir: str | None = DEFAULT_SEQUENCE_TPM_CACHE_DIR
 
     @model_validator(mode="after")
     def validate_runtime(self) -> RuntimeConfig:
@@ -633,7 +657,7 @@ class AminoAcidConfig(StrictModel):
 
 
 class PreprocessConfig(StrictModel):
-    """Separate preprocessing settings for each input modality."""
+    """Preprocessing settings for expression and amino-acid features."""
 
     expression: ExpressionPreprocessConfig = Field(default_factory=ExpressionPreprocessConfig)
     amino_acid: AminoAcidConfig = Field(default_factory=AminoAcidConfig)
@@ -646,7 +670,8 @@ class AppConfig(StrictModel):
     _fold_seed_ids: dict[str, str] = PrivateAttr(default_factory=dict)
     _worker_limit: int | None = PrivateAttr(default=None)
 
-    data: DataConfig = Field(default_factory=DataConfig)
+    feature_mode: Literal["expression", "amino_acid", "combined"] = "expression"
+    dataset: DatasetConfig = Field(default_factory=DatasetConfig)
     split: SplitConfig = Field(default_factory=SplitConfig)
     sampling: SamplingConfig = Field(default_factory=SamplingConfig)
     preprocess: PreprocessConfig = Field(default_factory=PreprocessConfig)
@@ -667,44 +692,53 @@ class AppConfig(StrictModel):
     def resolve_phylogenetic_block_column(self) -> AppConfig:
         if (
             self.split.group_col == _PHYLOGENETIC_BLOCK_COL
-            and "contrast_group_col" not in self.data.model_fields_set
+            and "contrast_group_col" not in self.dataset.metadata.model_fields_set
         ):
-            self.data.contrast_group_col = _PHYLOGENETIC_BLOCK_COL
+            self.dataset.metadata.contrast_group_col = _PHYLOGENETIC_BLOCK_COL
         return self
 
     @model_validator(mode="after")
     def validate_contrast_pair_dependencies(self) -> AppConfig:
-        if self.report.structure.enabled and self.data.feature_mode == "expression":
+        cell_type_expression = self.report.cell_type_expression
+        if cell_type_expression.enabled and cell_type_expression.atlas is None:
+            raise ValueError(
+                "report.cell_type_expression.enabled requires report.cell_type_expression.atlas"
+            )
+        if self.report.structure.enabled and self.feature_mode == "expression":
             raise ValueError("report.structure requires amino_acid or combined mode")
         if self.runtime.amino_acid_matrix == "packed" and (
-            self.data.feature_mode not in {"amino_acid", "combined"}
+            self.feature_mode not in {"amino_acid", "combined"}
             or self.preprocess.amino_acid.ranked_site_filter.method != "none"
         ):
             raise ValueError(
                 "runtime.amino_acid_matrix=packed requires amino_acid or combined mode "
                 "with ranked_site_filter.method=none"
             )
-        if self.data.feature_mode in {"amino_acid", "combined"}:
+        if self.feature_mode in {"amino_acid", "combined"}:
             if "enabled" not in self.phylogenetic_imputation.model_fields_set:
                 self.phylogenetic_imputation = self.phylogenetic_imputation.model_copy(
                     update={"enabled": False}
                 )
-            if not self.data.alignment_dir:
-                raise ValueError("amino_acid mode requires data.alignment_dir")
+            if not self.dataset.amino_acid.alignment_dir:
+                raise ValueError("amino_acid mode requires dataset.amino_acid.alignment_dir")
             if (
                 self.preprocess.amino_acid.aggregation == "tpm_weighted_frequency"
-                and not self.data.sequence_tpm_path
+                and not self.dataset.amino_acid.sequence_tpm_path
             ):
-                raise ValueError("tpm_weighted_frequency requires data.sequence_tpm_path")
+                raise ValueError(
+                    "tpm_weighted_frequency requires dataset.amino_acid.sequence_tpm_path"
+                )
             if self.model.name != "logistic_elasticnet":
                 raise ValueError("amino_acid mode requires model.name=logistic_elasticnet")
             if (
                 self.preprocess.amino_acid.ranked_site_filter.method == "pair_aware"
-                and self.data.contrast_group_col is None
+                and self.dataset.metadata.contrast_group_col is None
             ):
-                raise ValueError("amino_acid pair_aware ranking requires data.contrast_group_col")
+                raise ValueError(
+                    "amino_acid pair_aware ranking requires dataset.metadata.contrast_group_col"
+                )
         missing = self.preprocess.expression.missing_expression
-        if self.data.feature_mode == "amino_acid":
+        if self.feature_mode == "amino_acid":
             pass  # Expression preprocessing settings are inactive in sequence mode.
         elif missing.method == "neutral":
             if (
@@ -724,7 +758,7 @@ class AppConfig(StrictModel):
             )
         if (
             self.preprocess.expression.absent_feature_fill == "nan"
-            and self.data.feature_mode != "amino_acid"
+            and self.feature_mode != "amino_acid"
             and self.model.name != "random_forest"
             and missing.method != "neutral"
         ):
@@ -734,12 +768,12 @@ class AppConfig(StrictModel):
             )
         if (
             self.preprocess.expression.ranked_feature_filter.method == "pair_aware"
-            and self.data.feature_mode != "amino_acid"
-            and self.data.contrast_group_col is None
+            and self.feature_mode != "amino_acid"
+            and self.dataset.metadata.contrast_group_col is None
         ):
             raise ValueError(
                 "preprocess.expression.ranked_feature_filter.method=pair_aware requires "
-                "data.contrast_group_col"
+                "dataset.metadata.contrast_group_col"
             )
         selection_active = (
             self.model_selection.selected_candidate_count is not None
@@ -761,7 +795,7 @@ class AppConfig(StrictModel):
                 )
         if self.model.name == "logistic_elasticnet":
             supported = {"lambda", "alpha", "maxit", "thresh", "amino_acid_penalty_ratio"}
-            if self.data.feature_mode == "combined":
+            if self.feature_mode == "combined":
                 if self.preprocess.expression.missing_expression.method != "neutral":
                     raise ValueError("combined mode requires missing_expression.method=neutral")
                 alpha = self.model_selection.search_space.get("alpha", [1.0])

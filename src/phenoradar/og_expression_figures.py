@@ -334,18 +334,19 @@ def write_group_trait_expression(
     *, annotations: pl.DataFrame | None = None,
 ) -> list[str]:
     """Write CV diagnostics when optional OG-level TPM is available in AA mode."""
-    if not orthogroups or predictions.is_empty() or not Path(config.data.tpm_path).is_file():
+    tpm_path = Path(config.dataset.orthogroup_tpm.path)
+    if not orthogroups or predictions.is_empty() or not tpm_path.is_file():
         return []
     if "group_id" not in predictions.columns:
-        predictions = with_cv_groups(predictions, metadata_path=Path(config.data.metadata_path),
-            species_col=config.data.species_col, group_col=config.split.group_col)
+        predictions = with_cv_groups(predictions, metadata_path=Path(config.dataset.metadata.path),
+            species_col=config.dataset.metadata.species_col, group_col=config.split.group_col)
     try:
         values = read_og_expression(config, predictions["species"].to_list(), orthogroups)
     except (CVError, OSError, pl.exceptions.PolarsError) as exc:
         return [f"OG expression figures skipped: {exc}"]
     if values.is_empty():
         return ["OG expression figures skipped: "
-                "no selected species/OG coordinates in data.tpm_path."]
+                "no selected species/OG coordinates in dataset.orthogroup_tpm.path."]
     formats: tuple[FigureFormat, ...] = tuple(config.figures.formats or ("svg", "pdf"))
     for suffix, population in prediction_figure_populations({"cv": predictions}):
         figure_dir = population_figure_path(run_dir / "cv/figures" / "placeholder", suffix).parent
@@ -382,7 +383,7 @@ def write_group_trait_expression(
                 for og in summary.unique("og_rank", maintain_order=True).iter_rows(named=True):
                     rank = og["og_rank"]
                     fig = _distribution_page(
-                        summary, points, [rank], trait_name=config.data.trait_col,
+                        summary, points, [rank], trait_name=config.dataset.metadata.trait_col,
                     )
                     og_id = quote(og["orthogroup"], safe="")
                     _save_figure(
@@ -397,10 +398,10 @@ def write_group_trait_expression(
                     for start in range(0, len(ranks), 4):
                         fig = _distribution_page(
                             summary, points, ranks[start:start + 4],
-                            trait_name=config.data.trait_col,
+                            trait_name=config.dataset.metadata.trait_col,
                         )
                         pdf.savefig(fig)
                         plt.close(fig)
-            fig = _heatmap_figure(summary, trait_name=config.data.trait_col)
+            fig = _heatmap_figure(summary, trait_name=config.dataset.metadata.trait_col)
             _save_figure(fig, figure_dir / f"{_HEATMAP}.svg", formats=formats, layout=False)
     return []

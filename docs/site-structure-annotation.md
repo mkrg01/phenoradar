@@ -5,16 +5,14 @@ combined runs. It uses the fitted model's site scores and input alignment.
 
 ## Run automatically from YAML
 
-Install `phenoradar[structure]` and the MAFFT executable. To also save annotated
-PyMOL sessions and PDFs, install PyMOL and set `render: true`.
+Install `phenoradar[structure]`, MAFFT and PyMOL. Enabling the structure report
+saves the mapped structures, annotated PyMOL sessions and PDFs.
 
 ```yaml
 report:
   structure:
     enabled: true
     top_orthogroups: 20
-    orthodb_release: v12.2  # for the AlphaFold fallback, if not inferred
-    render: true
 ```
 
 Run `phenoradar run -c config.yml` as usual. PhenoRadar uses final-model sites for
@@ -28,12 +26,11 @@ queries and is separate from the full-length coordinate reference.
 
 Results are written to `RUN/site_annotations/`. `RUN/site_annotation_inputs/`
 contains the generated query FASTA, candidate catalog and `status.json`, which
-records duration and success or failure independently of model fitting. Use
-`mafft_exe`, `pymol_exe` or `cache_dir` under `report.structure` to override the
-executable paths or resource cache. With `render: false` (the default), the
-coordinates, mapping tables and PyMOL scripts are still saved. Open `sites.pse`
-directly in PyMOL when `render: true`, or run `pymol sites.pml` from the structure
-directory to rebuild the session with the saved coordinates.
+records duration and success or failure independently of model fitting.
+Automatic reports look for `mafft` and `pymol` on `PATH`. Set
+`report.structure.cache_dir` to change the resource cache. Open `sites.pse`
+directly in PyMOL or run `pymol sites.pml` from the structure directory to
+rebuild the session with the saved coordinates.
 
 ## Run separately on completed results
 
@@ -92,9 +89,9 @@ projection for sites interpreted individually.
 If the PDB search yields no eligible chain, the AlphaFold fallback uses
 UniProtKB sequences that exactly match linked OG members in the run's OrthoDB
 release. Its models are ranked by observed site coverage and mean mapped-site
-pLDDT. The release is inferred from the OG annotation filename or set with
-`--orthodb-release` (YAML `report.structure.orthodb_release`). Specify it to enable
-this fallback when the filename carries no release. A portable catalog freezes
+pLDDT. Automatic reports infer the release from the OG annotation filename,
+such as `odb12v2_OGs.tab.gz`. For a filename without a release, the standalone
+commands accept `--orthodb-release`. A portable catalog freezes
 the selected structure and site list. To replay, use the same sites TSV and
 `--offline`.
 
@@ -207,7 +204,7 @@ QC failures, chosen species genes, commands and tool versions are retained.
 
 Each OG has `reference_candidates.tsv`, `reference_species_matches.tsv`,
 `selected_reference.json`, `reference.fa`, `site_reference_map.tsv`, and structure
-screening/selection tables. When `data.orthogroup_annotation_path` has a name for
+screening/selection tables. When `dataset.orthogroup_annotation_path` has a name for
 the OG, the mapping tables, PDF header and PyMOL group include that name alongside
 the OG ID. The portable catalog retains the names for offline replay.
 Each structure folder contains the copied coordinates,

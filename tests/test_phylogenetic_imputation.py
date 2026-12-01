@@ -161,14 +161,14 @@ def test_default_skips_unavailable_imputation(
         monkeypatch.setattr(module.shutil, "which", lambda name: None)
         monkeypatch.setattr(module.sys, "executable", str(tmp_path / "python"))
     config = PredictConfig.model_validate(
-        {"data": {"tree_path": None if missing == "tree" else str(tree)}}
+        {"dataset": {"tree_path": None if missing == "tree" else str(tree)}}
     )
 
     artifacts = interpret_unknown_predictions(
         config, predictions=predictions(), bundled_traits=references(), run_dir=tmp_path
     )
 
-    expected = {"tree": "data.tree_path", "lengths": "branch lengths", "nwkit": "nwkit"}
+    expected = {"tree": "dataset.tree_path", "lengths": "branch lengths", "nwkit": "nwkit"}
     assert expected[missing] in artifacts.warnings[0]
     assert not (tmp_path / "inference").exists()
 

@@ -23,8 +23,9 @@ executable alongside PhenoRadar is also detected. For a checkout, use
 `uv sync --extra dev --extra phylogeny` to install the reader.
 
 ```yaml
-data:
+dataset:
   tree_path: species_tree.nwk
+
 phylogenetic_imputation:
   enabled: true
   branch_length_mode: unit
@@ -57,14 +58,14 @@ rejected.
 Results are conditional on the tree and branch treatment; neither mode integrates
 topology/length uncertainty. Taxonomic subdivisions can affect unit-length results.
 
-Known traits come from metadata using `data.species_col` and `data.trait_col`.
+Known traits come from metadata using `dataset.metadata.species_col` and `dataset.metadata.trait_col`.
 All observed, non-excluded species can serve as interpretation references,
 including external-test species. No extra reference table is needed.
 
 Expression `full_run` bundles save an integrity-verified
 `observed_traits.parquet` even when imputation is disabled. `predict` merges it
 with optional metadata traits; conflicting labels are errors. The saved trait
-name is used unless `data.trait_col` is explicitly supplied. Species with known
+name is used unless `dataset.metadata.trait_col` is explicitly supplied. Species with known
 traits in either source are excluded from discrepancy candidates.
 
 With no known references, imputation is skipped

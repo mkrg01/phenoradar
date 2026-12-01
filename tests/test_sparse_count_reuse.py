@@ -227,8 +227,8 @@ def test_complete_nested_cv_predictions_and_artifacts_match(
         "tpm": raw.ravel(),
     }).write_csv(tpm_path, separator="\t")
     config = _config()
-    config.data.metadata_path = str(metadata_path)
-    config.data.tpm_path = str(tpm_path)
+    config.dataset.metadata.path = str(metadata_path)
+    config.dataset.orthogroup_tpm.path = str(tpm_path)
     config.runtime.n_jobs = n_jobs
     config.runtime.execution_stage = "cv_only"
     config.model_selection.search_space = {"lambda": [0.1, 0.01], "alpha": [1.0]}

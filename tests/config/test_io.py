@@ -22,10 +22,10 @@ def _write(path: Path, text: str) -> Path:
 def test_annotated_config_round_trips_all_fields_and_quoted_values() -> None:
     config = AppConfig.model_validate(
         {
-            "data": {
-                "metadata_path": "data/種: # metadata.tsv",
+            "dataset": {
+                "metadata": {"path": "data/種: # metadata.tsv", "species_col": "null"},
                 "tree_path": "data/first line\nsecond line.nwk",
-                "species_col": "null",
+                "orthogroup_tpm": {"species_col": "null"},
             },
             "sampling": {"training_group_count": 5, "group_subsample_repeat_index": 3},
         }
@@ -45,7 +45,41 @@ def test_annotated_config_round_trips_all_fields_and_quoted_values() -> None:
     ) in rendered
     assert "tree_path:" in rendered and "# type: string or null" in rendered
     assert "group_subsample_repeat_index: 3" in rendered
-    assert "amino_acid_tables: compact  # choices: compact, full" in rendered
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        "  amino_acid_tables: full\n",
+        "  structure:\n    render: false\n",
+    ],
+)
+def test_removed_report_options_are_rejected(tmp_path: Path, report: str) -> None:
+    path = _write(tmp_path / "config.yml", f"report:\n{report}")
+
+    with pytest.raises(ConfigError, match="Extra inputs are not permitted"):
+        load_and_resolve_config([path])
+
+
+def test_cell_type_report_switch_requires_atlas_only_when_enabled(tmp_path: Path) -> None:
+    inputs = _write(
+        tmp_path / "inputs.yml",
+        "report:\n  cell_type_expression:\n    atlas:\n"
+        "      h5ad_path: atlas.h5ad\n      gene_to_orthogroup_path: mapping.tsv\n",
+    )
+    enabled = _write(
+        tmp_path / "enabled.yml",
+        "report:\n  cell_type_expression:\n    enabled: true\n    cell_types: [A, B]\n",
+    )
+
+    assert not load_and_resolve_config([inputs]).report.cell_type_expression.enabled
+    with pytest.raises(ConfigError, match="requires report.cell_type_expression.atlas"):
+        load_and_resolve_config([enabled])
+    config = load_and_resolve_config([inputs, enabled])
+    assert config.report.cell_type_expression.enabled
+    assert config.report.cell_type_expression.cell_types == ["A", "B"]
+    assert config.report.cell_type_expression.atlas is not None
+    assert config.report.cell_type_expression.atlas.counts_layer is None
 
 
 @pytest.mark.parametrize(
@@ -88,7 +122,7 @@ def test_checked_in_config_explicitly_contains_all_user_fields() -> None:
     assert payload == load_and_resolve_config([path]).model_dump(
         mode="python",
         exclude={"sampling": {"group_subsample_repeat_index"},
-                 "data": {"sequence_tpm_cache_dir"}},
+                 "runtime": {"sequence_tpm_cache_dir"}},
     )
     assert list(payload["preprocess"]) == ["expression", "amino_acid"]
     assert "amino_acid" not in payload
@@ -97,15 +131,15 @@ def test_checked_in_config_explicitly_contains_all_user_fields() -> None:
 @pytest.mark.parametrize("mode", ["expression", "amino_acid"])
 def test_one_user_config_groups_preprocessing_by_modality(mode: str) -> None:
     config = AppConfig.model_validate({
-        "data": {"feature_mode": mode, "alignment_dir": "alignments",
-                 "sequence_tpm_cache_dir": "custom-cache"},
+        "feature_mode": mode,
+        "dataset": {"amino_acid": {"alignment_dir": "alignments"}},
         "preprocess": {"amino_acid": {"aggregation": "best_covered"}},
+        "runtime": {"sequence_tpm_cache_dir": "custom-cache"},
     })
     rendered = serialize_resolved_config(config, include_internal=False)
     payload = yaml.safe_load(rendered)
     assert list(payload["preprocess"]) == ["expression", "amino_acid"]
-    assert "\n\n  amino_acid:" in rendered
-    assert "sequence_tpm_cache_dir" not in payload["data"]
+    assert "sequence_tpm_cache_dir" not in payload["runtime"]
     assert "max_pivot_cells" not in rendered
     assert AppConfig.model_validate(payload).preprocess == config.preprocess
     assert yaml.safe_load(serialize_resolved_config(config)) == config.model_dump(mode="python")
@@ -113,12 +147,13 @@ def test_one_user_config_groups_preprocessing_by_modality(mode: str) -> None:
 
 @pytest.mark.parametrize("raw", [
     {"amino_acid": {}},
+    {"features": {"mode": "expression"}},
     {"preprocess": {"absent_feature_fill": 0}},
     {"preprocess": {"max_pivot_cells": 7}},
     {"preprocess": {"expression": {"max_pivot_cells": 7}}},
-    {"data": {"sequence_map_path": None}},
-    {"data": {"sequence_map_path": "ids.tsv"}},
-    *[{"preprocess": {"amino_acid": {key: value}}} for key, value in [
+    {"dataset": {"amino_acid": {"sequence_map_path": None}}},
+    {"dataset": {"amino_acid": {"sequence_map_path": "ids.tsv"}}},
+    *[{"dataset": {"amino_acid": {key: value}}} for key, value in [
         ("centering", "observed_mean"), ("site_block_size", 512),
         ("prediction_batch_size", 128), ("max_matrix_cells", 1000),
     ]],
@@ -178,8 +213,8 @@ def test_empty_config_file_resolves_to_defaults(tmp_path: Path) -> None:
     resolved = load_and_resolve_config([cfg])
 
     assert resolved.runtime.seed == 42
-    assert resolved.data.species_col == "species"
-    assert resolved.data.orthogroup_annotation_path is None
+    assert resolved.dataset.metadata.species_col == "species"
+    assert resolved.dataset.orthogroup_annotation_path is None
     assert resolved.split.require_both_labels_per_group is False
     assert resolved.sampling.strategy == "group_balanced"
     assert resolved.sampling.max_samples_per_label_per_group == 1
@@ -212,8 +247,8 @@ def test_allow_empty_config_paths_resolves_to_defaults() -> None:
     resolved = load_and_resolve_config([], allow_empty=True)
 
     assert resolved.runtime.seed == 42
-    assert resolved.data.species_col == "species"
-    assert resolved.data.orthogroup_annotation_path is None
+    assert resolved.dataset.metadata.species_col == "species"
+    assert resolved.dataset.orthogroup_annotation_path is None
     assert resolved.split.require_both_labels_per_group is False
     assert resolved.sampling.strategy == "group_balanced"
     assert resolved.sampling.max_samples_per_label_per_group == 1
@@ -313,7 +348,7 @@ def test_legacy_data_group_col_is_rejected(tmp_path: Path) -> None:
     cfg = _write(
         tmp_path / "invalid.yml",
         """
-data:
+dataset:
   group_col: contrast_pair_id
 """.strip()
         + "\n",
@@ -715,8 +750,9 @@ def test_ranked_feature_filter_null_or_omitted_limit_disables_filter(
 ) -> None:
     cfg = _write(
         tmp_path / "valid.yml",
-        f"""data:
-  contrast_group_col: null
+        f"""dataset:
+  metadata:
+    contrast_group_col: null
 preprocess:
   expression:
     ranked_feature_filter:
@@ -811,8 +847,9 @@ def test_unpaired_ranked_filter_does_not_require_contrast_group_col(tmp_path: Pa
     cfg = _write(
         tmp_path / "valid.yml",
         """
-data:
-  contrast_group_col: null
+dataset:
+  metadata:
+    contrast_group_col: null
 preprocess:
   expression:
     ranked_feature_filter:
@@ -831,8 +868,9 @@ def test_generic_group_options_allow_null_contrast_group_col(tmp_path: Path) -> 
     cfg = _write(
         tmp_path / "valid.yml",
         """
-data:
-  contrast_group_col: null
+dataset:
+  metadata:
+    contrast_group_col: null
 split:
   group_col: family
 sampling:
@@ -843,7 +881,7 @@ sampling:
 
     resolved = load_and_resolve_config([cfg])
 
-    assert resolved.data.contrast_group_col is None
+    assert resolved.dataset.metadata.contrast_group_col is None
     assert resolved.split.group_col == "family"
     assert resolved.sampling.weighting == "group_label_inverse"
 
@@ -852,8 +890,9 @@ def test_pair_aware_filter_requires_contrast_group_col(tmp_path: Path) -> None:
     cfg = _write(
         tmp_path / "invalid.yml",
         """
-data:
-  contrast_group_col: null
+dataset:
+  metadata:
+    contrast_group_col: null
 preprocess:
   expression:
     ranked_feature_filter:
@@ -873,8 +912,9 @@ def test_pair_aware_group_balanced_allows_split_group_to_differ_from_contrast_pa
     cfg = _write(
         tmp_path / "valid.yml",
         """
-data:
-  contrast_group_col: contrast_pair_id
+dataset:
+  metadata:
+    contrast_group_col: contrast_pair_id
 split:
   group_col: family
 preprocess:
@@ -888,7 +928,7 @@ preprocess:
 
     resolved = load_and_resolve_config([cfg])
 
-    assert resolved.data.contrast_group_col == "contrast_pair_id"
+    assert resolved.dataset.metadata.contrast_group_col == "contrast_pair_id"
     assert resolved.split.group_col == "family"
     assert resolved.preprocess.expression.ranked_feature_filter.min_contrast_groups == 1
 

@@ -71,8 +71,11 @@ def _load_interpretation_context(
     bundle: LoadedBundle,
 ) -> None:
     saved = yaml.safe_load((bundle.bundle_dir / "resolved_config.yml").read_text()) or {}
-    data = saved.get("data", {})
-    artifacts.trait_name = str(bundle.manifest.get("trait_name") or data.get("trait_col", "trait"))
+    dataset = saved.get("dataset", {})
+    metadata = dataset.get("metadata", {})
+    artifacts.trait_name = str(
+        bundle.manifest.get("trait_name") or metadata.get("trait_col", "trait")
+    )
     features = artifacts.features["feature"].unique().to_list()
     reference = bundle.reference_expression
     source = _source_run(bundle)
@@ -98,12 +101,13 @@ def _load_interpretation_context(
 
     annotations = bundle.orthogroup_annotations
     annotation_path = (
-        Path(config.data.orthogroup_annotation_path)
-        if config.data.orthogroup_annotation_path is not None
+        Path(config.dataset.orthogroup_annotation_path)
+        if config.dataset.orthogroup_annotation_path is not None
         else None
     )
-    if annotation_path is None and annotations is None and data.get("orthogroup_annotation_path"):
-        annotation_path = _training_annotation_path(str(data["orthogroup_annotation_path"]), bundle)
+    saved_annotation = dataset.get("orthogroup_annotation_path")
+    if annotation_path is None and annotations is None and saved_annotation:
+        annotation_path = _training_annotation_path(saved_annotation, bundle)
     if annotation_path is not None:
         annotations = load_orthogroup_annotations(annotation_path, feature_names=features)
         artifacts.input_paths.append(annotation_path)
@@ -199,12 +203,12 @@ def build_predict_evidence_artifacts(
     candidates = positive.filter(pl.col("species").is_in(retained)).drop(
         "pred_label_fixed_threshold"
     )
-    if config.data.metadata_path is not None:
-        metadata = pl.read_csv(config.data.metadata_path, separator="\t")
+    if config.dataset.metadata.path is not None:
+        metadata = pl.read_csv(config.dataset.metadata.path, separator="\t")
         if "family" in metadata.columns:
             candidates = candidates.join(
                 metadata.select(
-                    pl.col(config.data.species_col)
+                    pl.col(config.dataset.metadata.species_col)
                     .cast(pl.String)
                     .str.strip_chars()
                     .alias("species"),

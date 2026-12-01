@@ -145,17 +145,17 @@ def _candidate_family_metadata(
 ) -> tuple[pl.DataFrame, list[str]]:
     warnings: list[str] = []
     try:
-        metadata = pl.read_csv(Path(config.data.metadata_path), separator="\t")
+        metadata = pl.read_csv(Path(config.dataset.metadata.path), separator="\t")
     except FileNotFoundError as exc:
         raise CandidateEvidenceError(
-            f"Metadata file not found for candidate evidence: {config.data.metadata_path}"
+            f"Metadata file not found for candidate evidence: {config.dataset.metadata.path}"
         ) from exc
     except Exception as exc:
         raise CandidateEvidenceError(
-            f"Failed to read metadata TSV for candidate evidence: {config.data.metadata_path}"
+            f"Failed to read metadata TSV for candidate evidence: {config.dataset.metadata.path}"
         ) from exc
 
-    species_col = config.data.species_col
+    species_col = config.dataset.metadata.species_col
     _require_columns(metadata, {species_col}, "metadata TSV")
     if "family" not in metadata.columns:
         warnings.append(

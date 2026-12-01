@@ -27,8 +27,8 @@ from phenoradar.split import build_split_artifacts
 def numeric_config(tmp_path: Path, mode: str = "expression") -> AppConfig:
     path = combined_config(tmp_path)
     raw = yaml.safe_load(path.read_text())
-    raw["data"]["feature_mode"] = mode
-    metadata = Path(raw["data"]["metadata_path"])
+    raw["feature_mode"] = mode
+    metadata = Path(raw["dataset"]["metadata"]["path"])
     frame = pl.read_csv(metadata, separator="\t").with_columns(
         pl.col("contrast_pair_id").replace_strict(
             {"g0": "0", "g1": "2", "g2": "10", "g3": "20"}, default=None,

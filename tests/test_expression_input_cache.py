@@ -16,7 +16,10 @@ from phenoradar.timing import TimingRecorder
 
 
 def config_for(path: Path) -> AppConfig:
-    return AppConfig.model_validate({"data": {"tpm_path": str(path)}, "runtime": {"n_jobs": 1}})
+    return AppConfig.model_validate({
+        "dataset": {"orthogroup_tpm": {"path": str(path)}},
+        "runtime": {"n_jobs": 1},
+    })
 
 
 def write_input(path: Path) -> AppConfig:
@@ -50,8 +53,8 @@ def test_reuse_across_runs_and_identical_files(
     np.testing.assert_array_equal(actual, expected)
     assert features == names and "input_normalize_cache" in stages
     copied = tmp_path / "copied.tsv"
-    copied.write_bytes(Path(config.data.tpm_path).read_bytes())
-    config.data.tpm_path = str(copied)
+    copied.write_bytes(Path(config.dataset.orthogroup_tpm.path).read_bytes())
+    config.dataset.orthogroup_tpm.path = str(copied)
     config.preprocess.expression.absent_feature_fill = "nan"
 
     def no_build(*args: object, **kwargs: object) -> object:
@@ -83,7 +86,7 @@ def test_columns_species_and_format_are_part_of_identity(
     config = write_input(tmp_path / "input.tsv")
     _, _, first, _ = cached_matrix(config, tmp_path / "cache", ["a", "b"])
     _, _, subset, _ = cached_matrix(config, tmp_path / "cache", ["a"])
-    config.data.value_col = "alternate"
+    config.dataset.orthogroup_tpm.value_col = "alternate"
     values, names, alternate, _ = cached_matrix(config, tmp_path / "cache", ["a", "b"])
     assert values[0, names.index("f")] == 24
     monkeypatch.setattr(cache_mod, "NORMALIZATION_VERSION", cache_mod.NORMALIZATION_VERSION + 1)
@@ -180,7 +183,7 @@ def test_source_change_is_detected_while_cache_is_in_use(tmp_path: Path) -> None
     with RunExpressionCache(cache_directory=tmp_path / "cache") as cache:
         builder = cache.get_builder(config)
         builder.cache_species(["a", "b"])
-        Path(config.data.tpm_path).write_text("species\torthogroup\ttpm\na\tf\t99\n")
+        Path(config.dataset.orthogroup_tpm.path).write_text("species\torthogroup\ttpm\na\tf\t99\n")
         with pytest.raises(CVError, match="changed while its cache was in use"):
             builder.build_matrix(["a"])
 
@@ -252,7 +255,9 @@ def test_normalized_snapshot_must_match_recorded_provenance(tmp_path: Path) -> N
         builder.cache_species(["a", "b"])
         assert builder._cache_source is not None
         cache.validate_input_identity([
-            {"path": config.data.tpm_path, "sha256": builder._cache_source.digest}
+            {"path": config.dataset.orthogroup_tpm.path, "sha256": builder._cache_source.digest}
         ])
         with pytest.raises(CVError, match="recorded input SHA-256"):
-            cache.validate_input_identity([{"path": config.data.tpm_path, "sha256": "0" * 64}])
+            cache.validate_input_identity([
+                {"path": config.dataset.orthogroup_tpm.path, "sha256": "0" * 64},
+            ])

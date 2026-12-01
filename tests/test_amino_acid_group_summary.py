@@ -23,7 +23,7 @@ def group_config(tmp_path: Path, mode: str, column: str, *, full: bool = True) -
     raw = yaml.safe_load(path.read_text())
     raw["runtime"]["execution_stage"] = "full_run" if full else "cv_only"
     raw["summary"] = {"group_col": column}
-    metadata = Path(raw["data"]["metadata_path"])
+    metadata = Path(raw["dataset"]["metadata"]["path"])
     frame = pl.read_csv(metadata, separator="\t").with_columns(
         (pl.lit("Order ") + pl.col("family")).alias("order")
     )
@@ -50,7 +50,7 @@ def test_sequence_modes_write_group_probabilities_for_all_run_stages_and_predict
             assert all(group.startswith("Order ") for group in table["group_id"])
             assert not (out / stage / "figures/probability_by_family.svg").exists()
 
-    metadata = pl.read_csv(config.data.metadata_path, separator="\t")
+    metadata = pl.read_csv(config.dataset.metadata.path, separator="\t")
     subset = tmp_path / "targets.tsv"
     metadata.filter(pl.col("species").is_in(["external", "unknown"])).select(
         "species", "family", "order"
@@ -95,7 +95,7 @@ def test_shared_writer_preserves_abstention_and_normalizes_custom_column(tmp_pat
     metadata = tmp_path / "metadata.tsv"
     metadata.write_text("species\tOrder / Clade\na\tA\nb\tA\nc\tB\nd\t\n")
     config = AppConfig()
-    config.data.metadata_path = str(metadata)
+    config.dataset.metadata.path = str(metadata)
     config.summary.group_col = "Order / Clade"
     frame = pl.DataFrame({
         "species": list("abcd"), "prob": [.9, .8, .1, .2], "label": [1, 0, 0, 1],
@@ -118,7 +118,7 @@ def test_missing_group_column_skips_only_the_summary(tmp_path: Path) -> None:
     metadata = tmp_path / "metadata.tsv"
     metadata.write_text("species\na\n")
     config = AppConfig()
-    config.data.metadata_path = str(metadata)
+    config.dataset.metadata.path = str(metadata)
     warnings = write_group_summary_artifacts(run_dir=tmp_path, stage="cv",
         predictions=pl.DataFrame({"species": ["a"], "prob": [.8]}),
         source_table_name="prediction_cv.tsv", config=config)

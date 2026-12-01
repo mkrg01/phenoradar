@@ -134,7 +134,7 @@ def test_preparation_honors_cli_worker_reservation(monkeypatch):
     from phenoradar import amino_acid_run as run
 
     config = AppConfig()
-    config.data.feature_mode = 'amino_acid'
+    config.feature_mode = 'amino_acid'
     config.runtime.n_jobs = 12
     config._worker_limit = 5
     observed = []

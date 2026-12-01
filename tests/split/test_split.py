@@ -19,9 +19,11 @@ def _write_config(tmp_path: Path, metadata: Path, tpm: Path) -> Path:
     return _write(
         tmp_path / "config.yml",
         f"""
-data:
-  metadata_path: {metadata}
-  tpm_path: {tpm}
+dataset:
+  metadata:
+    path: {metadata}
+  orthogroup_tpm:
+    path: {tpm}
 """.strip()
         + "\n",
     )
@@ -91,11 +93,14 @@ def test_explicit_group_column_selects_cv_grouping(tmp_path: Path, group_col: st
         ]) + "\n"
     )
     config = AppConfig.model_validate({
-        "data": {"metadata_path": str(metadata), "tpm_path": str(tpm)},
+        "dataset": {
+            "metadata": {"path": str(metadata)},
+            "orthogroup_tpm": {"path": str(tpm)},
+        },
         "split": {"group_col": group_col},
     })
 
-    assert config.split.group_col == config.data.contrast_group_col == group_col
+    assert config.split.group_col == config.dataset.metadata.contrast_group_col == group_col
     split = build_split_artifacts(config)
     expanded = group_col == "phylogenetic_block_id"
     assert split.fold_count == 2
@@ -134,10 +139,12 @@ def test_split_group_col_can_differ_from_contrast_group_col(tmp_path: Path) -> N
     cfg = _write(
         tmp_path / "config.yml",
         f"""
-data:
-  metadata_path: {metadata}
-  tpm_path: {tpm}
-  contrast_group_col: contrast_pair_id
+dataset:
+  metadata:
+    path: {metadata}
+    contrast_group_col: contrast_pair_id
+  orthogroup_tpm:
+    path: {tpm}
 split:
   group_col: family
 """.strip()
@@ -197,10 +204,12 @@ def test_pair_aware_filter_allows_missing_contrast_pairs_for_rank_split(
     cfg = _write(
         tmp_path / "config.yml",
         f"""
-data:
-  metadata_path: {metadata}
-  tpm_path: {tpm}
-  contrast_group_col: contrast_pair_id
+dataset:
+  metadata:
+    path: {metadata}
+    contrast_group_col: contrast_pair_id
+  orthogroup_tpm:
+    path: {tpm}
 split:
   group_col: order
 preprocess:
@@ -265,10 +274,12 @@ def _both_label_groups_config(
     )
     config_path = _write(
         tmp_path / "config.yml",
-        f"""data:
-  metadata_path: {metadata}
-  tpm_path: {tpm}
-  contrast_group_col: contrast_pair_id
+        f"""dataset:
+  metadata:
+    path: {metadata}
+    contrast_group_col: contrast_pair_id
+  orthogroup_tpm:
+    path: {tpm}
 split:
   group_col: family
   exclude_col: exclude
@@ -397,7 +408,7 @@ def test_non_contrast_splits_reject_missing_group_values(
         rows=["missing\t1\t\t\tno"],
         require_both_labels=require_both_labels,
     )
-    config.data.contrast_group_col = contrast_group_col
+    config.dataset.metadata.contrast_group_col = contrast_group_col
 
     with pytest.raises(SplitError, match="non-empty split group"):
         build_split_artifacts(config)
@@ -435,10 +446,12 @@ def test_null_contrast_group_col_uses_split_group_without_contrast_column(
     cfg = _write(
         tmp_path / "config.yml",
         f"""
-data:
-  metadata_path: {metadata}
-  tpm_path: {tpm}
-  contrast_group_col: null
+dataset:
+  metadata:
+    path: {metadata}
+    contrast_group_col: null
+  orthogroup_tpm:
+    path: {tpm}
 split:
   group_col: family
 """.strip()
@@ -487,9 +500,11 @@ def test_paired_labeled_species_and_unknowns_create_no_external_test(tmp_path: P
     cfg = _write(
         tmp_path / "config.yml",
         f"""
-data:
-  metadata_path: {metadata}
-  tpm_path: {tpm}
+dataset:
+  metadata:
+    path: {metadata}
+  orthogroup_tpm:
+    path: {tpm}
 """.strip()
         + "\n",
     )
@@ -519,7 +534,7 @@ def test_unpaired_labeled_species_are_automatically_external_test(
     )
     table.write_csv(metadata, separator="\t")
     config = load_and_resolve_config([_write_config(tmp_path, metadata, tpm)])
-    config.data.contrast_group_col = contrast_group_col
+    config.dataset.metadata.contrast_group_col = contrast_group_col
     config.split.group_col = contrast_group_col
     config.split.require_both_labels_per_group = require_both_labels
 
@@ -573,9 +588,11 @@ def test_exclude_col_removes_species_from_all_pools_and_expression_requirements(
     cfg = _write(
         tmp_path / "config.yml",
         f"""
-data:
-  metadata_path: {metadata}
-  tpm_path: {tpm}
+dataset:
+  metadata:
+    path: {metadata}
+  orthogroup_tpm:
+    path: {tpm}
 split:
   exclude_col: taxon_exclude
 """.strip()
@@ -615,9 +632,11 @@ def test_invalid_exclude_col_values_are_rejected(tmp_path: Path) -> None:
     cfg = _write(
         tmp_path / "config.yml",
         f"""
-data:
-  metadata_path: {metadata}
-  tpm_path: {tpm}
+dataset:
+  metadata:
+    path: {metadata}
+  orthogroup_tpm:
+    path: {tpm}
 split:
   exclude_col: taxon_exclude
 """.strip()
@@ -778,9 +797,11 @@ def test_single_class_validation_groups_are_allowed_and_diagnosed(tmp_path: Path
     config_path = _write(
         tmp_path / "config.yml",
         f"""
-data:
-  metadata_path: {metadata}
-  tpm_path: {tpm}
+dataset:
+  metadata:
+    path: {metadata}
+  orthogroup_tpm:
+    path: {tpm}
 sampling:
   strategy: all_samples
   max_samples_per_label_per_group: null
@@ -829,9 +850,11 @@ def test_single_class_training_fold_is_still_rejected(tmp_path: Path) -> None:
     config_path = _write(
         tmp_path / "config.yml",
         f"""
-data:
-  metadata_path: {metadata}
-  tpm_path: {tpm}
+dataset:
+  metadata:
+    path: {metadata}
+  orthogroup_tpm:
+    path: {tpm}
 sampling:
   strategy: all_samples
   max_samples_per_label_per_group: null
@@ -867,9 +890,11 @@ def test_stratified_group_kfold_keeps_groups_disjoint_and_balances_labels(
     config_path = _write(
         tmp_path / "config.yml",
         f"""
-data:
-  metadata_path: {metadata}
-  tpm_path: {tpm}
+dataset:
+  metadata:
+    path: {metadata}
+  orthogroup_tpm:
+    path: {tpm}
 split:
   outer_cv_strategy: stratified_group_kfold
   outer_cv_n_splits: 5
@@ -1313,7 +1338,7 @@ def test_expression_species_summary_preserves_row_counts_and_normalization(
             handle.write(rows)
     else:
         tpm.write_text(rows, encoding="utf-8")
-    config = AppConfig.model_validate({"data": {"tpm_path": str(tpm)}})
+    config = AppConfig.model_validate({"dataset": {"orthogroup_tpm": {"path": str(tpm)}}})
 
     species, excluded = split_mod._expression_species_and_excluded_rows(
         config, ["sp1", "sp2"]
@@ -1326,6 +1351,6 @@ def test_expression_species_summary_preserves_row_counts_and_normalization(
 
 def test_expression_species_summary_handles_header_only_input(tmp_path: Path) -> None:
     tpm = _write(tmp_path / "empty.tsv", "species\torthogroup\ttpm\n")
-    config = AppConfig.model_validate({"data": {"tpm_path": str(tpm)}})
+    config = AppConfig.model_validate({"dataset": {"orthogroup_tpm": {"path": str(tpm)}}})
 
     assert split_mod._expression_species_and_excluded_rows(config, ["sp1"]) == (set(), 0)

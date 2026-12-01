@@ -20,7 +20,7 @@ from phenoradar.cell_type_expression import (
 )
 from phenoradar.cli import app
 from phenoradar.config import AppConfig
-from phenoradar.config.schema import CellTypeExpressionConfig
+from phenoradar.config.schema import CellTypeAtlasConfig
 from phenoradar.figures import FigureError
 
 
@@ -47,11 +47,13 @@ def test_cpm_pools_counts_and_preserves_missing_values(
             "gene1\tOG_A\ngene1\tOG_A\ngene2\tOG_A\ngene1\tOG_B\n"
             "absent\tOG_absent\n",
         )
-    config = CellTypeExpressionConfig(
+    config = CellTypeAtlasConfig(
         h5ad_path=str(path), gene_to_orthogroup_path=str(mapping), cell_type_col="custom_type",
-        cell_types=["B", "A", "Empty"], counts_layer=layer,
+        counts_layer=layer,
     )
-    labels, cpm, warnings = _read_cpm(config, ["OG_A", "OG_B", "OG_absent"])
+    labels, cpm, warnings = _read_cpm(
+        config, ["OG_A", "OG_B", "OG_absent"], cell_types=["B", "A", "Empty"],
+    )
     assert labels == ["B", "A", "Empty"]
     np.testing.assert_allclose(
         cpm, [[200_000, 350_000, np.nan], [0, 150_000, np.nan], [np.nan] * 3],
@@ -62,7 +64,6 @@ def test_cpm_pools_counts_and_preserves_missing_values(
     )
     assert np.isnan(row_zscores(np.array([[1.0, 1.0], [np.nan, 0.0]]))).all()
     assert "2 of 3" in warnings[0]
-    config.cell_types = None
     assert _read_cpm(config, ["OG_A"])[0] == ["A", "B", "Empty"]
     if representation == "layer":
         config.counts_layer = None
@@ -70,18 +71,31 @@ def test_cpm_pools_counts_and_preserves_missing_values(
             _read_cpm(config, ["OG_A"])
 
 
-@pytest.mark.parametrize(
-    ("filename", "score"),
-    [("amino_acid_site_scores.tsv", "normalized_pss"),
-     ("amino_acid_site_pss.tsv", "normalized_score")],
-)
-def test_rank_og_sums_sites_before_applying_limit(
-    tmp_path: Path, filename: str, score: str,
-) -> None:
-    (tmp_path / filename).write_text(
-        f"orthogroup\t{score}\nOG1\t0.4\nOG2\t0.3\nOG2\t0.2\nOG3\t0\n",
+def test_rank_og_sums_sites_before_applying_limit(tmp_path: Path) -> None:
+    (tmp_path / "amino_acid_site_scores.tsv").write_text(
+        "orthogroup\tnormalized_pss\nOG1\t0.4\nOG2\t0.3\nOG2\t0.2\nOG3\t0\n",
     )
     assert rank_site_orthogroups(tmp_path, 1) == ["OG2"]
+
+
+def test_disabled_report_does_not_read_atlas_inputs(tmp_path: Path) -> None:
+    config = AppConfig.model_validate({
+        "report": {
+            "cell_type_expression": {
+                "enabled": False,
+                "atlas": {
+                        "h5ad_path": "absent.h5ad", "gene_to_orthogroup_path": "absent.tsv",
+                    },
+            },
+        },
+    })
+    importance = pl.DataFrame({"feature": ["OG1"], "importance_mean": [1.0]})
+
+    warnings = write_cell_type_expression_figures(
+        tmp_path, config, expression_importance=importance,
+    )
+    assert warnings == []
+    assert not list(tmp_path.iterdir())
 
 
 def test_site_weighted_null_draws_distinct_ogs_with_successive_weights() -> None:
@@ -96,35 +110,35 @@ def test_site_weighted_null_draws_distinct_ogs_with_successive_weights() -> None
 
 
 @pytest.mark.parametrize(
-    ("mode", "stage", "report_format", "formats"),
+    ("mode", "stage", "formats"),
     [
-        ("expression", "cv_only", "compact", None),
-        ("expression", "full_run", "compact", None),
-        ("amino_acid", "cv_only", "compact", None),
-        ("amino_acid", "full_run", "full", None),
-        ("amino_acid", "full_run", "compact", ["svg", "pdf"]),
-        ("combined", "cv_only", "full", None),
-        ("combined", "full_run", "compact", None),
-        ("expression", "cv_only", "compact", ["pdf"]),
-        ("amino_acid", "cv_only", "compact", ["svg", "pdf"]),
-        ("combined", "cv_only", "compact", ["svg"]),
+        ("expression", "cv_only", None),
+        ("expression", "full_run", None),
+        ("amino_acid", "cv_only", None),
+        ("amino_acid", "full_run", None),
+        ("amino_acid", "full_run", ["svg", "pdf"]),
+        ("combined", "cv_only", None),
+        ("combined", "full_run", None),
+        ("expression", "cv_only", ["pdf"]),
+        ("amino_acid", "cv_only", ["svg", "pdf"]),
+        ("combined", "cv_only", ["svg"]),
     ],
 )
 def test_run_writes_atlas_figures(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, stage: str, report_format: str,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, stage: str,
     formats: list[str] | None,
 ) -> None:
     ad = pytest.importorskip("anndata")
     path = (fixture_config(tmp_path, "aa_frequency") if mode == "amino_acid"
             else combined_config(tmp_path))
     config = yaml.safe_load(path.read_text())
-    config["data"]["feature_mode"] = mode
+    config["feature_mode"] = mode
     config["runtime"]["execution_stage"] = stage
     config["figures"] = {"top_features": 1, "formats": formats}
     expect_enrichment = stage == "full_run" and mode in {"expression", "amino_acid"}
     if expect_enrichment and mode == "amino_acid":
         config["preprocess"]["amino_acid"]["ranked_site_filter"] = {"method": "none"}
-        alignments = Path(config["data"]["alignment_dir"])
+        alignments = Path(config["dataset"]["amino_acid"]["alignment_dir"])
         extension = next(alignments.iterdir()).suffix
         (alignments / f"NOISE{extension}").write_text("".join(
             f">s{i}_gene\n{'AAA' if (i // 2) % 2 else 'VVV'}\n" for i in range(8)
@@ -132,19 +146,18 @@ def test_run_writes_atlas_figures(
     if formats is not None:
         tree = tmp_path / "tree.nwk"
         tree.write_text("((s0,s1),(s2,s3),(s4,s5),(s6,s7),external,unknown);\n")
-        config["data"]["tree_path"] = str(tree)
+        config["dataset"]["tree_path"] = str(tree)
         config["runtime"]["n_jobs"] = 2
         if mode == "amino_acid":
             tpm = tmp_path / "expression.tsv"
             tpm.write_text("species\torthogroup\ttpm\n" + "".join(
                 f"s{i}\tOG1\t{i + 1}\n" for i in range(8)
             ))
-            config["data"]["tpm_path"] = str(tpm)
+            config["dataset"].setdefault("orthogroup_tpm", {})["path"] = str(tpm)
     config["report"] = {
-        "amino_acid_tables": report_format,
         "cell_type_expression": {
-            "h5ad_path": "atlas.h5ad",
-            "gene_to_orthogroup_path": "mapping.tsv",
+            "enabled": True,
+            "atlas": {"h5ad_path": "atlas.h5ad", "gene_to_orthogroup_path": "mapping.tsv"},
             "cell_types": ["type_b", "type_a"],
         },
     }
@@ -156,7 +169,7 @@ def test_run_writes_atlas_figures(
         config["model_selection"]["search_space"].pop("amino_acid_penalty_ratio")
     annotation = tmp_path / "ogs.tsv"
     annotation.write_text("OG1\t3193\tSequence group\nEXPR\t3193\tExpression group\n")
-    config["data"]["orthogroup_annotation_path"] = str(annotation)
+    config["dataset"]["orthogroup_annotation_path"] = str(annotation)
     path.write_text(yaml.safe_dump(config))
     atlas = ad.AnnData(X=np.array([[2, 1, 3, 4], [1, 3, 1, 5]]))
     atlas.obs["cell_type"] = ["type_a", "type_b"]
@@ -241,20 +254,26 @@ def test_combined_atlas_uses_both_rankings_and_displays_overlap_once(tmp_path: P
     mapping = tmp_path / "mapping.tsv"
     mapping.write_text("gene_id\torthogroup\ng1\tOG1\ng2\tOG2\ng3\tOG3\n")
     config = AppConfig.model_validate({
-        "data": {"feature_mode": "combined", "alignment_dir": "unused"},
-        "preprocess": {
-            "amino_acid": {"aggregation": "aa_frequency"},
-            "expression": {
-                "missing_expression": {"method": "neutral"}, "absent_feature_fill": "nan",
-            },
-        },
+        "feature_mode": "combined",
+        "dataset": {"amino_acid": {"alignment_dir": "unused"}},
         "model_selection": {"search_space": {"alpha": [1]}},
         "phylogenetic_imputation": {"enabled": False},
         "figures": {"top_features": 2},
         "runtime": {"execution_stage": "full_run"},
-        "report": {"cell_type_expression": {
-            "h5ad_path": str(atlas_path), "gene_to_orthogroup_path": str(mapping),
-        }},
+        "report": {
+            "cell_type_expression": {
+                "enabled": True,
+                "atlas": {
+                        "h5ad_path": str(atlas_path), "gene_to_orthogroup_path": str(mapping),
+                    },
+            },
+        },
+        "preprocess": {
+            "amino_acid": {"aggregation": "aa_frequency"},
+            "expression": {
+                    "missing_expression": {"method": "neutral"}, "absent_feature_fill": "nan",
+                },
+        },
     })
     tables = tmp_path / "model/tables"
     tables.mkdir(parents=True)

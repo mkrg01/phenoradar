@@ -21,13 +21,18 @@ def test_compact_predictions_preserve_missing_values_and_original_model(
 ) -> None:
     config = AppConfig.model_validate(
         {
-            "data": {"metadata_path": "unused.tsv", "tpm_path": "unused.tsv"},
+            "dataset": {
+                "metadata": {"path": "unused.tsv"},
+                "orthogroup_tpm": {"path": "unused.tsv"},
+            },
             "preprocess": {
                 "expression": {
-                    "expression_transform": {"method": "log1p"},
-                    "absent_feature_fill": "nan",
-                    "missing_expression": {"method": "neutral", "zero_as_missing": zero_as_missing},
-                }
+                        "expression_transform": {"method": "log1p"},
+                        "absent_feature_fill": "nan",
+                        "missing_expression": {
+                            "method": "neutral", "zero_as_missing": zero_as_missing,
+                        },
+                    },
             },
         }
     )
@@ -77,7 +82,10 @@ def test_compact_predictions_preserve_missing_values_and_original_model(
 def test_rank_predictions_keep_the_complete_feature_row(transform: str) -> None:
     config = AppConfig.model_validate(
         {
-            "data": {"metadata_path": "unused.tsv", "tpm_path": "unused.tsv"},
+            "dataset": {
+                "metadata": {"path": "unused.tsv"},
+                "orthogroup_tpm": {"path": "unused.tsv"},
+            },
             "preprocess": {"expression": {"expression_transform": {"method": transform}}},
         }
     )

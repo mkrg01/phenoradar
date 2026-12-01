@@ -9,12 +9,6 @@ import polars as pl
 
 if TYPE_CHECKING:
     from phenoradar.amino_acid_reporting import AAReportWriter
-    from phenoradar.config import AppConfig
-
-
-def compact_reports(config: AppConfig) -> bool:
-    # Earlier pickled bundles have no table setting; retain their output layout.
-    return getattr(config.report, "amino_acid_tables", "full") == "compact"
 
 
 def write_dictionary(writer: AAReportWriter, raw: pl.LazyFrame) -> None:
@@ -63,7 +57,6 @@ def write_dictionary(writer: AAReportWriter, raw: pl.LazyFrame) -> None:
         "importance": "abs(coefficient)/modality_l1; coefficient*0 when importance_zeroed is true.",
         "details": ("Selected features (plus plot padding); "
                     "selected model sites retain every known residue."),
-        "full_audits": "Use report.amino_acid_tables=full for all preprocessing means and site QC.",
     }
     (destination / "compact_report_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 

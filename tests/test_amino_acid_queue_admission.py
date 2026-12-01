@@ -20,7 +20,7 @@ def measured(monkeypatch):
 
     monkeypatch.setattr(queue, "memory_budget", lambda: 384 * GIB)
     config = AppConfig()
-    config.data.feature_mode = "amino_acid"
+    config.feature_mode = "amino_acid"
     config.runtime.amino_acid_matrix = "packed"
     config.runtime.n_jobs = 24
     config.sampling.sampled_set_count = 1

@@ -69,9 +69,11 @@ def _config_path(tmp_path: Path, metadata: Path, tpm: Path) -> Path:
     return _write(
         tmp_path / "config.yml",
         f"""
-data:
-  metadata_path: {metadata}
-  tpm_path: {tpm}
+dataset:
+  metadata:
+    path: {metadata}
+  orthogroup_tpm:
+    path: {tpm}
 """.strip()
         + "\n",
     )

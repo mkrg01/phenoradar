@@ -215,6 +215,7 @@ def write_run_tree_prediction_artifacts(
     feature_importance: pl.DataFrame,
     coefficients: pl.DataFrame,
     pred_external_test: pl.DataFrame | None,
+    tpm_species_col: str | None = None,
     include_feature_heatmaps: bool = True,
     top_feature_expression: pl.DataFrame | None = None,
     feature_limit: int = DEFAULT_TOP_FEATURES,
@@ -273,7 +274,7 @@ def write_run_tree_prediction_artifacts(
         feature_annotation = build_tree_feature_heatmap_annotation(
             metadata=metadata,
             tpm_path=tpm_path,
-            species_col=species_col,
+            species_col=tpm_species_col or species_col,
             feature_col=feature_col,
             value_col=value_col,
             group_col=group_col,
@@ -369,7 +370,8 @@ def write_run_tree_prediction_artifacts(
                 )
                 target_warnings.extend(write_expression_tree_heatmaps(
                     run_dir=run_dir, stage=stage, tree_path=tree_path, predictions=context,
-                    tpm_path=tpm_path, species_col=species_col, feature_col=feature_col,
+                    tpm_path=tpm_path, species_col=tpm_species_col or species_col,
+                    feature_col=feature_col,
                     value_col=value_col, feature_importance=final_feature_importance,
                     trait_name=trait_col,
                     coefficients=final_coefficients, feature_limit=feature_limit,
@@ -417,6 +419,7 @@ def write_predict_tree_prediction_artifacts(
     group_col: str,
     pred_predict: pl.DataFrame,
     tpm_path: Path | None = None,
+    tpm_species_col: str | None = None,
     feature_importance: pl.DataFrame | None = None,
     coefficients: pl.DataFrame | None = None,
     feature_col: str = "orthogroup", value_col: str = "tpm",
@@ -458,7 +461,8 @@ def write_predict_tree_prediction_artifacts(
         return []
     return write_expression_tree_heatmaps(
         run_dir=run_dir, stage="inference", tree_path=tree_path, predictions=annotation,
-        tpm_path=tpm_path, species_col=species_col, feature_col=feature_col, value_col=value_col,
+        tpm_path=tpm_path, species_col=tpm_species_col or species_col,
+        feature_col=feature_col, value_col=value_col,
         feature_importance=feature_importance, coefficients=coefficients,
         trait_name=trait_col,
         feature_limit=feature_limit,

@@ -131,11 +131,11 @@ def fixture_run(root: Path) -> tuple[Path, Path]:
     (run / "resolved_config.yml").write_text(
         yaml.safe_dump(
             dict(
-                data=dict(
-                    feature_mode="amino_acid",
-                    alignment_dir=str(align),
-                    orthogroup_annotation_path=str(annotations),
-                )
+                feature_mode="amino_acid",
+                dataset={
+                    "amino_acid": {"alignment_dir": str(align)},
+                    "orthogroup_annotation_path": str(annotations),
+                },
             )
         )
     )
@@ -145,6 +145,7 @@ def fixture_run(root: Path) -> tuple[Path, Path]:
     pl.DataFrame(
         dict(orthogroup=["OG1"], sha256=[sha256(align / "OG1.fa")], alignment_length=[20])
     ).write_csv(run / "model/tables/alignment_inputs.tsv", separator="\t")
+    pl.DataFrame({"model_id": [0]}).write_parquet(run / "model/tables/report_models.parquet")
     base = dict(
         scope=["final_refit"] * 2,
         sample_set_id=[0, 0],
@@ -153,7 +154,7 @@ def fixture_run(root: Path) -> tuple[Path, Path]:
         alignment_pos_1based=[3, 18],
     )
     pl.DataFrame({**base, "pss": [2.0, 1.0]}).write_csv(
-        run / "model/tables/amino_acid_site_pss.tsv", separator="\t"
+        run / "model/tables/amino_acid_site_scores.tsv", separator="\t"
     )
     pl.DataFrame(
         dict(orthogroup=["OG1"] * 2, alignment_pos_1based=[3, 18], selection_frequency=[1.0, 0.5])
@@ -187,10 +188,9 @@ def fixture_run(root: Path) -> tuple[Path, Path]:
     return run, catalog
 
 
-@pytest.mark.parametrize("compact", [False, True])
 @pytest.mark.parametrize("scope", ["final", "cv"])
 def test_selected_sites_uses_pss_and_includes_zero_models(
-    tmp_path: Path, compact: bool, scope: str,
+    tmp_path: Path, scope: str,
 ) -> None:
     tables = tmp_path / ("model/tables" if scope == "final" else "cv/tables")
     tables.mkdir(parents=True)
@@ -201,12 +201,10 @@ def test_selected_sites_uses_pss_and_includes_zero_models(
         for i, values in enumerate([(4., 0.), (2., 3.), (0., 0.)])
         for position, value in enumerate(values, 1)
     ]
-    frame = pl.DataFrame(rows)
-    if compact:
-        frame = frame.filter(pl.col("pss") > 0)
-        pl.DataFrame({"model_id": [0, 1, 2]}).write_parquet(tables / "report_models.parquet")
-    name = "amino_acid_site_scores.tsv" if compact else "amino_acid_site_pss.tsv"
-    frame.write_csv(tables / name, separator="\t")
+    frame = pl.DataFrame(rows).filter(pl.col("pss") > 0)
+    pl.DataFrame({"model_id": [0, 1, 2]}).write_parquet(tables / "report_models.parquet")
+    path = tables / "amino_acid_site_scores.tsv"
+    frame.write_csv(path, separator="\t")
     actual = selected_sites(tmp_path, scope)
     assert actual["alignment_pos_1based"].to_list() == [1, 2]
     assert actual["pss"].to_list() == [2., 1.]
@@ -217,13 +215,13 @@ def test_selected_sites_uses_pss_and_includes_zero_models(
     stability.parent.mkdir(parents=True, exist_ok=True)
     pl.DataFrame({"orthogroup": ["OG1"], "alignment_pos_1based": [1],
                   "selection_frequency": [1.]}).write_csv(stability, separator="\t")
-    empty = frame.filter(pl.lit(False)) if compact else frame.with_columns(pl.lit(0.).alias("pss"))
-    empty.write_csv(tables / name, separator="\t")
+    frame.head(0).write_csv(path, separator="\t")
     assert selected_sites(tmp_path, scope).is_empty()
-    if compact:
-        (tables / "report_models.parquet").unlink()
-        with pytest.raises(SiteAnnotationError, match="requires model counts"):
-            selected_sites(tmp_path, scope)
+    stability.write_text("orthogroup\talignment_pos_1based\tselection_frequency\n")
+    assert selected_sites(tmp_path, scope).is_empty()
+    (tables / "report_models.parquet").unlink()
+    with pytest.raises(SiteAnnotationError, match="requires model counts"):
+        selected_sites(tmp_path, scope)
 
 
 def test_species_balance_and_copy_count_independence(tmp_path: Path) -> None:

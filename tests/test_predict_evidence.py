@@ -30,8 +30,8 @@ def test_shared_prediction_context_avoids_repeated_input_and_model_calls(
     from polars.testing import assert_frame_equal
 
     config, bundle = _fixture(tmp_path, transform)
-    config.data.metadata_path = None
-    with Path(config.data.tpm_path).open("a") as handle:
+    config.dataset.metadata.path = None
+    with Path(config.dataset.orthogroup_tpm.path).open("a") as handle:
         handle.write(
             "negative\tOG1\t1\nnegative\tOG2\t16\ncandidate\tEXTRA\t99999\n"
             "zpositive\tOG1\t32\nzpositive\tOG2\t1\n"
@@ -69,7 +69,7 @@ def test_bundle_input_prunes_extra_columns_but_validates_them(
     from phenoradar.cv import ExpressionMatrixBuilder
 
     config, bundle = _fixture(tmp_path)
-    with Path(config.data.tpm_path).open("a") as handle:
+    with Path(config.dataset.orthogroup_tpm.path).open("a") as handle:
         handle.writelines(f"candidate\tEXTRA{i}\t2\n" for i in range(1000))
     original = ExpressionMatrixBuilder.build_matrix
     widths = []
@@ -84,7 +84,7 @@ def test_bundle_input_prunes_extra_columns_but_validates_them(
     _, warnings = predict_with_bundle(config, bundle)
     assert widths == [2]
     assert any("ignored 1000 features" in warning for warning in warnings)
-    with Path(config.data.tpm_path).open("a") as handle:
+    with Path(config.dataset.orthogroup_tpm.path).open("a") as handle:
         handle.write("candidate\tIGNORED_BAD\t-1\n")
     with pytest.raises(BundleError, match="IGNORED_BAD.*negative"):
         predict_with_bundle(config, bundle)
@@ -94,7 +94,10 @@ def _fixture(tmp_path: Path, transform: str = "log1p") -> tuple[PredictConfig, L
     tpm = tmp_path / "input.tsv"
     tpm.write_text("species\torthogroup\ttpm\ncandidate\tOG1\t16\ncandidate\tOG2\t1\n")
     config = PredictConfig.model_validate(
-        {"data": {"tpm_path": str(tpm)}, "figures": {"top_features": 2}}
+        {
+            "dataset": {"orthogroup_tpm": {"path": str(tpm)}},
+            "figures": {"top_features": 2},
+        }
     )
     training = np.array([[1.0, 10.0], [2.0, 8.0], [8.0, 2.0], [9.0, 1.0]])
     scaler = StandardScaler().fit(apply_expression_transform(training, transform))
@@ -104,7 +107,9 @@ def _fixture(tmp_path: Path, transform: str = "log1p") -> tuple[PredictConfig, L
     model.n_features_in_ = 2
     directory = tmp_path / "model_bundle"
     directory.mkdir()
-    (directory / "resolved_config.yml").write_text("data:\n  trait_col: OtherTrait\n")
+    (directory / "resolved_config.yml").write_text(
+        "dataset:\n  metadata:\n    trait_col: OtherTrait\n"
+    )
     features = ["OG1", "OG2"]
     bundle = LoadedBundle(
         bundle_dir=directory,
@@ -130,7 +135,7 @@ def test_evidence_reproduces_actual_model_score_and_ignores_extra_rank_features(
     transform: str,
 ) -> None:
     config, bundle = _fixture(tmp_path, transform)
-    with Path(config.data.tpm_path).open("a") as handle:
+    with Path(config.dataset.orthogroup_tpm.path).open("a") as handle:
         handle.write("candidate\tEXTRA\t1000000\n")
     predictions, _ = predict_with_bundle(config, bundle)
     evidence = build_predict_evidence_artifacts(
@@ -179,7 +184,7 @@ def test_neutral_missing_features_have_no_local_contribution(
     missing_row: str,
 ) -> None:
     config, bundle = _fixture(tmp_path)
-    Path(config.data.tpm_path).write_text(
+    Path(config.dataset.orthogroup_tpm.path).write_text(
         "species\torthogroup\ttpm\ncandidate\tOG1\t16\n" + missing_row
     )
     scaler = NeutralStandardScaler().fit(np.log1p(np.array([[1.0, 10.0], [9.0, 1.0]])))

@@ -56,7 +56,9 @@ def test_overlap_returns_only_complete_rows_in_requested_order() -> None:
 def test_run_matrix_cache_rejects_input_changes_and_releases_memory(tmp_path: Path) -> None:
     path = tmp_path / "expression.tsv"
     path.write_text("species\torthogroup\ttpm\na\tx\t1\n")
-    config = AppConfig.model_validate({"data": {"metadata_path": "unused", "tpm_path": str(path)}})
+    config = AppConfig.model_validate({
+        "dataset": {"metadata": {"path": "unused"}, "orthogroup_tpm": {"path": str(path)}},
+    })
     with RunExpressionCache() as owner:
         builder = owner.get_builder(config)
         builder.build_matrix(["a"])
