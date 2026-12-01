@@ -2,6 +2,7 @@ from pathlib import Path
 
 import numpy as np
 import polars as pl
+import pytest
 
 from phenoradar.amino_acid_diagnostics import (
     site_score_summary,
@@ -70,6 +71,7 @@ def test_zero_score_summary_is_empty_but_has_schema() -> None:
     assert "pss" in top.columns and "n_models" in folds.columns
 
 
+@pytest.mark.usefixtures("svg_figures")
 def test_site_funnel_includes_ranking_and_zero_retained_folds(tmp_path: Path) -> None:
     cv = tmp_path / "cv/tables"
     cv.mkdir(parents=True)
@@ -114,7 +116,10 @@ def test_empty_accepted_diagnostics_produce_explanatory_figures(tmp_path: Path) 
     predictions = pl.DataFrame(
         {"species": ["a"], "label": [1], "prob": [0.8], "decision_status": ["abstained"]}
     )
-    write_frequency_by_confusion(tmp_path, predictions, 20)
+    from phenoradar.figure_runtime import use_figure_formats
+
+    with use_figure_formats(("svg", "pdf")):
+        write_frequency_by_confusion(tmp_path, predictions, 20)
     accepted = tmp_path / "cv/figures/accepted_only"
     for stem in ["amino_acid_frequency_by_confusion"]:
         assert "No accepted species" in (accepted / f"{stem}.svg").read_text()

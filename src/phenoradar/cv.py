@@ -3175,7 +3175,7 @@ def _group_label_inverse_weights(y: np.ndarray, groups: np.ndarray) -> np.ndarra
 
 
 def _fit_sample_weights(config: AppConfig, y: np.ndarray, groups: np.ndarray) -> np.ndarray | None:
-    if config.sampling.weighting == "none":
+    if config.model.weighting == "none":
         return None
     return _group_label_inverse_weights(y, groups)
 
@@ -3558,7 +3558,7 @@ def _aggregate_probabilities(probs: list[np.ndarray], aggregation: str) -> np.nd
         _probability_shape(probs)
         stacked = np.vstack(probs)
         return np.asarray(np.median(stacked, axis=0), dtype=float)
-    raise CVError(f"Unsupported ensemble.probability_aggregation: {aggregation}")
+    raise CVError(f"Unsupported model.probability_aggregation: {aggregation}")
 
 
 def _selection_metric_from_probability(
@@ -5094,7 +5094,7 @@ def _prediction_matrix_features(
     config: AppConfig, entries: list[FinalModelEntry], feature_importance: pl.DataFrame,
 ) -> list[str]:
     """Keep prediction inputs and every feature required by exported evidence."""
-    required = set(_top_expression_features(feature_importance, config.figures.top_features))
+    required = set(_top_expression_features(feature_importance, config.report.figures.top_features))
     for entry in entries:
         required.update(_compact_prediction_entry(
             config, entry.feature_names, entry.scaler, entry.model
@@ -5191,7 +5191,7 @@ def _annotate_prediction_abstention(
         model_coefficients=[(entry.feature_names, entry.model.coef_) for entry in entries],
         zero_as_missing=config.preprocess.expression.missing_expression.zero_as_missing,
         threshold=config.abstention.threshold,
-        top_features=config.figures.top_features,
+        top_features=config.report.figures.top_features,
         allow_missing_zero_coefficients=True,
     )
     if timing_recorder is not None and started is not None:
@@ -6053,13 +6053,13 @@ def _run_final_refit_impl(
         y_sampled = y_train[sampled_idx]
         sampled_train_prob = _aggregate_probabilities(
             probs=fit_result.train_model_probs,
-            aggregation=config.ensemble.probability_aggregation,
+            aggregation=config.model.probability_aggregation,
         )
         sampled_train_loss_values.append(_binary_log_loss(y_sampled, sampled_train_prob))
         if external_count > 0:
             sampled_target_prob = _aggregate_probabilities(
                 probs=sample_model_probs,
-                aggregation=config.ensemble.probability_aggregation,
+                aggregation=config.model.probability_aggregation,
             )
             sampled_external_prob = sampled_target_prob[:external_count]
             sampled_external_loss_values.append(
@@ -6107,7 +6107,7 @@ def _run_final_refit_impl(
     else:
         mean_prob = _aggregate_probabilities(
             probs=model_probs,
-            aggregation=config.ensemble.probability_aggregation,
+            aggregation=config.model.probability_aggregation,
         )
         uncertainty_std = _population_std_probability(model_probs)
 
@@ -6181,7 +6181,7 @@ def _run_final_refit_impl(
             matrix=external_expression_matrix,
             feature_names=target_feature_names,
             feature_importance=feature_importance,
-            feature_limit=config.figures.top_features,
+            feature_limit=config.report.figures.top_features,
         )
     else:
         top_feature_expression_external = pl.DataFrame(
@@ -6703,7 +6703,7 @@ def _run_outer_fold(
 
     mean_prob = _aggregate_probabilities(
         probs=model_probs,
-        aggregation=config.ensemble.probability_aggregation,
+        aggregation=config.model.probability_aggregation,
     )
     uncertainty_std = _population_std_probability(model_probs)
     reference_indices = np.unique(
@@ -6730,14 +6730,14 @@ def _run_outer_fold(
         mean_prob=mean_prob,
         uncertainty_std=uncertainty_std,
         fixed_threshold=fixed_threshold,
-        top_features=config.figures.top_features,
+        top_features=config.report.figures.top_features,
     )
     warnings.extend(cv_species_evidence_warnings)
     inference_prediction_rows: list[dict[str, float | str]] = []
     if inference_species:
         inference_prob = _aggregate_probabilities(
             probs=inference_model_probs,
-            aggregation=config.ensemble.probability_aggregation,
+            aggregation=config.model.probability_aggregation,
         )
         for species, prob in zip(inference_species, inference_prob.tolist(), strict=True):
             inference_prediction_rows.append(
@@ -6751,11 +6751,11 @@ def _run_outer_fold(
         y_sampled = y_train[sampled_idx]
         sampled_train_prob = _aggregate_probabilities(
             probs=fit_result.train_model_probs,
-            aggregation=config.ensemble.probability_aggregation,
+            aggregation=config.model.probability_aggregation,
         )
         sampled_valid_prob = _aggregate_probabilities(
             probs=fit_result.model_probs,
-            aggregation=config.ensemble.probability_aggregation,
+            aggregation=config.model.probability_aggregation,
         )
         sampled_train_loss_values.append(_binary_log_loss(y_sampled, sampled_train_prob))
         sampled_valid_loss_values.append(_binary_log_loss(y_valid, sampled_valid_prob))
@@ -6972,7 +6972,7 @@ def _predict_outer_inference_plan(
             )
             entries.append(FinalModelEntry(sample.feature_names, sample.scaler, model))
     probabilities = _aggregate_probabilities(
-        model_probs, aggregation=config.ensemble.probability_aggregation
+        model_probs, aggregation=config.model.probability_aggregation
     )
     predictions = pl.DataFrame({
         "fold_id": [plan.fold_id] * len(species),
@@ -7349,7 +7349,7 @@ def _run_outer_cv_impl(
     top_feature_expression = _build_top_feature_expression(
         outer_matrix_cache,
         interpretation_artifacts.feature_importance,
-        feature_limit=config.figures.top_features,
+        feature_limit=config.report.figures.top_features,
     )
     if inference_raw is not None:
         top_feature_expression = pl.concat([
@@ -7359,7 +7359,7 @@ def _run_outer_cv_impl(
                 matrix=inference_raw,
                 feature_names=inference_feature_names,
                 feature_importance=interpretation_artifacts.feature_importance,
-                feature_limit=config.figures.top_features,
+                feature_limit=config.report.figures.top_features,
             ),
         ])
     if config.preprocess.expression.missing_expression.method == "neutral":

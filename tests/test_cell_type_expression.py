@@ -81,6 +81,8 @@ def test_rank_og_sums_sites_before_applying_limit(tmp_path: Path) -> None:
 def test_disabled_report_does_not_read_atlas_inputs(tmp_path: Path) -> None:
     config = AppConfig.model_validate({
         "report": {
+            "phylogenetic_imputation": {"enabled": False},
+            "figures": {"top_features": 2, "formats": ["svg"]},
             "cell_type_expression": {
                 "enabled": False,
                 "atlas": {
@@ -134,7 +136,9 @@ def test_run_writes_atlas_figures(
     config = yaml.safe_load(path.read_text())
     config["feature_mode"] = mode
     config["runtime"]["execution_stage"] = stage
-    config["figures"] = {"top_features": 1, "formats": formats}
+    config["report"]["figures"] = {"top_features": 1}
+    if formats is not None:
+        config["report"]["figures"]["formats"] = formats
     expect_enrichment = stage == "full_run" and mode in {"expression", "amino_acid"}
     if expect_enrichment and mode == "amino_acid":
         config["preprocess"]["amino_acid"]["ranked_site_filter"] = {"method": "none"}
@@ -154,12 +158,10 @@ def test_run_writes_atlas_figures(
                 f"s{i}\tOG1\t{i + 1}\n" for i in range(8)
             ))
             config["dataset"].setdefault("orthogroup_tpm", {})["path"] = str(tpm)
-    config["report"] = {
-        "cell_type_expression": {
-            "enabled": True,
-            "atlas": {"h5ad_path": "atlas.h5ad", "gene_to_orthogroup_path": "mapping.tsv"},
-            "cell_types": ["type_b", "type_a"],
-        },
+    config["report"]["cell_type_expression"] = {
+        "enabled": True,
+        "atlas": {"h5ad_path": "atlas.h5ad", "gene_to_orthogroup_path": "mapping.tsv"},
+        "cell_types": ["type_b", "type_a"],
     }
     # Expression and residues encode the same signal. At this penalty the
     # combined fit attributes the signal to expression alone.
@@ -185,7 +187,7 @@ def test_run_writes_atlas_figures(
     run = next(directory for directory in (tmp_path / "runs").iterdir() if directory.is_dir()
                and not directory.name.startswith("."))
     figure_dir = run / ("model" if stage == "full_run" else "cv") / "figures"
-    selected = formats or ["svg"]
+    selected = formats or ["pdf"]
     stems = {"cell_type_expression_cpm": "CPM", "cell_type_expression_zscore": "Row z-score"}
     assert set(run.glob("*/figures/cell_type_expression_*")) == {
         figure_dir / f"{stem}.{extension}" for extension in selected for stem in stems
@@ -257,10 +259,10 @@ def test_combined_atlas_uses_both_rankings_and_displays_overlap_once(tmp_path: P
         "feature_mode": "combined",
         "dataset": {"amino_acid": {"alignment_dir": "unused"}},
         "model_selection": {"search_space": {"alpha": [1]}},
-        "phylogenetic_imputation": {"enabled": False},
-        "figures": {"top_features": 2},
         "runtime": {"execution_stage": "full_run"},
         "report": {
+            "phylogenetic_imputation": {"enabled": False},
+            "figures": {"top_features": 2, "formats": ["svg"]},
             "cell_type_expression": {
                 "enabled": True,
                 "atlas": {

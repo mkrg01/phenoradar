@@ -301,8 +301,7 @@ def test_cli_run_and_predict_preserve_abstention_and_missing_evidence(
             "tree_path": str(tree_path),
         },
         runtime={"execution_stage": "full_run"},
-        figures={"top_features": 2},
-        summary={"group_col": "contrast_pair_id"},
+        report={"figures": {"top_features": 2}, "summary": {"group_col": "contrast_pair_id"}},
     )
     config_path = tmp_path / "config.yml"
     write_resolved_config(config, config_path)
@@ -311,12 +310,12 @@ def test_cli_run_and_predict_preserve_abstention_and_missing_evidence(
     assert result.exit_code == 0, (result.output, result.exception)
     run_dir = next((tmp_path / "runs").glob("*_run_*"))
     for relative in (
-        "cv/figures/accepted_only/cv_metrics_overview.svg",
-        "cv/figures/accepted_only/roc_curve_cv.svg",
-        "external_test/figures/accepted_only/external_confusion_matrix.svg",
-        "external_test/figures/accepted_only/cv_external_metric_comparison.svg",
-        "external_test/figures/accepted_only/tree_feature_heatmap_log2_tpm.svg",
-        "inference/figures/accepted_only/inference_probability_distribution.svg",
+        "cv/figures/accepted_only/cv_metrics_overview.pdf",
+        "cv/figures/accepted_only/roc_curve_cv.pdf",
+        "external_test/figures/accepted_only/external_confusion_matrix.pdf",
+        "external_test/figures/accepted_only/cv_external_metric_comparison.pdf",
+        "external_test/figures/accepted_only/tree_feature_heatmap_log2_tpm.pdf",
+        "inference/figures/accepted_only/inference_probability_distribution.pdf",
     ):
         assert (run_dir / relative).exists(), relative
     heatmap = pl.read_csv(
@@ -361,7 +360,7 @@ def test_cli_run_and_predict_preserve_abstention_and_missing_evidence(
     assert result.exit_code == 0, (result.output, result.exception)
     predict_dir = next((tmp_path / "runs").glob("*_predict_*"))
     assert (
-        predict_dir / "inference/figures/accepted_only/predict_probability_distribution.svg"
+        predict_dir / "inference/figures/accepted_only/predict_probability_distribution.pdf"
     ).exists()
     predictions = pl.read_csv(
         predict_dir / "inference" / "tables" / "prediction_inference.tsv",

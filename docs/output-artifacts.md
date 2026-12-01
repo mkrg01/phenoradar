@@ -102,7 +102,7 @@ when precision/recall is undefined or both are zero.
 Loss diagnostics average sampled-set ensemble losses when multiple sampled sets
 exist. Use the training/validation gap to inspect overfitting.
 
-Bootstrap tables require `evaluation.group_bootstrap.enabled: true`. Each
+Bootstrap tables require `report.group_bootstrap.enabled: true`. Each
 replicate draws G groups with replacement from the G unique `split.group_col`
 values, retaining every species and repeated-group multiplicity. Models are not
 refitted. Check `n_valid_resamples` and `valid_resample_fraction`: single-label
@@ -130,7 +130,7 @@ Each prediction stage also writes:
 | Table under `<stage>/tables/` | Content |
 | --- | --- |
 | `abstention_summary.tsv` | Overall, label, fold, and available group summaries of accepted/abstained counts and selective performance |
-| `abstention_features.tsv` | Missing evidence: `species`, `rank`, `feature`, `coefficient_fraction`; up to `figures.top_features` per species |
+| `abstention_features.tsv` | Missing evidence: `species`, `rank`, `feature`, `coefficient_fraction`; up to `report.figures.top_features` per species |
 | `abstention_by_<group>.tsv` | Additional grouped decision summaries when metadata allows |
 
 `decision_rate = n_accepted / n_species`. Selective metrics use accepted labeled
@@ -230,9 +230,9 @@ selection records the derived requested count. See
 
 ## Figures and species evidence
 
-Most figures default to SVG under the matching stage. Set `figures.formats` to
-write SVG, PDF, or both for standard run, study, and prediction figures.
-`figures.top_features` limits global or species-local features; optional OG
+Standard run, study, and prediction figures default to PDF under the matching
+stage. Set `report.figures.formats` to `[svg]` or `[pdf, svg]` to request SVG.
+`report.figures.top_features` limits global or species-local features; optional OG
 annotations replace ID-only labels. Paths below use the default file extensions.
 
 Artwork keeps axis labels, units, panel identifiers and graphical keys; explanatory
@@ -240,16 +240,16 @@ prose is omitted from the figure canvas.
 
 | Purpose | Figures under `cv/figures/` |
 | --- | --- |
-| Performance | `cv_metrics_overview.svg`, `cv_confusion_matrix.svg`, `cv_calibration.svg`, `roc_curve_cv.svg`, `pr_curve_cv.svg`, optional `group_bootstrap_metrics.svg` |
-| Training gap | `cv_loss_by_split.svg` |
-| Probability distributions | `cv_species_probability_by_trait.svg`, `cv_fold_trait_probability.svg`, `probability_by_<group>.svg` |
-| Feature reliance | `feature_importance_top.svg`, `feature_importance_by_fold_heatmap.svg`, `coefficients_signed_top.svg` |
-| Expression by TP/FN/TN/FP | `top_feature_expression_by_confusion.svg` using `log2(TPM + 1)` |
-| Stability | `feature_set_jaccard_heatmap.svg` |
-| Filtering and sparsity | `feature_filter_funnel.svg`, `non_zero_feature_count_by_fold.svg` |
-| Candidate selection | `model_selection.svg` for `best`, or `model_selection_one_se_curve.svg` for `one_se` |
+| Performance | `cv_metrics_overview.pdf`, `cv_confusion_matrix.pdf`, `cv_calibration.pdf`, `roc_curve_cv.pdf`, `pr_curve_cv.pdf`, optional `group_bootstrap_metrics.pdf` |
+| Training gap | `cv_loss_by_split.pdf` |
+| Probability distributions | `cv_species_probability_by_trait.pdf`, `cv_fold_trait_probability.pdf`, `probability_by_<group>.pdf` |
+| Feature reliance | `feature_importance_top.pdf`, `feature_importance_by_fold_heatmap.pdf`, `coefficients_signed_top.pdf` |
+| Expression by TP/FN/TN/FP | `top_feature_expression_by_confusion.pdf` using `log2(TPM + 1)` |
+| Stability | `feature_set_jaccard_heatmap.pdf` |
+| Filtering and sparsity | `feature_filter_funnel.pdf`, `non_zero_feature_count_by_fold.pdf` |
+| Candidate selection | `model_selection.pdf` for `best`, or `model_selection_one_se_curve.pdf` for `one_se` |
 
-`non_zero_feature_count_by_fold.svg` uses bars when every group/fold has one model,
+`non_zero_feature_count_by_fold.pdf` uses bars when every group/fold has one model,
 with the y-axis label `Number of non-zero features` and no repeated `n=1` labels.
 With multiple models, it retains individual points, boxplots and model counts.
 AA/combined runs save counts per fitted model in `cv/tables/model_sparsity.tsv`,
@@ -261,10 +261,10 @@ figures under `model/figures/` use the `final_refit_` prefix and summarize final
 ensemble members.
 
 External-test figures include probability distributions, confusion matrix,
-`external_calibration.svg`, ROC/PR curves, CV/external metric comparison, top-feature expression, and
-`final_refit_loss_by_split.svg`. Inference figures include
-`inference_probability_distribution.svg` and
-`species_probability_cv_and_inference.svg`. Group plots require the configured
+`external_calibration.pdf`, ROC/PR curves, CV/external metric comparison, top-feature expression, and
+`final_refit_loss_by_split.pdf`. Inference figures include
+`inference_probability_distribution.pdf` and
+`species_probability_cv_and_inference.pdf`. Group plots require the configured
 metadata column; ROC/PR plots require a usable label population.
 
 The confusion matrix shows cell counts and within-label percentages. Use the
@@ -282,7 +282,7 @@ to `cv/figures/` for CV-only runs and `model/figures/` for full runs. Both use
 Expression mode ranks OGs by mean model feature importance. Amino-acid mode
 sums within-model normalized position-specific scores (PSS) across sites and
 fitted models for each OG. Only positive scores enter the ranking.
-`figures.top_features` applies per modality. Combined mode lists the top
+`report.figures.top_features` applies per modality. Combined mode lists the top
 expression OGs followed by the top amino-acid OGs, with an overlapping OG shown
 once. Runs with no positively ranked OGs record a warning.
 
@@ -296,7 +296,7 @@ fewer than two observed cell types or no variation also have NA z-scores.
 
 In eligible full runs, `model/figures/cell_type_enrichment_null` shows the
 observed mean OG expression share (%) against the simulated null for each cell
-type. The figure follows `figures.formats`. `model/tables/cell_type_enrichment.tsv`
+type. The figure follows `report.figures.formats`. `model/tables/cell_type_enrichment.tsv`
 records the observed and expected shares, central 95% of the null distribution,
 and raw and Holm-adjusted one-sided p values.
 
@@ -367,9 +367,9 @@ relative paths and probability summaries.
 
 `<stage>/tables/group_summary_<group>.tsv` reports species/label counts, positive
 decision rates, probability quantiles, uncertainty, and top species. Group names
-come directly from `summary.group_col` in every feature mode. The matching figure
-is `probability_by_<group>.svg`; for example, `order` produces
-`probability_by_order.svg`. Filename suffixes are normalized to lowercase with
+come directly from `report.summary.group_col` in every feature mode. The matching figure
+is `probability_by_<group>.pdf`; for example, `order` produces
+`probability_by_order.pdf`. Filename suffixes are normalized to lowercase with
 underscores for punctuation.
 
 With `dataset.tree_path`, tree tables include `tree_prediction_cv_annotation.tsv`,
@@ -377,24 +377,25 @@ With `dataset.tree_path`, tree tables include `tree_prediction_cv_annotation.tsv
 stage-specific external/predict annotations. They support ggtree reuse; predicted
 species absent from the tree stay in annotation tables.
 
-Toytree figures include `tree_feature_heatmap_log2_tpm.svg` and
-`tree_feature_heatmap_zscore.svg` for CV, external-test and inference species.
+Toytree figures include `tree_feature_heatmap_log2_tpm.pdf` and
+`tree_feature_heatmap_zscore.pdf` for CV, external-test and inference species.
 Tree heatmaps keep the relative tip order of the input Newick across populations
 (the last Newick tip appears at the top). Use matching species-tree and
 phylogenetic block metadata to display tree-ordered group IDs.
 External/inference features are selected by the final trained models.
-AA/combined runs instead write `tree_feature_heatmap_amino_acid.svg`.
-They also write `amino_acid_group_trait_composition.svg` and its matching TSV:
+AA/combined runs instead write `tree_feature_heatmap_amino_acid.pdf`.
+They also write `amino_acid_group_trait_composition.pdf` and its matching TSV:
 equal-species residue compositions at the same PSS-ranked sites, by split group and
 observed trait, with species counts, mean OOF probability and observed-site fractions.
 Groups follow ascending ID order (numeric for numeric IDs). Full annotation names are retained and
 the legend groups residues sharing a Zappo color.
 
-All feature modes also write CV OG-expression diagnostics when `dataset.orthogroup_tpm.path`
-contains the selected species/OGs: one SVG per OG in
-`cv/figures/og_expression_by_group_trait/<rank>_<OG>.svg` (for example,
-`01_17392at3193.svg`), plus the four-OG-per-page summary
-`og_expression_by_group_trait.pdf` and `og_expression_group_trait_heatmap.svg`/`.pdf`.
+All feature modes also write CV OG-expression diagnostics when
+`dataset.orthogroup_tpm.path` contains the selected species and OGs. PDF output
+includes `og_expression_by_group_trait.pdf` with four OGs per page. SVG output
+includes one file per OG under `cv/figures/og_expression_by_group_trait/`,
+such as `01_17392at3193.svg`. The heatmap
+`og_expression_group_trait_heatmap` uses the requested formats.
 Groups follow ascending ID order (numeric for numeric IDs) in all of these displays,
 regardless of tree order. Regeneration removes the retired numbered page SVGs.
 Observed classes use the configured trait name in figure headings and legends,
@@ -456,9 +457,9 @@ zero-based `model_index`, and `prob` for fitted bundle members. Its manifest
 reports `n_bundle_models` and probability summaries. Missing reference expression
 is marked unavailable; it is never inferred from predictions.
 
-Main figures are `predict_probability_distribution.svg`, optional
-`predict_uncertainty.svg`, `probability_by_<group>.svg`, and
-`tree_prediction_predict.svg` under `inference/figures/`.
+Main figures are `predict_probability_distribution.pdf`, optional
+`predict_uncertainty.pdf`, `probability_by_<group>.pdf`, and
+`tree_prediction_predict.pdf` under `inference/figures/`.
 
 ## Studies
 
@@ -472,8 +473,8 @@ config, shared split, and full run artifacts under `conditions/`.
 | `tables/condition_metrics.tsv` | Absolute OOF metrics and available bootstrap intervals |
 | `tables/pairwise_comparisons.tsv` | Every unordered condition pair; positive `improvement_a_over_b` favors A, including losses |
 | `tables/training_group_sensitivity.tsv` | Group-count study summaries across subset repeats |
-| `figures/condition_metrics.{svg,pdf,png}` | Metrics in configured condition order |
-| `figures/training_group_sensitivity.{svg,pdf,png}` | Mean, IQR, and min–max across subset repeats |
+| `figures/condition_metrics.pdf` | Metrics in configured condition order |
+| `figures/training_group_sensitivity.pdf` | Mean, IQR, and min–max across subset repeats |
 
 Pairwise intervals match bootstrap replicate IDs on the shared groups and seed.
 Sensitivity plots use effective mean training groups per fold.
@@ -487,7 +488,7 @@ Sensitivity plots use effective mean training groups per fold.
 | `report_ranking.tsv` | Runs with valid metrics, sorted by the selected better direction and assigned ranks |
 | `report_warnings.tsv` | `run_id`, `run_dir`, `warning_type`, `message` |
 | `report.md`, `report.html`, or `report.json` | Optional narrative selected by `--output-format` |
-| `figures/` | Metric ranking/comparison and multi-stage breakdown SVGs |
+| `figures/` | Metric ranking, comparison, and multi-stage breakdown in PDF by default |
 
 Unknown metric definitions are recorded as `NA`. The manifest records experiment
 compatibility and software version/build warnings. See [report controls](cli-reference.md#report).

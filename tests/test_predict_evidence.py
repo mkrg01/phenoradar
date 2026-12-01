@@ -96,7 +96,7 @@ def _fixture(tmp_path: Path, transform: str = "log1p") -> tuple[PredictConfig, L
     config = PredictConfig.model_validate(
         {
             "dataset": {"orthogroup_tpm": {"path": str(tpm)}},
-            "figures": {"top_features": 2},
+            "report": {"figures": {"top_features": 2}},
         }
     )
     training = np.array([[1.0, 10.0], [2.0, 8.0], [8.0, 2.0], [9.0, 1.0]])

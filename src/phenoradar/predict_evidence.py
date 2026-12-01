@@ -173,7 +173,7 @@ def build_predict_evidence_artifacts(
         transformed, alignment, rows=selected_rows,
         model_features=[entry.feature_names for entry in entries],
         scalers=[entry.scaler for entry in entries], coefficients=resolved_coefficients,
-        scaling_method=bundle.feature_scaling, top_features=config.figures.top_features,
+        scaling_method=bundle.feature_scaling, top_features=config.report.figures.top_features,
     ):
         name = species[row]
         if not contributions:

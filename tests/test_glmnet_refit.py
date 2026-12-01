@@ -176,7 +176,7 @@ def test_sample_set_refits_rebuild_paths_using_own_preprocessing_and_weights(
     scope: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config = AppConfig.model_validate(
-        {"runtime": {"n_jobs": 1}, "sampling": {"weighting": "group_label_inverse"}}
+        {"runtime": {"n_jobs": 1}, "model": {"weighting": "group_label_inverse"}}
     )
     x, y, _ = _weighted_problem()
     x = np.exp(x)

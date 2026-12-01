@@ -16,6 +16,7 @@ def test_cli_writes_raw_og_expression_for_cv_species_in_every_mode(
     path = fixture_config(tmp_path, "aa_frequency", full=False)
     config = yaml.safe_load(path.read_text())
     config["feature_mode"] = mode
+    config["report"]["figures"] = {"formats": ["svg"]}
     if mode == "combined":
         config.setdefault("preprocess", {})["expression"] = {
             "absent_feature_fill": "nan",
@@ -43,3 +44,4 @@ def test_cli_writes_raw_og_expression_for_cv_species_in_every_mode(
     assert not list((run / "cv/figures").glob("og_expression_by_group_trait_*.svg"))
     heatmap = (run / "cv/figures/og_expression_group_trait_heatmap.svg").read_text()
     assert ">C4<" in heatmap
+    assert not list((run / "cv/figures").glob("og_expression*.pdf"))

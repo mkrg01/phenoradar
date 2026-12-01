@@ -10,15 +10,12 @@ from pydantic import Field, PositiveInt, ValidationError
 
 from .io import ConfigError, _deep_merge_dicts, _load_yaml_mapping
 from .schema import (
-    DEFAULT_SEQUENCE_TPM_CACHE_DIR,
     AminoAcidInputsConfig,
     AppConfig,
-    FiguresConfig,
     MetadataColumns,
     OrthogroupTPMConfig,
-    PhylogeneticImputationConfig,
+    PredictReportConfig,
     StrictModel,
-    SummaryConfig,
 )
 
 
@@ -40,7 +37,6 @@ class PredictDatasetConfig(StrictModel):
 
 class PredictRuntimeConfig(StrictModel):
     n_jobs: PositiveInt = 1
-    sequence_tpm_cache_dir: str | None = DEFAULT_SEQUENCE_TPM_CACHE_DIR
 
 
 class PredictConfig(StrictModel):
@@ -48,11 +44,7 @@ class PredictConfig(StrictModel):
 
     dataset: PredictDatasetConfig = Field(default_factory=PredictDatasetConfig)
     runtime: PredictRuntimeConfig = Field(default_factory=PredictRuntimeConfig)
-    summary: SummaryConfig = Field(default_factory=SummaryConfig)
-    figures: FiguresConfig = Field(default_factory=FiguresConfig)
-    phylogenetic_imputation: PhylogeneticImputationConfig = Field(
-        default_factory=PhylogeneticImputationConfig
-    )
+    report: PredictReportConfig = Field(default_factory=PredictReportConfig)
 
 
 def _check_config_keys(

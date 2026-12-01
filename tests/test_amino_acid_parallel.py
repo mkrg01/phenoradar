@@ -44,7 +44,8 @@ def test_process_outer_folds_match_serial_and_render_common_figures(
         ">" + record for record in records if record.split("_", 1)[0] in {"s0", "s1", "s2"}
     ))
     # Keep this integration test small; the complete output tables are compared.
-    config.figures.top_features = 3
+    config.report.figures.top_features = 3
+    config.report.figures.formats = ["svg"]
     first = run_amino_acid(config, tmp_path / "serial")
     validation = pl.read_csv(first / "split/tables/split_manifest.tsv", separator="\t").filter(
         pl.col("pool") == "validation"

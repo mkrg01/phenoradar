@@ -27,8 +27,8 @@ queries and is separate from the full-length coordinate reference.
 Results are written to `RUN/site_annotations/`. `RUN/site_annotation_inputs/`
 contains the generated query FASTA, candidate catalog and `status.json`, which
 records duration and success or failure independently of model fitting.
-Automatic reports look for `mafft` and `pymol` on `PATH`. Set
-`report.structure.cache_dir` to change the resource cache. Open `sites.pse`
+Automatic reports look for `mafft` and `pymol` on `PATH` and cache resources
+under `runs/.phenoradar_cache/site_resources`. Open `sites.pse`
 directly in PyMOL or run `pymol sites.pml` from the structure directory to
 rebuild the session with the saved coordinates.
 

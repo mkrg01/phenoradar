@@ -22,8 +22,8 @@ def test_all_feature_modes_generate_shared_diagnostics_once(
     raw = yaml.safe_load(path.read_text())
     raw["feature_mode"] = mode
     raw["model_selection"]["search_space"] = {"lambda": [0.01], "alpha": [1.0]}
-    raw["evaluation"]["group_bootstrap"]["enabled"] = False
-    raw["phylogenetic_imputation"] = {"enabled": False}
+    raw["report"]["group_bootstrap"]["enabled"] = False
+    raw["report"]["phylogenetic_imputation"] = {"enabled": False}
     raw["abstention"] = {"enabled": True, "threshold": 0.8}
     path.write_text(yaml.safe_dump(raw))
     calls = []
@@ -44,12 +44,13 @@ def test_all_feature_modes_generate_shared_diagnostics_once(
     ]:
         for stem in stems:
             for population in ["", "accepted_only"]:
-                assert (run / stage / "figures" / population / f"{stem}.svg").exists()
+                assert (run / stage / "figures" / population / f"{stem}.pdf").exists()
+                assert not (run / stage / "figures" / population / f"{stem}.svg").exists()
     if mode in {"expression", "combined"}:
-        assert (run / "cv/figures/top_feature_expression_by_confusion.svg").exists()
+        assert not (run / "cv/figures/top_feature_expression_by_confusion.svg").exists()
         assert (run / "cv/figures/top_feature_expression_by_confusion.pdf").exists()
     if mode == "combined":
         table = pl.read_csv(run / "cv/tables/top_feature_expression.tsv", separator="\t")
         assert table["species"].n_unique() == 8
         assert set(table["tpm"]) >= {2.0, 12.0}
-        assert (run / "external_test/figures/top_feature_expression_by_confusion.svg").exists()
+        assert (run / "external_test/figures/top_feature_expression_by_confusion.pdf").exists()

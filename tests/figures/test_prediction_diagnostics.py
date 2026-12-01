@@ -7,6 +7,7 @@ from matplotlib.figure import Figure
 
 from phenoradar import figures
 from phenoradar.amino_acid_diagnostics import write_frequency_by_confusion
+from phenoradar.figure_runtime import use_figure_formats
 
 
 def test_calibration_includes_probability_endpoints_and_excludes_invalid_rows() -> None:
@@ -28,6 +29,7 @@ def test_calibration_includes_probability_endpoints_and_excludes_invalid_rows() 
     assert bins.filter(pl.col("bin") == 5)["mean_probability"].item() is None
 
 
+@pytest.mark.usefixtures("svg_figures")
 def test_cv_and_external_diagnostics_share_populations_and_counts(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -92,19 +94,20 @@ def test_expression_and_frequency_share_layout_counts_and_species_values(
         save(fig, path, **kwargs)
 
     monkeypatch.setattr(figures, "_save_figure", record)
-    write_frequency_by_confusion(tmp_path, predictions, 1)
     expression_path = tmp_path / "expression.svg"
-    figures._top_feature_expression_by_confusion(
-        oof_predictions=predictions,
-        top_feature_expression=pl.DataFrame(
-            {"species": list("abcd"), "feature": ["OG1"] * 4, "tpm": [0.0, 3.0, 15.0, None]}
-        ),
-        feature_importance=pl.DataFrame({"feature": ["OG1"], "importance_mean": [1.0]}),
-        coefficients=pl.DataFrame(
-            {"feature": ["OG1"], "coef_mean": [1.0], "method": ["coef_signed"]}
-        ),
-        out_path=expression_path,
-    )
+    with use_figure_formats(("svg", "pdf")):
+        write_frequency_by_confusion(tmp_path, predictions, 1)
+        figures._top_feature_expression_by_confusion(
+            oof_predictions=predictions,
+            top_feature_expression=pl.DataFrame(
+                {"species": list("abcd"), "feature": ["OG1"] * 4, "tpm": [0.0, 3.0, 15.0, None]}
+            ),
+            feature_importance=pl.DataFrame({"feature": ["OG1"], "importance_mean": [1.0]}),
+            coefficients=pl.DataFrame(
+                {"feature": ["OG1"], "coef_mean": [1.0], "method": ["coef_signed"]}
+            ),
+            out_path=expression_path,
+        )
     frequency = rendered[tmp_path / "cv/figures/amino_acid_frequency_by_confusion.svg"]
     expression = rendered[expression_path]
     assert tuple(frequency.get_size_inches()) == tuple(expression.get_size_inches())
@@ -129,13 +132,14 @@ def test_expression_and_frequency_share_layout_counts_and_species_values(
 def test_distribution_artwork_has_no_prose_or_caption_sidecar(tmp_path: Path) -> None:
     predictions = pl.DataFrame({"species": ["sp1"], "label": [1], "prob": [0.7]})
     path = tmp_path / "distribution.svg"
-    figures._write_feature_values_by_confusion(
-        values=pl.DataFrame({"species": ["sp1"], "feature": ["OG1"], "value": [0.0]}),
-        predictions=predictions,
-        features=["OG1"],
-        out_path=path,
-        value_label="Residue frequency",
-    )
+    with use_figure_formats(("svg", "pdf")):
+        figures._write_feature_values_by_confusion(
+            values=pl.DataFrame({"species": ["sp1"], "feature": ["OG1"], "value": [0.0]}),
+            predictions=predictions,
+            features=["OG1"],
+            out_path=path,
+            value_label="Residue frequency",
+        )
     svg = path.read_text()
     assert "Classification outcome" in svg
     assert "n=1/1" in svg

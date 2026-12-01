@@ -22,7 +22,7 @@ def _config(scope: str = "any_trait", strategy: str = "logo", **preprocess: Any)
     settings.update(preprocess)
     return AppConfig.model_validate({
         "preprocess": {"expression": settings},
-        "sampling": {"weighting": "group_label_inverse"},
+        "model": {"weighting": "group_label_inverse"},
         "model_selection": {
             "selected_candidate_count": 1, "inner_cv_strategy": strategy,
             "inner_cv_n_splits": None if strategy == "logo" else 4,

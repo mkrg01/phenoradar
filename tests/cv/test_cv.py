@@ -2754,7 +2754,7 @@ def test_predict_positive_probability_rejects_invalid_shape() -> None:
 
 
 def test_aggregate_probabilities_rejects_unknown_aggregation() -> None:
-    with pytest.raises(CVError, match="Unsupported ensemble.probability_aggregation"):
+    with pytest.raises(CVError, match="Unsupported model.probability_aggregation"):
         _aggregate_probabilities([np.array([0.2, 0.8], dtype=float)], "invalid")
 
 
@@ -5513,7 +5513,7 @@ def test_fit_sample_weights_returns_group_label_inverse_weights(tmp_path: Path) 
                 metadata,
                 tpm,
                 extra="""
-sampling:
+model:
   weighting: group_label_inverse
 """.strip(),
             )

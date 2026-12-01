@@ -28,7 +28,10 @@ def context() -> pl.DataFrame:
 def source(tmp_path: Path, text: str) -> AppConfig:
     path = tmp_path / "tpm.tsv"
     path.write_text("species\torthogroup\ttpm\n"+text)
-    return AppConfig.model_validate({"dataset": {"orthogroup_tpm": {"path": str(path)}}})
+    return AppConfig.model_validate({
+        "dataset": {"orthogroup_tpm": {"path": str(path)}},
+        "report": {"figures": {"formats": ["pdf", "svg"]}},
+    })
 
 
 def test_selected_reader_custom_columns_gzip_duplicates_and_explicit_zero(tmp_path: Path) -> None:
@@ -143,7 +146,8 @@ def test_per_og_figures_full_names_populations_and_stale_outputs(tmp_path: Path)
     write_group_trait_expression(tmp_path, config, empty, ["OG1"])
     assert "No accepted species" in (tmp_path / "cv/figures/accepted_only/"
                                      "og_expression_group_trait_heatmap.svg").read_text()
-    assert not (tmp_path / "cv/figures/accepted_only/og_expression_by_group_trait.pdf").exists()
+    empty_pdf = tmp_path / "cv/figures/accepted_only/og_expression_by_group_trait.pdf"
+    assert empty_pdf.read_bytes().startswith(b"%PDF-")
     assert not (tmp_path / "cv/tables/accepted_only/og_expression_species.tsv").exists()
     og_dir = tmp_path / "cv/figures/accepted_only/og_expression_by_group_trait"
     assert [p.name for p in og_dir.glob("*.svg")] == ["no_accepted_species.svg"]

@@ -110,7 +110,7 @@ def _execute_tree_svg_job(
     name: str,
     func: Callable[..., list[str]],
     kwargs: dict[str, Any],
-    formats: tuple[FigureFormat, ...] | None,
+    formats: tuple[FigureFormat, ...],
 ) -> tuple[str, list[str], float, float]:
     started = perf_counter()
     with use_figure_formats(formats):
@@ -325,7 +325,7 @@ def write_run_tree_prediction_artifacts(
                 },
             )
         else:
-            add_warning("Skipped tree_feature_heatmap.svg: no top features were available.")
+            add_warning("Skipped tree feature heatmaps because no top features were available.")
 
     cv_annotation = build_cv_tree_prediction_annotation(
         metadata=metadata,
@@ -1602,7 +1602,7 @@ def _draw_toytree_feature_heatmap(
 
 def _save_toytree_figure(*, canvas: Any, out_path: Path, toytree_module: Any) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    for extension in figure_formats.get() or ("svg",):
+    for extension in figure_formats.get():
         path = out_path.with_suffix(f".{extension}")
         toytree_module.save(canvas, str(path))
         if extension == "svg":

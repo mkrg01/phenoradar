@@ -46,8 +46,9 @@ dataset:
 
 split:
   group_col: phylogenetic_block_id
-phylogenetic_imputation:
-  branch_length_mode: input
+report:
+  phylogenetic_imputation:
+    branch_length_mode: input
 runtime:
   n_jobs: 4
 ```

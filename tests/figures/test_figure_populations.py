@@ -9,6 +9,8 @@ from matplotlib.figure import Figure
 from phenoradar import figures
 from phenoradar.tree_prediction import _write_tree_prediction_svg
 
+pytestmark = pytest.mark.usefixtures("svg_figures")
+
 
 def predictions() -> pl.DataFrame:
     return pl.DataFrame(

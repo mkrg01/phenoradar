@@ -59,7 +59,7 @@ These reserved species enter neither CV nor final-refit training. Eligibility
 uses labeled, non-excluded species only. Unknown-trait species remain inference
 targets, including those with missing groups.
 
-`summary.group_col` defaults to `family` and uses its values as display labels.
+`report.summary.group_col` defaults to `family` and uses its values as display labels.
 If the column is absent, grouped summaries are skipped with a warning.
 
 ### Metadata for prediction

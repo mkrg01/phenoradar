@@ -59,14 +59,16 @@ def test_cancelled_background_asr_terminates_subprocess() -> None:
 
 def test_config_shared_with_predict_and_requires_explicit_branch_mode(tmp_path: Path) -> None:
     config = tmp_path / "predict.yml"
-    config.write_text("phylogenetic_imputation:\n  enabled: true\n  branch_length_mode: unit\n")
+    config.write_text(
+        "report:\n  phylogenetic_imputation:\n    enabled: true\n    branch_length_mode: unit\n"
+    )
     parsed = load_predict_config([config], require_tpm=False)
-    assert parsed.phylogenetic_imputation == PhylogeneticImputationConfig(
+    assert parsed.report.phylogenetic_imputation == PhylogeneticImputationConfig(
         enabled=True,
         branch_length_mode="unit",
     )
-    assert AppConfig().phylogenetic_imputation.enabled
-    assert load_predict_config([], require_tpm=False).phylogenetic_imputation.enabled
+    assert AppConfig().report.phylogenetic_imputation.enabled
+    assert load_predict_config([], require_tpm=False).report.phylogenetic_imputation.enabled
     with pytest.raises(ValueError):
         PhylogeneticImputationConfig(branch_length_mode="auto")
     with pytest.raises(ValueError):
@@ -129,7 +131,7 @@ def test_unit_lengths_preserve_polytomies_and_species_ids(tmp_path: Path) -> Non
 
 def test_disabled_or_no_unknowns_do_not_require_tree_or_nwkit(tmp_path: Path) -> None:
     disabled = interpret_unknown_predictions(
-        AppConfig(phylogenetic_imputation=PhylogeneticImputationConfig(enabled=False)),
+        AppConfig.model_validate({"report": {"phylogenetic_imputation": {"enabled": False}}}),
         predictions=predictions(),
         run_dir=tmp_path,
     )
@@ -286,6 +288,7 @@ def test_failed_fit_is_recorded_without_changing_predictions(
     assert result.warnings
 
 
+@pytest.mark.usefixtures("svg_figures")
 def test_real_figures_retain_references(tmp_path: Path, real_nwkit: str) -> None:
     from phenoradar.phylogenetic_figures import write_phylogenetic_figures
 

@@ -344,7 +344,7 @@ def _save_figure(
         if layout:
             _publication_layout(fig)
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        for extension in formats or figure_formats.get() or ("svg",):
+        for extension in formats or figure_formats.get():
             path = out_path.with_suffix(f".{extension}")
             fig.savefig(
                 path,
@@ -530,7 +530,7 @@ def _execute_figure_job(
     args: tuple[Any, ...],
     kwargs: dict[str, Any],
     catch_figure_error: bool,
-    formats: tuple[FigureFormat, ...] | None,
+    formats: tuple[FigureFormat, ...],
 ) -> tuple[str, list[str], float, float]:
     started = perf_counter()
     try:
@@ -1894,7 +1894,7 @@ def _write_feature_values_by_confusion(
                 label_col=label_col,
             )
 
-        formats = figure_formats.get() or ("svg", "pdf")
+        formats = figure_formats.get()
         if "svg" in formats:
             # Use the single-page plot for SVG and the paginated layout for PDF.
             _save_figure(render(features), path, formats=("svg",))

@@ -174,7 +174,7 @@ def test_sparse_predictions_match_full_inputs_and_local_explanations(
             },
         },
         "preprocess": {"amino_acid": {"aggregation": aggregation}},
-        "figures": {"top_features": 3},
+        "report": {"figures": {"top_features": 3}},
     })
     with AlignmentStore(path, [*train, "held", "absent"],
                         sequence_tpm_path=str(tpm)) as store:

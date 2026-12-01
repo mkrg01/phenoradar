@@ -364,7 +364,7 @@ def export_model_bundle(
             "absent_feature_fill": config.preprocess.expression.absent_feature_fill,
             "missing_expression": config.preprocess.expression.missing_expression.model_dump(),
             "abstention": config.abstention.model_dump(),
-            "abstention_top_features": config.figures.top_features,
+            "abstention_top_features": config.report.figures.top_features,
             "model_preprocess": [
                 {
                     "feature_names": entry.feature_names,
@@ -378,7 +378,7 @@ def export_model_bundle(
     joblib.dump(
         {
             "model_name": config.model.name,
-            "probability_aggregation": config.ensemble.probability_aggregation,
+            "probability_aggregation": config.model.probability_aggregation,
             "models": final_refit_artifacts.models,
         },
         model_state_path,
@@ -432,7 +432,7 @@ def export_model_bundle(
         "trait_name": config.dataset.metadata.trait_col,
         "calibration": _calibration_for_model(config.model.name),
         "ensemble_size": final_refit_artifacts.ensemble_size,
-        "ensemble_probability_aggregation": config.ensemble.probability_aggregation,
+        "ensemble_probability_aggregation": config.model.probability_aggregation,
         "absent_feature_fill": config.preprocess.expression.absent_feature_fill,
         "threshold_fixed": threshold_fixed,
         "threshold_name": FIXED_PROBABILITY_THRESHOLD_NAME,

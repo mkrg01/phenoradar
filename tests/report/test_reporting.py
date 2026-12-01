@@ -12,6 +12,8 @@ from phenoradar.figures import FigureError
 from phenoradar.metrics import evaluation_metric_contract
 from phenoradar.reporting import PrimaryMetric, ReportError, ReportOptions, generate_report
 
+pytestmark = pytest.mark.usefixtures("svg_figures")
+
 
 def _write(path: Path, text: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)

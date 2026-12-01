@@ -229,7 +229,7 @@ def test_combined_full_run_and_frozen_predictions(
 @pytest.mark.parametrize("overrides", [
     {"model_selection": {"search_space": {"alpha": [0.5]}}},
     {"preprocess": {"expression": {"feature_scaling": {"method": "none"}}}},
-    {"phylogenetic_imputation": {"enabled": True}},
+    {"report": {"phylogenetic_imputation": {"enabled": True}}},
 ])
 def test_combined_rejects_unsupported_model_choices(tmp_path: Path, overrides: dict) -> None:
     raw = yaml.safe_load(combined_config(tmp_path).read_text())
@@ -406,7 +406,7 @@ def test_single_mode_cli_ignores_configured_ratio(
     raw = yaml.safe_load(path.read_text())
     raw["feature_mode"] = mode
     raw["runtime"]["execution_stage"] = "cv_only"
-    raw["evaluation"]["group_bootstrap"]["enabled"] = False
+    raw["report"]["group_bootstrap"]["enabled"] = False
     raw["model_selection"]["search_strategy"] = strategy
     if strategy == "tpe":
         raw["model_selection"]["trial_count"] = 2

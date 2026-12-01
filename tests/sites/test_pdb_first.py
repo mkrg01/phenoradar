@@ -173,7 +173,8 @@ def test_automatic_report_uses_top_og_and_training_rows(
 
     monkeypatch.setattr(site_annotation_run, "prepare_pdb_catalog", prepare)
     monkeypatch.setattr(site_annotation_run, "annotate_sites", annotate)
-    options = StructureReportConfig(top_orthogroups=1, cache_dir=str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    options = StructureReportConfig(top_orthogroups=1)
     site_annotation_run.run_site_annotation_report(run, options, "final")
     status = json.loads((run / "site_annotation_inputs/status.json").read_text())
     assert status["status"] == ("failed" if fails else "completed")

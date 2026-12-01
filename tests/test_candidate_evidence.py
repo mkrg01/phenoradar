@@ -88,7 +88,7 @@ def test_build_candidate_evidence_uses_candidate_local_contribution(
 ) -> None:
     _metadata, _tpm, config_path = _candidate_fixture(tmp_path)
     config = load_and_resolve_config([config_path])
-    config.summary.group_col = group_col
+    config.report.summary.group_col = group_col
     split_manifest = pl.DataFrame(
         {
             "species": ["known_0a", "known_0b", "known_1a", "known_1b"],

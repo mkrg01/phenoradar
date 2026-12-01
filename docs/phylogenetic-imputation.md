@@ -26,11 +26,12 @@ executable alongside PhenoRadar is also detected. For a checkout, use
 dataset:
   tree_path: c4_dataset/phylogeny/all/dating/species_tree.dated.nwk
 
-phylogenetic_imputation:
-  enabled: true
-  branch_length_mode: input
-  model: ER
-  root_prior: equal
+report:
+  phylogenetic_imputation:
+    enabled: true
+    branch_length_mode: input
+    model: ER
+    root_prior: equal
 ```
 
 | Setting | Default | Options |
@@ -81,8 +82,8 @@ All paths are under `inference/`:
 | `tables/phylogenetic_imputation.tsv` | Targets and references, observed traits, ASR probabilities, and status |
 | `tables/phylogenetic_comparison.tsv` | Unknown targets ordered by absolute probability difference |
 | `tables/phylogenetic_positive_candidates.tsv` | Accepted positive unknowns with `phylo_prob < 0.5` and positive signed difference |
-| `figures/tree_phylogenetic_imputation.svg` | Tree, ancestral probabilities, traits, predictions, differences, and statuses |
-| `figures/phylogenetic_comparison.svg` | Probability comparison with the largest disagreements labeled |
+| `figures/tree_phylogenetic_imputation.pdf` | Tree, ancestral probabilities, traits, predictions, differences, and statuses |
+| `figures/phylogenetic_comparison.pdf` | Probability comparison with the largest disagreements labeled |
 | `phylogenetic_imputation/{reference_traits,traits}.tsv` | All supplied references and the tree-matched nwkit input |
 | `phylogenetic_imputation/{tree.nwk,annotated_tree.nhx}` | Analysis tree and nwkit annotations |
 | `phylogenetic_imputation/{asr,model}.tsv` | Node probabilities and fitted-model diagnostics |

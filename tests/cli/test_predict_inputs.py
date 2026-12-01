@@ -102,7 +102,7 @@ def test_predict_all_tpm_species_without_metadata_or_training(
         config = tmp_path / "predict.yml"
         config.write_text(yaml.safe_dump({
             "dataset": {"orthogroup_tpm": {"path": str(tpm)}},
-            "figures": {"formats": ["pdf"]},
+            "report": {"figures": {"formats": ["svg"]}},
         }))
         args += ["-c", str(config)]
     else:
@@ -112,20 +112,18 @@ def test_predict_all_tpm_species_without_metadata_or_training(
     run = next((tmp_path / "runs").glob("*_predict_*"))
     figure = run / "inference/figures/predict_probability_distribution"
     if use_config:
-        assert figure.with_suffix(".pdf").read_bytes().startswith(b"%PDF-")
-        assert not figure.with_suffix(".svg").exists()
-    else:
         assert figure.with_suffix(".svg").exists()
         assert not figure.with_suffix(".pdf").exists()
+    else:
+        assert figure.with_suffix(".pdf").read_bytes().startswith(b"%PDF-")
+        assert not figure.with_suffix(".svg").exists()
     actual = pl.read_csv(run / "inference/tables/prediction_inference.tsv", separator="\t")
     assert actual["species"].to_list() == expected["species"].to_list()
     np.testing.assert_allclose(actual["prob"], expected["prob"], atol=1e-8)
     resolved = yaml.safe_load((run / "resolved_config.yml").read_text())
     assert resolved["dataset"]["orthogroup_tpm"]["path"] == str(tpm)
     assert resolved["dataset"]["metadata"]["path"] is None
-    assert resolved["runtime"] == {
-        "n_jobs": 2, "sequence_tpm_cache_dir": "runs/.phenoradar_cache/sequence_tpm",
-    }
+    assert resolved["runtime"] == {"n_jobs": 2}
     assert "model" not in resolved and "split" not in resolved
     assert "preprocess" not in resolved
     provenance = json.loads((run / "run_metadata.json").read_text())

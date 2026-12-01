@@ -117,7 +117,7 @@ def write_amino_acid_figures(
     """Reuse common plots, without loading millions of zero coefficients into RAM."""
     cv = run_dir / "cv/tables"
     model = run_dir / "model/tables"
-    limit = config.figures.top_features
+    limit = config.report.figures.top_features
     importance = (
         _scan(cv, "feature_importance")
         .sort(["importance_mean", "feature"], descending=[True, False])
@@ -392,7 +392,7 @@ def _write_combined_expression_figures(
             matrix=matrix,
             feature_names=names,
             feature_importance=top,
-            feature_limit=config.figures.top_features,
+            feature_limit=config.report.figures.top_features,
         )
         missing = config.preprocess.expression.missing_expression
         if missing.method == "neutral":
@@ -404,7 +404,7 @@ def _write_combined_expression_figures(
             feature_importance=top,
             coefficients=coefficients,
             out_path=run_dir / stage / "figures/top_feature_expression_by_confusion.svg",
-            top_features=config.figures.top_features,
+            top_features=config.report.figures.top_features,
             orthogroup_annotations=annotations,
             label_col=label,
         )

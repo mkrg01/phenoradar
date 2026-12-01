@@ -347,14 +347,15 @@ def write_group_trait_expression(
     if values.is_empty():
         return ["OG expression figures skipped: "
                 "no selected species/OG coordinates in dataset.orthogroup_tpm.path."]
-    formats: tuple[FigureFormat, ...] = tuple(config.figures.formats or ("svg", "pdf"))
+    formats: tuple[FigureFormat, ...] = tuple(config.report.figures.formats)
     for suffix, population in prediction_figure_populations({"cv": predictions}):
         figure_dir = population_figure_path(run_dir / "cv/figures" / "placeholder", suffix).parent
         table_dir = population_figure_path(run_dir / "cv/tables" / "placeholder", suffix).parent
         figure_dir.mkdir(parents=True, exist_ok=True)
         table_dir.mkdir(parents=True, exist_ok=True)
         og_dir = figure_dir / _DISTRIBUTION
-        og_dir.mkdir(parents=True, exist_ok=True)
+        if "svg" in formats:
+            og_dir.mkdir(parents=True, exist_ok=True)
         # Remove retired page SVGs, stale OG plots and the previous format selection.
         for path in [*figure_dir.glob(f"{_DISTRIBUTION}_*.svg"),
                      *og_dir.glob("*.svg"), *og_dir.glob("*.pdf"),
@@ -362,11 +363,17 @@ def write_group_trait_expression(
                      figure_dir / f"{_HEATMAP}.svg", figure_dir / f"{_HEATMAP}.pdf"]:
             path.unlink(missing_ok=True)
         if population["cv"].is_empty():
-            for path in [og_dir / "no_accepted_species.svg", figure_dir / f"{_HEATMAP}.svg"]:
+            if "svg" in formats:
                 write_population_message(
-                    path, "No accepted species.",
-                    formats=formats if config.figures.formats is not None else ("svg",),
+                    og_dir / "no_accepted_species.svg", "No accepted species.", formats=("svg",),
                 )
+            if "pdf" in formats:
+                write_population_message(
+                    figure_dir / f"{_DISTRIBUTION}.pdf", "No accepted species.", formats=("pdf",),
+                )
+            write_population_message(
+                figure_dir / f"{_HEATMAP}.svg", "No accepted species.", formats=formats,
+            )
             for name in ["og_expression_group_trait_summary", "og_expression_species"]:
                 (table_dir / f"{name}.tsv").unlink(missing_ok=True)
             continue

@@ -8,6 +8,7 @@ import pytest
 
 from phenoradar import figures
 from phenoradar.amino_acid_figures import _frequency_by_confusion
+from phenoradar.figure_runtime import use_figure_formats
 
 
 def test_confusion_points_preserve_species_values_counts_and_deterministic_positions(
@@ -38,7 +39,8 @@ def test_confusion_points_preserve_species_values_counts_and_deterministic_posit
         save(figure, path, **kwargs)
 
     monkeypatch.setattr(figures, "_save_figure", record)
-    _frequency_by_confusion(tmp_path, oof, 2, annotations)
+    with use_figure_formats(("svg", "pdf")):
+        _frequency_by_confusion(tmp_path, oof, 2, annotations)
     axes = captured[-1].axes
     offsets = [np.asarray(points.get_offsets()) for points in axes[0].collections]
     assert [len(values) for values in offsets] == [1, 1, 2, 1]
@@ -59,7 +61,8 @@ def test_confusion_points_preserve_species_values_counts_and_deterministic_posit
 
     # Input row order must not change horizontal placement within a species group.
     data.reverse().write_csv(source, separator="\t")
-    _frequency_by_confusion(tmp_path, oof.reverse(), 2, annotations)
+    with use_figure_formats(("svg",)):
+        _frequency_by_confusion(tmp_path, oof.reverse(), 2, annotations)
     first = next(axis for axis in captured[-1].axes if "OG1:2 A" in axis.get_title(loc="left"))
     for actual, expected in zip(first.collections, offsets, strict=True):
         np.testing.assert_array_equal(actual.get_offsets(), expected)

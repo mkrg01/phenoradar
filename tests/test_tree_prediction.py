@@ -22,6 +22,8 @@ from phenoradar.tree_prediction import (
     write_run_tree_prediction_artifacts,
 )
 
+pytestmark = pytest.mark.usefixtures("svg_figures")
+
 
 def _svg_text_absolute_y(svg_text: str, text: str) -> float:
     root = ET.fromstring(svg_text)

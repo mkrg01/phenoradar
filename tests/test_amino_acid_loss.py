@@ -20,6 +20,8 @@ from phenoradar.figures import _cv_loss_by_split
 from phenoradar.model_selection import Candidate
 from phenoradar.split import build_split_artifacts
 
+pytestmark = pytest.mark.usefixtures("svg_figures")
+
 
 @pytest.mark.parametrize("aggregation, combined", [
     ("aa_frequency", False), ("best_covered", False),
@@ -36,7 +38,7 @@ def test_cv_losses_use_actual_sampled_species_and_frozen_model_predictions(
     config = load_and_resolve_config([combined_config(tmp_path, aggregation) if combined
                                      else fixture_config(tmp_path, aggregation)])
     config.preprocess.amino_acid.ranked_site_filter.method = "none"
-    config.ensemble.probability_aggregation = probability_aggregation
+    config.model.probability_aggregation = probability_aggregation
     manifest = build_split_artifacts(config).split_manifest
     fold = _fold_ids(manifest)[0]
     train = manifest.filter((pl.col("fold_id") == fold) & (pl.col("pool") == "train")).sort(

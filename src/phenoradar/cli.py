@@ -45,6 +45,7 @@ from phenoradar.config import (
     load_predict_config,
     write_resolved_config,
 )
+from phenoradar.config.schema import DEFAULT_FIGURE_FORMATS, FigureFormat
 from phenoradar.cv import CVError, RunExpressionCache, run_final_refit, run_outer_cv
 from phenoradar.cv_display import fold_group_labels
 from phenoradar.expression_input_cache import (
@@ -1024,7 +1025,7 @@ def _run_single(
 
         warnings = list(cv_artifacts.warnings)
         group_bootstrap_artifacts: GroupBootstrapArtifacts | None = None
-        group_bootstrap_config = resolved.evaluation.group_bootstrap
+        group_bootstrap_config = resolved.report.group_bootstrap
         if group_bootstrap_config.enabled:
             _log(
                 "Run OOF group bootstrap "
@@ -1055,7 +1056,7 @@ def _run_single(
                 f"seed={group_bootstrap_artifacts.seed})."
             )
         else:
-            _log("Skip OOF group bootstrap (evaluation.group_bootstrap.enabled=false).")
+            _log("Skip OOF group bootstrap (report.group_bootstrap.enabled=false).")
 
         status = "cv_completed"
         final_refit_artifacts = None
@@ -1095,7 +1096,7 @@ def _run_single(
                             if isinstance(inference_predictions_by_fold, pl.DataFrame)
                             else None
                         ),
-                        top_features=resolved.figures.top_features,
+                        top_features=resolved.report.figures.top_features,
                         include_model_reference=True,
                         expression_builder=expression_cache.prepared_builder,
                     )
@@ -1661,7 +1662,7 @@ def _run_single(
 
     figure_generation_started = timing_recorder.start()
     with (
-        use_figure_formats(resolved.figures.formats),
+        use_figure_formats(resolved.report.figures.formats),
         FigureWorkers(_artifact_parallel_workers(resolved)) as figure_workers,
     ):
         figure_warnings: list[str] = []
@@ -1670,7 +1671,7 @@ def _run_single(
                 annotation_features = figure_annotation_features(
                     feature_importance=cv_artifacts.feature_importance,
                     coefficients=cv_artifacts.coefficients,
-                    top_features=resolved.figures.top_features,
+                    top_features=resolved.report.figures.top_features,
                 )
                 final_refit_feature_importance = (
                     None
@@ -1691,7 +1692,7 @@ def _run_single(
                             *figure_annotation_features(
                                 feature_importance=final_refit_feature_importance,
                                 coefficients=final_refit_coefficients,
-                                top_features=resolved.figures.top_features,
+                                top_features=resolved.report.figures.top_features,
                             ),
                         }
                     )
@@ -1803,7 +1804,7 @@ def _run_single(
                         if final_refit_artifacts is None
                         else getattr(final_refit_artifacts, "top_feature_expression_external", None)
                     ),
-                    top_features=resolved.figures.top_features,
+                    top_features=resolved.report.figures.top_features,
                     orthogroup_annotations=orthogroup_annotations,
                     parallel_workers=_artifact_parallel_workers(resolved),
                     timing_recorder=timing_recorder,
@@ -1825,7 +1826,7 @@ def _run_single(
             figure_warnings.extend(write_group_trait_expression(
                 run_dir, resolved, cv_artifacts.oof_predictions,
                 expression_orthogroups(
-                    cv_artifacts.feature_importance, resolved.figures.top_features),
+                    cv_artifacts.feature_importance, resolved.report.figures.top_features),
                 annotations=orthogroup_annotations,
             ))
         if atlas_enabled:
@@ -1934,7 +1935,7 @@ def _run_single(
                         top_feature_expression=getattr(
                             cv_artifacts, "top_feature_expression", None
                         ),
-                        feature_limit=resolved.figures.top_features,
+                        feature_limit=resolved.report.figures.top_features,
                         orthogroup_annotations=orthogroup_annotations,
                         parallel_workers=_artifact_parallel_workers(resolved),
                         timing_recorder=timing_recorder,
@@ -2228,7 +2229,7 @@ def _run_condition_study(
         write_condition_manifest(study_dir, manifest_rows)
 
     try:
-        with use_figure_formats(condition_set.conditions[0].config.figures.formats):
+        with use_figure_formats(condition_set.conditions[0].config.report.figures.formats):
             report_artifacts = generate_study_report(study_dir, manifest_rows)
     except Exception as exc:
         study_metadata["status"] = "report_failed"
@@ -2555,19 +2556,17 @@ def predict(
                     )
                     else sequence_tpm_path
                 ),
-                sequence_tpm_cache_dir=(
-                    Path(sequence_inputs.runtime.sequence_tpm_cache_dir)
-                    if sequence_inputs.runtime.sequence_tpm_cache_dir else None
-                ),
                 n_jobs=sequence_inputs.runtime.n_jobs,
-                summary_group_col=(sequence_inputs.summary.group_col
-                                   if "summary" in sequence_inputs.model_fields_set else None),
+                summary_group_col=(
+                    sequence_inputs.report.summary.group_col
+                    if "summary" in sequence_inputs.report.model_fields_set else None
+                ),
                 warning_messages=sequence_warnings,
                 tree_path=(Path(sequence_inputs.dataset.tree_path)
                            if sequence_inputs.dataset.tree_path else None),
                 tpm_path=(Path(sequence_inputs.dataset.orthogroup_tpm.path)
                           if combined and sequence_inputs.dataset.orthogroup_tpm.path else None),
-                figure_formats=sequence_inputs.figures.formats,
+                figure_formats=sequence_inputs.report.figures.formats,
                 prediction_dataset=sequence_inputs.dataset,
             )
         except (AlignmentError, CVError, OSError, ValueError) as exc:
@@ -2600,8 +2599,8 @@ def predict(
     with timing_recorder.measure(scope="predict", stage="prediction"):
         try:
             bundle = load_model_bundle(model_bundle)
-            if "figures" not in resolved.model_fields_set:
-                resolved.figures.top_features = bundle.abstention_top_features
+            if "figures" not in resolved.report.model_fields_set:
+                resolved.report.figures.top_features = bundle.abstention_top_features
             pred_predict, predict_warnings = predict_with_bundle(
                 resolved, bundle, context=prediction_context
             )
@@ -2685,7 +2684,7 @@ def predict(
     tree_path = resolved.dataset.tree_path
     figures_started = timing_recorder.start()
     try:
-        with use_figure_formats(resolved.figures.formats):
+        with use_figure_formats(resolved.report.figures.formats):
             write_predict_figures(
                 run_dir=run_dir,
                 pred_predict=pred_predict,
@@ -2718,7 +2717,7 @@ def predict(
                 for entry, model in zip(bundle_preprocess_entries(bundle), bundle.models,
                                         strict=True)
             ])
-            with use_figure_formats(resolved.figures.formats):
+            with use_figure_formats(resolved.report.figures.formats):
                 tree_warnings = write_predict_tree_prediction_artifacts(
                     run_dir=run_dir,
                     tree_path=Path(tree_path),
@@ -2737,7 +2736,7 @@ def predict(
                     value_col=resolved.dataset.orthogroup_tpm.value_col,
                     feature_importance=interpretation.feature_importance,
                     coefficients=interpretation.coefficients,
-                    feature_limit=resolved.figures.top_features,
+                    feature_limit=resolved.report.figures.top_features,
                     orthogroup_annotations=bundle.orthogroup_annotations,
                     preserve_missing=bundle.missing_expression_method == "neutral",
                     zero_as_missing=bundle.zero_as_missing,
@@ -2869,6 +2868,10 @@ def report(
             help="Report output format.",
         ),
     ] = "tsv",
+    figure_format: Annotated[
+        Literal["pdf", "svg", "both"],
+        typer.Option("--figure-format", help="Figure format."),
+    ] = DEFAULT_FIGURE_FORMATS[0],
     strict: Annotated[
         bool,
         typer.Option(
@@ -2913,23 +2916,27 @@ def report(
             start_time=start_time,
             log_verbosity=log_verbosity,
         )
-        generate_report(
-            run_dirs=run_dir_values,
-            runs_root=runs_root,
-            run_glob=glob_pattern,
-            latest=latest,
-            options=ReportOptions(
-                primary_metric=primary_metric,
-                aggregate_scope=aggregate_scope,
-                include_stage=include_stage,
-                output_format=output_format,
-                strict=strict,
+        formats: tuple[FigureFormat, ...] = (
+            ("pdf", "svg") if figure_format == "both" else (figure_format,)
+        )
+        with use_figure_formats(formats):
+            generate_report(
+                run_dirs=run_dir_values,
+                runs_root=runs_root,
                 run_glob=glob_pattern,
                 latest=latest,
-                allow_mixed_experiments=allow_mixed_experiments,
-            ),
-            output_dir=output_dir,
-        )
+                options=ReportOptions(
+                    primary_metric=primary_metric,
+                    aggregate_scope=aggregate_scope,
+                    include_stage=include_stage,
+                    output_format=output_format,
+                    strict=strict,
+                    run_glob=glob_pattern,
+                    latest=latest,
+                    allow_mixed_experiments=allow_mixed_experiments,
+                ),
+                output_dir=output_dir,
+            )
     except ReportError as exc:
         raise typer.BadParameter(str(exc)) from exc
     _emit_report_summary(output_dir=output_dir, start_time=start_time, log_verbosity=log_verbosity)

@@ -85,7 +85,7 @@ def run_site_annotation_report(
         queries = inputs / "queries.fa"
         queries.write_text("".join(rows), encoding="utf-8")
         catalog = inputs / "pdb_candidates.json"
-        cache = ResourceCache(Path(options.cache_dir))
+        cache = ResourceCache(Path("runs/.phenoradar_cache/site_resources"))
         prepare_pdb_catalog(
             orthogroups=names, release=release, queries=queries, out=catalog, cache=cache,
             alignment_sequence_ids=sequence_ids,

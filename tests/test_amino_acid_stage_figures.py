@@ -2,6 +2,7 @@ from pathlib import Path
 
 import numpy as np
 import polars as pl
+import pytest
 from test_amino_acid import settings
 from test_amino_acid_streaming import model
 
@@ -11,6 +12,8 @@ from phenoradar.amino_acid_run import AAMember
 from phenoradar.amino_acid_stage_figures import final_model_sites
 from phenoradar.cv_display import with_prediction_context
 from phenoradar.model_selection import Candidate
+
+pytestmark = pytest.mark.usefixtures("svg_figures")
 
 
 def test_final_sites_average_pss_before_ranking_without_coefficient_cancellation() -> None:

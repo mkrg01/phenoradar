@@ -15,7 +15,7 @@ including inactive and nullable fields. Each run saves its effective settings in
 
 The repository's working `config.yml` uses
 [PhenoRadar Prep analysis outputs](https://github.com/mkrg01/phenoradar_prep/blob/v0.8.19/docs/phenoradar_inputs.md),
-neutral missing-expression handling, abstention, and model selection.
+neutral missing-expression handling, and model selection.
 The defaults below describe `phenoradar config` without `-c`.
 
 Use these sections to find settings:
@@ -23,7 +23,7 @@ Use these sections to find settings:
 - [Dataset](#dataset), [feature mode](#feature_mode), [splits](#split), and [sampling](#sampling)
 - [Expression preprocessing](#preprocess) and [missing expression](#missing-expression-and-abstention)
 - [Models](#model) and [model selection](#model_selection)
-- [Output and runtime settings](#output-and-runtime-settings)
+- [Report](#report) and [runtime](#runtime) settings
 - [Prediction settings](#prediction-settings) and [condition comparisons](#ordered-multi-condition-runs)
 
 ## `feature_mode`
@@ -94,7 +94,6 @@ one label; metrics requiring both labels are then `NA`.
 | `sampled_set_count` | `10` | Positive number of sampled training sets |
 | `training_group_count` | `null` | Exact positive number of training groups; `null` keeps all |
 | `group_subsample_repeats` | `1` | Positive number of independent group-subset conditions |
-| `weighting` | `none` | `none` or `group_label_inverse` |
 
 For `all_samples`, set both related fields explicitly:
 
@@ -106,10 +105,6 @@ sampling:
 ```
 
 `group_balanced` requires both labels in every training group.
-`group_label_inverse` assigns each species weight proportional to `1 / N(g,y)`,
-then normalizes weights to mean 1 within each fitted subset. Every observed
-group-label combination has equal total weight; a single-label group therefore
-has half the total weight of a two-label group.
 
 `training_group_count` changes only the training side of each outer fold and is
 also applied during final refit. It fails if any scope has too few groups.
@@ -286,6 +281,15 @@ The bundle freezes preprocessing, coverage policy, and threshold. See
 Scaling is controlled by `preprocess`. `linear_svm` and `random_forest` use
 scikit-learn. Sequence and combined modes require logistic regression.
 
+| Key | Default | Purpose / accepted values |
+| --- | --- | --- |
+| `weighting` | `none` | Training sample weights, either `none` or `group_label_inverse` |
+| `probability_aggregation` | `mean` | `mean` or `median` of ensemble member probabilities |
+
+`group_label_inverse` weights each species by the inverse size of its group
+and trait combination. Weights are normalized to mean 1 within each fit.
+Every observed group–trait combination contributes the same total weight.
+
 Hyperparameters belong in `model_selection.search_space`:
 
 | Model | Parameters and defaults |
@@ -389,20 +393,17 @@ For a finer grid with a lower minimum lambda, use `start_exp: -6` and
 `step_exp: 0.25` (21 candidates through `0.1`). Check whether selected values
 reach either endpoint when deciding whether to expand the range.
 
-## Output and runtime settings
+## `report`
 
 | Key | Default | Purpose / accepted values |
 | --- | --- | --- |
-| `ensemble.probability_aggregation` | `mean` | `mean` or `median` of member probabilities |
-| `evaluation.group_bootstrap.enabled` | `false` | Group-resampled percentile intervals for pooled OOF metrics |
-| `evaluation.group_bootstrap.n_resamples` | `2000` | Positive replicate count |
-| `evaluation.group_bootstrap.confidence_level` | `0.95` | Value strictly between 0 and 1 |
-| `summary.group_col` | `family` | Metadata column for grouped summaries and display labels |
-| `figures.top_features` | `20` | Number of displayed global or species-local features, from 1 to 100 |
-| `figures.formats` | `null` | Use each figure's default, or select `[svg]`, `[pdf]`, or `[svg, pdf]` |
-| `runtime.seed` | `42` | Reproducible splitting, sampling, and model fitting |
-| `runtime.n_jobs` | `1` | Positive CPU upper bound for parallel work |
-| `runtime.execution_stage` | `cv_only` | `cv_only` or `full_run`; CLI `--execution-stage` overrides it |
+| `report.group_bootstrap.enabled` | `false` | Group-resampled percentile intervals for pooled OOF metrics |
+| `report.group_bootstrap.n_resamples` | `2000` | Positive replicate count |
+| `report.group_bootstrap.confidence_level` | `0.95` | Value strictly between 0 and 1 |
+| `report.summary.group_col` | `family` | Metadata column for grouped summaries and display labels |
+| `report.figures.top_features` | `20` | Number of displayed global or species-local features, from 1 to 100 |
+| `report.figures.formats` | `[pdf]` | Select `[pdf]`, `[svg]`, or `[pdf, svg]` |
+| `report.phylogenetic_imputation` | Enabled for expression inference | [Dated-tree trait inference and comparison](phylogenetic-imputation.md) |
 
 The group bootstrap resamples `split.group_col` from pooled out-of-fold (OOF)
 predictions without refitting. Its seed derives from `runtime.seed`.
@@ -410,26 +411,20 @@ predictions without refitting. Its seed derives from `runtime.seed`.
 Select output formats for figures from `run` (including studies) and `predict`:
 
 ```yaml
-figures:
-  formats: [svg, pdf]
+report:
+  figures:
+    formats: [pdf, svg]
 ```
 
-Each format uses the same output directory and basename. Existing multi-page
-plots keep their pagination in PDF. Standalone evidence and structure reports
-use their dedicated PDF output.
+Most figures share a basename across formats. OG expression uses one multipage
+PDF or individual SVGs per OG, depending on the selected formats. Candidate
+evidence and structure reports use dedicated PDFs.
 
 Candidate-evidence PDF rendering uses up to `runtime.n_jobs` workers, bounded by
 the number of PDFs and 80% of the available memory budget at an estimated 1.5 GiB
 per worker. When the budget is tight, rendering runs in the main process.
 
-Training parallelism shares the `n_jobs` budget across folds, candidates, and
-supported model threads. Sequence grid CV uses a shared inner-fold queue and
-separate refit processes within the available memory budget.
-The CLI initializes Polars threads from this value unless `POLARS_MAX_THREADS`
-is already set. Native BLAS/OpenMP threads are limited during execution. Direct
-Python invocations must set Polars limits before import when a strict cap matters.
-
-`phylogenetic_imputation` defaults to `enabled: true` for expression inference.
+`report.phylogenetic_imputation` defaults to `enabled: true` for expression inference.
 The other defaults are `branch_length_mode: input`, `model: ER`, and
 `root_prior: equal`. The example `config.yml` uses the input lengths of the
 dated all-sample tree. See the
@@ -437,6 +432,8 @@ dated all-sample tree. See the
 Sequence and combined runs save nonzero model coefficients, feature membership,
 selected-site details, and global summaries. Classification uses a fixed
 probability threshold of 0.5.
+
+### Structure annotation
 
 Set `report.structure.enabled: true` to map sites after amino-acid or combined
 runs. See [structure annotation](site-structure-annotation.md) for options and
@@ -478,6 +475,22 @@ OGs. The test uses `runtime.seed` for reproducible background draws.
 See [cell-type expression outputs](output-artifacts.md#cell-type-expression)
 for the ranking, scaling, and file names.
 
+## `runtime`
+
+| Key | Default | Purpose / accepted values |
+| --- | --- | --- |
+| `seed` | `42` | Reproducible splitting, sampling, and model fitting |
+| `n_jobs` | `1` | Positive CPU upper bound for parallel work |
+| `execution_stage` | `cv_only` | `cv_only` or `full_run`, with a CLI override |
+| `amino_acid_matrix` | `csc` | Sparse CSC matrix storage, or `packed` for unranked amino-acid sites in amino-acid and combined runs |
+
+Training parallelism shares the `n_jobs` budget across folds, candidates, and
+supported model threads. Sequence grid CV uses a shared inner-fold queue and
+separate refit processes within the available memory budget.
+The CLI initializes Polars threads from this value unless `POLARS_MAX_THREADS`
+is already set. Native BLAS/OpenMP threads are limited during execution. Direct
+Python invocations must set Polars limits before import when a strict cap matters.
+
 ## Prediction settings
 
 Expression `predict` requires a bundle and an explicit TPM path through
@@ -493,9 +506,10 @@ metadata are optional. CLI input paths and `--n-jobs` override config values.
 | `dataset.tree_path`, `dataset.orthogroup_annotation_path` | `null`; optional tree and labels |
 | `dataset.metadata.trait_col`, `dataset.metadata.contrast_group_col` | `C4`, `contrast_pair_id`; optional annotations |
 | `runtime.n_jobs` | `1`; also overrides inherited `POLARS_MAX_THREADS` for expression prediction |
-| `summary.group_col` | `family`; summaries require metadata with this column |
-| `figures.top_features` | Saved training value if `figures` is omitted. If `figures` is supplied, defaults to 20. |
-| `phylogenetic_imputation` | Enabled for expression inference; same options as training |
+| `report.summary.group_col` | `family`; summaries require metadata with this column |
+| `report.figures.top_features` | Saved training value if `report.figures` is omitted. If supplied, defaults to 20. |
+| `report.figures.formats` | `[pdf]` |
+| `report.phylogenetic_imputation` | Enabled for expression inference, with the same options as training |
 
 For example:
 

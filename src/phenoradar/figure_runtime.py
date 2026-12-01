@@ -8,18 +8,18 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from multiprocessing import get_context
 
-from phenoradar.config.schema import FigureFormat
+from phenoradar.config.schema import DEFAULT_FIGURE_FORMATS, FigureFormat
 from phenoradar.resource_budget import memory_budget
 
-figure_formats: ContextVar[tuple[FigureFormat, ...] | None] = ContextVar(
-    "figure_formats", default=None,
+figure_formats: ContextVar[tuple[FigureFormat, ...]] = ContextVar(
+    "figure_formats", default=DEFAULT_FIGURE_FORMATS,
 )
 
 
 @contextmanager
-def use_figure_formats(formats: Sequence[FigureFormat] | None) -> Iterator[None]:
+def use_figure_formats(formats: Sequence[FigureFormat]) -> Iterator[None]:
     """Apply a format selection within one run or a spawned rendering job."""
-    token = figure_formats.set(None if formats is None else tuple(formats))
+    token = figure_formats.set(tuple(formats))
     try:
         yield
     finally:

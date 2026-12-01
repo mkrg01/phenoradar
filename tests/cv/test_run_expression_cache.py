@@ -389,7 +389,7 @@ def test_deferred_inference_matches_eager_full_matrix(
 ) -> None:
     config = _config(tmp_path)
     config.runtime.n_jobs = n_jobs
-    config.ensemble.probability_aggregation = aggregation
+    config.model.probability_aggregation = aggregation
     config.preprocess.expression.ranked_feature_filter.method = "variance"
     config.preprocess.expression.ranked_feature_filter.max_features = 1
     monkeypatch.setattr(cv_mod, "MAX_PIVOT_CELLS", 8)
@@ -536,8 +536,8 @@ def test_prediction_matrix_projection_and_reuse_match_full_schema(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, intercept_only: bool, aggregation: str,
 ) -> None:
     config = _config(tmp_path)
-    config.figures.top_features = 1
-    config.ensemble.probability_aggregation = aggregation
+    config.report.figures.top_features = 1
+    config.model.probability_aggregation = aggregation
     config.preprocess.expression.absent_feature_fill = "nan"
     config.preprocess.expression.missing_expression.method = "neutral"
     config.preprocess.expression.missing_expression.zero_as_missing = True

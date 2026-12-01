@@ -38,7 +38,7 @@ AbsentFeatureFill = Literal[0, "nan"]
 SparseFeatureScope = Literal["all_samples", "any_trait", "trait_0", "trait_1"]
 
 DEFAULT_TOP_FEATURES = 20
-DEFAULT_SEQUENCE_TPM_CACHE_DIR = "runs/.phenoradar_cache/sequence_tpm"
+DEFAULT_FIGURE_FORMATS: tuple[FigureFormat, ...] = ("pdf",)
 _PHYLOGENETIC_BLOCK_COL = "phylogenetic_block_id"
 
 
@@ -406,13 +406,15 @@ class ExpressionPreprocessConfig(StrictModel):
 
 
 class ModelConfig(StrictModel):
-    """Model family selection."""
+    """Model family, training weights, and probability aggregation."""
 
     name: ModelName = "logistic_elasticnet"
+    weighting: WeightingMode = "none"
+    probability_aggregation: ProbabilityAggregation = "mean"
 
 
 class SamplingConfig(StrictModel):
-    """Sample-set construction and weighting policy."""
+    """Sample-set construction."""
 
     strategy: SamplingStrategy = "group_balanced"
     max_samples_per_label_per_group: PositiveInt | None = 1
@@ -420,7 +422,6 @@ class SamplingConfig(StrictModel):
     training_group_count: PositiveInt | None = None
     group_subsample_repeats: PositiveInt = 1
     group_subsample_repeat_index: PositiveInt = 1
-    weighting: WeightingMode = "none"
 
     @model_validator(mode="after")
     def validate_sampling_compatibility(self) -> SamplingConfig:
@@ -436,12 +437,6 @@ class SamplingConfig(StrictModel):
                     "when sampling.strategy=all_samples"
                 )
         return self
-
-
-class EnsembleConfig(StrictModel):
-    """Ensemble output controls."""
-
-    probability_aggregation: ProbabilityAggregation = "mean"
 
 
 class ModelSelectionConfig(StrictModel):
@@ -540,7 +535,6 @@ class StructureReportConfig(StrictModel):
 
     enabled: bool = False
     top_orthogroups: PositiveInt = DEFAULT_TOP_FEATURES
-    cache_dir: str = "runs/.phenoradar_cache/site_resources"
 
 
 class CellTypeExpressionConfig(StrictModel):
@@ -561,25 +555,12 @@ class CellTypeExpressionConfig(StrictModel):
         return labels
 
 
-class ReportConfig(StrictModel):
-    """Interpretation table retention; independent of fitting and prediction."""
-
-    structure: StructureReportConfig = Field(default_factory=StructureReportConfig)
-    cell_type_expression: CellTypeExpressionConfig = Field(default_factory=CellTypeExpressionConfig)
-
-
 class GroupBootstrapConfig(StrictModel):
     """OOF group-bootstrap confidence interval controls."""
 
     enabled: bool = False
     n_resamples: PositiveInt = 2000
     confidence_level: float = Field(default=0.95, gt=0.0, lt=1.0)
-
-
-class EvaluationConfig(StrictModel):
-    """Evaluation uncertainty controls."""
-
-    group_bootstrap: GroupBootstrapConfig = Field(default_factory=GroupBootstrapConfig)
 
 
 class SummaryConfig(StrictModel):
@@ -597,13 +578,15 @@ class FiguresConfig(StrictModel):
     """Figure output controls."""
 
     top_features: PositiveInt = Field(default=DEFAULT_TOP_FEATURES, le=100)
-    formats: list[FigureFormat] | None = Field(default=None, min_length=1)
+    formats: list[FigureFormat] = Field(
+        default_factory=lambda: list(DEFAULT_FIGURE_FORMATS), min_length=1,
+    )
 
     @field_validator("formats")
     @classmethod
-    def distinct_formats(cls, formats: list[FigureFormat] | None) -> list[FigureFormat] | None:
-        if formats is not None and len(formats) != len(set(formats)):
-            raise ValueError("figures.formats must not contain duplicate formats")
+    def distinct_formats(cls, formats: list[FigureFormat]) -> list[FigureFormat]:
+        if len(formats) != len(set(formats)):
+            raise ValueError("report.figures.formats must not contain duplicate formats")
         return formats
 
 
@@ -614,7 +597,6 @@ class RuntimeConfig(StrictModel):
     n_jobs: int = 1
     execution_stage: ExecutionStage = "cv_only"
     amino_acid_matrix: Literal["csc", "packed"] = "csc"
-    sequence_tpm_cache_dir: str | None = DEFAULT_SEQUENCE_TPM_CACHE_DIR
 
     @model_validator(mode="after")
     def validate_runtime(self) -> RuntimeConfig:
@@ -630,6 +612,24 @@ class PhylogeneticImputationConfig(StrictModel):
     branch_length_mode: Literal["input", "unit"] = "input"
     model: Literal["ER", "ARD"] = "ER"
     root_prior: Literal["equal", "empirical"] = "equal"
+
+
+class PredictReportConfig(StrictModel):
+    """Reports available from saved-model prediction."""
+
+    summary: SummaryConfig = Field(default_factory=SummaryConfig)
+    figures: FiguresConfig = Field(default_factory=FiguresConfig)
+    phylogenetic_imputation: PhylogeneticImputationConfig = Field(
+        default_factory=PhylogeneticImputationConfig
+    )
+
+
+class ReportConfig(PredictReportConfig):
+    """Evaluation and interpretation outputs from model runs."""
+
+    group_bootstrap: GroupBootstrapConfig = Field(default_factory=GroupBootstrapConfig)
+    structure: StructureReportConfig = Field(default_factory=StructureReportConfig)
+    cell_type_expression: CellTypeExpressionConfig = Field(default_factory=CellTypeExpressionConfig)
 
 
 class AminoAcidSiteFilter(StrictModel):
@@ -678,13 +678,6 @@ class AppConfig(StrictModel):
     model: ModelConfig = Field(default_factory=ModelConfig)
     abstention: AbstentionConfig = Field(default_factory=AbstentionConfig)
     model_selection: ModelSelectionConfig = Field(default_factory=ModelSelectionConfig)
-    ensemble: EnsembleConfig = Field(default_factory=EnsembleConfig)
-    evaluation: EvaluationConfig = Field(default_factory=EvaluationConfig)
-    summary: SummaryConfig = Field(default_factory=SummaryConfig)
-    figures: FiguresConfig = Field(default_factory=FiguresConfig)
-    phylogenetic_imputation: PhylogeneticImputationConfig = Field(
-        default_factory=PhylogeneticImputationConfig
-    )
     report: ReportConfig = Field(default_factory=ReportConfig)
     runtime: RuntimeConfig = Field(default_factory=RuntimeConfig)
 
@@ -715,8 +708,9 @@ class AppConfig(StrictModel):
                 "with ranked_site_filter.method=none"
             )
         if self.feature_mode in {"amino_acid", "combined"}:
-            if "enabled" not in self.phylogenetic_imputation.model_fields_set:
-                self.phylogenetic_imputation = self.phylogenetic_imputation.model_copy(
+            imputation = self.report.phylogenetic_imputation
+            if "enabled" not in imputation.model_fields_set:
+                self.report.phylogenetic_imputation = imputation.model_copy(
                     update={"enabled": False}
                 )
             if not self.dataset.amino_acid.alignment_dir:
@@ -821,7 +815,7 @@ class AppConfig(StrictModel):
                 if any(isinstance(v, bool) or not isinstance(v, (int, float))
                        or not isfinite(v) or v <= 0 for v in bounds):
                     raise ValueError("amino_acid_penalty_ratio must be finite and > 0")
-                if self.phylogenetic_imputation.enabled:
+                if self.report.phylogenetic_imputation.enabled:
                     raise ValueError("combined mode does not support phylogenetic imputation")
             unsupported = sorted(set(self.model_selection.search_space) - supported)
             if unsupported:

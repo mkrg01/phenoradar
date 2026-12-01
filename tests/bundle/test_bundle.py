@@ -256,7 +256,7 @@ def test_bundle_export_load_and_predict(tmp_path: Path) -> None:
         scaler=refit.scaler,
         model_preprocess=refit_model_preprocess,
         models=refit.models,
-        probability_aggregation=config.ensemble.probability_aggregation,
+        probability_aggregation=config.model.probability_aggregation,
         threshold_fixed=float(threshold_fixed),
         source_run_id=run_dir.name,
         expression_transform=config.preprocess.expression.expression_transform.method,

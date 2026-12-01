@@ -6,7 +6,7 @@ import csv
 import gzip
 import json
 from collections import defaultdict
-from collections.abc import Callable, Generator, Iterable
+from collections.abc import Callable, Generator, Iterable, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -50,7 +50,7 @@ from phenoradar.combined import ExpressionInput, ExpressionTransform, fit_expres
 from phenoradar.config import AppConfig
 from phenoradar.config.io import write_resolved_config
 from phenoradar.config.predict import PredictDatasetConfig
-from phenoradar.config.schema import FigureFormat
+from phenoradar.config.schema import DEFAULT_FIGURE_FORMATS, FigureFormat
 from phenoradar.cv import (
     InnerCvPreprocessedFold,
     SelectedCandidate,
@@ -105,6 +105,8 @@ from phenoradar.provenance import (
     split_fingerprint,
 )
 from phenoradar.split import SplitArtifacts, build_split_artifacts
+
+_SEQUENCE_TPM_CACHE_DIR = Path("runs/.phenoradar_cache/sequence_tpm")
 
 
 @dataclass
@@ -488,7 +490,7 @@ def fit_scope(
         _write(tables / "training_loss_by_sample_set.tsv", [{
             **context, "metric": "log_loss", "n_species": len(indices),
             "metric_value": binary_log_loss(y[indices], _aggregate_probabilities(
-                train_probabilities, config.ensemble.probability_aggregation)),
+                train_probabilities, config.model.probability_aggregation)),
         }])
         write_preprocessing_summary(tables, fitted, context, audit=audit)
         selected_indices: set[int] = set()
@@ -531,7 +533,7 @@ def predict_members(
     expression: ExpressionInput | None = None,
 ) -> pl.DataFrame:
     members = prediction_members(
-        members, padding_sites=config.figures.top_features if tables is not None else 0
+        members, padding_sites=config.report.figures.top_features if tables is not None else 0
     )
     output = []
     size = PREDICTION_BATCH_SIZE
@@ -603,7 +605,7 @@ def predict_members(
                          "observed": bool(expr_observed[i, j])}
                         for i, sample in enumerate(samples)
                         for j in np.argsort(-np.abs(x[i, :offset] * member.model.coef_[:offset]),
-                                            kind="stable")[:config.figures.top_features]
+                                            kind="stable")[:config.report.figures.top_features]
                     ))
                 contributions = []
                 for site, beta in zip(member.transform.sites, betas, strict=True):
@@ -613,7 +615,7 @@ def predict_members(
                 contribution_matrix = np.column_stack(contributions)
                 for i, sample in enumerate(samples):
                     top = np.argsort(-np.abs(contribution_matrix[i]), kind="stable")[
-                        : config.figures.top_features
+                        : config.report.figures.top_features
                     ]
                     for j in top:
                         site = member.transform.sites[j]
@@ -660,7 +662,7 @@ def predict_members(
                             }
                         )
         probability = _aggregate_probabilities(
-            probabilities, config.ensemble.probability_aggregation
+            probabilities, config.model.probability_aggregation
         )
         coverage = np.mean(coverages, axis=0)
         uncertainty = np.std(probabilities, axis=0)
@@ -831,9 +833,7 @@ def run_amino_acid(
     sequence = config.dataset.amino_acid
     weighted = config.preprocess.amino_acid.aggregation == "tpm_weighted_frequency"
     tpm_path = sequence.sequence_tpm_path if weighted else None
-    cache_dir = config.runtime.sequence_tpm_cache_dir
-    tpm_cache = Path(cache_dir) if cache_dir else None
-    with use_figure_formats(config.figures.formats), ExitStack() as stack:
+    with use_figure_formats(config.report.figures.formats), ExitStack() as stack:
         reports = stack.enter_context(AAReportWriter(tables))
         expression = (
             stack.enter_context(ExpressionInput(config, all_species, training_species))
@@ -853,7 +853,7 @@ def run_amino_acid(
                 input_cache_dir=Path("runs/.phenoradar_cache/alignments"),
                 n_jobs=_runtime_n_jobs(config),
                 sequence_tpm_path=tpm_path,
-                sequence_tpm_cache_dir=tpm_cache,
+                sequence_tpm_cache_dir=_SEQUENCE_TPM_CACHE_DIR,
                 progress=progress,
             )
         )
@@ -925,27 +925,27 @@ def run_amino_acid(
         if progress:
             progress("Finalize disk-backed feature and site interpretation tables.")
         importance = (reports.finalize_isolated(
-            combined=expression is not None, top_features=config.figures.top_features,
+            combined=expression is not None, top_features=config.report.figures.top_features,
             n_jobs=config.runtime.n_jobs,
         ) if config.runtime.n_jobs >= 3 else reports.finalize(
-            combined=expression is not None, top_features=config.figures.top_features,
+            combined=expression is not None, top_features=config.report.figures.top_features,
         ))
         write_frequency_table(
             tables, store, manifest,
             reports.frequency_members(coordinate_members, importance),
-            importance, config.figures.top_features,
+            importance, config.report.figures.top_features,
         )
         _write(
             tables / "selected_site_sequence_map.tsv",
             _coordinate_rows(store, coordinate_members, training_species),
         )
-        if config.evaluation.group_bootstrap.enabled:
+        if config.report.group_bootstrap.enabled:
             boot = run_oof_group_bootstrap(
                 oof_predictions=predictions,
                 split_manifest=manifest,
                 group_col=config.split.group_col,
-                n_resamples=config.evaluation.group_bootstrap.n_resamples,
-                confidence_level=config.evaluation.group_bootstrap.confidence_level,
+                n_resamples=config.report.group_bootstrap.n_resamples,
+                confidence_level=config.report.group_bootstrap.confidence_level,
                 runtime_seed=config.runtime.seed,
             )
             boot.summary.write_csv(tables / "group_bootstrap_metrics.tsv", separator="\t")
@@ -995,7 +995,7 @@ def run_amino_acid(
                     cache_species=target_species,
                     only_orthogroups=needed,
                     sequence_tpm_path=tpm_path,
-                    sequence_tpm_cache_dir=tpm_cache,
+                    sequence_tpm_cache_dir=_SEQUENCE_TPM_CACHE_DIR,
                     progress=progress,
                 ) as targets:
                     _verify_axes(
@@ -1131,7 +1131,7 @@ def run_amino_acid(
 
 
 def _prediction_orthogroups(config: AppConfig, members: list[AAMember]) -> set[str]:
-    compact = prediction_members(members, padding_sites=config.figures.top_features)
+    compact = prediction_members(members, padding_sites=config.report.figures.top_features)
     return {site.orthogroup for member in compact for site in member.transform.sites}
 
 
@@ -1215,13 +1215,12 @@ def predict_amino_acid(
     metadata_path: Path | None = None,
     alignment_dir: Path | None = None,
     sequence_tpm_path: Path | None = None,
-    sequence_tpm_cache_dir: Path | None = None,
     n_jobs: int | None = None,
     tpm_path: Path | None = None,
     summary_group_col: str | None = None,
     warning_messages: list[str] | None = None,
     tree_path: Path | None = None,
-    figure_formats: list[FigureFormat] | None = None,
+    figure_formats: Sequence[FigureFormat] = DEFAULT_FIGURE_FORMATS,
     prediction_dataset: PredictDatasetConfig | None = None,
 ) -> Path:
     from phenoradar.config import load_and_resolve_config
@@ -1237,7 +1236,7 @@ def predict_amino_acid(
         if sha256_file(bundle / name) != manifest["files"][name]:
             raise AlignmentError(f"Bundle checksum mismatch: {name}")
     config = load_and_resolve_config([bundle / "resolved_config.yml"])
-    config.figures.formats = figure_formats
+    config.report.figures.formats = list(figure_formats)
     if prediction_dataset is not None:
         config.dataset.metadata = config.dataset.metadata.model_copy(
             update=prediction_dataset.metadata.model_dump(exclude={"path"}, exclude_unset=True)
@@ -1283,7 +1282,7 @@ def predict_amino_acid(
         raise AlignmentError(
             "Initial sequence prediction requires species in the frozen alignments"
         )
-    with use_figure_formats(config.figures.formats), ExitStack() as stack:
+    with use_figure_formats(config.report.figures.formats), ExitStack() as stack:
         expression = (
             stack.enter_context(ExpressionInput(config, targets, [])) if combined else None
         )
@@ -1297,7 +1296,7 @@ def predict_amino_acid(
                 cache_species=targets,
                 only_orthogroups=required_ogs,
                 sequence_tpm_path=str(weights_path) if weights_path is not None else None,
-                sequence_tpm_cache_dir=sequence_tpm_cache_dir,
+                sequence_tpm_cache_dir=_SEQUENCE_TPM_CACHE_DIR,
             )
         )
         _verify_axes(store, manifest["alignment_hashes"])
@@ -1334,7 +1333,7 @@ def predict_amino_acid(
         if metadata_path is not None:
             summary_config.dataset.metadata.path = str(metadata_path)
         if summary_group_col is not None:
-            summary_config.summary.group_col = summary_group_col
+            summary_config.report.summary.group_col = summary_group_col
         summary_warnings = write_group_summary_artifacts(
             run_dir=destination, stage="predict", predictions=predictions,
             source_table_name="pred_predict.tsv", config=summary_config,

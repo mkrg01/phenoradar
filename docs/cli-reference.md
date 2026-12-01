@@ -128,6 +128,7 @@ phenoradar report --run-dir runs/RUN_A --run-dir runs/RUN_B --out reports/compar
 | `--strict` | Off | Fail on invalid/missing artifacts |
 | `--allow-mixed-experiments` | Off | Allow rankings across different or unknown experiment fingerprints |
 | `--output-format` | `tsv` | `tsv`, `md`, `html`, or `json` |
+| `--figure-format` | `pdf` | `pdf`, `svg`, or `both` |
 | `--out` | New directory under `reports/` | Report destination |
 
 Ranks higher scores first except for Brier score, where lower is better.

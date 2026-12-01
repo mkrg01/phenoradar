@@ -408,8 +408,7 @@ in-memory copies; disk backing does not cap total process memory. No sites are r
 to meet an internal matrix-size threshold.
 
 Weighted mode converts sequence TPM once into compressed Parquet parts under
-`runs/.phenoradar_cache/sequence_tpm`, relative to the working directory. Set
-`runtime.sequence_tpm_cache_dir` to change the location or to `null` to disable it. This
+`runs/.phenoradar_cache/sequence_tpm`, relative to the working directory. The
 persistent cache stores raw input only, with no labels or learned preprocessing,
 and can be reused across metadata/CV changes. Changed sources or incomplete parts
 are rebuilt; source files must remain available. Delete cache directories to
@@ -435,12 +434,12 @@ No sites, candidates or CV folds are removed to reduce resource use.
 
 AA runs also write the shared evaluation, model-selection, coefficient,
 importance and stability SVGs under each stage's `figures/` directory.
-`amino_acid_site_pss_top.svg` shows
+`amino_acid_site_pss_top.pdf` shows
 per-fold scores (blue points) and their mean (black diamonds). Scores describe
 training coefficients: PSS sums absolute residue coefficients.
 Models are averaged within folds, then folds receive equal weight; absent sites
 count as zero. Bounded `*_top_summary.tsv` and `*_top_by_fold.tsv` tables save the
-displayed values. `amino_acid_site_stability_top.svg` shows the fractions of all
+displayed values. `amino_acid_site_stability_top.pdf` shows the fractions of all
 outer folds where each top-PSS site was a model input or selected.
 
 The site-filter funnel counts sites, including the final sites with active encoded
@@ -483,28 +482,28 @@ blocks, including zero coefficients and all eligible sites.
 
 ## CV loss diagnostics
 
-`cv/figures/cv_loss_by_split.svg` compares training and validation log loss for
+`cv/figures/cv_loss_by_split.pdf` compares training and validation log loss for
 each outer fold. Training loss uses only the species actually sampled for that
-fit. Selected models are combined with `ensemble.probability_aggregation` within
+fit. Selected models are combined with `model.probability_aggregation` within
 each sampled set, then losses are averaged across sampled sets, as in expression
 mode. The values are saved in `cv/tables/loss_by_split_cv.tsv`; per-set training
 losses and species counts are retained in `training_loss_by_sample_set.tsv`.
 
 ## Tree residue heatmap and annotation labels
 
-External-test and inference outputs include `tree_feature_heatmap_amino_acid.svg`
+External-test and inference outputs include `tree_feature_heatmap_amino_acid.pdf`
 and the matching annotation TSV, restricted to that stage's predicted species.
 Sites follow mean PSS across the final fitted models; target traits and expression
 never select the displayed sites. Known traits, probabilities and available metadata
 groups are shown together; unknown traits remain missing and no CV fold is assigned.
 Single-species heatmaps are supported. Accepted-only variants use the same sites.
-Combined models also show `tree_feature_heatmap_log2_tpm.svg` and
-`tree_feature_heatmap_zscore.svg` for final-model expression features.
+Combined models also show `tree_feature_heatmap_log2_tpm.pdf` and
+`tree_feature_heatmap_zscore.pdf` for final-model expression features.
 With observed labels, external tests also receive the residue-frequency confusion
 plot and the group-by-trait composition summary. Without metadata groups, the
 composition summary uses the whole stage population (`All`), split by observed trait.
 Inference and standalone prediction instead write
-`amino_acid_group_prediction_composition.svg`, explicitly stratified by predicted
+`amino_acid_group_prediction_composition.pdf`, explicitly stratified by predicted
 class at p >= 0.5. This is a descriptive summary of the model's predictions, not an
 independent comparison of observed traits. Available metadata groups are retained;
 otherwise it summarizes all predicted species. TSV columns distinguish observed
@@ -514,7 +513,7 @@ Standalone AA/combined prediction writes the same displays under `predict/`.
 The redundant `tree_prediction_external.svg` and `tree_prediction_predict.svg`
 are retired across modes; regenerating figures removes their older variants.
 
-`cv/figures/amino_acid_group_trait_composition.svg` summarizes the same PSS-ranked
+`cv/figures/amino_acid_group_trait_composition.pdf` summarizes the same PSS-ranked
 sites by split group and observed trait. Each cell shows the mean residue frequencies,
 giving equal weight to species with an observed site. TPM weights apply only within
 species. Missing sites are excluded from the mean; the stripe below each cell shows
@@ -534,9 +533,9 @@ do not correspond one-to-one. Dashed lines separate adjacent groups and folds.
 remain available. External-test predictions also receive a tree when at least two
 predicted species occur in the tree. These plots use saved predictions; they do not refit models.
 
-With `dataset.tree_path`, `cv/figures/tree_feature_heatmap_amino_acid.svg` shows
+With `dataset.tree_path`, `cv/figures/tree_feature_heatmap_amino_acid.pdf` shows
 OOF species and the top sites by mean outer-fold PSS (absent sites score zero),
-up to `figures.top_features`. Each column is one original, 1-based MSA site.
+up to `report.figures.top_features`. Each column is one original, 1-based MSA site.
 Letters use the [Zappo physicochemical colors](https://www.jalview.org/help/html/colourSchemes/zappo.html).
 
 This is a display of one sequence, rather than a frequency or local contribution:
@@ -555,23 +554,23 @@ coefficient, frequency and PSS figures include the annotation name
 alongside the OG/site/residue ID. Tree headers may shorten the annotation text; OG IDs and input-MSA site numbers
 are always kept in full. SVG tooltips and the annotation TSV retain the complete name. Missing annotations retain IDs.
 
-`amino_acid_frequency_by_confusion.svg` uses two columns of panels, with one point
+`amino_acid_frequency_by_confusion` uses two columns of panels, with one point
 per species having an available OOF residue frequency (0–1). Horizontal offsets
 are fixed by species order. Each group reports available / total species, so
 missing observations remain visible in the counts; missing values are excluded
 from distributions. Boxes require at least three observations and show median,
-IQR and 1.5-IQR whiskers. The matching PDF has at most six panels per page.
-Both formats also have accepted-only variants. All-species groups use raw
+IQR and 1.5-IQR whiskers. The PDF has at most six panels per page.
+Abstention adds accepted-only variants. All-species groups use raw
 fixed-0.5 decisions, including decisions withheld by abstention.
 
 `top_amino_acid_frequencies.tsv` contains the OOF residue frequencies used in
-`amino_acid_frequency_by_confusion.svg`.
+`amino_acid_frequency_by_confusion.pdf`.
 
 ## Grouped probabilities
 
-All feature modes use `summary.group_col` (default `family`) for grouped
-probability figures and summary tables. For example, `summary.group_col: order`
-uses metadata's `order` column and writes `probability_by_order.svg` and
+All feature modes use `report.summary.group_col` (default `family`) for grouped
+probability figures and summary tables. For example, `report.summary.group_col: order`
+uses metadata's `order` column and writes `probability_by_order.pdf` and
 `group_summary_order.tsv`. Filename suffixes are lowercase, with punctuation
 replaced by underscores. This setting is independent of `split.group_col`.
 

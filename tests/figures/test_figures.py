@@ -17,6 +17,8 @@ from phenoradar.figures import (
     write_run_figures,
 )
 
+pytestmark = pytest.mark.usefixtures("svg_figures")
+
 
 def _svg_text_y_and_viewbox_height(svg_path: Path, text: str) -> tuple[float, float]:
     root = ET.parse(svg_path).getroot()

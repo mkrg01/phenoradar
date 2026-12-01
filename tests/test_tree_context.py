@@ -9,6 +9,8 @@ from phenoradar import figures
 from phenoradar.cv_display import fold_group_labels, tree_context_tracks, with_cv_groups
 from phenoradar.tree_prediction import _write_tree_feature_heatmap_svg
 
+pytestmark = pytest.mark.usefixtures("svg_figures")
+
 
 @pytest.mark.parametrize(("groups", "folds", "expected"), [
     (["A", "A", "B", "B"], ["0", "0", "1", "1"], {"0": "A", "1": "B"}),

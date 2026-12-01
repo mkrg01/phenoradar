@@ -13,6 +13,8 @@ from phenoradar.amino_acid_composition import (
     write_group_trait_composition,
 )
 
+pytestmark = pytest.mark.usefixtures("svg_figures")
+
 
 def inputs(tmp_path: Path) -> tuple[AlignmentStore, pl.DataFrame, pl.DataFrame, pl.DataFrame]:
     aa = tmp_path / "aa"
