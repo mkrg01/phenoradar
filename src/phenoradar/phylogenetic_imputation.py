@@ -399,6 +399,7 @@ def _prepare_phylogenetic_fit(
     if reference.height == 0:
         artifacts.warnings.append("Skipped phylogenetic imputation: no observed reference traits.")
     else:
+        assert tree_path is not None
         parser = importlib.import_module("ete4.parser.newick").make_parser(1, dist="%.17g")
         artifacts.tree.write(outfile=str(directory / "tree.nwk"), parser=parser)
         metadata["input_tree_sha256"] = sha256_file(Path(tree_path))
@@ -545,7 +546,7 @@ def background_phylogenetic_fit(
     *,
     run_root: Path,
     timing_recorder: TimingRecorder,
-) -> Iterator[Future[_PreparedPhylogeneticFit | None] | None]:
+) -> Iterator[Future[_PreparedPhylogeneticFit] | None]:
     """Stage the ASR inputs on the main thread, then fit alongside expression CV."""
     if (
         config.runtime.execution_stage != "full_run"
@@ -608,7 +609,7 @@ def interpret_unknown_predictions(
     run_dir: Path,
     bundled_traits: pl.DataFrame | None = None,
     trait_name: str | None = None,
-    background_fit: Future[_PreparedPhylogeneticFit | None] | None = None,
+    background_fit: Future[_PreparedPhylogeneticFit] | None = None,
 ) -> PhylogeneticImputationArtifacts:
     """Shared inference-stage entry point, deliberately absent from CV and testing."""
     if not config.phylogenetic_imputation.enabled or predictions.height == 0:

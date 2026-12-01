@@ -189,7 +189,7 @@ def encode_representative_block(matrix: np.ndarray, columns: np.ndarray,
     samples = len(encoding.species)
     codes = np.full((len(columns), samples), 255, dtype=np.uint8)
     destinations = [i for i, row in enumerate(chosen_rows) if row is not None]
-    sources = [row for row in chosen_rows if row is not None]
+    sources = np.asarray([row for row in chosen_rows if row is not None], dtype=np.intp)
     codes[:, destinations] = _CODE[matrix[np.ix_(sources, columns)]].T
     masks = np.empty((len(columns), 20, (samples + 7) // 8), dtype=np.uint8)
     pack = getattr(native, "residue_masks", None)
