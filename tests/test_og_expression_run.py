@@ -31,7 +31,7 @@ def test_cli_writes_raw_og_expression_for_cv_species_in_every_mode(
     monkeypatch.chdir(tmp_path)
     result = CliRunner().invoke(app, ["run", "-c", str(path), "--quiet"])
     assert result.exit_code == 0, result.output
-    run = next((tmp_path / "runs").iterdir())
+    [run] = (tmp_path / "runs").glob("*_run_*")
     summary = pl.read_csv(run / "cv/tables/og_expression_group_trait_summary.tsv", separator="\t")
     points = pl.read_csv(run / "cv/tables/og_expression_species.tsv", separator="\t")
     assert points.height == summary["n_observed"].sum() == 8
