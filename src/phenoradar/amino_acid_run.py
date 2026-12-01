@@ -177,7 +177,7 @@ def _prepare_inner_fold(
     n_expression = None
     if expression is not None:
         expr, xe, _, _ = fit_expression(config, expression, train_species, y[train],
-                                        pairs[train], warnings)
+                                        pairs[train], warnings, audit=False)
         xv, _ = expr.transform(expression, valid_species)
         n_expression = xe.shape[1]
         x_train = combine_sparse_features(xe, x_train)

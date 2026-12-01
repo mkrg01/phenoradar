@@ -320,15 +320,18 @@ retrying at `1e-15` when needed to pass the KKT check. This path requires
 a positive L1 penalty. The full gradient from the preceding solution is reused
 when starting the next lambda.
 
-For an unranked amino-acid run with enough RAM, set
+For unranked amino-acid sites in either sequence or combined mode, set
 `runtime.amino_acid_matrix: packed` to retain the fold as in-memory column
 blocks. This needs the native kernels and checks that their floating-point
 accumulation matches SciPy. It builds compressible columns directly from the
 frequency masks, stores other columns in local CSC blocks, and extracts only the
-columns requested by the oversized solver and reports. Folds below glmnet's
-index limit use the native CSC fit. The default `csc` retains the disk-backed
-path for memory-constrained jobs. The worker planner sizes concurrency from the
-pilot fold's observed matrix size and RSS.
+columns requested by the oversized solver and reports. In combined mode the
+expression columns are prepended as separate blocks, with their own penalty
+factors. Smaller folds use the native CSC fit. The default `csc` retains the
+disk-backed path for memory-constrained jobs. The worker planner sizes
+concurrency from the pilot fold's observed matrix size and RSS. Combined CV
+workers share the raw training expression matrix through a read-only temporary
+file. Each fold still fits its own expression filters and scaling.
 
 Prediction byte caches are temporary per run. Frequencies and centering are
 computed in site blocks; large output matrices use temporary disk backing.

@@ -67,8 +67,7 @@ def snapshot(store: AlignmentStore, expression: ExpressionInput | None) -> dict[
     state["_site_presence"] = store._site_presence.entries
     return {
         "store": state,
-        "expression": None if expression is None else
-        {name: getattr(expression, name) for name in ["features", "caches", "present"]},
+        "expression": None if expression is None else expression.worker_snapshot(),
     }
 
 
@@ -157,8 +156,7 @@ def initialize(payload: dict[str, Any], n_jobs: int,
     store._frequency_caches = caches
     expression = None
     if payload["expression"] is not None:
-        expression = object.__new__(ExpressionInput)
-        expression.__dict__.update(payload["expression"])
+        expression = ExpressionInput.from_worker_snapshot(payload["expression"])
     _WORKER = store, expression
 
 

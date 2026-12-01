@@ -133,4 +133,4 @@ runtime:
   seed: 42
   n_jobs: 32
   execution_stage: cv_only  # choices: cv_only, full_run
-  amino_acid_matrix: csc  # choices: csc, packed (unranked amino_acid mode)
+  amino_acid_matrix: csc  # packed requires amino_acid or combined mode with unranked sites.

@@ -3,8 +3,10 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import yaml
 from scipy import sparse
 from test_amino_acid import alignment, fixture_config, settings, tpm_table
+from test_combined import combined_config
 
 from phenoradar import glmnet
 from phenoradar.amino_acid import AlignmentStore
@@ -94,11 +96,19 @@ def test_deferred_validation_preserves_shifted_columns(tmp_path, aggregation):
 
 
 @pytest.mark.parametrize("oversized", [False, True])
-def test_packed_amino_acid_run_preserves_cv_refit_and_reports(tmp_path, monkeypatch, oversized):
+@pytest.mark.parametrize("mode", ["amino_acid", "combined"])
+def test_packed_amino_acid_run_preserves_cv_refit_and_reports(
+    tmp_path, monkeypatch, oversized, mode,
+):
     if packed_arithmetic() is None:
         pytest.skip("Compatible native packing kernels are unavailable")
-    config = load_and_resolve_config([fixture_config(tmp_path, "tpm_weighted_frequency")])
-    config.preprocess.amino_acid.ranked_site_filter.method = "none"
+    monkeypatch.chdir(tmp_path)
+    factory = combined_config if mode == "combined" else fixture_config
+    config_path = factory(tmp_path, "tpm_weighted_frequency")
+    raw = yaml.safe_load(config_path.read_text())
+    raw["preprocess"]["amino_acid"]["ranked_site_filter"]["method"] = "none"
+    config_path.write_text(yaml.safe_dump(raw))
+    config = load_and_resolve_config([config_path])
     if oversized:
         # Force the full-matrix limit while leaving each local solve native.
         fit = glmnet._fit_oversized_path
@@ -111,7 +121,9 @@ def test_packed_amino_acid_run_preserves_cv_refit_and_reports(tmp_path, monkeypa
         monkeypatch.setattr(glmnet, "_fit_oversized_path", fit_with_local_limit)
         monkeypatch.setattr(glmnet, "SPARSE_INDEX_LIMIT", 9)
     csc = run_amino_acid(config, tmp_path / "csc")
-    config.runtime.amino_acid_matrix = "packed"
+    raw["runtime"]["amino_acid_matrix"] = "packed"
+    config_path.write_text(yaml.safe_dump(raw))
+    config = load_and_resolve_config([config_path])
     packed = run_amino_acid(config, tmp_path / "packed")
     for path in [
         "cv/tables/model_selection_trials.tsv",
@@ -122,3 +134,7 @@ def test_packed_amino_acid_run_preserves_cv_refit_and_reports(tmp_path, monkeypa
         "inference/tables/pred_inference.tsv",
     ]:
         assert (Path(packed) / path).read_bytes() == (Path(csc) / path).read_bytes(), path
+    if mode == "combined":
+        for stage in ("cv", "model"):
+            path = f"{stage}/tables/combined_coefficients.tsv"
+            assert (packed / path).read_bytes() == (csc / path).read_bytes()

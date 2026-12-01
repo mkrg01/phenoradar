@@ -677,10 +677,13 @@ class AppConfig(StrictModel):
         if self.report.structure.enabled and self.data.feature_mode == "expression":
             raise ValueError("report.structure requires amino_acid or combined mode")
         if self.runtime.amino_acid_matrix == "packed" and (
-            self.data.feature_mode != "amino_acid"
+            self.data.feature_mode not in {"amino_acid", "combined"}
             or self.preprocess.amino_acid.ranked_site_filter.method != "none"
         ):
-            raise ValueError("runtime.amino_acid_matrix=packed requires unranked amino_acid mode")
+            raise ValueError(
+                "runtime.amino_acid_matrix=packed requires amino_acid or combined mode "
+                "with ranked_site_filter.method=none"
+            )
         if self.data.feature_mode in {"amino_acid", "combined"}:
             if "enabled" not in self.phylogenetic_imputation.model_fields_set:
                 self.phylogenetic_imputation = self.phylogenetic_imputation.model_copy(

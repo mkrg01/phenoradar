@@ -143,6 +143,23 @@ def test_expression_preprocessing_is_training_only(tmp_path: Path) -> None:
         assert not observed.any()
 
 
+def test_combined_workers_share_read_only_expression_and_keep_row_order(tmp_path: Path) -> None:
+    config = load_and_resolve_config([combined_config(tmp_path)])
+    species = [f"s{i}" for i in range(8)]
+    with ExpressionInput(config, [*species, "external"], species) as source:
+        snapshot = source.worker_snapshot()
+        path = snapshot["training"][2]
+        assert path.is_file()
+        assert source.worker_snapshot()["training"][2] == path
+        with ExpressionInput.from_worker_snapshot(snapshot) as worker:
+            assert not worker.caches[0][2].flags.writeable
+            order = ["s6", "s0", "s6", "s3"]
+            np.testing.assert_array_equal(worker.matrix(order, ["NOISE"]),
+                                          source.matrix(order, ["NOISE"]))
+        assert path.is_file()
+    assert not path.exists()
+
+
 @pytest.mark.parametrize("aggregation", ["best_covered", "aa_frequency", "tpm_weighted_frequency"])
 @pytest.mark.parametrize("output_mode", ["compact", "full"])
 def test_combined_full_run_and_frozen_predictions(

@@ -180,7 +180,20 @@ def _wide_csc(data: np.ndarray, indices: np.ndarray, indptr: np.ndarray,
 
 
 def combine_sparse_features(expression: np.ndarray, aa: Any) -> Any:
-    """Prepend expression columns, spilling an oversized combined matrix to disk."""
+    """Prepend expression columns without expanding a packed AA matrix."""
+    from phenoradar.amino_acid_packed import PackedAAMatrix, PackedColumns
+
+    if isinstance(aa, PackedAAMatrix):
+        if not expression.shape[1]:
+            return aa
+        # Keep prefix blocks within the native column encoder's index range.
+        block_width = max(1, min(1024, (SPARSE_INDEX_LIMIT - 1) // max(1, expression.shape[0])))
+        blocks = [
+            PackedColumns.from_csc(sparse.csc_matrix(expression[:, start:start + block_width]))
+            for start in range(0, expression.shape[1], block_width)
+        ]
+        return PackedAAMatrix(aa.shape[0], [*blocks, *aa.blocks], fused=aa.fused)
+
     first = sparse.csc_matrix(expression)
     total = first.nnz + aa.nnz
     if total < SPARSE_INDEX_LIMIT:

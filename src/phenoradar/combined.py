@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import numpy as np
@@ -27,7 +29,8 @@ class ExpressionInput:
     """
 
     def __init__(self, config: AppConfig, all_species: list[str], training: list[str]) -> None:
-        self.builder = ExpressionMatrixBuilder(config)
+        self.builder: ExpressionMatrixBuilder | None = ExpressionMatrixBuilder(config)
+        self._shared_training: TemporaryDirectory[str] | None = None
         self.caches: list[tuple[dict[str, int], dict[str, int], np.ndarray]] = []
         self.features: list[str] = []
         try:
@@ -67,14 +70,50 @@ class ExpressionInput:
         result = np.full((len(species), len(names)), np.nan)
         available = [s for s in species if s in self.present]
         if available:
+            if self.builder is None:
+                raise CVError("Combined CV worker requested expression outside its training cache")
             values, _ = self.builder.build_matrix(available, names)
             rows = {s: i for i, s in enumerate(species)}
             result[[rows[s] for s in available]] = values
         self._cache(species, names, result)
         return result
 
+    def worker_snapshot(self) -> dict[str, Any]:
+        """Share the training matrix through a read-only file instead of IPC copies."""
+        if self._shared_training is None:
+            rows, columns, matrix = self.caches[0]
+            directory = TemporaryDirectory(prefix="phenoradar-combined-")
+            path = Path(directory.name) / "training.npy"
+            try:
+                np.save(path, matrix, allow_pickle=False)
+                mapped = np.load(path, mmap_mode="r", allow_pickle=False)
+            except BaseException:
+                directory.cleanup()
+                raise
+            self.caches[0] = rows, columns, mapped
+            self._shared_training = directory
+        rows, columns, _ = self.caches[0]
+        return {"features": self.features, "present": self.present,
+                "training": (rows, columns, Path(self._shared_training.name) / "training.npy")}
+
+    @classmethod
+    def from_worker_snapshot(cls, snapshot: dict[str, Any]) -> ExpressionInput:
+        source = object.__new__(cls)
+        source.builder = None
+        source._shared_training = None
+        source.features = snapshot["features"]
+        source.present = snapshot["present"]
+        rows, columns, path = snapshot["training"]
+        source.caches = [(rows, columns, np.load(path, mmap_mode="r", allow_pickle=False))]
+        return source
+
     def close(self) -> None:
-        self.builder.close()
+        self.caches.clear()
+        if self._shared_training is not None:
+            self._shared_training.cleanup()
+            self._shared_training = None
+        if self.builder is not None:
+            self.builder.close()
 
     def __enter__(self) -> ExpressionInput:
         return self
@@ -121,12 +160,15 @@ def fit_expression(
     y: np.ndarray,
     pairs: np.ndarray,
     warnings: list[str],
+    *,
+    audit: bool = True,
 ) -> tuple[ExpressionTransform, np.ndarray, dict[str, int], list[dict[str, Any]]]:
     raw = source.matrix(species)
     scores: list[dict[str, Any]] = []
     train, _, names, counts, scaler = _preprocess_fold_with_counts(
         config, raw, np.empty((0, len(source.features))), source.features,
-        y_train=y, groups_train=pairs, warnings=warnings, ranked_feature_score_rows=scores,
+        y_train=y, groups_train=pairs, warnings=warnings,
+        ranked_feature_score_rows=scores if audit else None,
     )
     return (
         ExpressionTransform(config.model_copy(deep=True), names, scaler), train,
