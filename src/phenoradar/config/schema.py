@@ -596,7 +596,7 @@ class RuntimeConfig(StrictModel):
     seed: int = 42
     n_jobs: int = 1
     execution_stage: ExecutionStage = "cv_only"
-    amino_acid_matrix: Literal["csc", "packed"] = "csc"
+    amino_acid_matrix: Literal["auto", "csc", "packed"] = "auto"
 
     @model_validator(mode="after")
     def validate_runtime(self) -> RuntimeConfig:

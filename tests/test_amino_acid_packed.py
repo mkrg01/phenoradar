@@ -107,6 +107,7 @@ def test_packed_amino_acid_run_preserves_cv_refit_and_reports(
     config_path = factory(tmp_path, "tpm_weighted_frequency")
     raw = yaml.safe_load(config_path.read_text())
     raw["preprocess"]["amino_acid"]["ranked_site_filter"]["method"] = "none"
+    raw["runtime"]["amino_acid_matrix"] = "csc"
     config_path.write_text(yaml.safe_dump(raw))
     config = load_and_resolve_config([config_path])
     if oversized:
@@ -121,10 +122,13 @@ def test_packed_amino_acid_run_preserves_cv_refit_and_reports(
         monkeypatch.setattr(glmnet, "_fit_oversized_path", fit_with_local_limit)
         monkeypatch.setattr(glmnet, "SPARSE_INDEX_LIMIT", 9)
     csc = run_amino_acid(config, tmp_path / "csc")
-    raw["runtime"]["amino_acid_matrix"] = "packed"
+    del raw["runtime"]["amino_acid_matrix"]
     config_path.write_text(yaml.safe_dump(raw))
     config = load_and_resolve_config([config_path])
     packed = run_amino_acid(config, tmp_path / "packed")
+    for run, matrix in [(csc, "csc"), (packed, "packed")]:
+        resolved = yaml.safe_load((run / "resolved_config.yml").read_text())
+        assert resolved["runtime"]["amino_acid_matrix"] == matrix
     for path in [
         "cv/tables/model_selection_trials.tsv",
         "cv/tables/model_selection_selected.tsv",
@@ -138,3 +142,20 @@ def test_packed_amino_acid_run_preserves_cv_refit_and_reports(
         for stage in ("cv", "model"):
             path = f"{stage}/tables/combined_coefficients.tsv"
             assert (packed / path).read_bytes() == (csc / path).read_bytes()
+
+
+@pytest.mark.parametrize("ranking", ["none", "unpaired"])
+def test_default_amino_acid_matrix_falls_back_to_csc(tmp_path, monkeypatch, ranking):
+    monkeypatch.chdir(tmp_path)
+    if ranking == "none":
+        monkeypatch.setattr("phenoradar.amino_acid_run.packed_arithmetic", lambda: None)
+    else:
+        monkeypatch.setattr("phenoradar.amino_acid_run.packed_arithmetic", lambda: False)
+    config_path = fixture_config(tmp_path, "tpm_weighted_frequency")
+    raw = yaml.safe_load(config_path.read_text())
+    raw["preprocess"]["amino_acid"]["ranked_site_filter"]["method"] = ranking
+    config_path.write_text(yaml.safe_dump(raw))
+    config = load_and_resolve_config([config_path])
+    run = run_amino_acid(config, tmp_path / "run")
+    resolved = yaml.safe_load((run / "resolved_config.yml").read_text())
+    assert resolved["runtime"]["amino_acid_matrix"] == "csc"

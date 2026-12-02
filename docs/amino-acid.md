@@ -5,13 +5,11 @@ All modes share `config.yml`, grouped CV, sampling, weights, model selection,
 and mean/median ensembles. Sequence and combined modes require
 `model.name: logistic_elasticnet`.
 
-Training encodes AA blocks as RAM-buffered CSC sparse matrices, spilling to
-temporary disk when needed. An exact column mode learned from training rows is
-shifted to zero; the unpenalized intercept
-is converted back to the original centered basis before saving and reporting.
-Missing/novel-residue handling, feature filters, penalties and lambda paths are
-unchanged. Different floating-point calculations can change coefficients or
-selected sites, especially with weak regularization. No configuration is needed.
+Training uses [packed column blocks or sparse CSC matrices](#caching-and-memory).
+Both formats shift the exact mode learned from each training column to zero.
+PhenoRadar converts the unpenalized intercept back to the original centered
+basis before saving and reporting. Floating-point differences between solver
+paths can affect coefficients or selected sites, especially with weak regularization.
 Combined models keep the expression preprocessing and its separate penalty.
 
 Grid-search inner folds share a memory-bounded process queue across outer scopes.
@@ -325,15 +323,17 @@ retrying at `1e-15` when needed to pass the KKT check. This path requires
 a positive L1 penalty. The full gradient from the preceding solution is reused
 when starting the next lambda.
 
-For unranked amino-acid sites in either sequence or combined mode, set
-`runtime.amino_acid_matrix: packed` to retain the fold as in-memory column
-blocks. This needs the native kernels and checks that their floating-point
-accumulation matches SciPy. It builds compressible columns directly from the
-frequency masks, stores other columns in local CSC blocks, and extracts only the
-columns requested by the oversized solver and reports. In combined mode the
-expression columns are prepended as separate blocks, with their own penalty
-factors. Smaller folds use the native CSC fit. The default `csc` retains the
-disk-backed path for memory-constrained jobs. The worker planner sizes
+By default, `runtime.amino_acid_matrix: auto` selects `packed` for unranked
+sites in amino-acid and combined runs when the native kernels match SciPy's
+floating-point arithmetic. It selects `csc` for ranked sites or when compatible
+kernels are unavailable. Set `csc` to use disk-backed matrices when memory
+is limited. The run's `resolved_config.yml` records the selected format.
+
+The packed format keeps the fold in memory. It builds compressible columns
+directly from frequency masks, stores other columns in local CSC blocks, and
+extracts the columns requested by the oversized solver and reports. In combined
+mode the expression columns form separate blocks with their own penalty factors.
+Smaller folds use the native CSC fit. The worker planner sizes
 concurrency from the pilot fold's observed matrix size and RSS. Combined CV
 workers share the raw training expression matrix through a read-only temporary
 file. Each fold still fits its own expression filters and scaling.

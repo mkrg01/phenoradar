@@ -483,7 +483,7 @@ for the ranking, scaling, and file names.
 | `seed` | `42` | Reproducible splitting, sampling, and model fitting |
 | `n_jobs` | `1` | Positive CPU upper bound for parallel work |
 | `execution_stage` | `cv_only` | `cv_only` or `full_run`, with a CLI override |
-| `amino_acid_matrix` | `csc` | Sparse CSC matrix storage, or `packed` for unranked amino-acid sites in amino-acid and combined runs |
+| `amino_acid_matrix` | `auto` | Use `packed` for unranked sites in amino-acid and combined runs when compatible native kernels are available, otherwise use `csc`. Set `csc` to enable disk-backed matrices. |
 
 Training parallelism shares the `n_jobs` budget across folds, candidates, and
 supported model threads. Sequence grid CV uses a shared inner-fold queue and

@@ -38,6 +38,7 @@ from phenoradar.amino_acid_outputs import (
     write_site_effects,
     write_site_scores,
 )
+from phenoradar.amino_acid_packed import packed_arithmetic
 from phenoradar.amino_acid_prediction import DeferredAAValidation, prediction_members
 from phenoradar.amino_acid_reporting import AAReportWriter
 from phenoradar.amino_acid_resources import record_sparse_usage
@@ -800,6 +801,15 @@ def run_amino_acid(
     started = datetime.now(UTC)
     splits = split_override or build_split_artifacts(config)
     configure_fold_seed_ids(config, splits.split_manifest)
+    if config.runtime.amino_acid_matrix == "auto":
+        can_pack = (
+            config.preprocess.amino_acid.ranked_site_filter.method == "none"
+            and packed_arithmetic() is not None
+        )
+        runtime = config.runtime.model_copy(
+            update={"amino_acid_matrix": "packed" if can_pack else "csc"}
+        )
+        config = config.model_copy(update={"runtime": runtime})
     manifest = splits.split_manifest
     metadata = pl.read_csv(config.dataset.metadata.path, separator="\t")
     all_species = (
