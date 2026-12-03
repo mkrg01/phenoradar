@@ -1416,7 +1416,7 @@ def test_binary_trait_color_map_uses_expected_colors() -> None:
         [0, 1],
         source_table_name="prediction_cv.tsv",
         figure_name="cv_species_probability_by_trait.svg",
-    ) == {0: "#D55E00", 1: "#0072B2"}
+    ) == {0: "#293449", 1: "#00865F"}
 
 
 def test_binary_trait_color_map_rejects_non_binary_values() -> None:
@@ -1478,6 +1478,7 @@ def test_species_probability_cv_and_inference_writes_svg(tmp_path: Path) -> None
     assert "unannotated" in svg_text
     assert "n=3" in svg_text
     assert "stroke-dasharray" in svg_text
+    assert "#cbd0d6" in svg_text and "#737d89" in svg_text
 
 
 def test_group_probability_figure_writes_all_groups(tmp_path: Path) -> None:
@@ -1488,6 +1489,7 @@ def test_group_probability_figure_writes_all_groups(tmp_path: Path) -> None:
             "prob": 1.0 - (i * 0.01),
             "group_id": f"Family {i:02d}",
             "pred_label_fixed_threshold": 1 if i <= 20 else 0,
+            "pred_label_selective": None if i == 31 else int(i <= 20),
         }
         for i in range(1, 32)
     ]
@@ -1504,6 +1506,8 @@ def test_group_probability_figure_writes_all_groups(tmp_path: Path) -> None:
     svg_text = out_path.read_text(encoding="utf-8")
     assert "Family 01" in svg_text
     assert "Family 31" in svg_text
+    assert "abstained" in svg_text
+    assert "#cbd0d6" in svg_text and "#737d89" in svg_text
     first_group_y, _ = _svg_text_y_and_viewbox_height(out_path, "Family 01 (n=1)")
     legend_y, _ = _svg_text_y_and_viewbox_height(out_path, "pred 0")
     assert 0 < legend_y < first_group_y < 45

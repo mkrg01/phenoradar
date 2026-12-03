@@ -34,7 +34,13 @@ from sklearn.metrics import (
 )
 
 from phenoradar.abstention import prediction_label_expr
-from phenoradar.colors import BINARY_TRAIT_COLORS, CONFUSION_GROUP_COLORS, CONFUSION_GROUP_ORDER
+from phenoradar.colors import (
+    BINARY_TRAIT_COLORS,
+    CONFUSION_GROUP_COLORS,
+    CONFUSION_GROUP_ORDER,
+    MISSING_TRAIT_COLOR,
+    MISSING_TRAIT_EDGE_COLOR,
+)
 from phenoradar.config.schema import DEFAULT_TOP_FEATURES, FigureFormat
 from phenoradar.cv_display import fold_group_labels
 from phenoradar.figure_population import (
@@ -108,7 +114,6 @@ _COLOR_SKY = "#56B4E9"
 _COLOR_GREEN = "#009E73"
 _COLOR_ORANGE = "#E69F00"
 _COLOR_PURPLE = "#CC79A7"
-_UNANNOTATED_COLOR = "#6f6f6f"
 _PROBABILITY_THRESHOLD_COLOR = "#999999"
 _MODEL_SELECTION_SAMPLE_SET_LIMIT = 1
 _FEATURE_IMPORTANCE_TOP_WIDTH_PX = _NATURE_DOUBLE_COLUMN_WIDTH_PX
@@ -2005,7 +2010,7 @@ def _predict_probability_distribution(
             width=np.diff(bins),
             align="edge",
             bottom=counts - missing_counts,
-            color="#bdbdbd",
+            color=MISSING_TRAIT_COLOR,
             linewidth=0,
             label="Abstained",
         )
@@ -2334,7 +2339,7 @@ def _species_probability_cv_and_inference(
         inference_data.select("__prob").to_series().to_list(),
         dtype=float,
     )
-    groups.append(("unannotated", inference_probs, _UNANNOTATED_COLOR))
+    groups.append(("unannotated", inference_probs, MISSING_TRAIT_COLOR))
 
     positions = np.arange(1, len(groups) + 1, dtype=float)
     box_probs: list[list[float]] = []
@@ -2377,14 +2382,16 @@ def _species_probability_cv_and_inference(
         capprops={"linewidth": 0.8, "color": _MUTED_TEXT_COLOR},
     )
     for patch, color in zip(box["boxes"], box_colors, strict=True):
+        unannotated = color == MISSING_TRAIT_COLOR
         patch.set_facecolor(color)
-        patch.set_alpha(0.30)
-        patch.set_edgecolor(color)
+        patch.set_alpha(1.0 if unannotated else 0.30)
+        patch.set_edgecolor(MISSING_TRAIT_EDGE_COLOR if unannotated else color)
         patch.set_linewidth(0.8)
 
-    for position, (_label, probs, color) in zip(positions, groups, strict=True):
+    for position, (label, probs, color) in zip(positions, groups, strict=True):
         if probs.size == 0:
             continue
+        unannotated = label == "unannotated"
         offsets = _deterministic_offsets(probs.size, 0.17)
         x_values = np.full(probs.shape[0], position, dtype=float) + offsets
         ax.scatter(
@@ -2392,9 +2399,9 @@ def _species_probability_cv_and_inference(
             probs,
             s=18,
             color=color,
-            edgecolors="white",
-            linewidths=0.4,
-            alpha=0.78,
+            edgecolors=MISSING_TRAIT_EDGE_COLOR if unannotated else "white",
+            linewidths=0.65 if unannotated else 0.4,
+            alpha=1.0 if unannotated else 0.78,
             zorder=3,
         )
 
@@ -2518,23 +2525,30 @@ def write_group_probability_figure(
         pred_labels_by_group,
         strict=True,
     ):
-        offsets = _deterministic_offsets(probs.size, 0.18)
-        colors = [
-            "#999999"
-            if not np.isfinite(label)
-            else BINARY_TRAIT_COLORS[int(label)]
-            for label in pred_labels
-        ]
-        ax.scatter(
-            probs,
-            np.full(probs.shape[0], y_value, dtype=float) + offsets,
-            s=16,
-            color=colors,
-            edgecolors="white",
-            linewidths=0.35,
-            alpha=0.78,
-            zorder=4,
-        )
+        plot_y = y_value + _deterministic_offsets(probs.size, 0.18)
+        accepted = np.isfinite(pred_labels)
+        if accepted.any():
+            ax.scatter(
+                probs[accepted],
+                plot_y[accepted],
+                s=16,
+                color=[BINARY_TRAIT_COLORS[int(label)] for label in pred_labels[accepted]],
+                edgecolors="white",
+                linewidths=0.35,
+                alpha=0.78,
+                zorder=4,
+            )
+        if (~accepted).any():
+            ax.scatter(
+                probs[~accepted],
+                plot_y[~accepted],
+                s=16,
+                marker="s",
+                facecolors=MISSING_TRAIT_COLOR,
+                edgecolors=MISSING_TRAIT_EDGE_COLOR,
+                linewidths=0.65,
+                zorder=4,
+            )
 
     ax.axvline(0.5, color="#999999", linewidth=0.8, linestyle=(0, (4, 4)))
     ax.set_xlim(-0.02, 1.02)
@@ -2576,9 +2590,11 @@ def write_group_probability_figure(
             Line2D(
                 [0],
                 [0],
-                marker="o",
+                marker="s",
                 color="none",
-                markerfacecolor="#999999",
+                markerfacecolor=MISSING_TRAIT_COLOR,
+                markeredgecolor=MISSING_TRAIT_EDGE_COLOR,
+                markeredgewidth=0.65,
                 markersize=4,
                 label="abstained",
             )

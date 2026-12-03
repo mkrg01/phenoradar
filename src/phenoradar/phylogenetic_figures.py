@@ -13,7 +13,12 @@ from matplotlib.collections import LineCollection
 from matplotlib.colors import ListedColormap, Normalize
 from matplotlib.patches import Patch
 
-from phenoradar.colors import BINARY_TRAIT_COLORS
+from phenoradar.colors import (
+    BINARY_TRAIT_COLORS,
+    MISSING_TRAIT_COLOR,
+    MISSING_TRAIT_EDGE_COLOR,
+    trait_probability_colormap,
+)
 from phenoradar.figures import _legend_above, _save_figure
 from phenoradar.phylogenetic_imputation import PhylogeneticImputationArtifacts
 
@@ -116,6 +121,7 @@ def _tree_comparison(
         layout="constrained",
     )
     tree_ax, names_ax, *tracks = axes
+    probability_cmap = trait_probability_colormap()
     posterior = {row["branch_id"]: row["p_1"] for row in artifacts.nodes.iter_rows(named=True)}
     branches = []
     ancestors = []
@@ -138,7 +144,8 @@ def _tree_comparison(
     if ancestors:
         ancestor_x, ancestor_y, probabilities = zip(*ancestors, strict=True)
         tree_ax.scatter(
-            ancestor_x, ancestor_y, c=probabilities, vmin=0, vmax=1, cmap="viridis", s=14, zorder=3
+            ancestor_x, ancestor_y, c=probabilities, vmin=0, vmax=1, cmap=probability_cmap,
+            s=14, zorder=3,
         )
     tree_ax.set_xlabel("Branch count" if branch_length_mode == "unit" else "Input branch length")
     depth = max(max(x.values()), 0.1)
@@ -158,19 +165,18 @@ def _tree_comparison(
             fontweight="bold" if row["is_prediction_target"] else "normal",
         )
     names_ax.set_axis_off()
-    for ax, column, title, domain, cmap_name in zip(
+    observed_cmap = ListedColormap(
+        [BINARY_TRAIT_COLORS[0], BINARY_TRAIT_COLORS[1]]
+    ).with_extremes(bad=MISSING_TRAIT_COLOR)
+    difference_cmap = plt.get_cmap("RdBu_r").with_extremes(bad=MISSING_TRAIT_COLOR)
+    for ax, column, title, domain, cmap in zip(
         tracks[:4],
         ["observed_trait", "prob", "phylo_prob", "prob_difference"],
         ["Observed", "Expression", "Phylogenetic", "Difference"],
         [(0, 1), (0, 1), (0, 1), (-1, 1)],
-        [None, "viridis", "viridis", "RdBu_r"],
+        [observed_cmap, probability_cmap, probability_cmap, difference_cmap],
         strict=True,
     ):
-        cmap = (
-            ListedColormap([BINARY_TRAIT_COLORS[0], BINARY_TRAIT_COLORS[1]])
-            if cmap_name is None else plt.get_cmap(cmap_name).copy()
-        )
-        cmap.set_bad("#eeeeee")
         values = np.array(
             [
                 np.nan if by_species[tip.name].get(column) is None else by_species[tip.name][column]
@@ -196,7 +202,7 @@ def _tree_comparison(
     for ax in axes:
         ax.set_ylim(len(tips) - 0.5, -0.5)
     fig.colorbar(
-        ScalarMappable(norm=Normalize(0, 1), cmap="viridis"),
+        ScalarMappable(norm=Normalize(0, 1), cmap=probability_cmap),
         ax=list(axes[:5]),
         location="bottom",
         shrink=0.4,
@@ -204,7 +210,7 @@ def _tree_comparison(
         pad=0.04,
     )
     fig.colorbar(
-        ScalarMappable(norm=Normalize(-1, 1), cmap="RdBu_r"),
+        ScalarMappable(norm=Normalize(-1, 1), cmap=difference_cmap),
         ax=list(axes[5:]),
         location="bottom",
         shrink=0.7,
@@ -215,7 +221,8 @@ def _tree_comparison(
         handles=[
             Patch(facecolor=BINARY_TRAIT_COLORS[0], label="Observed 0"),
             Patch(facecolor=BINARY_TRAIT_COLORS[1], label="Observed 1"),
-            Patch(facecolor="#eeeeee", label="Unavailable"),
+            Patch(facecolor=MISSING_TRAIT_COLOR, edgecolor=MISSING_TRAIT_EDGE_COLOR,
+                  linewidth=0.65, label="Unavailable"),
         ],
         loc="upper left",
         bbox_to_anchor=(0, 1.10),

@@ -6,17 +6,21 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Final
 
+from matplotlib.colors import LinearSegmentedColormap
+
 BINARY_TRAIT_COLORS: Final[Mapping[int, str]] = MappingProxyType(
-    {0: "#D55E00", 1: "#0072B2"}
+    {0: "#293449", 1: "#00865F"}
 )
+MISSING_TRAIT_COLOR: Final = "#CBD0D6"
+MISSING_TRAIT_EDGE_COLOR: Final = "#737D89"
 
 CONFUSION_GROUP_ORDER: Final[tuple[str, ...]] = ("TP", "FN", "TN", "FP")
 CONFUSION_GROUP_COLORS: Final[Mapping[str, str]] = MappingProxyType(
     {
-        "TP": "#0072B2",
-        "FN": "#CC79A7",
-        "TN": "#009E73",
-        "FP": "#E69F00",
+        "TP": BINARY_TRAIT_COLORS[1],
+        "FN": "#AE4980",
+        "TN": BINARY_TRAIT_COLORS[0],
+        "FP": "#BE5A27",
     }
 )
 CONFUSION_GROUP_LABELS: Final[Mapping[str, str]] = MappingProxyType(
@@ -27,3 +31,9 @@ CONFUSION_GROUP_LABELS: Final[Mapping[str, str]] = MappingProxyType(
         "FP": "false positive",
     }
 )
+
+
+def trait_probability_colormap() -> LinearSegmentedColormap:
+    return LinearSegmentedColormap.from_list(
+        "trait_probability", [BINARY_TRAIT_COLORS[0], "#ffffff", BINARY_TRAIT_COLORS[1]]
+    ).with_extremes(bad=MISSING_TRAIT_COLOR)

@@ -238,6 +238,9 @@ annotations replace ID-only labels. Paths below use the default file extensions.
 Artwork keeps axis labels, units, panel identifiers and graphical keys; explanatory
 prose is omitted from the figure canvas.
 
+Trait state 0 is dark blue, state 1 is green, and unannotated values are light
+gray. In grouped probability plots, gray squares show abstained predictions.
+
 | Purpose | Figures under `cv/figures/` |
 | --- | --- |
 | Performance | `cv_metrics_overview.pdf`, `cv_confusion_matrix.pdf`, `cv_calibration.pdf`, `roc_curve_cv.pdf`, `pr_curve_cv.pdf`, optional `group_bootstrap_metrics.pdf` |

@@ -20,7 +20,12 @@ import matplotlib.colors
 import polars as pl
 
 from phenoradar.abstention import prediction_label_expr
-from phenoradar.colors import BINARY_TRAIT_COLORS
+from phenoradar.colors import (
+    BINARY_TRAIT_COLORS,
+    MISSING_TRAIT_COLOR,
+    MISSING_TRAIT_EDGE_COLOR,
+    trait_probability_colormap,
+)
 from phenoradar.config.schema import DEFAULT_TOP_FEATURES, FigureFormat
 from phenoradar.contrast_metadata import canonical_metadata
 from phenoradar.cv_display import tree_context_tracks
@@ -42,11 +47,8 @@ class TreePredictionError(ValueError):
     """Raised when tree prediction artifacts cannot be generated."""
 
 
-_MISSING_COLOR = "#eeeeee"
 _TEXT_COLOR = "#000000"
-_PROBABILITY_CMAP = matplotlib.colors.LinearSegmentedColormap.from_list(
-    "trait_probability", [BINARY_TRAIT_COLORS[0], "#ffffff", BINARY_TRAIT_COLORS[1]]
-)
+_PROBABILITY_CMAP = trait_probability_colormap()
 _SVG_NS = "http://www.w3.org/2000/svg"
 _SVG_BACKGROUND_ID = "phenoradar-svg-background"
 _SVG_BACKGROUND_FILL = "#ffffff"
@@ -1664,8 +1666,8 @@ def _trait_color(value: object) -> str:
     try:
         numeric = float(value)  # type: ignore[arg-type]
     except (TypeError, ValueError):
-        return _MISSING_COLOR
-    return BINARY_TRAIT_COLORS[int(numeric)] if numeric in {0, 1} else _MISSING_COLOR
+        return MISSING_TRAIT_COLOR
+    return BINARY_TRAIT_COLORS[int(numeric)] if numeric in {0, 1} else MISSING_TRAIT_COLOR
 
 
 def _cell_text_color(color: str) -> str:
@@ -1770,9 +1772,9 @@ def _draw_heatmap_legend(
         [0.28],
         [0.42],
         [0.58],
-        color=[_MISSING_COLOR],
+        color=[MISSING_TRAIT_COLOR],
         title=["Missing value"],
-        style={"stroke": "none"},
+        style={"stroke": MISSING_TRAIT_EDGE_COLOR, "stroke-width": 0.65},
     )
     missing_axes.text(
         0.36,
@@ -1844,9 +1846,9 @@ def _continuous_color(
     try:
         numeric = float(value)  # type: ignore[arg-type]
     except (TypeError, ValueError):
-        return _MISSING_COLOR
+        return MISSING_TRAIT_COLOR
     if not math.isfinite(numeric):
-        return _MISSING_COLOR
+        return MISSING_TRAIT_COLOR
     ratio = 0.0 if vmax <= vmin else min(max((numeric - vmin) / (vmax - vmin), 0.0), 1.0)
     cmap = matplotlib.colormaps[cmap_name] if isinstance(cmap_name, str) else cmap_name
     return matplotlib.colors.to_hex(cmap(ratio))
