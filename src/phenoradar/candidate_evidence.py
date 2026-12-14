@@ -17,6 +17,7 @@ from phenoradar.cv import (
     FinalRefitArtifacts,
     _apply_expression_transform_for_config,
     _compact_prediction_entry,
+    _config_with_fitted_pseudocount,
 )
 from phenoradar.interpret import _linear_coefficients
 from phenoradar.local_evidence import iter_top_contributions
@@ -339,6 +340,8 @@ def build_candidate_evidence_artifacts(
             candidate_species,
             feature_order=transform_features,
         )
+        if config.preprocess.expression.expression_transform.pseudocount == "auto":
+            config = _config_with_fitted_pseudocount(config, final_refit.fitted_pseudocount)
         candidate_transformed = _apply_expression_transform_for_config(config, candidate_raw)
     except CVError as exc:
         raise CandidateEvidenceError(str(exc)) from exc

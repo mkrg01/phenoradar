@@ -150,6 +150,7 @@ class CVArtifacts:
     cv_species_evidence: pl.DataFrame
     cv_species_feature_evidence: pl.DataFrame
     cv_species_reference_expression: pl.DataFrame
+    fitted_pseudocounts: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -184,6 +185,7 @@ class FinalRefitArtifacts:
     convergence_diagnostics: pl.DataFrame
     top_feature_expression_external: pl.DataFrame
     model_entries: list[FinalModelEntry] = field(default_factory=list)
+    fitted_pseudocount: float | None = None
 
 
 @dataclass(frozen=True)
@@ -220,6 +222,7 @@ class InnerCvPreprocessedFold:
     sample_weight: np.ndarray | None
     n_expression_features: int | None = None
     seed_fold_id: str | None = None
+    fitted_pseudocount: float | None = None
 
 
 @dataclass(frozen=True)
@@ -253,6 +256,7 @@ class OuterFoldResult:
     cv_species_feature_evidence: pl.DataFrame
     cv_species_reference_expression: pl.DataFrame
     inference_plan: OuterInferencePlan | None = None
+    fitted_pseudocount: float | None = None
 
 
 @dataclass(frozen=True)
@@ -271,6 +275,7 @@ class OuterCvMatrixCache:
     species_to_index: dict[str, int]
     inference_species_to_index: dict[str, int]
     deferred_inference_builder: ExpressionMatrixBuilder | None = None
+    og_counts: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -367,6 +372,7 @@ class OuterInferenceSampleSet:
 class OuterInferencePlan:
     fold_id: str
     sample_sets: list[OuterInferenceSampleSet]
+    fitted_pseudocount: float | None = None
 
 
 @dataclass(frozen=True)
@@ -1001,12 +1007,44 @@ def apply_expression_transform(
 
 def _apply_expression_transform_for_config(config: AppConfig, matrix: np.ndarray) -> np.ndarray:
     transform = config.preprocess.expression.expression_transform
+    if transform.pseudocount == "auto":
+        raise CVError("Fit the automatic expression pseudocount on training species first")
     return apply_expression_transform(
         matrix,
         transform.method,
         zero_as_missing=config.preprocess.expression.missing_expression.zero_as_missing,
         pseudocount=transform.pseudocount,
     )
+
+
+def _config_with_fitted_pseudocount(
+    config: AppConfig, pseudocount: float | None,
+) -> AppConfig:
+    if config.preprocess.expression.expression_transform.pseudocount != "auto":
+        return config
+    if pseudocount is None:
+        raise CVError("Automatic expression pseudocount is missing its fitted value")
+    resolved = config.model_copy(deep=True)
+    resolved.preprocess.expression.expression_transform.pseudocount = pseudocount
+    return resolved
+
+
+def _fit_expression_pseudocount(counts: np.ndarray) -> float:
+    """Use the median equal-share TPM of the supplied training species."""
+    if counts.size == 0 or np.any(counts <= 0):
+        raise CVError(
+            "Automatic expression pseudocount requires OG counts for all training species"
+        )
+    return float(np.median(1e6 / counts))
+
+
+def _pseudocount_for_training_sets(
+    og_counts_train: np.ndarray | None, sampled_sets: list[np.ndarray],
+) -> float | None:
+    if og_counts_train is None:
+        return None
+    training_rows = np.unique(np.concatenate(sampled_sets))
+    return _fit_expression_pseudocount(og_counts_train[training_rows])
 
 
 def apply_feature_scaling(matrix: np.ndarray, scaler: FeatureScaler, method: str) -> np.ndarray:
@@ -1904,6 +1942,14 @@ class ExpressionMatrixBuilder:
         if not feature_names:
             raise CVError("No features were available after pivoting expression data")
         return feature_names
+
+    def orthogroup_counts(self, species: list[str]) -> dict[str, int]:
+        """Count normalized input coordinates, including explicit zero-TPM rows."""
+        if not species:
+            return {}
+        scan = self._long_scan_for_species(list(dict.fromkeys(species)))
+        counts = self._collect_expression(scan.group_by("__species").len())
+        return {str(name): int(count) for name, count in counts.iter_rows()}
 
     def build_matrix(
         self, species_order: list[str], feature_order: list[str] | None = None
@@ -3947,13 +3993,31 @@ def _build_inner_cv_preprocessed_folds(
     contrast_groups_source: np.ndarray | None,
     feature_names: list[str],
     warnings: list[str] | None = None,
+    og_counts_source: np.ndarray | None = None,
 ) -> list[InnerCvPreprocessedFold]:
     def _build() -> list[InnerCvPreprocessedFold]:
         preprocessed_folds: list[InnerCvPreprocessedFold] = []
-        x_source_expr = _apply_expression_transform_for_config(config, x_source_raw)
+        auto = config.preprocess.expression.expression_transform.pseudocount == "auto"
+        if auto and (og_counts_source is None or og_counts_source.shape != y_source.shape):
+            raise CVError("Automatic expression pseudocount requires OG counts for inner CV")
+        shared_expression = (
+            None if auto else _apply_expression_transform_for_config(config, x_source_raw)
+        )
         splits = _inner_cv_splits(config, y_source, groups_source)
-        sparse_counts = _build_inner_sparse_count_cache(config, x_source_expr, y_source, splits)
+        sparse_counts = (
+            None if shared_expression is None
+            else _build_inner_sparse_count_cache(config, shared_expression, y_source, splits)
+        )
         for inner_index, (train_idx, valid_idx, inner_fold_id) in enumerate(splits, 1):
+            fitted_pseudocount = (
+                None if og_counts_source is None or not auto
+                else _fit_expression_pseudocount(og_counts_source[train_idx])
+            )
+            fold_config = _config_with_fitted_pseudocount(config, fitted_pseudocount)
+            x_source_expr = (
+                shared_expression if shared_expression is not None
+                else _apply_expression_transform_for_config(fold_config, x_source_raw)
+            )
             y_train = y_source[train_idx]
             y_valid = y_source[valid_idx]
             groups_train = groups_source[train_idx]
@@ -3963,7 +4027,7 @@ def _build_inner_cv_preprocessed_folds(
 
             x_train, x_valid, _selected, _counts, _scaler = (
                 _preprocess_transformed_fold_with_counts(
-                    config,
+                    fold_config,
                     x_source_expr,
                     x_source_expr,
                     feature_names,
@@ -3977,6 +4041,7 @@ def _build_inner_cv_preprocessed_folds(
                     ),
                 )
             )
+            del x_source_expr
             sample_weight = _fit_sample_weights(config, y_train, groups_train)
             preprocessed_folds.append(
                 InnerCvPreprocessedFold(
@@ -3987,6 +4052,7 @@ def _build_inner_cv_preprocessed_folds(
                     y_train=y_train,
                     y_valid=y_valid,
                     sample_weight=sample_weight,
+                    fitted_pseudocount=fitted_pseudocount,
                 )
             )
         return preprocessed_folds
@@ -4044,6 +4110,10 @@ def _score_candidate_inner_cv(
                     "metric_value": score,
                     "params_json": params_json,
                     "fit_diagnostic": fit_diagnostic,
+                    **(
+                        {"expression_pseudocount": fold.fitted_pseudocount}
+                        if fold.fitted_pseudocount is not None else {}
+                    ),
                 }
             )
 
@@ -4130,6 +4200,7 @@ def _prepare_source_selection_tpe(
     progress_callback: Callable[[str, str | None], None] | None = None,
     contrast_groups_train: np.ndarray | None = None,
     timing_recorder: TimingRecorder | None = None,
+    og_counts_train: np.ndarray | None = None,
 ) -> SourceSelectionResult:
     if not _selection_is_active(config):
         raise CVError(
@@ -4161,6 +4232,7 @@ def _prepare_source_selection_tpe(
         contrast_groups_source=contrast_groups_source,
         feature_names=feature_names,
         warnings=warnings,
+        og_counts_source=None if og_counts_train is None else og_counts_train[sampled_idx],
     )
     if timing_recorder is not None and inner_preprocess_started is not None:
         timing_scope, timing_fold_id = _selection_timing_location(training_scope_id)
@@ -4374,6 +4446,10 @@ def _score_glmnet_paths(
                 "metric_value": score,
                 "params_json": json.dumps(candidate.params, ensure_ascii=True, sort_keys=True),
                 "fit_diagnostic": _glmnet_fit_diagnostic(model),
+                **(
+                    {"expression_pseudocount": fold.fitted_pseudocount}
+                    if fold.fitted_pseudocount is not None else {}
+                ),
             }]
             results.append((candidate.candidate_index, score, rows))
         if timing_recorder is not None and started is not None:
@@ -4445,6 +4521,7 @@ def _prepare_source_selection(
     progress_callback: Callable[[str, str | None], None] | None = None,
     contrast_groups_train: np.ndarray | None = None,
     timing_recorder: TimingRecorder | None = None,
+    og_counts_train: np.ndarray | None = None,
 ) -> SourceSelectionResult:
     selection_active = _selection_is_active(config)
     if selection_active and config.model_selection.search_strategy == "tpe":
@@ -4461,6 +4538,7 @@ def _prepare_source_selection(
             progress_callback=progress_callback,
             contrast_groups_train=contrast_groups_train,
             timing_recorder=timing_recorder,
+            og_counts_train=og_counts_train,
         )
 
     try:
@@ -4517,6 +4595,7 @@ def _prepare_source_selection(
         contrast_groups_source=contrast_groups_source,
         feature_names=feature_names,
         warnings=warnings,
+        og_counts_source=None if og_counts_train is None else og_counts_train[sampled_idx],
     )
     if timing_recorder is not None and inner_preprocess_started is not None:
         timing_scope, timing_fold_id = _selection_timing_location(training_scope_id)
@@ -4814,6 +4893,10 @@ def _build_outer_cv_matrix_cache(
     if len(species_to_index) != len(species_order):
         raise CVError("Outer CV species list contains duplicate identifiers")
     inference_species_to_index = {species: idx for idx, species in enumerate(inference_species)}
+    og_counts = (
+        matrix_builder.orthogroup_counts(cv_species)
+        if config.preprocess.expression.expression_transform.pseudocount == "auto" else {}
+    )
     return OuterCvMatrixCache(
         matrix=matrix,
         inference_matrix=inference_matrix,
@@ -4821,6 +4904,7 @@ def _build_outer_cv_matrix_cache(
         feature_names=feature_names,
         species_to_index=species_to_index,
         inference_species_to_index=inference_species_to_index,
+        og_counts=og_counts,
         deferred_inference_builder=matrix_builder if defer_inference else None,
     )
 
@@ -5830,6 +5914,10 @@ def _run_final_refit_impl(
             else np.empty((0, x_all_raw.shape[1]), dtype=float)
         )
         target_feature_names = feature_names
+    og_counts_train = None
+    if config.preprocess.expression.expression_transform.pseudocount == "auto":
+        og_counts = matrix_builder.orthogroup_counts(train_species)
+        og_counts_train = np.asarray([og_counts.get(species, 0) for species in train_species])
     recorder.record_since(
         matrix_build_started,
         scope="final_refit",
@@ -5895,6 +5983,7 @@ def _run_final_refit_impl(
             feature_names=feature_names,
             warnings=local_warnings,
             timing_recorder=recorder,
+            og_counts_train=og_counts_train,
         )
         recorder.record_since(
             selection_started,
@@ -5933,6 +6022,10 @@ def _run_final_refit_impl(
                         "metric_name": row["metric_name"],
                         "metric_value": row["metric_value"],
                         "params_json": row["params_json"],
+                        **(
+                            {"expression_pseudocount": row["expression_pseudocount"]}
+                            if "expression_pseudocount" in row else {}
+                        ),
                     }
                 )
                 fit_diagnostic = row.get("fit_diagnostic")
@@ -5999,6 +6092,8 @@ def _run_final_refit_impl(
         model_index_offsets[sample_set_id] = model_index
         model_index += len(source_results[source_sample_set_id].selected_candidates)
 
+    fitted_pseudocount = _pseudocount_for_training_sets(og_counts_train, sampled_sets)
+    config = _config_with_fitted_pseudocount(config, fitted_pseudocount)
     sample_workers, per_sample_n_jobs = _sample_set_parallel_plan(config, len(sampled_sets))
     sample_config = _config_with_runtime_n_jobs(config, per_sample_n_jobs)
 
@@ -6357,6 +6452,7 @@ def _run_final_refit_impl(
         convergence_diagnostics=convergence_diagnostics,
         top_feature_expression_external=top_feature_expression_external,
         model_entries=model_entries,
+        fitted_pseudocount=fitted_pseudocount,
     )
 
 
@@ -6407,6 +6503,11 @@ def _run_outer_fold(
         raise CVError(f"Fold {fold_id} has empty train/validation split")
 
     train_species = [str(v) for v in train_df.select("species").to_series().to_list()]
+    og_counts_train = None
+    if config.preprocess.expression.expression_transform.pseudocount == "auto":
+        og_counts_train = np.asarray([
+            outer_matrix_cache.og_counts.get(species, 0) for species in train_species
+        ])
     valid_species = [str(v) for v in valid_df.select("species").to_series().to_list()]
     valid_group_ids = [
         "" if value is None else str(value)
@@ -6507,6 +6608,7 @@ def _run_outer_fold(
             warnings=local_warnings,
             progress_callback=_emit_fold_progress,
             timing_recorder=timing_recorder,
+            og_counts_train=og_counts_train,
         )
         if timing_recorder is not None and selection_started is not None:
             timing_recorder.record_since(
@@ -6589,6 +6691,10 @@ def _run_outer_fold(
                         "metric_name": row["metric_name"],
                         "metric_value": row["metric_value"],
                         "params_json": row["params_json"],
+                        **(
+                            {"expression_pseudocount": row["expression_pseudocount"]}
+                            if "expression_pseudocount" in row else {}
+                        ),
                     }
                 )
                 fit_diagnostic = row.get("fit_diagnostic")
@@ -6658,6 +6764,8 @@ def _run_outer_fold(
         model_index_offsets[sample_set_id] = model_index
         model_index += len(source_results[source_sample_set_id].selected_candidates)
 
+    fitted_pseudocount = _pseudocount_for_training_sets(og_counts_train, sampled_sets)
+    config = _config_with_fitted_pseudocount(config, fitted_pseudocount)
     sample_workers, per_sample_n_jobs = _sample_set_parallel_plan(config, len(sampled_sets))
     sample_config = _config_with_runtime_n_jobs(config, per_sample_n_jobs)
 
@@ -6992,9 +7100,11 @@ def _run_outer_fold(
         cv_species_evidence=cv_species_evidence,
         cv_species_feature_evidence=cv_species_feature_evidence,
         cv_species_reference_expression=cv_species_reference_expression,
+        fitted_pseudocount=fitted_pseudocount,
         inference_plan=(
             OuterInferencePlan(
                 fold_id=fold_id,
+                fitted_pseudocount=fitted_pseudocount,
                 sample_sets=[
                     OuterInferenceSampleSet(
                         sample_set_id=sample_set_id,
@@ -7039,6 +7149,7 @@ def _predict_outer_inference_plan(
     feature_names: list[str],
     recorder: TimingRecorder,
 ) -> list[dict[str, float | str]]:
+    config = _config_with_fitted_pseudocount(config, plan.fitted_pseudocount)
     started = recorder.start()
     feature_index = {name: i for i, name in enumerate(feature_names)}
     model_probs: list[np.ndarray] = []
@@ -7209,7 +7320,9 @@ def _run_outer_cv_impl(
         )
     completed_count = 0
 
-    def _consume_fold_result(fold_result: OuterFoldResult) -> None:
+    fitted_pseudocounts: dict[str, float] = {}
+
+    def _consume_fold_result(fold_id: str, fold_result: OuterFoldResult) -> None:
         nonlocal max_fold_ensemble_size
         warnings.extend(fold_result.warnings)
         fold_metric_list.append(fold_result.fold_metrics)
@@ -7219,6 +7332,8 @@ def _run_outer_cv_impl(
         inference_prediction_rows.extend(fold_result.inference_prediction_rows)
         if fold_result.inference_plan is not None:
             inference_plans[fold_result.inference_plan.fold_id] = fold_result.inference_plan
+        if fold_result.fitted_pseudocount is not None:
+            fitted_pseudocounts[fold_id] = fold_result.fitted_pseudocount
         interpretation_entries.extend(fold_result.interpretation_entries)
         ensemble_model_prob_rows.extend(fold_result.ensemble_model_prob_rows)
         model_selection_selected_rows.extend(fold_result.model_selection_selected_rows)
@@ -7261,7 +7376,7 @@ def _run_outer_cv_impl(
     if fold_workers == 1:
         for fold_id in fold_ids:
             fold_result = _execute_fold(fold_id)
-            _consume_fold_result(fold_result)
+            _consume_fold_result(fold_id, fold_result)
             completed_count += 1
             _emit_progress(
                 f"Outer CV fold completed (fold_id={fold_id}, "
@@ -7279,7 +7394,7 @@ def _run_outer_cv_impl(
             for future in as_completed(futures):
                 fold_id = futures[future]
                 fold_result = future.result()
-                _consume_fold_result(fold_result)
+                _consume_fold_result(fold_id, fold_result)
                 completed_count += 1
                 _emit_progress(
                     f"Outer CV fold completed (fold_id={fold_id}, "
@@ -7505,6 +7620,7 @@ def _run_outer_cv_impl(
         cv_species_evidence=cv_species_evidence,
         cv_species_feature_evidence=cv_species_feature_evidence,
         cv_species_reference_expression=cv_species_reference_expression,
+        fitted_pseudocounts=fitted_pseudocounts,
     )
 
 

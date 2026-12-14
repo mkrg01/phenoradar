@@ -325,6 +325,30 @@ preprocess:
     np.testing.assert_allclose(transformed, np.log1p(raw / 10.0))
 
 
+def test_auto_bundle_counts_distinct_ogs_and_freezes_the_training_scale(tmp_path: Path) -> None:
+    metadata, tpm = _fixture_data(tmp_path)
+    tpm.write_text(
+        tpm.read_text()
+        + "sp1\tOG3\t0\nsp1\tOG3\t0\nsp3\tOG3\t0\nsp3\tOG4\t0\n"
+        + "".join(f"sp6\textra{i}\t0\n" for i in range(40))
+    )
+    config, bundle = _export_and_load_bundle(
+        tmp_path, metadata, tpm, """
+preprocess:
+  expression:
+    expression_transform:
+      pseudocount: auto
+""",
+    )
+    # sp1–sp4 are training species. The external and inference rows do not fit the scale.
+    expected = np.median(1e6 / np.array([3, 2, 4, 2]))
+    assert config.preprocess.expression.expression_transform.pseudocount == "auto"
+    assert bundle.expression_pseudocount == pytest.approx(expected)
+    assert bundle.manifest["bundle_format_version"] == "4"
+    raw, transformed, _, _ = bundle_mod.prepare_bundle_input(config, bundle, ["sp6"])
+    np.testing.assert_allclose(transformed, np.log1p(raw / expected))
+
+
 def test_bundle_export_load_and_predict_with_rank_transform_no_scaling(tmp_path: Path) -> None:
     metadata, tpm = _fixture_data(tmp_path)
     config, bundle = _export_and_load_bundle(

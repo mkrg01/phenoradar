@@ -290,6 +290,12 @@ def export_model_bundle(
 ) -> BundleExportResult:
     """Export reusable model bundle from final-refit artifacts."""
     expression_transform = config.preprocess.expression.expression_transform
+    pseudocount = expression_transform.pseudocount
+    if pseudocount == "auto":
+        fitted_pseudocount = final_refit_artifacts.fitted_pseudocount
+        if fitted_pseudocount is None:
+            raise BundleError("Automatic expression pseudocount is missing its final-refit value")
+        pseudocount = fitted_pseudocount
     bundle_dir = run_dir / _BUNDLE_DIRNAME
     bundle_dir.mkdir(parents=True, exist_ok=False)
 
@@ -368,7 +374,7 @@ def export_model_bundle(
             "scaler": final_refit_artifacts.scaler,
             "transform": _preprocess_transform_label(config),
             "expression_transform": expression_transform.method,
-            "expression_pseudocount": expression_transform.pseudocount,
+            "expression_pseudocount": pseudocount,
             "feature_scaling": config.preprocess.expression.feature_scaling.method,
             "absent_feature_fill": config.preprocess.expression.absent_feature_fill,
             "missing_expression": config.preprocess.expression.missing_expression.model_dump(),
@@ -430,7 +436,7 @@ def export_model_bundle(
         # Readers of format 3 would silently apply the default transform.
         "bundle_format_version": (
             BUNDLE_FORMAT_VERSION
-            if expression_transform.pseudocount != 1.0
+            if pseudocount != 1.0
             else _DEFAULT_TRANSFORM_BUNDLE_FORMAT_VERSION
         ),
         "source_run_dir": str(run_dir),
@@ -602,6 +608,9 @@ def load_model_bundle(bundle_dir: Path) -> LoadedBundle:
         })
     except ValidationError as exc:
         raise BundleError(f"Invalid bundled expression transform: {exc}") from exc
+    pseudocount = transform_config.pseudocount
+    if pseudocount == "auto":
+        raise BundleError("Bundled expression pseudocount must be the fitted numeric value")
     absent_feature_fill = _absent_feature_fill(preprocess_state)
     try:
         missing_policy = MissingExpressionConfig.model_validate(
@@ -788,7 +797,7 @@ def load_model_bundle(bundle_dir: Path) -> LoadedBundle:
         reference_expression=optional_tables["reference_expression"],
         orthogroup_annotations=optional_tables["orthogroup_annotations"],
         observed_traits=optional_tables["observed_traits"],
-        expression_pseudocount=transform_config.pseudocount,
+        expression_pseudocount=pseudocount,
     )
 
 

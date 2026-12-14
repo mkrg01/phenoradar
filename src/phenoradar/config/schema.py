@@ -37,6 +37,9 @@ SelectionMetricName = Literal["mcc", "balanced_accuracy", "log_loss"]
 SelectionRule = Literal["best", "one_se"]
 CorrelationMethod = Literal["pearson", "spearman"]
 ExpressionTransformMethod = Literal["none", "log1p", "sample_rank", "sample_percentile_rank"]
+ExpressionPseudocount = Annotated[float, Field(strict=True, gt=0, allow_inf_nan=False)] | Literal[
+    "auto"
+]
 FeatureScalingMethod = Literal["none", "standard"]
 RankedFeatureFilterMethod = Literal["none", "pair_aware", "unpaired", "variance"]
 AbsentFeatureFill = Literal[0, "nan"]
@@ -369,7 +372,7 @@ class ExpressionTransformConfig(StrictModel):
     """Sample x feature expression value transform settings."""
 
     method: ExpressionTransformMethod = "log1p"
-    pseudocount: float = Field(default=1.0, strict=True, gt=0, allow_inf_nan=False)
+    pseudocount: ExpressionPseudocount = 1.0
 
     @model_validator(mode="after")
     def validate_pseudocount_method(self) -> ExpressionTransformConfig:

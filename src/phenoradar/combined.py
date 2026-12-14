@@ -16,6 +16,8 @@ from phenoradar.cv import (
     ExpressionMatrixBuilder,
     FeatureScaler,
     _apply_expression_transform_for_config,
+    _config_with_fitted_pseudocount,
+    _fit_expression_pseudocount,
     _preprocess_fold_with_counts,
     apply_feature_scaling,
 )
@@ -33,6 +35,7 @@ class ExpressionInput:
         self._shared_training: TemporaryDirectory[str] | None = None
         self.caches: list[tuple[dict[str, int], dict[str, int], np.ndarray]] = []
         self.features: list[str] = []
+        self.og_counts: dict[str, int] = {}
         try:
             self.builder.cache_species(all_species)
             self.present = set(
@@ -49,6 +52,8 @@ class ExpressionInput:
             if training:
                 matrix, self.features = self.builder.build_matrix(training)
                 self._cache(training, self.features, matrix)
+                if config.preprocess.expression.expression_transform.pseudocount == "auto":
+                    self.og_counts = self.builder.orthogroup_counts(training)
         except BaseException:
             self.close()
             raise
@@ -93,7 +98,7 @@ class ExpressionInput:
             self.caches[0] = rows, columns, mapped
             self._shared_training = directory
         rows, columns, _ = self.caches[0]
-        return {"features": self.features, "present": self.present,
+        return {"features": self.features, "present": self.present, "og_counts": self.og_counts,
                 "training": (rows, columns, Path(self._shared_training.name) / "training.npy")}
 
     @classmethod
@@ -103,6 +108,7 @@ class ExpressionInput:
         source._shared_training = None
         source.features = snapshot["features"]
         source.present = snapshot["present"]
+        source.og_counts = snapshot["og_counts"]
         rows, columns, path = snapshot["training"]
         source.caches = [(rows, columns, np.load(path, mmap_mode="r", allow_pickle=False))]
         return source
@@ -163,6 +169,9 @@ def fit_expression(
     *,
     audit: bool = True,
 ) -> tuple[ExpressionTransform, np.ndarray, dict[str, int], list[dict[str, Any]]]:
+    if config.preprocess.expression.expression_transform.pseudocount == "auto":
+        og_counts = np.asarray([source.og_counts.get(name, 0) for name in species])
+        config = _config_with_fitted_pseudocount(config, _fit_expression_pseudocount(og_counts))
     raw = source.matrix(species)
     scores: list[dict[str, Any]] = []
     train, _, names, counts, scaler = _preprocess_fold_with_counts(

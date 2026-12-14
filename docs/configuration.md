@@ -141,7 +141,7 @@ Expression preprocessing is inactive in sequence-only mode.
 | --- | --- | --- |
 | `absent_feature_fill` | `0` | `0` or `nan`; `nan` requires random forest or neutral logistic regression |
 | `expression_transform.method` | `log1p` | `none`, `log1p`, `sample_rank`, `sample_percentile_rank` |
-| `expression_transform.pseudocount` | `1.0` | Positive, finite TPM scale for `log1p` |
+| `expression_transform.pseudocount` | `1.0` | Positive, finite TPM scale or `auto` for `log1p` |
 | `feature_scaling.method` | `standard` | `standard` or `none` |
 
 `log1p` computes `log(1 + TPM / pseudocount)`. Larger pseudocounts reduce
@@ -153,6 +153,17 @@ saved in model bundles and reused at inference. Rank transforms rank positive
 features within each species and keep zeros at zero. Percentile ranks divide by
 the number of positive features, so the largest positive feature is 1. Ranking
 uses the full transform schema before feature filtering.
+
+For `pseudocount: auto`, each training split takes the median of
+`1,000,000 / OG count` across its training species. The count is the number of
+distinct OGs in the input TPM table for the species, including explicit zeros
+and before model feature filtering. Use the complete OG TPM table for this mode.
+Inner CV estimates the scale from each inner training split. Expression-only
+ensembles share a scale estimated from the union of their sampled training
+species within each outer fold or final refit. Validation and prediction reuse
+the corresponding fitted scale. Expression runs record outer and final-refit
+scales in `run_metadata.json` and inner scales in the saved model-selection
+trials when those trials are enabled.
 
 `standard` fits training means and standard deviations, then reuses them for
 validation and prediction. The absent-feature policy is also saved in bundles.

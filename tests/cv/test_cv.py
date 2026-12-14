@@ -3079,6 +3079,41 @@ model_selection:
         np.testing.assert_array_equal(fold.x_valid, expected_valid)
 
 
+def test_auto_pseudocount_uses_only_each_inner_training_split(tmp_path: Path) -> None:
+    metadata, tpm = _write_fixture(tmp_path)
+    config = load_and_resolve_config([
+        _config_path(tmp_path, metadata, tpm, extra="""
+preprocess:
+  expression:
+    expression_transform:
+      pseudocount: auto
+    sparse_feature_filter:
+      enabled: false
+    feature_scaling:
+      method: none
+model_selection:
+  selected_candidate_count: 1
+  inner_cv_strategy: logo
+""".strip())
+    ])
+    raw = np.array([[0., 50.], [200., 0.], [50., 200.], [5., 20.]])
+    counts = np.array([10_000, 20_000, 100_000, 100_000])
+    labels = np.array([0, 1, 0, 1])
+    groups = np.array(["g1", "g1", "g2", "g2"])
+    folds = cv_mod._build_inner_cv_preprocessed_folds(
+        config=config, x_source_raw=raw, y_source=labels, groups_source=groups,
+        contrast_groups_source=None, feature_names=["OG1", "OG2"], og_counts_source=counts,
+    )
+    assert len(folds) == 2
+    for fold, (train, valid, _) in zip(
+        folds, cv_mod._inner_cv_splits(config, labels, groups), strict=True,
+    ):
+        expected = np.median(1e6 / counts[train])
+        assert fold.fitted_pseudocount == expected
+        np.testing.assert_allclose(fold.x_train, np.log1p(raw[train] / expected))
+        np.testing.assert_allclose(fold.x_valid, np.log1p(raw[valid] / expected))
+
+
 def test_prepare_source_selection_wraps_candidate_generation_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

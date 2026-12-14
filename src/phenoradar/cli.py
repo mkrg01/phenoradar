@@ -2014,6 +2014,13 @@ def _run_single(
         metadata_payload["study"] = study_context
     if final_refit_artifacts is not None:
         metadata_payload["final_refit_ensemble_size"] = final_refit_artifacts.ensemble_size
+    fitted_pseudocounts = getattr(cv_artifacts, "fitted_pseudocounts", {})
+    if fitted_pseudocounts:
+        metadata_payload["expression_pseudocount"] = {
+            "mode": "auto",
+            "outer_folds": fitted_pseudocounts,
+            "final_refit": getattr(final_refit_artifacts, "fitted_pseudocount", None),
+        }
     if bundle_export_result is not None:
         metadata_payload["model_bundle_dir"] = str(bundle_export_result.bundle_dir)
         metadata_payload["model_bundle_manifest_sha256"] = bundle_export_result.manifest_sha256
