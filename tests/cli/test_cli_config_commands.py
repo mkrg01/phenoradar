@@ -104,6 +104,7 @@ def _stub_resolved_config(
         model_selection=SimpleNamespace(),
         preprocess=SimpleNamespace(expression=SimpleNamespace(
             missing_expression=SimpleNamespace(method="none", zero_as_missing=False),
+            feature_scaling=SimpleNamespace(method="standard"),
             sparse_feature_filter=SimpleNamespace(enabled=True),
             low_variance_filter=SimpleNamespace(enabled=True),
             ranked_feature_filter=SimpleNamespace(method="none"),
