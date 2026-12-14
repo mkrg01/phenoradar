@@ -34,6 +34,8 @@ CONFUSION_GROUP_LABELS: Final[Mapping[str, str]] = MappingProxyType(
 
 
 def trait_probability_colormap() -> LinearSegmentedColormap:
-    return LinearSegmentedColormap.from_list(
+    colormap = LinearSegmentedColormap.from_list(
         "trait_probability", [BINARY_TRAIT_COLORS[0], "#ffffff", BINARY_TRAIT_COLORS[1]]
-    ).with_extremes(bad=MISSING_TRAIT_COLOR)
+    )
+    colormap.set_bad(MISSING_TRAIT_COLOR)
+    return colormap
