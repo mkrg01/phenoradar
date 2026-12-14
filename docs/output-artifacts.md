@@ -333,7 +333,7 @@ Linear models can produce:
 | `cv/figures/species_evidence/abstained/` | The same OOF error diagnostics for withheld decisions |
 | `inference/figures/candidate_evidence/<probability_bin>/` | Accepted positive candidates; final models or loaded bundle members |
 
-Each PDF has three panels at 180 mm width. Panel **a** uses the saved fold or
+Panel **a** uses the saved fold or
 model IDs and marks the aggregate probability with a dashed line. For a CV
 species with one held-out model, panel **a** shows the fold ID and its prediction
 point alone. Panel **b**
@@ -343,6 +343,11 @@ target with a black diamond. Boxes span the interquartile range and mark the
 median. Whiskers reach the most extreme observations within 1.5 times that
 range. The number of observed reference values can vary by feature. Long labels
 or larger feature sets can increase the page height to keep the text readable.
+CV PDFs also show panel **d**, the values after the configured expression
+transform, training-fitted scaling, and missing-value policy. The diamond is
+the held-out species. For ensembles, each value averages the members that
+retained that feature. CV PDFs with this panel are 245 mm wide, while the
+three-panel PDFs are 180 mm wide.
 
 Figures showing the binary trait use blue for label 1 and vermilion for label 0.
 In panel **c**, triangles and circles also distinguish those labels. Use the
@@ -360,7 +365,8 @@ local linear PDFs with a warning.
 
 Underlying tables include `cv_species_evidence.tsv`,
 `cv_species_feature_evidence.tsv`, and `cv_species_reference_expression.tsv`
-under `cv/tables/`; candidates use `candidate_evidence_candidates.tsv`,
+under `cv/tables/`. The latter two record the plotted model input in
+`target_model_input` and `model_input`, respectively. Candidates use `candidate_evidence_candidates.tsv`,
 `candidate_feature_evidence.tsv`, and `candidate_reference_expression.tsv` under
 `inference/tables/`. Each PDF directory has a species/candidate manifest with
 relative paths and probability summaries.

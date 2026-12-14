@@ -358,10 +358,12 @@ def test_build_cv_species_evidence_uses_held_out_fold_models_and_training_refere
 ) -> None:
     _metadata, _tpm, config_path = _candidate_fixture(tmp_path)
     config = load_and_resolve_config([config_path])
+    config.preprocess.expression.expression_transform.pseudocount = 10.0
     x_train_raw = np.array(
         [[1.0, 10.0], [2.0, 8.0], [8.0, 2.0], [9.0, 1.0]], dtype=float
     )
-    scaler = StandardScaler().fit(np.log1p(x_train_raw))
+    training = np.log1p(x_train_raw / 10.0)
+    scaler = StandardScaler().fit(training)
     model = GlmnetLogisticRegression()
     model.coef_ = np.array([1.5, -0.5], dtype=float)
 
@@ -405,9 +407,13 @@ def test_build_cv_species_evidence_uses_held_out_fold_models_and_training_refere
     }
     assert features.height == 1
     assert features.row(0, named=True)["feature"] == "OG1"
+    model_inputs = scaler.transform(training)
+    assert features.item(0, "target_model_input") == pytest.approx(model_inputs[0, 0])
+    assert features.item(0, "contribution_mean") == pytest.approx(1.5 * model_inputs[0, 0])
     assert reference.height == 2
     assert set(reference.get_column("species")) == {"known_0a", "known_1a"}
     assert set(reference.get_column("target_species")) == {"held_out_species"}
+    np.testing.assert_allclose(reference.get_column("model_input"), model_inputs[[0, 2], 0])
 
 
 @pytest.mark.parametrize(
@@ -441,6 +447,7 @@ def test_write_cv_species_evidence_figures_writes_error_pdf_and_manifest(
             "local_rank": [1, 2],
             "contribution_mean": [-1.2, 0.4],
             "target_log2_tpm_plus1": [1.0, 3.2],
+            "target_model_input": [-2.0, 1.2],
         }
     )
     reference_expression = pl.DataFrame(
@@ -451,6 +458,7 @@ def test_write_cv_species_evidence_figures_writes_error_pdf_and_manifest(
             "label": [0, 0, 1, 1] * 2,
             "feature": ["OG1"] * 4 + ["OG2"] * 4,
             "log2_tpm_plus1": [0.8, 1.2, 3.6, 4.0, 2.8, 3.0, 0.7, 1.1],
+            "model_input": [-2.5, -1.0, 0.6, 1.0, 0.8, 1.0, -0.7, -0.1],
         }
     )
     probabilities = [0.12] if n_models == 1 else [0.10, 0.14]
@@ -466,6 +474,11 @@ def test_write_cv_species_evidence_figures_writes_error_pdf_and_manifest(
 
     def verify_and_save(fig: Figure, path: Path, *, title: str) -> None:
         panel_a = fig.axes[0]
+        panel_d = fig.axes[3]
+        input_label = "Model input" if n_models == 1 else "Mean model input"
+        assert panel_d.get_xlabel() == input_label
+        assert panel_d.get_xlim()[0] < -2.5
+        np.testing.assert_allclose(panel_d.collections[-1].get_offsets()[:, 0], [-2.0, 1.2])
         np.testing.assert_allclose(panel_a.collections[0].get_offsets()[:, 0], probabilities)
         tick_labels = [tick.get_text() for tick in panel_a.get_yticklabels()]
         if n_models == 1:

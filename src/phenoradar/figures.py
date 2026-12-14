@@ -5056,12 +5056,15 @@ def _draw_evidence_expression(
     target: np.ndarray,
     trait_name: str,
     target_label: str,
+    *,
+    model_input_label: str | None = None,
 ) -> None:
     positions = np.arange(len(features))
     reference_groups = reference.partition_by(["label", "feature"], as_dict=True)
     reference_values: list[np.ndarray] = []
     handles: list[Any] = []
     rng = np.random.default_rng(19)
+    column = "model_input" if model_input_label is not None else "log2_tpm_plus1"
 
     for label, direction, marker in ((0, -1, "o"), (1, 1, "^")):
         sample_positions: list[int] = []
@@ -5069,7 +5072,7 @@ def _draw_evidence_expression(
         for i, feature in enumerate(features):
             group = reference_groups.get((label, feature))
             if group is not None:
-                values = np.asarray(group["log2_tpm_plus1"].to_numpy(), dtype=float)
+                values = np.asarray(group[column].to_numpy(), dtype=float)
                 values = values[np.isfinite(values)]
                 if values.size:
                     sample_positions.append(i)
@@ -5108,22 +5111,30 @@ def _draw_evidence_expression(
         target[valid], positions[valid], marker="D", s=10,
         color=_AXIS_COLOR, edgecolors="white", linewidths=0.35, zorder=4,
     )
-    if not handles:
-        handles.append(Line2D([], [], linestyle="none", label="Reference unavailable"))
-    handles.append(Line2D(
-        [], [], marker="D", markersize=3, color=_AXIS_COLOR, linestyle="none", label=target_label,
-    ))
-    ax.legend(
-        handles=handles, loc="lower right", bbox_to_anchor=(1, 1.01),
-        ncol=len(handles), frameon=False, borderaxespad=0, columnspacing=1,
-        handletextpad=0.4, handlelength=1.2,
-    )
-
     values = np.concatenate([target[valid], *reference_values])
-    expression_max = max(float(values.max()), 1.0) if values.size else 1.0
-    ax.set_xlim(-0.02 * expression_max, 1.04 * expression_max)
+    if model_input_label is None:
+        if not handles:
+            handles.append(Line2D([], [], linestyle="none", label="Reference unavailable"))
+        handles.append(Line2D(
+            [], [], marker="D", markersize=3, color=_AXIS_COLOR, linestyle="none",
+            label=target_label,
+        ))
+        ax.legend(
+            handles=handles, loc="lower right", bbox_to_anchor=(1, 1.01),
+            ncol=len(handles), frameon=False, borderaxespad=0, columnspacing=1,
+            handletextpad=0.4, handlelength=1.2,
+        )
+        expression_max = max(float(values.max()), 1.0) if values.size else 1.0
+        ax.set_xlim(-0.02 * expression_max, 1.04 * expression_max)
+        ax.set_xlabel("Expression (log2(TPM + 1))")
+    else:
+        low = float(values.min(initial=0.0))
+        high = float(values.max(initial=0.0))
+        padding = 0.04 * max(high - low, 1.0)
+        ax.set_xlim(low - padding, high + padding)
+        ax.axvline(0, color=_MUTED_TEXT_COLOR, linewidth=0.55, zorder=0)
+        ax.set_xlabel(model_input_label)
     ax.xaxis.set_major_locator(MaxNLocator(nbins=5, min_n_ticks=3))
-    ax.set_xlabel("Expression (log2(TPM + 1))")
     ax.tick_params(axis="y", left=False, labelleft=False)
 
 
@@ -5138,6 +5149,7 @@ def _candidate_evidence_figure(
     out_path: Path,
     evidence_context: str = "candidate",
     probability_threshold: float = FIXED_PROBABILITY_THRESHOLD_VALUE,
+    model_input_standardized: bool = False,
 ) -> None:
     if evidence_context not in {"candidate", "cv_error", "predict"}:
         raise FigureError(f"Unsupported species evidence context: {evidence_context}")
@@ -5169,6 +5181,11 @@ def _candidate_evidence_figure(
     features = ordered["feature"].to_list()
     contributions = np.asarray(ordered["contribution_mean"].to_numpy(), dtype=float)
     expression = np.asarray(ordered[expression_col].to_numpy(), dtype=float)
+    show_model_input = (
+        is_cv_error
+        and "target_model_input" in ordered.columns
+        and "model_input" in reference_expression.columns
+    )
     model_label, model_rows = _evidence_model_rows(cross_fold_predictions, evidence_context)
     single_cv_model = (
         is_cv_error and len(model_rows) == 1 and candidate.get("n_models") in (None, 1)
@@ -5178,10 +5195,11 @@ def _candidate_evidence_figure(
         model_rows = [(str(candidate["fold_id"]), model_rows[0][1])]
 
     # The empty grid column reserves space for the full annotation and feature ID.
-    width_mm = 180
+    width_mm = 245 if show_model_input else 180
+    widths = (1.45, 2.58, 1.65, 3.7, 3.7) if show_model_input else (1.45, 2.58, 1.65, 3.7)
     fig = plt.figure(figsize=(width_mm / 25.4, 155 / 25.4), dpi=_FIG_DPI)
     grid = fig.add_gridspec(
-        1, 4, width_ratios=(1.45, 2.58, 1.65, 3.7),
+        1, len(widths), width_ratios=widths,
         left=0.077, right=0.975, wspace=0.15,
     )
     ax_stability = fig.add_subplot(grid[0, 0])
@@ -5249,9 +5267,23 @@ def _candidate_evidence_figure(
         ax_expression, features, reference_expression, expression, trait_name,
         "OOF species" if is_cv_error else "Candidate",
     )
-    for ax in (ax_contribution, ax_expression):
+    panels = [ax_stability, ax_contribution, ax_expression]
+    if show_model_input:
+        ax_model = fig.add_subplot(grid[0, 4], sharey=ax_contribution)
+        model_input_label = (
+            "Model input" if candidate.get("n_models") in (None, 1) else "Mean model input"
+        )
+        if model_input_standardized:
+            model_input_label += " (z-score)"
+        _draw_evidence_expression(
+            ax_model, features, reference_expression,
+            np.asarray(ordered["target_model_input"].to_numpy(), dtype=float),
+            trait_name, "OOF species", model_input_label=model_input_label,
+        )
+        panels.append(ax_model)
+    for ax in panels[1:]:
         ax.spines["left"].set_visible(False)
-    for panel, ax in zip("abc", (ax_stability, ax_contribution, ax_expression), strict=True):
+    for panel, ax in zip("abcd"[: len(panels)], panels, strict=True):
         ax.set_title(panel, loc="left", fontsize=8, fontweight="bold", pad=4)
 
     title_prefix = "CV misclassification evidence" if is_cv_error else "Candidate evidence"
@@ -5388,6 +5420,7 @@ def write_cv_species_evidence_figures(
     ensemble_model_probs: pl.DataFrame | None,
     trait_name: str,
     orthogroup_annotations: pl.DataFrame | None = None,
+    model_input_standardized: bool = False,
     parallel_workers: int = 1,
     timing_recorder: TimingRecorder | None = None,
     workers: FigureWorkers | None = None,
@@ -5506,6 +5539,7 @@ def write_cv_species_evidence_figures(
                     "trait_name": trait_name,
                     "out_path": out_path,
                     "evidence_context": "cv_error",
+                    "model_input_standardized": model_input_standardized,
                 },
                 False,
             )

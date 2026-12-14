@@ -1870,6 +1870,9 @@ def _run_single(
                             ensemble_model_probs=cv_artifacts.ensemble_model_probs,
                             trait_name=resolved.dataset.metadata.trait_col,
                             orthogroup_annotations=orthogroup_annotations,
+                            model_input_standardized=(
+                                resolved.preprocess.expression.feature_scaling.method == "standard"
+                            ),
                             parallel_workers=_artifact_parallel_workers(resolved),
                             timing_recorder=timing_recorder,
                             workers=figure_workers,

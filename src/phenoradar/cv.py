@@ -1047,6 +1047,17 @@ def fit_feature_scaling(
     return x_train_scaled, x_target_scaled, scaler
 
 
+def _subset_fitted_scaler(scaler: StandardScaler, columns: np.ndarray) -> StandardScaler:
+    """Keep the fitted state for a subset of independent feature columns."""
+    subset = copy(scaler)
+    subset.n_features_in_ = int(columns.size)
+    for name in ("mean_", "var_", "scale_", "n_samples_seen_", "feature_names_in_"):
+        value = getattr(scaler, name, None)
+        if isinstance(value, np.ndarray) and value.shape == (scaler.n_features_in_,):
+            setattr(subset, name, value[columns].copy())
+    return subset
+
+
 _CV_SPECIES_EVIDENCE_SCHEMA = {
     "fold_id": pl.String,
     "species": pl.String,
@@ -1071,6 +1082,7 @@ _CV_SPECIES_FEATURE_EVIDENCE_SCHEMA = {
     "contribution_max": pl.Float64,
     "target_tpm": pl.Float64,
     "target_log2_tpm_plus1": pl.Float64,
+    "target_model_input": pl.Float64,
     "n_models": pl.Int64,
 }
 _CV_SPECIES_REFERENCE_EXPRESSION_SCHEMA = {
@@ -1081,6 +1093,7 @@ _CV_SPECIES_REFERENCE_EXPRESSION_SCHEMA = {
     "feature": pl.String,
     "tpm": pl.Float64,
     "log2_tpm_plus1": pl.Float64,
+    "model_input": pl.Float64,
 }
 _LOCAL_EVIDENCE_NONZERO_TOLERANCE = 1e-12
 
@@ -1091,6 +1104,35 @@ def _empty_cv_species_evidence() -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFra
         pl.DataFrame(schema=_CV_SPECIES_FEATURE_EVIDENCE_SCHEMA),
         pl.DataFrame(schema=_CV_SPECIES_REFERENCE_EXPRESSION_SCHEMA),
     )
+
+
+def _mean_evidence_model_inputs(
+    entries: list[FinalModelEntry],
+    features: list[str],
+    transformed: np.ndarray,
+    scaling_method: str,
+) -> np.ndarray:
+    """Average the values of members that received each retained feature."""
+    indices = {feature: i for i, feature in enumerate(features)}
+    totals = np.zeros_like(transformed, dtype=float)
+    count = np.zeros(len(features), dtype=int)
+    for entry in entries:
+        pairs = [
+            (position, indices[feature])
+            for position, feature in enumerate(entry.feature_names)
+            if feature in indices
+        ]
+        if not pairs:
+            continue
+        model_columns, plot_columns = np.asarray(pairs, dtype=int).T
+        scaler = entry.scaler
+        if scaler is not None:
+            scaler = _subset_fitted_scaler(scaler, model_columns)
+        totals[:, plot_columns] += apply_feature_scaling(
+            transformed[:, plot_columns], scaler, scaling_method,
+        )
+        count[plot_columns] += 1
+    return totals / count
 
 
 def _build_cv_species_evidence(
@@ -1284,10 +1326,42 @@ def _build_cv_species_evidence(
         or np.max(resolved_reference_indices) >= len(train_species)
     ):
         raise CVError(f"Fold {fold_id} CV species-evidence reference index is out of range")
+    plotted = sorted({
+        model_features[index]
+        for indices in selected_by_species.values()
+        for index in indices
+    })
+    plot_index = {feature: index for index, feature in enumerate(plotted)}
+    raw_columns = np.asarray([feature_index[feature] for feature in plotted], dtype=int)
+    transform_method = config.preprocess.expression.expression_transform.method
+    if transform_method in _CONTEXTUAL_EXPRESSION_TRANSFORMS:
+        reference_transformed = _apply_expression_transform_for_config(
+            config, x_train_raw[resolved_reference_indices, :],
+        )[:, raw_columns]
+    else:
+        reference_transformed = _apply_expression_transform_for_config(
+            config, x_train_raw[np.ix_(resolved_reference_indices, raw_columns)],
+        )
+    model_inputs = _mean_evidence_model_inputs(
+        model_entries,
+        plotted,
+        np.vstack([x_error_transformed[:, raw_columns], reference_transformed]),
+        config.preprocess.expression.feature_scaling.method,
+    )
+    error_by_species = {
+        valid_species[valid_idx]: error_idx for error_idx, valid_idx in enumerate(error_indices)
+    }
+    for row in feature_rows:
+        row["target_model_input"] = float(
+            model_inputs[error_by_species[row["species"]], plot_index[row["feature"]]]
+        )
+
     reference_rows: list[dict[str, Any]] = []
     for valid_idx, selected_features in selected_by_species.items():
         target_species = valid_species[valid_idx]
-        for reference_idx in resolved_reference_indices.tolist():
+        for row_idx, reference_idx in enumerate(
+            resolved_reference_indices, start=error_indices.size,
+        ):
             for selected_feature_idx in selected_features:
                 feature = model_features[selected_feature_idx]
                 raw_value = float(x_train_raw[reference_idx, feature_index[feature]])
@@ -1300,6 +1374,7 @@ def _build_cv_species_evidence(
                         "feature": feature,
                         "tpm": raw_value,
                         "log2_tpm_plus1": float(np.log2(raw_value + 1.0)),
+                        "model_input": float(model_inputs[row_idx, plot_index[feature]]),
                     }
                 )
 
@@ -5093,12 +5168,7 @@ def _compact_prediction_entry(
     compact_model = copy(model)
     compact_model.coef_ = model.coef_[active].copy()
     compact_model.n_features_in_ = int(active.size)
-    compact_scaler = copy(scaler)
-    compact_scaler.n_features_in_ = int(active.size)
-    for name in ("mean_", "var_", "scale_", "n_samples_seen_", "feature_names_in_"):
-        value = getattr(scaler, name, None)
-        if isinstance(value, np.ndarray) and value.shape == (len(feature_names),):
-            setattr(compact_scaler, name, value[active].copy())
+    compact_scaler = _subset_fitted_scaler(scaler, active)
     return FinalModelEntry(
         [feature_names[int(index)] for index in active], compact_scaler, compact_model
     )
