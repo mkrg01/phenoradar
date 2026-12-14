@@ -278,7 +278,7 @@ Combined mode adds:
 | `combined_modality_contributions.tsv` | Expression and AA contributions, intercept, total logit per species/model |
 | `expression_local_contributions.tsv` | Leading local OG expression contributions |
 
-Original expression units are `log1p(TPM)`, not raw TPM. AA standard deviations
+Original expression units are `log1p(TPM / pseudocount)`. AA standard deviations
 use observed training species and affect reporting only. Expression filter/ranking
 and AA score/representative/coordinate tables are retained. Probabilities are
 aggregated after the sigmoid, not by summing probability contributions.

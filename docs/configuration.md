@@ -141,9 +141,15 @@ Expression preprocessing is inactive in sequence-only mode.
 | --- | --- | --- |
 | `absent_feature_fill` | `0` | `0` or `nan`; `nan` requires random forest or neutral logistic regression |
 | `expression_transform.method` | `log1p` | `none`, `log1p`, `sample_rank`, `sample_percentile_rank` |
+| `expression_transform.pseudocount` | `1.0` | Positive, finite TPM scale for `log1p` |
 | `feature_scaling.method` | `standard` | `standard` or `none` |
 
-`log1p` is the natural logarithm of `1 + TPM`. Rank transforms rank positive
+`log1p` computes `log(1 + TPM / pseudocount)`. Larger pseudocounts reduce
+differences among low TPM values while observed zeros still transform to zero.
+The missing-expression policy is applied before transformation. For logistic
+regression with `missing_expression.method: none`, use
+`zero_as_missing: false` and `absent_feature_fill: 0`. The configured scale is
+saved in model bundles and reused at inference. Rank transforms rank positive
 features within each species and keep zeros at zero. Percentile ranks divide by
 the number of positive features, so the largest positive feature is 1. Ranking
 uses the full transform schema before feature filtering.

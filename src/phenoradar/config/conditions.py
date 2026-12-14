@@ -271,6 +271,9 @@ def _config_sha256(config: AppConfig) -> str:
     if config.model.coefficient_constraint != "nonpositive":
         model = payload["model"]
         model["nonnegative_coefficients"] = model.pop("coefficient_constraint") == "nonnegative"
+    expression_transform = payload["preprocess"]["expression"]["expression_transform"]
+    if expression_transform["pseudocount"] == 1.0:
+        expression_transform.pop("pseudocount")
     canonical = json.dumps(
         payload,
         ensure_ascii=True,

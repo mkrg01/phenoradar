@@ -305,6 +305,26 @@ def test_bundle_export_load_and_predict(tmp_path: Path) -> None:
     assert isinstance(warnings, list)
 
 
+def test_bundle_reuses_training_pseudocount_for_prediction(tmp_path: Path) -> None:
+    metadata, tpm = _fixture_data(tmp_path)
+    config, bundle = _export_and_load_bundle(
+        tmp_path,
+        metadata,
+        tpm,
+        """
+preprocess:
+  expression:
+    expression_transform:
+      pseudocount: 10
+""",
+    )
+    assert bundle.manifest["bundle_format_version"] == "4"
+    assert bundle.expression_pseudocount == 10.0
+    config.preprocess.expression.expression_transform.pseudocount = 1.0
+    raw, transformed, _, _ = bundle_mod.prepare_bundle_input(config, bundle, ["sp1", "sp2"])
+    np.testing.assert_allclose(transformed, np.log1p(raw / 10.0))
+
+
 def test_bundle_export_load_and_predict_with_rank_transform_no_scaling(tmp_path: Path) -> None:
     metadata, tpm = _fixture_data(tmp_path)
     config, bundle = _export_and_load_bundle(

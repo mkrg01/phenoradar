@@ -17,7 +17,11 @@ from sklearn.preprocessing import StandardScaler
 
 from phenoradar.abstention import annotate_abstention
 from phenoradar.config import AppConfig, PredictConfig
-from phenoradar.config.schema import AbstentionConfig, MissingExpressionConfig
+from phenoradar.config.schema import (
+    AbstentionConfig,
+    ExpressionTransformConfig,
+    MissingExpressionConfig,
+)
 from phenoradar.cv import (
     CVError,
     ExpressionMatrixBuilder,
@@ -36,11 +40,13 @@ from phenoradar.missing_expression import NeutralStandardScaler
 from phenoradar.provenance import phenoradar_build_snapshot, runtime_environment_snapshot
 from phenoradar.trait_reference import read_observed_traits, validate_observed_traits
 
-BUNDLE_FORMAT_VERSION = "3"
+BUNDLE_FORMAT_VERSION = "4"
+_DEFAULT_TRANSFORM_BUNDLE_FORMAT_VERSION = "3"
 _LEGACY_BUNDLE_FORMAT_VERSION = "1"
 _SUPPORTED_BUNDLE_FORMAT_VERSIONS = {
     _LEGACY_BUNDLE_FORMAT_VERSION,
     "2",
+    _DEFAULT_TRANSFORM_BUNDLE_FORMAT_VERSION,
     BUNDLE_FORMAT_VERSION,
 }
 _BUNDLE_DIRNAME = "model_bundle"
@@ -103,6 +109,7 @@ class LoadedBundle:
     reference_expression: pl.DataFrame | None = None
     orthogroup_annotations: pl.DataFrame | None = None
     observed_traits: pl.DataFrame | None = None
+    expression_pseudocount: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -282,6 +289,7 @@ def export_model_bundle(
     orthogroup_annotations: pl.DataFrame | None = None,
 ) -> BundleExportResult:
     """Export reusable model bundle from final-refit artifacts."""
+    expression_transform = config.preprocess.expression.expression_transform
     bundle_dir = run_dir / _BUNDLE_DIRNAME
     bundle_dir.mkdir(parents=True, exist_ok=False)
 
@@ -359,7 +367,8 @@ def export_model_bundle(
             "transform_feature_names": transform_feature_schema,
             "scaler": final_refit_artifacts.scaler,
             "transform": _preprocess_transform_label(config),
-            "expression_transform": config.preprocess.expression.expression_transform.method,
+            "expression_transform": expression_transform.method,
+            "expression_pseudocount": expression_transform.pseudocount,
             "feature_scaling": config.preprocess.expression.feature_scaling.method,
             "absent_feature_fill": config.preprocess.expression.absent_feature_fill,
             "missing_expression": config.preprocess.expression.missing_expression.model_dump(),
@@ -418,7 +427,12 @@ def export_model_bundle(
 
     threshold_fixed = _threshold_value(thresholds, FIXED_PROBABILITY_THRESHOLD_NAME)
     manifest_base = {
-        "bundle_format_version": BUNDLE_FORMAT_VERSION,
+        # Readers of format 3 would silently apply the default transform.
+        "bundle_format_version": (
+            BUNDLE_FORMAT_VERSION
+            if expression_transform.pseudocount != 1.0
+            else _DEFAULT_TRANSFORM_BUNDLE_FORMAT_VERSION
+        ),
         "source_run_dir": str(run_dir),
         "source_run_id": run_dir.name,
         "source_provenance_schema_version": build["provenance_schema_version"],
@@ -579,6 +593,15 @@ def load_model_bundle(bundle_dir: Path) -> LoadedBundle:
         raise BundleError("model_state.joblib must contain a mapping")
 
     expression_transform, feature_scaling = _preprocess_methods(preprocess_state)
+    if version_value == BUNDLE_FORMAT_VERSION and "expression_pseudocount" not in preprocess_state:
+        raise BundleError("Bundle format 4 is missing its expression pseudocount")
+    try:
+        transform_config = ExpressionTransformConfig.model_validate({
+            "method": expression_transform,
+            "pseudocount": preprocess_state.get("expression_pseudocount", 1.0),
+        })
+    except ValidationError as exc:
+        raise BundleError(f"Invalid bundled expression transform: {exc}") from exc
     absent_feature_fill = _absent_feature_fill(preprocess_state)
     try:
         missing_policy = MissingExpressionConfig.model_validate(
@@ -628,12 +651,14 @@ def load_model_bundle(bundle_dir: Path) -> LoadedBundle:
             "transform_feature_schema.tsv"
         )
 
-    if version_value == BUNDLE_FORMAT_VERSION and not {
+    if version_value in {_DEFAULT_TRANSFORM_BUNDLE_FORMAT_VERSION, BUNDLE_FORMAT_VERSION} and not {
         "missing_expression",
         "abstention",
         "abstention_top_features",
     }.issubset(preprocess_state):
-        raise BundleError("Bundle format 3 is missing its missing-expression/abstention policy")
+        raise BundleError(
+            f"Bundle format {version_value} is missing its missing-expression/abstention policy"
+        )
     models = model_state.get("models")
     aggregation = model_state.get("probability_aggregation")
     if not isinstance(models, list) or not models:
@@ -763,6 +788,7 @@ def load_model_bundle(bundle_dir: Path) -> LoadedBundle:
         reference_expression=optional_tables["reference_expression"],
         orthogroup_annotations=optional_tables["orthogroup_annotations"],
         observed_traits=optional_tables["observed_traits"],
+        expression_pseudocount=transform_config.pseudocount,
     )
 
 
@@ -867,6 +893,7 @@ def prepare_bundle_input(
             aligned_raw,
             bundle.expression_transform,
             zero_as_missing=bundle.zero_as_missing,
+            pseudocount=bundle.expression_pseudocount,
         )
     except CVError as exc:
         raise BundleError(str(exc)) from exc

@@ -11,7 +11,7 @@ from copy import copy
 from dataclasses import dataclass, field
 from hashlib import sha256
 from itertools import batched
-from math import comb
+from math import comb, log
 from numbers import Real
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -973,7 +973,7 @@ def _sample_rank_transform(values: np.ndarray, *, percentile: bool) -> np.ndarra
 
 
 def apply_expression_transform(
-    matrix: np.ndarray, method: str, *, zero_as_missing: bool = False
+    matrix: np.ndarray, method: str, *, zero_as_missing: bool = False, pseudocount: float = 1.0
 ) -> np.ndarray:
     """Apply a sample x feature expression transform before feature filters."""
 
@@ -984,17 +984,28 @@ def apply_expression_transform(
     if resolved_method == "log1p":
         if np.any(values < 0):
             raise CVError("TPM values must be non-negative before log1p transform")
-        return np.asarray(np.log1p(values), dtype=float)
+        if pseudocount == 1.0:
+            return np.asarray(np.log1p(values), dtype=float)
+        try:
+            with np.errstate(over="raise"):
+                scaled = values / pseudocount
+            return np.log1p(scaled, out=scaled)
+        except FloatingPointError:
+            # Evaluate in log space when a positive TPM divided by a tiny scale overflows.
+            with np.errstate(divide="ignore"):
+                return np.asarray(np.logaddexp(0.0, np.log(values) - log(pseudocount)), dtype=float)
     if resolved_method == "sample_rank":
         return _sample_rank_transform(values, percentile=False)
     return _sample_rank_transform(values, percentile=True)
 
 
 def _apply_expression_transform_for_config(config: AppConfig, matrix: np.ndarray) -> np.ndarray:
+    transform = config.preprocess.expression.expression_transform
     return apply_expression_transform(
         matrix,
-        config.preprocess.expression.expression_transform.method,
+        transform.method,
         zero_as_missing=config.preprocess.expression.missing_expression.zero_as_missing,
+        pseudocount=transform.pseudocount,
     )
 
 

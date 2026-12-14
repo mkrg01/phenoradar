@@ -15,8 +15,8 @@ from phenoradar.cv import (
     CVError,
     ExpressionMatrixBuilder,
     FinalRefitArtifacts,
+    _apply_expression_transform_for_config,
     _compact_prediction_entry,
-    apply_expression_transform,
 )
 from phenoradar.interpret import _linear_coefficients
 from phenoradar.local_evidence import iter_top_contributions
@@ -339,11 +339,7 @@ def build_candidate_evidence_artifacts(
             candidate_species,
             feature_order=transform_features,
         )
-        candidate_transformed = apply_expression_transform(
-            candidate_raw,
-            config.preprocess.expression.expression_transform.method,
-            zero_as_missing=config.preprocess.expression.missing_expression.zero_as_missing,
-        )
+        candidate_transformed = _apply_expression_transform_for_config(config, candidate_raw)
     except CVError as exc:
         raise CandidateEvidenceError(str(exc)) from exc
 

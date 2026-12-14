@@ -369,6 +369,17 @@ class ExpressionTransformConfig(StrictModel):
     """Sample x feature expression value transform settings."""
 
     method: ExpressionTransformMethod = "log1p"
+    pseudocount: float = Field(default=1.0, strict=True, gt=0, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def validate_pseudocount_method(self) -> ExpressionTransformConfig:
+        if self.pseudocount != 1.0 and self.method != "log1p":
+            raise ValueError("A non-default expression pseudocount requires method=log1p")
+        return self
+
+    def __setstate__(self, state: dict[Any, Any]) -> None:
+        super().__setstate__(state)
+        self.__dict__.setdefault("pseudocount", 1.0)
 
 
 class FeatureScalingConfig(StrictModel):

@@ -2483,6 +2483,19 @@ def test_preprocess_train_and_target_returns_training_fitted_scaler(tmp_path: Pa
     assert x_target_scaled == pytest.approx(expected_target)
 
 
+@pytest.mark.parametrize("zero_as_missing", [False, True])
+def test_log1p_with_pseudocount_preserves_observation_status(zero_as_missing: bool) -> None:
+    raw = np.array([[0.0, 1.0, 10.0, np.nan]])
+    transformed = apply_expression_transform(
+        raw, "log1p", zero_as_missing=zero_as_missing, pseudocount=10.0
+    )
+    expected_zero = np.nan if zero_as_missing else 0.0
+    np.testing.assert_allclose(
+        transformed, [[expected_zero, np.log1p(0.1), np.log(2), np.nan]]
+    )
+    assert raw[0, 0] == 0.0
+
+
 def test_sample_percentile_rank_transform_preserves_zero_values() -> None:
     raw = np.array(
         [

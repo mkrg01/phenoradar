@@ -40,6 +40,7 @@ preprocess:
       zero_as_missing: true  # choices: true, false; explicit TPM=0 is unknown; raw TPM is retained in evidence
     expression_transform:
       method: log1p  # choices: none, log1p, sample_rank, sample_percentile_rank
+      pseudocount: 1.0  # Positive TPM scale for log1p(TPM / pseudocount).
     sparse_feature_filter:
       enabled: true  # choices: true, false
       min_nonzero_fraction: 0.9  # type: number or null
