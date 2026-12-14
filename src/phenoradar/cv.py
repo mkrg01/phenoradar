@@ -1083,6 +1083,7 @@ _CV_SPECIES_FEATURE_EVIDENCE_SCHEMA = {
     "target_tpm": pl.Float64,
     "target_log2_tpm_plus1": pl.Float64,
     "target_model_input": pl.Float64,
+    "target_model_inputs_by_member": pl.String,
     "n_models": pl.Int64,
 }
 _CV_SPECIES_REFERENCE_EXPRESSION_SCHEMA = {
@@ -1094,6 +1095,7 @@ _CV_SPECIES_REFERENCE_EXPRESSION_SCHEMA = {
     "tpm": pl.Float64,
     "log2_tpm_plus1": pl.Float64,
     "model_input": pl.Float64,
+    "model_inputs_by_member": pl.String,
 }
 _LOCAL_EVIDENCE_NONZERO_TOLERANCE = 1e-12
 
@@ -1106,17 +1108,16 @@ def _empty_cv_species_evidence() -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFra
     )
 
 
-def _mean_evidence_model_inputs(
+def _evidence_model_inputs(
     entries: list[FinalModelEntry],
     features: list[str],
     transformed: np.ndarray,
     scaling_method: str,
-) -> np.ndarray:
-    """Average the values of members that received each retained feature."""
+) -> dict[str, dict[int, np.ndarray]]:
+    """Keep each member's values for the plotted features it received."""
     indices = {feature: i for i, feature in enumerate(features)}
-    totals = np.zeros_like(transformed, dtype=float)
-    count = np.zeros(len(features), dtype=int)
-    for entry in entries:
+    inputs: dict[str, dict[int, np.ndarray]] = {feature: {} for feature in features}
+    for member, entry in enumerate(entries):
         pairs = [
             (position, indices[feature])
             for position, feature in enumerate(entry.feature_names)
@@ -1128,11 +1129,23 @@ def _mean_evidence_model_inputs(
         scaler = entry.scaler
         if scaler is not None:
             scaler = _subset_fitted_scaler(scaler, model_columns)
-        totals[:, plot_columns] += apply_feature_scaling(
+        values = apply_feature_scaling(
             transformed[:, plot_columns], scaler, scaling_method,
         )
-        count[plot_columns] += 1
-    return totals / count
+        for column, member_values in zip(plot_columns, values.T, strict=True):
+            inputs[features[column]][member] = member_values
+    return inputs
+
+
+def _evidence_input_row(
+    by_member: dict[int, np.ndarray], row: int,
+) -> tuple[float | None, str | None]:
+    if len(by_member) == 1:
+        return float(next(iter(by_member.values()))[row]), None
+    return None, json.dumps({
+        member: float(values[row]) if np.isfinite(values[row]) else None
+        for member, values in by_member.items()
+    })
 
 
 def _build_cv_species_evidence(
@@ -1331,7 +1344,6 @@ def _build_cv_species_evidence(
         for indices in selected_by_species.values()
         for index in indices
     })
-    plot_index = {feature: index for index, feature in enumerate(plotted)}
     raw_columns = np.asarray([feature_index[feature] for feature in plotted], dtype=int)
     transform_method = config.preprocess.expression.expression_transform.method
     if transform_method in _CONTEXTUAL_EXPRESSION_TRANSFORMS:
@@ -1342,7 +1354,7 @@ def _build_cv_species_evidence(
         reference_transformed = _apply_expression_transform_for_config(
             config, x_train_raw[np.ix_(resolved_reference_indices, raw_columns)],
         )
-    model_inputs = _mean_evidence_model_inputs(
+    model_inputs = _evidence_model_inputs(
         model_entries,
         plotted,
         np.vstack([x_error_transformed[:, raw_columns], reference_transformed]),
@@ -1352,8 +1364,8 @@ def _build_cv_species_evidence(
         valid_species[valid_idx]: error_idx for error_idx, valid_idx in enumerate(error_indices)
     }
     for row in feature_rows:
-        row["target_model_input"] = float(
-            model_inputs[error_by_species[row["species"]], plot_index[row["feature"]]]
+        row["target_model_input"], row["target_model_inputs_by_member"] = _evidence_input_row(
+            model_inputs[row["feature"]], error_by_species[row["species"]],
         )
 
     reference_rows: list[dict[str, Any]] = []
@@ -1365,6 +1377,7 @@ def _build_cv_species_evidence(
             for selected_feature_idx in selected_features:
                 feature = model_features[selected_feature_idx]
                 raw_value = float(x_train_raw[reference_idx, feature_index[feature]])
+                model_input, inputs_by_member = _evidence_input_row(model_inputs[feature], row_idx)
                 reference_rows.append(
                     {
                         "fold_id": fold_id,
@@ -1374,7 +1387,8 @@ def _build_cv_species_evidence(
                         "feature": feature,
                         "tpm": raw_value,
                         "log2_tpm_plus1": float(np.log2(raw_value + 1.0)),
-                        "model_input": float(model_inputs[row_idx, plot_index[feature]]),
+                        "model_input": model_input,
+                        "model_inputs_by_member": inputs_by_member,
                     }
                 )
 

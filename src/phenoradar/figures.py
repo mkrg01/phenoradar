@@ -5049,6 +5049,20 @@ def _evidence_model_rows(
     return axis_label, rows
 
 
+def _evidence_model_input_values(
+    frame: pl.DataFrame, *, target: bool = False,
+) -> list[list[float | None]]:
+    prefix = "target_" if target else ""
+    scalar = frame[f"{prefix}model_input"].to_list()
+    member_column = f"{prefix}model_inputs_by_member"
+    if member_column not in frame.columns:
+        return [[value] for value in scalar]
+    return [
+        [value] if members is None else list(json.loads(members).values())
+        for value, members in zip(scalar, frame[member_column], strict=True)
+    ]
+
+
 def _draw_evidence_expression(
     ax: Any,
     features: list[str],
@@ -5058,13 +5072,13 @@ def _draw_evidence_expression(
     target_label: str,
     *,
     model_input_label: str | None = None,
+    target_positions: np.ndarray | None = None,
 ) -> None:
     positions = np.arange(len(features))
     reference_groups = reference.partition_by(["label", "feature"], as_dict=True)
     reference_values: list[np.ndarray] = []
     handles: list[Any] = []
     rng = np.random.default_rng(19)
-    column = "model_input" if model_input_label is not None else "log2_tpm_plus1"
 
     for label, direction, marker in ((0, -1, "o"), (1, 1, "^")):
         sample_positions: list[int] = []
@@ -5072,7 +5086,12 @@ def _draw_evidence_expression(
         for i, feature in enumerate(features):
             group = reference_groups.get((label, feature))
             if group is not None:
-                values = np.asarray(group[column].to_numpy(), dtype=float)
+                if model_input_label is None:
+                    values = np.asarray(group["log2_tpm_plus1"].to_numpy(), dtype=float)
+                else:
+                    values = np.asarray([
+                        value for row in _evidence_model_input_values(group) for value in row
+                    ], dtype=float)
                 values = values[np.isfinite(values)]
                 if values.size:
                     sample_positions.append(i)
@@ -5107,8 +5126,9 @@ def _draw_evidence_expression(
         ))
 
     valid = np.isfinite(target)
+    plotted_positions = positions if target_positions is None else target_positions
     ax.scatter(
-        target[valid], positions[valid], marker="D", s=10,
+        target[valid], plotted_positions[valid], marker="D", s=10,
         color=_AXIS_COLOR, edgecolors="white", linewidths=0.35, zorder=4,
     )
     values = np.concatenate([target[valid], *reference_values])
@@ -5270,15 +5290,16 @@ def _candidate_evidence_figure(
     panels = [ax_stability, ax_contribution, ax_expression]
     if show_model_input:
         ax_model = fig.add_subplot(grid[0, 4], sharey=ax_contribution)
-        model_input_label = (
-            "Model input" if candidate.get("n_models") in (None, 1) else "Mean model input"
+        model_inputs = _evidence_model_input_values(ordered, target=True)
+        model_input_label = "Model input (z-score)" if model_input_standardized else "Model input"
+        target_positions = np.repeat(
+            np.arange(len(features)), [len(values) for values in model_inputs],
         )
-        if model_input_standardized:
-            model_input_label += " (z-score)"
         _draw_evidence_expression(
             ax_model, features, reference_expression,
-            np.asarray(ordered["target_model_input"].to_numpy(), dtype=float),
+            np.asarray([value for values in model_inputs for value in values], dtype=float),
             trait_name, "OOF species", model_input_label=model_input_label,
+            target_positions=target_positions,
         )
         panels.append(ax_model)
     for ax in panels[1:]:

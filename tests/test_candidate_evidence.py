@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -353,8 +354,10 @@ def test_candidate_pdf_releases_shared_pool_under_memory_limit(
     assert manifest.height == 4
 
 
+@pytest.mark.parametrize("ensemble", [False, True])
 def test_build_cv_species_evidence_uses_held_out_fold_models_and_training_reference(
     tmp_path: Path,
+    ensemble: bool,
 ) -> None:
     _metadata, _tpm, config_path = _candidate_fixture(tmp_path)
     config = load_and_resolve_config([config_path])
@@ -363,7 +366,9 @@ def test_build_cv_species_evidence_uses_held_out_fold_models_and_training_refere
         [[1.0, 10.0], [2.0, 8.0], [8.0, 2.0], [9.0, 1.0]], dtype=float
     )
     training = np.log1p(x_train_raw / 10.0)
-    scaler = StandardScaler().fit(training)
+    scalers = [StandardScaler().fit(training)]
+    if ensemble:
+        scalers.append(StandardScaler().fit(training[1:]))
     model = GlmnetLogisticRegression()
     model.coef_ = np.array([1.5, -0.5], dtype=float)
 
@@ -375,7 +380,7 @@ def test_build_cv_species_evidence_uses_held_out_fold_models_and_training_refere
                 feature_names=["OG1", "OG2"],
                 scaler=scaler,
                 model=model,
-            )
+            ) for scaler in scalers
         ],
         feature_names=["OG1", "OG2"],
         train_species=["known_0a", "known_0b", "known_1a", "known_1b"],
@@ -403,17 +408,25 @@ def test_build_cv_species_evidence_uses_held_out_fold_models_and_training_refere
         "prob": 0.1,
         "log_loss": pytest.approx(-np.log(0.1)),
         "uncertainty_std": None,
-        "n_models": 1,
+        "n_models": len(scalers),
     }
     assert features.height == 1
     assert features.row(0, named=True)["feature"] == "OG1"
-    model_inputs = scaler.transform(training)
-    assert features.item(0, "target_model_input") == pytest.approx(model_inputs[0, 0])
-    assert features.item(0, "contribution_mean") == pytest.approx(1.5 * model_inputs[0, 0])
+    model_inputs = np.column_stack([scaler.transform(training)[:, 0] for scaler in scalers])
+    assert features.item(0, "contribution_mean") == pytest.approx(1.5 * model_inputs[0].mean())
     assert reference.height == 2
     assert set(reference.get_column("species")) == {"known_0a", "known_1a"}
     assert set(reference.get_column("target_species")) == {"held_out_species"}
-    np.testing.assert_allclose(reference.get_column("model_input"), model_inputs[[0, 2], 0])
+    if ensemble:
+        assert features.item(0, "target_model_input") is None
+        assert json.loads(features.item(0, "target_model_inputs_by_member")) == {
+            str(member): pytest.approx(model_inputs[0, member]) for member in range(len(scalers))
+        }
+        actual = [list(json.loads(row).values()) for row in reference["model_inputs_by_member"]]
+        np.testing.assert_allclose(actual, model_inputs[[0, 2]])
+    else:
+        assert features.item(0, "target_model_input") == pytest.approx(model_inputs[0, 0])
+        np.testing.assert_allclose(reference.get_column("model_input"), model_inputs[[0, 2], 0])
 
 
 @pytest.mark.parametrize(
@@ -461,6 +474,16 @@ def test_write_cv_species_evidence_figures_writes_error_pdf_and_manifest(
             "model_input": [-2.5, -1.0, 0.6, 1.0, 0.8, 1.0, -0.7, -0.1],
         }
     )
+    if n_models > 1:
+        features = features.with_columns(
+            pl.Series("target_model_input", [None, 1.2], dtype=pl.Float64),
+            pl.Series("target_model_inputs_by_member", ['{"0":-2.0,"1":-1.6}', None]),
+        )
+        reference_expression = reference_expression.with_columns(
+            pl.Series("model_inputs_by_member", ['{"0":-2.5,"1":-3.0}'] + [None] * 7),
+            pl.when(pl.int_range(pl.len()) == 0).then(None).otherwise(pl.col("model_input"))
+            .alias("model_input"),
+        )
     probabilities = [0.12] if n_models == 1 else [0.10, 0.14]
     ensemble_model_probs = pl.DataFrame(
         {
@@ -475,10 +498,10 @@ def test_write_cv_species_evidence_figures_writes_error_pdf_and_manifest(
     def verify_and_save(fig: Figure, path: Path, *, title: str) -> None:
         panel_a = fig.axes[0]
         panel_d = fig.axes[3]
-        input_label = "Model input" if n_models == 1 else "Mean model input"
-        assert panel_d.get_xlabel() == input_label
-        assert panel_d.get_xlim()[0] < -2.5
-        np.testing.assert_allclose(panel_d.collections[-1].get_offsets()[:, 0], [-2.0, 1.2])
+        assert panel_d.get_xlabel() == "Model input (z-score)"
+        assert panel_d.get_xlim()[0] < (-2.5 if n_models == 1 else -3.0)
+        expected = [-2.0, 1.2] if n_models == 1 else [-2.0, -1.6, 1.2]
+        np.testing.assert_allclose(panel_d.collections[-1].get_offsets()[:, 0], expected)
         np.testing.assert_allclose(panel_a.collections[0].get_offsets()[:, 0], probabilities)
         tick_labels = [tick.get_text() for tick in panel_a.get_yticklabels()]
         if n_models == 1:
@@ -499,6 +522,7 @@ def test_write_cv_species_evidence_figures_writes_error_pdf_and_manifest(
         reference_expression=reference_expression,
         ensemble_model_probs=ensemble_model_probs,
         trait_name="C4",
+        model_input_standardized=True,
         parallel_workers=1,
     )
 
