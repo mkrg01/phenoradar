@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from math import isfinite
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -15,6 +15,7 @@ from pydantic import (
     PositiveFloat,
     PositiveInt,
     PrivateAttr,
+    TypeAdapter,
     field_validator,
     model_validator,
 )
@@ -28,6 +29,7 @@ OuterCvStrategy = Literal["logo", "group_kfold", "stratified_group_kfold"]
 SamplingStrategy = Literal["all_samples", "group_balanced"]
 WeightingMode = Literal["none", "group_label_inverse"]
 ModelName = Literal["logistic_elasticnet", "linear_svm", "random_forest"]
+CoefficientConstraint = Literal["none", "nonnegative", "nonpositive"]
 ProbabilityAggregation = Literal["mean", "median"]
 SearchStrategy = Literal["grid", "random", "tpe"]
 CandidateSourcePolicy = Literal["per_sample_set", "reuse_first_sample_set"]
@@ -422,13 +424,39 @@ class ExpressionPreprocessConfig(StrictModel):
         return value
 
 
+_BOOLEAN_CONFIG: TypeAdapter[bool] = TypeAdapter(bool)
+
+
+def canonical_model_config(value: Any) -> Any:
+    """Translate the former coefficient flag, including a study condition list."""
+    if not isinstance(value, Mapping) or "nonnegative_coefficients" not in value:
+        return value
+    result = dict(value)
+    legacy = result.pop("nonnegative_coefficients")
+    flags = legacy if isinstance(legacy, list) else [legacy]
+    constraints = [
+        "nonnegative" if _BOOLEAN_CONFIG.validate_python(flag) else "none" for flag in flags
+    ]
+    constraint = constraints if isinstance(legacy, list) else constraints[0]
+    if result.setdefault("coefficient_constraint", constraint) != constraint:
+        raise ValueError(
+            "model.coefficient_constraint conflicts with model.nonnegative_coefficients"
+        )
+    return result
+
+
 class ModelConfig(StrictModel):
     """Model family, training weights, and probability aggregation."""
 
     name: ModelName = "logistic_elasticnet"
     weighting: WeightingMode = "none"
     probability_aggregation: ProbabilityAggregation = "mean"
-    nonnegative_coefficients: bool = False
+    coefficient_constraint: CoefficientConstraint = "none"
+
+    @model_validator(mode="before")
+    @classmethod
+    def resolve_coefficient_constraint(cls, value: Any) -> Any:
+        return canonical_model_config(value)
 
 
 class SamplingConfig(StrictModel):
@@ -710,11 +738,11 @@ class AppConfig(StrictModel):
 
     @model_validator(mode="after")
     def validate_contrast_pair_dependencies(self) -> AppConfig:
-        if self.model.nonnegative_coefficients and (
+        if self.model.coefficient_constraint != "none" and (
             self.feature_mode != "expression" or self.model.name != "logistic_elasticnet"
         ):
             raise ValueError(
-                "model.nonnegative_coefficients requires "
+                "model.coefficient_constraint requires "
                 "feature_mode=expression and model.name=logistic_elasticnet"
             )
         cell_type_expression = self.report.cell_type_expression

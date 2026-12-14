@@ -3264,7 +3264,7 @@ def _build_estimator(
             alpha=float(params.get("alpha", DEFAULT_ALPHA)),
             thresh=float(params.get("thresh", DEFAULT_THRESH)),
             maxit=int(params.get("maxit", DEFAULT_MAXIT)),
-            nonnegative_coefficients=config.model.nonnegative_coefficients,
+            coefficient_constraint=config.model.coefficient_constraint,
         )
 
     if config.model.name == "linear_svm":
@@ -3378,7 +3378,7 @@ def _fit_selected_estimator(
             maxit=estimator.maxit,
             sample_weight=sample_weight,
             penalty_factor=estimator.penalty_factor,
-            nonnegative_coefficients=estimator.nonnegative_coefficients,
+            coefficient_constraint=estimator.coefficient_constraint,
         )[-1]
     except GlmnetError as exc:
         raise CVError(str(exc)) from exc
@@ -4251,7 +4251,7 @@ def _score_glmnet_paths(
                 thresh=float(params.get("thresh", DEFAULT_THRESH)),
                 maxit=int(params.get("maxit", DEFAULT_MAXIT)),
                 sample_weight=fold.sample_weight,
-                nonnegative_coefficients=config.model.nonnegative_coefficients,
+                coefficient_constraint=config.model.coefficient_constraint,
                 compute_kkt=False,
                 copy_x=not (consume_training_matrix and len(paths) == 1
                             and isinstance(fold.x_train, np.ndarray)

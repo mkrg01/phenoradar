@@ -12,7 +12,7 @@ from yaml.nodes import MappingNode, ScalarNode
 
 from phenoradar.contrast_metadata import canonical_config_fields, canonical_config_tree
 
-from .schema import AppConfig, ExecutionStage
+from .schema import AppConfig, ExecutionStage, canonical_model_config
 
 if TYPE_CHECKING:
     from .predict import PredictConfig
@@ -51,7 +51,10 @@ def _load_yaml_mapping(path: Path) -> dict[str, Any]:
     if not isinstance(raw, Mapping):
         raise ConfigError(f"Top-level YAML must be a mapping: {path}")
     try:
-        return dict(canonical_config_tree(raw))
+        resolved = dict(canonical_config_tree(raw))
+        if "model" in resolved:
+            resolved["model"] = canonical_model_config(resolved["model"])
+        return resolved
     except ValueError as exc:
         raise ConfigError(f"{path}: {exc}") from exc
 

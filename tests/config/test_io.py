@@ -205,6 +205,22 @@ model_selection:
     assert resolved.model_selection.search_space["lambda"] == [10.0]
 
 
+def test_coefficient_constraint_accepts_legacy_config_layers(tmp_path: Path) -> None:
+    old = _write(tmp_path / "old.yml", "model:\n  nonnegative_coefficients: true\n")
+    new = _write(tmp_path / "new.yml", "model:\n  coefficient_constraint: nonpositive\n")
+
+    assert load_and_resolve_config([old, new]).model.coefficient_constraint == "nonpositive"
+    resolved = load_and_resolve_config([new, old])
+    assert resolved.model.coefficient_constraint == "nonnegative"
+    assert "nonnegative_coefficients" not in resolved.model.model_dump()
+
+    conflict = _write(
+        tmp_path / "conflict.yml", old.read_text() + "  coefficient_constraint: none\n"
+    )
+    with pytest.raises(ConfigError, match="conflicts with model.nonnegative_coefficients"):
+        load_and_resolve_config([conflict])
+
+
 def test_missing_config_file_is_rejected(tmp_path: Path) -> None:
     with pytest.raises(ConfigError, match="Config file not found"):
         load_and_resolve_config([tmp_path / "missing.yml"])

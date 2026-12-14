@@ -267,6 +267,10 @@ def _config_sha256(config: AppConfig) -> str:
     # Preserve condition IDs for studies created before automatic annotation downloads.
     if config.dataset.orthodb_release is None:
         payload["dataset"].pop("orthodb_release")
+    # Match the original hashes for either value of the former boolean setting.
+    if config.model.coefficient_constraint != "nonpositive":
+        model = payload["model"]
+        model["nonnegative_coefficients"] = model.pop("coefficient_constraint") == "nonnegative"
     canonical = json.dumps(
         payload,
         ensure_ascii=True,

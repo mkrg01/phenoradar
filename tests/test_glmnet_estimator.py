@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pickle
 from typing import Any
 
 import numpy as np
@@ -9,6 +10,7 @@ import pytest
 from scipy.special import expit
 
 from phenoradar.config import AppConfig, load_and_resolve_config
+from phenoradar.config.schema import CoefficientConstraint
 from phenoradar.cv import CVError, _build_estimator, _fit_estimator, _predict_positive_probability
 from phenoradar.glmnet import GlmnetError, GlmnetLogisticRegression, fit_glmnet_path
 from phenoradar.model_selection import generate_candidates
@@ -186,9 +188,9 @@ def test_binomial_convergence_on_last_allowed_iteration_is_not_a_failure() -> No
 
 
 @pytest.mark.parametrize("sparse_input", [False, True])
-@pytest.mark.parametrize("nonnegative", [False, True])
+@pytest.mark.parametrize("constraint", ["none", "nonnegative", "nonpositive"])
 def test_explicit_irregular_path_matches_independent_fits_without_mutating_inputs(
-    sparse_input: bool, nonnegative: bool,
+    sparse_input: bool, constraint: CoefficientConstraint,
 ) -> None:
     from scipy.sparse import csc_matrix
 
@@ -200,7 +202,7 @@ def test_explicit_irregular_path_matches_independent_fits_without_mutating_input
     lambdas = [0.017, 0.1, 0.043, 0.017]
     models = fit_glmnet_path(
         matrix, y, lambdas, alpha=0.7, sample_weight=weights, thresh=1e-14,
-        nonnegative_coefficients=nonnegative,
+        coefficient_constraint=constraint,
     )
     assert [model.lambda_ for model in models] == lambdas
     assert len({id(model) for model in models}) == len(lambdas)
@@ -209,14 +211,17 @@ def test_explicit_irregular_path_matches_independent_fits_without_mutating_input
     assert len({model.n_iter_ for model in models}) == 1
     np.testing.assert_array_equal(matrix.toarray() if sparse_input else matrix, x)
     np.testing.assert_array_equal(weights, original_weights)
-    if nonnegative:
+    if constraint == "nonnegative":
         assert all(np.all(model.coef_ >= 0) for model in models)
         assert models[0].coef_[0] > 0 and models[0].coef_[1] == 0
+    elif constraint == "nonpositive":
+        assert all(np.all(model.coef_ <= 0) for model in models)
+        assert models[0].coef_[0] == 0 and models[0].coef_[1] < 0
     else:
         assert models[0].coef_[1] < 0
     for model in models:
         independent = GlmnetLogisticRegression(
-            lambda_=model.lambda_, alpha=0.7, thresh=1e-14, nonnegative_coefficients=nonnegative
+            lambda_=model.lambda_, alpha=0.7, thresh=1e-14, coefficient_constraint=constraint
         ).fit(
             x, y, sample_weight=weights
         )
@@ -227,6 +232,23 @@ def test_explicit_irregular_path_matches_independent_fits_without_mutating_input
         assert model.kkt_residual_ < 1e-6
     models[0].coef_[:] = 123
     assert not np.array_equal(models[0].coef_, models[-1].coef_)
+
+
+@pytest.mark.parametrize("legacy", [None, False, True])
+def test_load_estimators_serialized_with_the_legacy_constraint(legacy: bool | None) -> None:
+    x, y, weights = _weighted_problem()
+    constraint = "nonnegative" if legacy else "none"
+    model = GlmnetLogisticRegression(coefficient_constraint=constraint).fit(x, y, weights)
+    expected = model.predict_proba(x)
+    del model.coefficient_constraint
+    if legacy is not None:
+        model.__dict__["nonnegative_coefficients"] = legacy
+
+    loaded = pickle.loads(pickle.dumps(model))
+
+    assert loaded.get_params()["coefficient_constraint"] == constraint
+    np.testing.assert_array_equal(loaded.predict_proba(x), expected)
+    np.testing.assert_array_equal(loaded.fit(x, y, weights).predict_proba(x), expected)
 
 
 @pytest.mark.parametrize("sparse_input", [False, True])

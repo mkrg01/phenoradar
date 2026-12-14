@@ -8,6 +8,7 @@ import pytest
 
 import phenoradar.cv as cv
 from phenoradar.config import AppConfig
+from phenoradar.config.schema import CoefficientConstraint
 from phenoradar.glmnet import GlmnetLogisticRegression
 
 
@@ -103,9 +104,9 @@ def test_parallel_paths_match_serial_selection(
             assert selected.score_std_error == pytest.approx(expected.score_std_error, abs=1e-6)
 
 
-@pytest.mark.parametrize("nonnegative", [False, True])
+@pytest.mark.parametrize("constraint", ["none", "nonnegative", "nonpositive"])
 def test_native_paths_are_batched_by_fold_and_alpha(
-    monkeypatch: pytest.MonkeyPatch, nonnegative: bool,
+    monkeypatch: pytest.MonkeyPatch, constraint: CoefficientConstraint,
 ) -> None:
     folds = _folds()
     monkeypatch.setattr(cv, "_build_inner_cv_preprocessed_folds", lambda **_kwargs: folds)
@@ -116,14 +117,14 @@ def test_native_paths_are_batched_by_fold_and_alpha(
     def tracked_fit(
         x: np.ndarray, y: np.ndarray, lambdas: list[float], **kwargs: Any
     ) -> list[GlmnetLogisticRegression]:
-        assert kwargs["nonnegative_coefficients"] is nonnegative
+        assert kwargs["coefficient_constraint"] == constraint
         with lock:
             calls.append((id(x), kwargs["alpha"], lambdas))
         return original_fit(x, y, lambdas, **kwargs)
 
     monkeypatch.setattr(cv, "fit_glmnet_path", tracked_fit)
     config = _config(n_jobs=4)
-    config.model.nonnegative_coefficients = nonnegative
+    config.model.coefficient_constraint = constraint
     result = _select(config, [])
     assert len(calls) == 6  # Three folds times two alpha values, not 18 separate fits.
     assert len({(fold, alpha) for fold, alpha, _ in calls}) == 6
