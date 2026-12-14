@@ -186,8 +186,9 @@ def test_binomial_convergence_on_last_allowed_iteration_is_not_a_failure() -> No
 
 
 @pytest.mark.parametrize("sparse_input", [False, True])
+@pytest.mark.parametrize("nonnegative", [False, True])
 def test_explicit_irregular_path_matches_independent_fits_without_mutating_inputs(
-    sparse_input: bool,
+    sparse_input: bool, nonnegative: bool,
 ) -> None:
     from scipy.sparse import csc_matrix
 
@@ -198,7 +199,8 @@ def test_explicit_irregular_path_matches_independent_fits_without_mutating_input
     # Neither geometric spacing nor request order may change the fitted lambda.
     lambdas = [0.017, 0.1, 0.043, 0.017]
     models = fit_glmnet_path(
-        matrix, y, lambdas, alpha=0.7, sample_weight=weights, thresh=1e-14
+        matrix, y, lambdas, alpha=0.7, sample_weight=weights, thresh=1e-14,
+        nonnegative_coefficients=nonnegative,
     )
     assert [model.lambda_ for model in models] == lambdas
     assert len({id(model) for model in models}) == len(lambdas)
@@ -207,9 +209,14 @@ def test_explicit_irregular_path_matches_independent_fits_without_mutating_input
     assert len({model.n_iter_ for model in models}) == 1
     np.testing.assert_array_equal(matrix.toarray() if sparse_input else matrix, x)
     np.testing.assert_array_equal(weights, original_weights)
+    if nonnegative:
+        assert all(np.all(model.coef_ >= 0) for model in models)
+        assert models[0].coef_[0] > 0 and models[0].coef_[1] == 0
+    else:
+        assert models[0].coef_[1] < 0
     for model in models:
         independent = GlmnetLogisticRegression(
-            lambda_=model.lambda_, alpha=0.7, thresh=1e-14
+            lambda_=model.lambda_, alpha=0.7, thresh=1e-14, nonnegative_coefficients=nonnegative
         ).fit(
             x, y, sample_weight=weights
         )

@@ -284,8 +284,12 @@ scikit-learn. Sequence and combined modes require logistic regression.
 
 | Key | Default | Purpose / accepted values |
 | --- | --- | --- |
+| `nonnegative_coefficients` | `false` | Constrain all feature coefficients to be nonnegative in expression-mode logistic regression |
 | `weighting` | `none` | Training sample weights, either `none` or `group_label_inverse` |
 | `probability_aggregation` | `mean` | `mean` or `median` of ensemble member probabilities |
+
+The constraint applies during model selection and refitting. The intercept
+remains unconstrained, and preprocessing uses the same settings in both cases.
 
 `group_label_inverse` weights each species by the inverse size of its group
 and trait combination. Weights are normalized to mean 1 within each fit.

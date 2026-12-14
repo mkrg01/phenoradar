@@ -79,6 +79,9 @@ class GlmnetLogisticRegression(ClassifierMixin, BaseEstimator):  # type: ignore[
     constant design that needs no native fit).
     """
 
+    # Models serialized before coefficient constraints used the unconstrained fit.
+    nonnegative_coefficients = False
+
     def __init__(
         self,
         *,
@@ -87,12 +90,14 @@ class GlmnetLogisticRegression(ClassifierMixin, BaseEstimator):  # type: ignore[
         thresh: float = DEFAULT_THRESH,
         maxit: int = DEFAULT_MAXIT,
         penalty_factor: np.ndarray | None = None,
+        nonnegative_coefficients: bool = False,
     ) -> None:
         self.lambda_ = lambda_
         self.alpha = alpha
         self.thresh = thresh
         self.maxit = maxit
         self.penalty_factor = penalty_factor
+        self.nonnegative_coefficients = nonnegative_coefficients
 
     def fit(
         self, X: Any, y: np.ndarray, sample_weight: np.ndarray | None = None
@@ -106,6 +111,7 @@ class GlmnetLogisticRegression(ClassifierMixin, BaseEstimator):  # type: ignore[
             maxit=self.maxit,
             sample_weight=sample_weight,
             penalty_factor=self.penalty_factor,
+            nonnegative_coefficients=self.nonnegative_coefficients,
         )[0]
         self.__dict__.pop("used_working_set_", None)
         self.__dict__.update(model.__dict__)
@@ -144,6 +150,7 @@ class _CompactGlmnetModel(GlmnetLogisticRegression):
         model = fit_glmnet_path(
             X, y, [self.lambda_], alpha=self.alpha, thresh=self.thresh, maxit=self.maxit,
             sample_weight=sample_weight, penalty_factor=self.penalty_factor,
+            nonnegative_coefficients=self.nonnegative_coefficients,
             compact_coefficients=True, compute_kkt=False,
         )[0]
         self.__dict__.pop("used_working_set_", None)
@@ -174,6 +181,7 @@ def fit_glmnet_path(
     maxit: int = DEFAULT_MAXIT,
     sample_weight: np.ndarray | None = None,
     penalty_factor: np.ndarray | None = None,
+    nonnegative_coefficients: bool = False,
     compute_kkt: bool = True,
     copy_x: bool = True,
     compact_coefficients: bool = False,
@@ -252,6 +260,7 @@ def fit_glmnet_path(
                 x, y, weights, factors, requested, path, alpha=alpha, thresh=thresh, maxit=maxit,
                 keep_factors=penalty_factor is not None, compute_kkt=compute_kkt,
                 compact_coefficients=compact_coefficients,
+                nonnegative_coefficients=nonnegative_coefficients,
             )
         x = x.to_csc()
     if sparse.issparse(x):
@@ -267,6 +276,7 @@ def fit_glmnet_path(
                 x, y, weights, factors, requested, path, alpha=alpha, thresh=thresh, maxit=maxit,
                 keep_factors=penalty_factor is not None, compute_kkt=compute_kkt,
                 compact_coefficients=compact_coefficients,
+                nonnegative_coefficients=nonnegative_coefficients,
             )
         variable = _sparse_has_variation(x)
     else:
@@ -291,7 +301,8 @@ def fit_glmnet_path(
         offset = np.zeros((n, 2), order="F")
         excluded = np.array([0], dtype=np.int32)
         penalties = factors.copy()
-        bounds = np.array([np.full(p, -np.inf), np.full(p, np.inf)], order="F")
+        lower = 0.0 if nonnegative_coefficients else -np.inf
+        bounds = np.array([np.full(p, lower), np.full(p, np.inf)], order="F")
         options = dict(ne=p + 1, nlam=native_path_length, isd=0, intr=1, maxit=int(maxit), kopt=0)
         if sparse.issparse(x):
             # nx bounds the compressed coefficient buffer, never the search space.
@@ -370,6 +381,7 @@ def fit_glmnet_path(
             lambda_=float(strength), alpha=alpha, thresh=thresh, maxit=int(maxit),
             penalty_factor=(shared_penalties if compact_coefficients else
                             None if penalty_factor is None else factors.copy()),
+            nonnegative_coefficients=nonnegative_coefficients,
         )
         if compact_coefficients:
             model.coefficient_indices_, model.coefficient_values_ = compact[index]
@@ -389,7 +401,9 @@ def fit_glmnet_path(
                 + strength * (1 - alpha) * factors * model.coef_
             )
             active = model.coef_ != 0
-            subgradient = np.maximum(np.abs(gradient) - strength * alpha * factors, 0)
+            # At a zero coefficient on the lower bound, only an increase is feasible.
+            zero_gradient = -gradient if nonnegative_coefficients else np.abs(gradient)
+            subgradient = np.maximum(zero_gradient - strength * alpha * factors, 0)
             subgradient[active] = np.abs(
                 gradient[active] + strength * alpha * factors[active] * np.sign(model.coef_[active])
             )
@@ -402,7 +416,10 @@ def _fit_oversized_path(
     x: Any, y: np.ndarray, weights: np.ndarray, factors: np.ndarray,
     requested: np.ndarray, path: np.ndarray, *, alpha: float, thresh: float, maxit: int,
     keep_factors: bool, compute_kkt: bool, compact_coefficients: bool,
+    nonnegative_coefficients: bool,
 ) -> list[GlmnetLogisticRegression]:
+    if nonnegative_coefficients:
+        raise GlmnetError("Nonnegative coefficients are unsupported for oversized sparse models")
     from phenoradar.glmnet_working_set import solve_working_set
 
     solutions = {}

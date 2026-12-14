@@ -103,7 +103,10 @@ def test_parallel_paths_match_serial_selection(
             assert selected.score_std_error == pytest.approx(expected.score_std_error, abs=1e-6)
 
 
-def test_native_paths_are_batched_by_fold_and_alpha(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("nonnegative", [False, True])
+def test_native_paths_are_batched_by_fold_and_alpha(
+    monkeypatch: pytest.MonkeyPatch, nonnegative: bool,
+) -> None:
     folds = _folds()
     monkeypatch.setattr(cv, "_build_inner_cv_preprocessed_folds", lambda **_kwargs: folds)
     original_fit = cv.fit_glmnet_path
@@ -113,12 +116,14 @@ def test_native_paths_are_batched_by_fold_and_alpha(monkeypatch: pytest.MonkeyPa
     def tracked_fit(
         x: np.ndarray, y: np.ndarray, lambdas: list[float], **kwargs: Any
     ) -> list[GlmnetLogisticRegression]:
+        assert kwargs["nonnegative_coefficients"] is nonnegative
         with lock:
             calls.append((id(x), kwargs["alpha"], lambdas))
         return original_fit(x, y, lambdas, **kwargs)
 
     monkeypatch.setattr(cv, "fit_glmnet_path", tracked_fit)
     config = _config(n_jobs=4)
+    config.model.nonnegative_coefficients = nonnegative
     result = _select(config, [])
     assert len(calls) == 6  # Three folds times two alpha values, not 18 separate fits.
     assert len({(fold, alpha) for fold, alpha, _ in calls}) == 6

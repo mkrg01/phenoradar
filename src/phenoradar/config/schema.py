@@ -428,6 +428,7 @@ class ModelConfig(StrictModel):
     name: ModelName = "logistic_elasticnet"
     weighting: WeightingMode = "none"
     probability_aggregation: ProbabilityAggregation = "mean"
+    nonnegative_coefficients: bool = False
 
 
 class SamplingConfig(StrictModel):
@@ -709,6 +710,13 @@ class AppConfig(StrictModel):
 
     @model_validator(mode="after")
     def validate_contrast_pair_dependencies(self) -> AppConfig:
+        if self.model.nonnegative_coefficients and (
+            self.feature_mode != "expression" or self.model.name != "logistic_elasticnet"
+        ):
+            raise ValueError(
+                "model.nonnegative_coefficients requires "
+                "feature_mode=expression and model.name=logistic_elasticnet"
+            )
         cell_type_expression = self.report.cell_type_expression
         if cell_type_expression.enabled and cell_type_expression.atlas is None:
             raise ValueError(
