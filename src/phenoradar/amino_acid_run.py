@@ -799,6 +799,7 @@ def run_amino_acid(
     progress: Callable[[str], None] | None = None,
 ) -> Path:
     started = datetime.now(UTC)
+    config.dataset.resolve_annotation_path(progress=progress)
     splits = split_override or build_split_artifacts(config)
     configure_fold_seed_ids(config, splits.split_manifest)
     if config.runtime.amino_acid_matrix == "auto":
@@ -1256,6 +1257,10 @@ def predict_amino_acid(
                 exclude={"path"}, exclude_unset=True,
             )
         )
+        annotation_path = prediction_dataset.orthogroup_annotation_path
+        if annotation_path is not None or prediction_dataset.orthodb_release is not None:
+            config.dataset.orthogroup_annotation_path = annotation_path
+            config.dataset.orthodb_release = prediction_dataset.orthodb_release
     if tree_path is not None:
         config.dataset.tree_path = str(tree_path)
     combined = manifest.get("feature_mode") == "combined"

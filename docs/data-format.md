@@ -116,9 +116,23 @@ zero. Validate measurement coverage upstream when this distinction matters.
 
 ## Orthogroup annotations
 
-`dataset.orthogroup_annotation_path` optionally accepts a **headerless** TSV or
-TSV.GZ with three columns: orthogroup ID, annotation taxid, annotation text.
-Feature figures and tree heatmaps use these annotations as labels.
+Set the exact [OrthoDB release](https://data.orthodb.org/v12/download/odb_data_dump/)
+used to create the input orthogroup IDs. Feature figures and tree heatmaps use
+the resulting annotations as labels.
+
+```yaml
+dataset:
+  orthodb_release: v12.2
+```
+
+PhenoRadar downloads the release's `OGs.tab.gz` on first use and reuses it from
+`$XDG_CACHE_HOME/phenoradar/orthodb/` (default `~/.cache/phenoradar/orthodb/`).
+Keep the release matched to your input because orthogroup IDs can change between
+releases.
+
+To use a local table, set `dataset.orthogroup_annotation_path`. This setting takes
+precedence over downloads. The file is a headerless TSV or TSV.GZ with three
+columns in order: orthogroup ID, annotation taxid, and annotation text.
 
 ## Tree Newick
 

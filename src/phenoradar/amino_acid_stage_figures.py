@@ -59,8 +59,7 @@ def write_prediction_interpretation(
     limit = config.report.figures.top_features
     sites = final_model_sites(members, limit)
     importance, coefficients = _final_features(members)
-    annotation_path = (Path(config.dataset.orthogroup_annotation_path)
-                       if config.dataset.orthogroup_annotation_path else None)
+    annotation_path = config.dataset.resolve_annotation_path()
     annotations = load_orthogroup_annotations(
         annotation_path if annotation_path is not None and annotation_path.is_file() else None,
         feature_names=sorted({site.orthogroup for member in prediction_members(members)

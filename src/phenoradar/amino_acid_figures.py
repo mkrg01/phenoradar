@@ -220,9 +220,7 @@ def write_amino_acid_figures(
     ogs = {figures._feature_address(f)[0] for f in annotation_features}
     ogs.update(top_sites["orthogroup"])
     annotations = load_orthogroup_annotations(
-        Path(config.dataset.orthogroup_annotation_path)
-        if config.dataset.orthogroup_annotation_path
-        else None,
+        config.dataset.resolve_annotation_path(),
         feature_names=sorted(ogs),
     )
     metrics = _read(cv, "metrics_cv")

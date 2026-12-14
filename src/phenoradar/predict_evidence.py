@@ -100,11 +100,7 @@ def _load_interpretation_context(
         )
 
     annotations = bundle.orthogroup_annotations
-    annotation_path = (
-        Path(config.dataset.orthogroup_annotation_path)
-        if config.dataset.orthogroup_annotation_path is not None
-        else None
-    )
+    annotation_path = config.dataset.resolve_annotation_path()
     saved_annotation = dataset.get("orthogroup_annotation_path")
     if annotation_path is None and annotations is None and saved_annotation:
         annotation_path = _training_annotation_path(saved_annotation, bundle)

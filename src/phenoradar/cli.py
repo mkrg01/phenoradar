@@ -76,6 +76,7 @@ from phenoradar.metrics import (
     evaluation_metric_contract,
     evaluation_metric_contract_rows,
 )
+from phenoradar.orthodb import OrthoDBDownloadError
 from phenoradar.orthogroup_annotation import (
     OrthogroupAnnotationError,
     load_orthogroup_annotations,
@@ -196,14 +197,14 @@ def _prepare_run_inputs(
     """Hash run inputs while independently constructing split artifacts."""
 
     tree_path = config.dataset.tree_path
-    orthogroup_annotation_path = config.dataset.orthogroup_annotation_path
+    annotation_path = config.dataset.resolve_annotation_path()
     tpm_path = Path(config.dataset.orthogroup_tpm.path).resolve()
     provenance_paths = [
         *config_paths,
         Path(config.dataset.metadata.path),
         tpm_path,
         *([] if tree_path is None else [Path(tree_path)]),
-        *([] if orthogroup_annotation_path is None else [Path(orthogroup_annotation_path)]),
+        *([] if annotation_path is None else [annotation_path]),
     ]
 
     def _collect_provenance() -> tuple[list[dict[str, Any]], ExpressionSource | None]:
@@ -911,13 +912,18 @@ def _run_single(
                 resolved, destination, split_override=split_artifacts_override,
                 study_context=study_context, progress=_log,
             )
-        except (AlignmentError, CVError, FigureError, SplitError, OSError) as exc:
+        except (
+            AlignmentError, CVError, FigureError, OrthoDBDownloadError, SplitError, OSError,
+        ) as exc:
             raise typer.BadParameter(str(exc)) from exc
         typer.echo(f"Wrote {resolved.feature_mode} run artifacts at {result}")
         return result
 
     tree_path = resolved.dataset.tree_path
-    orthogroup_annotation_path = resolved.dataset.orthogroup_annotation_path
+    try:
+        annotation_path = resolved.dataset.resolve_annotation_path(progress=_log)
+    except OrthoDBDownloadError as exc:
+        raise typer.BadParameter(str(exc)) from exc
     _log("Collect input file identities and build split artifacts.")
     try:
         input_files, split_artifacts, expression_source = _prepare_run_inputs(
@@ -926,7 +932,9 @@ def _run_single(
             timing_recorder=timing_recorder,
             split_artifacts_override=split_artifacts_override,
         )
-    except (ExpressionCacheError, OSError, ProvenanceError, SplitError) as exc:
+    except (
+        ExpressionCacheError, OrthoDBDownloadError, OSError, ProvenanceError, SplitError,
+    ) as exc:
         raise typer.BadParameter(str(exc)) from exc
     fold_count = getattr(split_artifacts, "fold_count", "unknown")
     excluded_rows = getattr(split_artifacts, "expression_rows_excluded", "unknown")
@@ -1356,8 +1364,7 @@ def _run_single(
         try:
             annotation_started = timing_recorder.start()
             bundle_annotations = load_orthogroup_annotations(
-                None if orthogroup_annotation_path is None
-                else Path(orthogroup_annotation_path),
+                annotation_path,
                 feature_names=candidate_evidence_artifacts.reference_expression["feature"],
             )
             timing_recorder.record_since(
@@ -1727,9 +1734,7 @@ def _run_single(
                         }
                     )
                 orthogroup_annotations = load_orthogroup_annotations(
-                    None
-                    if orthogroup_annotation_path is None
-                    else Path(orthogroup_annotation_path),
+                    annotation_path,
                     feature_names=annotation_features,
                 )
             except OrthogroupAnnotationError as exc:

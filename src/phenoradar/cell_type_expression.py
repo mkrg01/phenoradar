@@ -252,9 +252,8 @@ def write_cell_type_expression_figures(
     out = run_dir / stage / "figures"
     with use_figure_formats(config.report.figures.formats):
         if orthogroups:
-            annotation_path = config.dataset.orthogroup_annotation_path
             annotations = load_orthogroup_annotations(
-                Path(annotation_path) if annotation_path is not None else None,
+                config.dataset.resolve_annotation_path(),
                 feature_names=orthogroups,
             )
             labels = _feature_axis_labels(orthogroups, annotations)

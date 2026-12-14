@@ -13,6 +13,7 @@ from .schema import (
     AminoAcidInputsConfig,
     AppConfig,
     MetadataColumns,
+    OrthogroupAnnotationConfig,
     OrthogroupTPMConfig,
     PredictReportConfig,
     StrictModel,
@@ -27,12 +28,11 @@ class PredictOrthogroupTPMConfig(OrthogroupTPMConfig):
     path: str = ""
 
 
-class PredictDatasetConfig(StrictModel):
+class PredictDatasetConfig(OrthogroupAnnotationConfig):
     metadata: PredictMetadataConfig = Field(default_factory=PredictMetadataConfig)
     orthogroup_tpm: PredictOrthogroupTPMConfig = Field(default_factory=PredictOrthogroupTPMConfig)
     amino_acid: AminoAcidInputsConfig = Field(default_factory=AminoAcidInputsConfig)
     tree_path: str | None = None
-    orthogroup_annotation_path: str | None = None
 
 
 class PredictRuntimeConfig(StrictModel):

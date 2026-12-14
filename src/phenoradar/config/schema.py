@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from math import isfinite
-from typing import Any, Literal
+from pathlib import Path
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -18,6 +20,7 @@ from pydantic import (
 )
 
 from phenoradar.contrast_metadata import canonical_column, canonical_config_fields
+from phenoradar.orthodb import ORTHODB_RELEASE_PATTERN, fetch_orthodb_annotations
 
 ExecutionStage = Literal["cv_only", "full_run"]
 FigureFormat = Literal["svg", "pdf"]
@@ -199,14 +202,28 @@ class AminoAcidInputsConfig(StrictModel):
     sequence_tpm_path: str | None = None
 
 
-class DatasetConfig(StrictModel):
+class OrthogroupAnnotationConfig(StrictModel):
+    orthogroup_annotation_path: str | None = None
+    orthodb_release: Annotated[str, Field(pattern=rf"^{ORTHODB_RELEASE_PATTERN}$")] | None = None
+
+    def resolve_annotation_path(
+        self, *, progress: Callable[[str], None] | None = None,
+    ) -> Path | None:
+        if self.orthogroup_annotation_path is not None:
+            return Path(self.orthogroup_annotation_path)
+        release: str | None = getattr(self, "orthodb_release", None)
+        if release is None:
+            return None
+        return fetch_orthodb_annotations(release, progress=progress)
+
+
+class DatasetConfig(OrthogroupAnnotationConfig):
     """Shared inputs for fitting, evaluation, and reporting."""
 
     metadata: MetadataConfig = Field(default_factory=MetadataConfig)
     orthogroup_tpm: OrthogroupTPMConfig = Field(default_factory=OrthogroupTPMConfig)
     amino_acid: AminoAcidInputsConfig = Field(default_factory=AminoAcidInputsConfig)
     tree_path: str | None = None
-    orthogroup_annotation_path: str | None = None
 
 
 class SplitConfig(StrictModel):

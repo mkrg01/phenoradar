@@ -18,6 +18,7 @@ from phenoradar import __version__
 from phenoradar.bundle import BundleError
 from phenoradar.cli import app
 from phenoradar.config import AppConfig, ConfigConditionSet, ConfigError, PredictConfig
+from phenoradar.config.schema import DatasetConfig, MetadataConfig, OrthogroupTPMConfig
 from phenoradar.cv import CVError, RunExpressionCache
 from phenoradar.expression_input_cache import ExpressionCacheError
 from phenoradar.figures import FigureError
@@ -108,16 +109,15 @@ def _stub_resolved_config(
             ranked_feature_filter=SimpleNamespace(method="none"),
             correlation_filter=SimpleNamespace(enabled=False),
         )),
-        dataset=SimpleNamespace(
-            metadata=SimpleNamespace(
+        dataset=DatasetConfig(
+            metadata=MetadataConfig(
                 path="metadata.tsv", species_col="species", trait_col="C4",
                 contrast_group_col="contrast_pair_id",
             ),
-            orthogroup_tpm=SimpleNamespace(
+            orthogroup_tpm=OrthogroupTPMConfig(
                 path="tpm.tsv", species_col="species", orthogroup_col="orthogroup", value_col="tpm",
             ),
             tree_path=tree_path,
-            orthogroup_annotation_path=None,
         ),
         feature_mode="expression",
     )

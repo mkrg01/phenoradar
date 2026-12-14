@@ -12,7 +12,8 @@ dataset:
     orthogroup_col: orthogroup
     value_col: tpm
   tree_path: c4_dataset/phylogeny/all/dating/species_tree.dated.nwk
-  orthogroup_annotation_path: null  # Optional annotation file from the matching OrthoDB release.
+  orthodb_release: v12.2  # The OrthoDB release used by c4_dataset.
+  orthogroup_annotation_path: null  # Optional local table to use instead of downloading.
   amino_acid:
     alignment_dir: c4_dataset/orthogroups/alignments
     sequence_tpm_path: c4_dataset/expression/sequence_tpm.tsv.gz

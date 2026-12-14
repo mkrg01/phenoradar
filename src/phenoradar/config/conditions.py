@@ -263,8 +263,12 @@ def _differs_only_by_inactive_fields(
 
 
 def _config_sha256(config: AppConfig) -> str:
+    payload = config.model_dump(mode="json")
+    # Preserve condition IDs for studies created before automatic annotation downloads.
+    if config.dataset.orthodb_release is None:
+        payload["dataset"].pop("orthodb_release")
     canonical = json.dumps(
-        config.model_dump(mode="json"),
+        payload,
         ensure_ascii=True,
         sort_keys=True,
         separators=(",", ":"),
