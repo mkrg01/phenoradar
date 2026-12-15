@@ -168,6 +168,7 @@ def fit_expression(
     warnings: list[str],
     *,
     audit: bool = True,
+    split_groups_train: np.ndarray | None = None,
 ) -> tuple[ExpressionTransform, np.ndarray, dict[str, int], list[dict[str, Any]]]:
     if config.preprocess.expression.expression_transform.pseudocount == "auto":
         og_counts = np.asarray([source.og_counts.get(name, 0) for name in species])
@@ -178,6 +179,7 @@ def fit_expression(
         config, raw, np.empty((0, len(source.features))), source.features,
         y_train=y, groups_train=pairs, warnings=warnings,
         ranked_feature_score_rows=scores if audit else None,
+        split_groups_train=split_groups_train,
     )
     return (
         ExpressionTransform(config.model_copy(deep=True), names, scaler), train,

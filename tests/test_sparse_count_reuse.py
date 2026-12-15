@@ -11,6 +11,7 @@ from polars.testing import assert_frame_equal
 
 import phenoradar.cv as cv
 from phenoradar.config import AppConfig
+from phenoradar.config.schema import SparseFeatureWeighting
 from phenoradar.split import build_split_artifacts
 
 
@@ -29,6 +30,82 @@ def _config(scope: str = "any_trait", strategy: str = "logo", **preprocess: Any)
         },
         "runtime": {"n_jobs": 1},
     })
+
+
+@pytest.mark.parametrize(("scope", "expected"), [
+    ("all_samples", [0, 2]), ("any_trait", [0, 2, 3, 4]),
+    ("trait_0", [0, 4]), ("trait_1", [0, 2, 3]),
+])
+def test_nonzero_prevalence_weights_training_blocks_equally(
+    scope: str, expected: list[int],
+) -> None:
+    groups = np.repeat(["a", "b", "c"], [6, 2, 2])
+    labels = np.array([0, 0, 0, 0, 0, 1, 0, 1, 1, 1])
+    matrix = np.column_stack([
+        np.ones(10), groups == "a", groups != "a", labels == 1, labels == 0, np.zeros(10),
+    ])
+    config = _config(scope, sparse_feature_filter={
+        "scope": scope, "weighting": "block_equal", "min_nonzero_fraction": 0.6,
+    })
+    actual = cv._sparse_feature_indices(config, matrix, labels, split_groups_train=groups)
+    np.testing.assert_array_equal(actual, expected)
+
+
+def test_block_equal_prevalence_includes_the_threshold_exactly() -> None:
+    config = _config("all_samples", sparse_feature_filter={
+        "scope": "all_samples", "weighting": "block_equal", "min_nonzero_fraction": 0.3,
+    })
+    groups = np.repeat(["a", "b"], 5)
+    matrix = np.column_stack([
+        np.ones(10), np.isin(np.arange(10), [0, 5, 6]), np.zeros(10),
+    ])
+    with pytest.raises(cv.CVError, match="requires a split group"):
+        cv._sparse_feature_indices(config, matrix, None)
+    for threshold, expected in [(0.0, [0, 1, 2]), (0.3, [0, 1]),
+                                (np.nextafter(0.3, 1.0), [0]), (1.0, [0])]:
+        config.preprocess.expression.sparse_feature_filter.min_nonzero_fraction = threshold
+        actual = cv._sparse_feature_indices(config, matrix, None, split_groups_train=groups)
+        np.testing.assert_array_equal(actual, expected)
+
+
+def test_outer_and_final_refits_filter_using_the_split_groups(tmp_path: Path) -> None:
+    blocks = np.repeat(["a", "b", "c", "d"], [8, 4, 4, 4])
+    labels = np.arange(blocks.size) % 2
+    species = [f"s{i:02d}" for i in range(blocks.size)]
+    feature_names = ["every_block", "smaller_blocks"]
+    raw = np.column_stack([1.0 + labels, (blocks != "a") * (1.0 + labels)])
+    metadata = tmp_path / "metadata.tsv"
+    expression = tmp_path / "tpm.tsv"
+    metadata_frame = pl.DataFrame({
+        "species": species, "C4": labels, "block": blocks, "pair": ["one"] * len(species),
+    })
+    metadata_frame.write_csv(metadata, separator="\t")
+    pl.DataFrame({
+        "species": np.repeat(species, len(feature_names)),
+        "orthogroup": np.tile(feature_names, len(species)),
+        "tpm": raw.ravel(),
+    }).write_csv(expression, separator="\t")
+
+    config = _config(
+        "all_samples", ranked_feature_filter={"method": "none"},
+        sparse_feature_filter={
+            "scope": "all_samples", "weighting": "block_equal", "min_nonzero_fraction": 0.65,
+        },
+    )
+    config.split.group_col = "block"
+    config.dataset.metadata.path = str(metadata)
+    config.dataset.metadata.contrast_group_col = "pair"
+    config.dataset.orthogroup_tpm.path = str(expression)
+    config.sampling.strategy = "all_samples"
+    config.sampling.max_samples_per_label_per_group = None
+    config.sampling.sampled_set_count = 1
+    config.model_selection.search_space = {"lambda": [0.1, 0.01], "alpha": [1.0]}
+    manifest = build_split_artifacts(config).split_manifest
+    outer = cv.run_outer_cv(config, manifest)
+    final = cv.run_final_refit(config, manifest)
+    outer_counts = outer.feature_filter_counts["n_features_after_sparse_feature_filter"]
+    assert outer_counts.to_list() == [2] * 4
+    assert set(final.retained_features["feature"]) == set(feature_names)
 
 
 @pytest.mark.parametrize("scope", ["all_samples", "any_trait", "trait_0", "trait_1"])
@@ -102,10 +179,12 @@ def test_inner_preprocessing_matches_direct_path_exactly(
 
 @pytest.mark.parametrize("scope", ["all_samples", "any_trait", "trait_0", "trait_1"])
 @pytest.mark.parametrize("strategy", ["logo", "group_kfold", "stratified_group_kfold"])
+@pytest.mark.parametrize("weighting", ["species", "block_equal"])
 def test_validation_values_and_labels_cannot_change_training_preprocessing(
-    scope: str, strategy: str,
+    scope: str, strategy: str, weighting: SparseFeatureWeighting,
 ) -> None:
     config = _config(scope, strategy)
+    config.preprocess.expression.sparse_feature_filter.weighting = weighting
     raw = np.random.default_rng(118).lognormal(size=(36, 20))
     raw[::3, ::3] = 0
     labels = np.arange(36) % 2
@@ -117,14 +196,15 @@ def test_validation_values_and_labels_cannot_change_training_preprocessing(
     def prepare(matrix: np.ndarray, source_labels: np.ndarray) -> tuple[Any, ...]:
         transformed = cv._apply_expression_transform_for_config(config, matrix)
         cache = cv._build_inner_sparse_count_cache(config, transformed, source_labels, splits)
-        assert cache is not None
+        assert (cache is not None) == (weighting == "species")
         scores: list[dict[str, Any]] = []
         warnings: list[str] = []
         prepared = cv._preprocess_transformed_fold_with_counts(
             config, transformed, transformed, names, y_train=source_labels[train],
             groups_train=groups[train], train_rows=train, valid_rows=valid,
-            sparse_selected=cache.select(valid), ranked_feature_score_rows=scores,
-            warnings=warnings,
+            sparse_selected=cache.select(valid) if cache is not None else None,
+            ranked_feature_score_rows=scores, warnings=warnings,
+            split_groups_train=groups[train],
         )
         return (*prepared, scores, warnings)
 

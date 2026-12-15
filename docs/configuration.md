@@ -176,11 +176,18 @@ validation and prediction. The absent-feature policy is also saved in bundles.
 | `enabled` | `true` | Enable prevalence filtering |
 | `min_nonzero_fraction` | `0.8` | Required fraction in `[0, 1]` when enabled |
 | `scope` | `any_trait` | `all_samples`, `any_trait`, `trait_0`, or `trait_1` |
+| `weighting` | `species` | `species` gives equal weight to each training species. `block_equal` gives equal weight to each training split group. |
 
 `all_samples` uses all sampled training species. `any_trait` keeps a feature if
 at least one label class meets the threshold; `trait_0` and `trait_1` use only
 that class. Zeros and missing values count in the denominator, never the
 numerator. Model sample weights do not change these fractions.
+
+With `weighting: block_equal`, calculate the nonzero fraction within each
+training group defined by `split.group_col`, then average the group fractions.
+For trait-specific fractions, average only groups containing the corresponding
+trait. `any_trait` applies the threshold to the larger of the two trait averages.
+Each inner fold, outer fold, and final refit uses its own training rows.
 
 For example, a feature observed in all five trait-1 species and one of five
 trait-0 species has prevalence 0.6 overall and 1.0 in trait 1. At a 0.8 threshold,

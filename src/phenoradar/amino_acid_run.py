@@ -181,7 +181,8 @@ def _prepare_inner_fold(
     n_expression = None
     if expression is not None:
         expr, xe, _, _ = fit_expression(config, expression, train_species, y[train],
-                                        pairs[train], warnings, audit=False)
+                                        pairs[train], warnings, audit=False,
+                                        split_groups_train=groups[train])
         xv, _ = expr.transform(expression, valid_species)
         n_expression = xe.shape[1]
         x_train = combine_sparse_features(xe, x_train)
@@ -420,7 +421,8 @@ def fit_scope(
         if expression is not None:
             aa_std = training_standard_deviations(fitted, store, train_species, matrix, shift)
             expr, xe, counts, scores = fit_expression(
-                config, expression, train_species, y[indices], pairs[indices], warnings
+                config, expression, train_species, y[indices], pairs[indices], warnings,
+                split_groups_train=groups[indices],
             )
             matrix = combine_sparse_features(xe, matrix)
             record_sparse_usage(store, fitted, [matrix])

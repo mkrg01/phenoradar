@@ -274,6 +274,9 @@ def _config_sha256(config: AppConfig) -> str:
     expression_transform = payload["preprocess"]["expression"]["expression_transform"]
     if expression_transform["pseudocount"] == 1.0:
         expression_transform.pop("pseudocount")
+    sparse_filter = payload["preprocess"]["expression"]["sparse_feature_filter"]
+    if sparse_filter["weighting"] == "species":
+        sparse_filter.pop("weighting")
     canonical = json.dumps(
         payload,
         ensure_ascii=True,

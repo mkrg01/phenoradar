@@ -11,7 +11,7 @@ from copy import copy
 from dataclasses import dataclass, field
 from hashlib import sha256
 from itertools import batched
-from math import comb, log
+from math import comb, lcm, log
 from numbers import Real
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -2640,7 +2640,11 @@ def _build_inner_sparse_count_cache(
     splits: list[tuple[np.ndarray, np.ndarray, str]],
 ) -> _InnerSparseCountCache | None:
     sparse_filter = config.preprocess.expression.sparse_feature_filter
-    if not sparse_filter.enabled or len(splits) <= 3 or sparse_filter.min_nonzero_fraction is None:
+    # Pooled counts cannot recover prevalence within individual split groups.
+    if (
+        not sparse_filter.enabled or sparse_filter.weighting == "block_equal"
+        or len(splits) <= 3 or sparse_filter.min_nonzero_fraction is None
+    ):
         return None
     n_rows, n_features = matrix.shape
     if n_rows == 0 or labels.shape != (n_rows,):
@@ -2713,12 +2717,39 @@ def _build_inner_sparse_count_cache(
     return _InnerSparseCountCache(selections)
 
 
+def _block_equal_nonzero_mask(
+    nonzero: np.ndarray, blocks: list[np.ndarray], minimum: float,
+) -> np.ndarray:
+    sizes = [rows.size for rows in blocks]
+    counts = np.stack([np.count_nonzero(nonzero[rows], axis=0) for rows in blocks])
+    if minimum == 1.0:
+        return np.asarray(np.all(counts == np.asarray(sizes)[:, None], axis=0), dtype=bool)
+    prevalence = np.mean(counts / np.asarray(sizes)[:, None], axis=0)
+    keep = np.asarray(prevalence >= minimum, dtype=bool)
+
+    # Resolve roundoff at inclusive thresholds using the exact block denominators.
+    rounding_error = (len(blocks) + 2) * np.finfo(float).eps
+    borderline = np.flatnonzero(np.abs(prevalence - minimum) <= rounding_error)
+    if borderline.size:
+        denominator = lcm(*sizes)
+        weights = [denominator // size for size in sizes]
+        denominator *= len(blocks)
+        for column in borderline:
+            numerator = sum(
+                int(count) * weight
+                for count, weight in zip(counts[:, column], weights, strict=True)
+            )
+            keep[column] = numerator / denominator >= minimum
+    return keep
+
+
 def _sparse_feature_indices(
     config: AppConfig,
     x_train_expr: np.ndarray,
     y_train: np.ndarray | None,
     *,
     train_rows: np.ndarray | None = None,
+    split_groups_train: np.ndarray | None = None,
 ) -> np.ndarray:
     """Screen transformed columns with bounded temporary masks and train-only counts."""
     filter_config = config.preprocess.expression.sparse_feature_filter
@@ -2753,6 +2784,20 @@ def _sparse_feature_indices(
             trait_values = np.asarray([target_trait], dtype=int)
         trait_masks = [labels == value for value in trait_values]
 
+    blocks_by_trait: list[list[np.ndarray]] = []
+    if filter_config.weighting == "block_equal":
+        if split_groups_train is None or split_groups_train.shape != (n_samples,):
+            raise CVError("Block-equal filtering requires a split group for each training row")
+        if min_fraction == 0.0:
+            return np.arange(n_features, dtype=int)
+        trait_rows = [np.flatnonzero(mask) for mask in trait_masks] or [np.arange(n_samples)]
+        for rows in trait_rows:
+            _, group_indices, sizes = np.unique(
+                split_groups_train[rows], return_inverse=True, return_counts=True,
+            )
+            ordered_rows = rows[np.argsort(group_indices, kind="stable")]
+            blocks_by_trait.append(np.split(ordered_rows, np.cumsum(sizes)[:-1]))
+
     keep = np.empty(n_features, dtype=bool)
     block_size = max(1, _SPARSE_FILTER_BLOCK_CELLS // n_samples)
     for start in range(0, n_features, block_size):
@@ -2764,6 +2809,12 @@ def _sparse_feature_indices(
         )
         nonzero = values > _NONZERO_TOLERANCE
         del values
+        if blocks_by_trait:
+            keep[start:stop] = np.logical_or.reduce([
+                _block_equal_nonzero_mask(nonzero, blocks, min_fraction)
+                for blocks in blocks_by_trait
+            ])
+            continue
         if scope == "all_samples":
             fraction = np.count_nonzero(nonzero, axis=0) / n_samples
         else:
@@ -2821,6 +2872,7 @@ def _select_feature_indices_with_counts(
     *,
     train_rows: np.ndarray | None = None,
     sparse_selected: np.ndarray | None = None,
+    split_groups_train: np.ndarray | None = None,
 ) -> tuple[np.ndarray, FeatureFilterCounts]:
     n_features_before = int(x_train_expr.shape[1])
     # Both predicates are column-local on the already transformed matrix. Keep
@@ -2833,7 +2885,10 @@ def _select_feature_indices_with_counts(
     ):
         raise CVError("Pair-aware neutral preprocessing requires contrast groups")
     selected = (
-        _sparse_feature_indices(config, x_train_expr, y_train, train_rows=train_rows)
+        _sparse_feature_indices(
+            config, x_train_expr, y_train, train_rows=train_rows,
+            split_groups_train=split_groups_train,
+        )
         if sparse_selected is None else sparse_selected
     )
     if config.preprocess.expression.missing_expression.method == "neutral":
@@ -2944,6 +2999,8 @@ def _select_feature_indices(
     y_train: np.ndarray | None = None,
     groups_train: np.ndarray | None = None,
     warnings: list[str] | None = None,
+    *,
+    split_groups_train: np.ndarray | None = None,
 ) -> np.ndarray:
     selected, _counts = _select_feature_indices_with_counts(
         config,
@@ -2952,6 +3009,7 @@ def _select_feature_indices(
         y_train=y_train,
         groups_train=groups_train,
         warnings=warnings,
+        split_groups_train=split_groups_train,
     )
     return selected
 
@@ -3038,6 +3096,8 @@ def _preprocess_fold_with_counts(
     groups_train: np.ndarray | None = None,
     warnings: list[str] | None = None,
     ranked_feature_score_rows: list[dict[str, Any]] | None = None,
+    *,
+    split_groups_train: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, list[str], FeatureFilterCounts, FeatureScaler]:
     x_train_expr = _apply_expression_transform_for_config(config, x_train_raw)
     x_valid_expr = _apply_expression_transform_for_config(config, x_valid_raw)
@@ -3051,6 +3111,7 @@ def _preprocess_fold_with_counts(
         groups_train=groups_train,
         warnings=warnings,
         ranked_feature_score_rows=ranked_feature_score_rows,
+        split_groups_train=split_groups_train,
     )
 
 
@@ -3067,6 +3128,7 @@ def _preprocess_transformed_fold_with_counts(
     train_rows: np.ndarray | None = None,
     valid_rows: np.ndarray | None = None,
     sparse_selected: np.ndarray | None = None,
+    split_groups_train: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, list[str], FeatureFilterCounts, FeatureScaler]:
     """Preprocess transformed matrices, optionally using integer row indices.
 
@@ -3084,6 +3146,7 @@ def _preprocess_transformed_fold_with_counts(
         ranked_feature_score_rows=ranked_feature_score_rows,
         train_rows=train_rows,
         sparse_selected=sparse_selected,
+        split_groups_train=split_groups_train,
     )
     selected_features = [feature_names[idx] for idx in selected]
 
@@ -3104,6 +3167,8 @@ def _preprocess_fold(
     y_train: np.ndarray | None = None,
     groups_train: np.ndarray | None = None,
     warnings: list[str] | None = None,
+    *,
+    split_groups_train: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, list[str]]:
     x_train_scaled, x_valid_scaled, selected_features, _counts, _scaler = (
         _preprocess_fold_with_counts(
@@ -3114,6 +3179,7 @@ def _preprocess_fold(
             y_train=y_train,
             groups_train=groups_train,
             warnings=warnings,
+            split_groups_train=split_groups_train,
         )
     )
     return x_train_scaled, x_valid_scaled, selected_features
@@ -4036,6 +4102,7 @@ def _build_inner_cv_preprocessed_folds(
                     warnings=warnings,
                     train_rows=train_idx,
                     valid_rows=valid_idx,
+                    split_groups_train=groups_train,
                     sparse_selected=(
                         None if sparse_counts is None else sparse_counts.select(valid_idx)
                     ),
@@ -5111,6 +5178,8 @@ def _preprocess_train_and_target(
     y_train: np.ndarray | None = None,
     groups_train: np.ndarray | None = None,
     warnings: list[str] | None = None,
+    *,
+    split_groups_train: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, list[str], FeatureScaler]:
     x_train_scaled, x_target_scaled, selected_features, scaler, _counts = (
         _preprocess_train_and_target_with_counts(
@@ -5121,6 +5190,7 @@ def _preprocess_train_and_target(
             y_train=y_train,
             groups_train=groups_train,
             warnings=warnings,
+            split_groups_train=split_groups_train,
         )
     )
     return x_train_scaled, x_target_scaled, selected_features, scaler
@@ -5135,6 +5205,8 @@ def _preprocess_train_and_target_with_counts(
     groups_train: np.ndarray | None = None,
     warnings: list[str] | None = None,
     ranked_feature_score_rows: list[dict[str, Any]] | None = None,
+    *,
+    split_groups_train: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, list[str], FeatureScaler, FeatureFilterCounts]:
     x_train_expr = _apply_expression_transform_for_config(config, x_train_raw)
     x_target_expr = _apply_expression_transform_for_config(config, x_target_raw)
@@ -5147,6 +5219,7 @@ def _preprocess_train_and_target_with_counts(
         groups_train=groups_train,
         warnings=warnings,
         ranked_feature_score_rows=ranked_feature_score_rows,
+        split_groups_train=split_groups_train,
     )
     selected_features = [feature_names[idx] for idx in selected]
 
@@ -5186,6 +5259,8 @@ def _preprocess_train_only_with_counts(
     warnings: list[str] | None = None,
     n_features_before_override: int | None = None,
     ranked_feature_score_rows: list[dict[str, Any]] | None = None,
+    *,
+    split_groups_train: np.ndarray | None = None,
 ) -> tuple[np.ndarray, list[str], FeatureScaler, FeatureFilterCounts]:
     x_train_expr = _apply_expression_transform_for_config(config, x_train_raw)
     selected, counts = _select_feature_indices_with_counts(
@@ -5196,6 +5271,7 @@ def _preprocess_train_only_with_counts(
         groups_train=groups_train,
         warnings=warnings,
         ranked_feature_score_rows=ranked_feature_score_rows,
+        split_groups_train=split_groups_train,
     )
     counts = _counts_with_n_features_before(counts, n_features_before_override)
     selected_features = [feature_names[idx] for idx in selected]
@@ -5424,6 +5500,7 @@ def _fit_outer_sample_set(
             groups_train=contrast_groups_sampled,
             warnings=warnings,
             ranked_feature_score_rows=ranked_feature_score_rows,
+            split_groups_train=groups_sampled,
         )
     except CVError as exc:
         raise CVError(
@@ -5649,6 +5726,7 @@ def _fit_final_refit_sample_set(
         warnings=warnings,
         n_features_before_override=n_features_before_override,
         ranked_feature_score_rows=ranked_feature_score_rows,
+        split_groups_train=groups_sampled,
     )
     x_target_scaled: np.ndarray | None = None
     if target_count > 0 and resolved_x_target_raw is not None:

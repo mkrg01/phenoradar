@@ -44,6 +44,7 @@ FeatureScalingMethod = Literal["none", "standard"]
 RankedFeatureFilterMethod = Literal["none", "pair_aware", "unpaired", "variance"]
 AbsentFeatureFill = Literal[0, "nan"]
 SparseFeatureScope = Literal["all_samples", "any_trait", "trait_0", "trait_1"]
+SparseFeatureWeighting = Literal["species", "block_equal"]
 
 DEFAULT_TOP_FEATURES = 20
 DEFAULT_FIGURE_FORMATS: tuple[FigureFormat, ...] = ("pdf",)
@@ -279,6 +280,7 @@ class SparseFeatureFilterConfig(StrictModel):
         le=1.0,
     )
     scope: SparseFeatureScope = "any_trait"
+    weighting: SparseFeatureWeighting = "species"
 
     @model_validator(mode="after")
     def validate_enabled_args(self) -> SparseFeatureFilterConfig:
@@ -289,6 +291,10 @@ class SparseFeatureFilterConfig(StrictModel):
                 "is required when enabled=true"
             )
         return self
+
+    def __setstate__(self, state: dict[Any, Any]) -> None:
+        super().__setstate__(state)
+        self.__dict__.setdefault("weighting", "species")
 
 
 class LowVarianceFilterConfig(StrictModel):
