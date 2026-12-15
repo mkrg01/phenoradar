@@ -15,7 +15,7 @@ report:
     top_orthogroups: 20
 ```
 
-Run `phenoradar run -c config.yml` as usual. PhenoRadar uses final-model sites for
+Run `phenoradar run -c sequence.yml` as usual. PhenoRadar uses final-model sites for
 `full_run` and outer-CV sites for `cv_only`. It ranks OGs by their maximum mean
 site PSS, with ties broken by OG ID, and maps their selected sites. For each OG,
 it searches RCSB PDB with the training MSA row closest to the median ungapped

@@ -1,11 +1,11 @@
 # Configuration
 
-Use one YAML file for all feature modes. Generate a commented config or validate
-an existing one before a long run:
+All feature modes use the same YAML schema. Generate a commented config or
+validate the repository's expression config before a long run:
 
 ```bash
 phenoradar config --out defaults.yml
-phenoradar config -c config.yml --out resolved.yml
+phenoradar config -c config_expression.yml --out resolved.yml
 ```
 
 The run YAML requires `split.group_col`. Other omitted keys use built-in defaults,
@@ -13,7 +13,7 @@ and unknown keys are rejected. Generated configs list all user-facing settings,
 including inactive and nullable fields. Each run saves its effective settings in
 `resolved_config.yml`.
 
-The repository's working `config.yml` uses
+The repository's `config_expression.yml` uses
 [PhenoRadar Prep analysis outputs](https://github.com/mkrg01/phenoradar_prep/blob/v0.8.19/docs/phenoradar_inputs.md),
 zero filling for absent expression values, an automatic pseudocount, and model
 selection. Its sparse feature filter uses `block_equal` weighting and `any_trait`
@@ -460,7 +460,7 @@ per worker. When the budget is tight, rendering runs in the main process.
 
 `report.phylogenetic_imputation` defaults to `enabled: true` for expression inference.
 The other defaults are `branch_length_mode: input`, `model: ER`, and
-`root_prior: equal`. The example `config.yml` uses the input lengths of the
+`root_prior: equal`. The example `config_expression.yml` uses the input lengths of the
 dated all-sample tree. See the
 [phylogenetic guide](phylogenetic-imputation.md) for options and requirements.
 Sequence and combined runs save nonzero model coefficients, feature membership,
@@ -616,7 +616,7 @@ Use separate studies to compare datasets or generalization regimes.
 Resume an interrupted study with the same source config:
 
 ```bash
-phenoradar run -c config.yml --resume runs/STUDY_ID
+phenoradar run -c study.yml --resume runs/STUDY_ID
 ```
 
 See [study outputs](output-artifacts.md#studies) for tables and figures.

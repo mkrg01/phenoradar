@@ -116,14 +116,21 @@ def test_annotated_search_space_preserves_values_and_lists_range_types(
         assert "inclusive_end: false  # choices: true, false" in rendered
 
 
-def test_checked_in_config_explicitly_contains_all_user_fields() -> None:
-    path = Path(__file__).resolve().parents[2] / "config.yml"
+def test_checked_in_expression_config_contains_only_its_user_fields() -> None:
+    path = Path(__file__).resolve().parents[2] / "config_expression.yml"
     payload = yaml.safe_load(path.read_text(encoding="utf-8"))
-    assert payload == load_and_resolve_config([path]).model_dump(
+    assert payload["feature_mode"] == "expression"
+    assert payload == load_and_resolve_config([path], require_group_col=True).model_dump(
         mode="python",
-        exclude={"sampling": {"group_subsample_repeat_index"}},
+        exclude={
+            "dataset": {"amino_acid"},
+            "sampling": {"group_subsample_repeat_index"},
+            "preprocess": {"amino_acid"},
+            "model_selection": {"search_space": {"amino_acid_penalty_ratio"}},
+            "report": {"structure"},
+            "runtime": {"amino_acid_matrix"},
+        },
     )
-    assert list(payload["preprocess"]) == ["expression", "amino_acid"]
     assert "amino_acid" not in payload
 
 

@@ -1,8 +1,8 @@
 # Amino-acid and combined modes
 
 Use orthogroup (OG) amino-acid alignments alone or jointly with expression.
-All modes share `config.yml`, grouped CV, sampling, weights, model selection,
-and mean/median ensembles. Sequence and combined modes require
+All modes share the YAML schema, grouped CV, sampling, weights, model
+selection, and mean/median ensembles. Sequence and combined modes require
 `model.name: logistic_elasticnet`.
 
 Training uses [packed column blocks or sparse CSC matrices](#caching-and-memory).

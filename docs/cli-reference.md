@@ -56,9 +56,9 @@ paths are omitted. See [configuration](configuration.md) for all settings.
 ## `run`
 
 ```bash
-phenoradar run -c config.yml
-phenoradar run -c config.yml --execution-stage full_run
-phenoradar run -c config.yml --resume runs/STUDY_ID
+phenoradar run -c config_expression.yml
+phenoradar run -c config_expression.yml --execution-stage full_run
+phenoradar run -c study.yml --resume runs/STUDY_ID
 ```
 
 | Option | Required / default | Meaning |
