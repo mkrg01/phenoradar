@@ -34,13 +34,13 @@ sampling:
 
 preprocess:
   expression:
-    absent_feature_fill: nan  # choices: 0, nan; nan supports random_forest or neutral LR
+    absent_feature_fill: 0  # choices: 0, nan; nan supports random_forest or neutral LR
     missing_expression:
-      method: neutral  # choices: none, neutral; neutral requires logistic_elasticnet/log1p/standard
-      zero_as_missing: true  # choices: true, false; explicit TPM=0 is unknown; raw TPM is retained in evidence
+      method: none  # choices: none, neutral; neutral requires logistic_elasticnet/log1p/standard
+      zero_as_missing: false  # choices: true, false; true treats explicit TPM=0 as unknown
     expression_transform:
       method: log1p  # choices: none, log1p, sample_rank, sample_percentile_rank
-      pseudocount: 1.0  # Positive TPM scale or auto (training median of 1e6 / mapped OG count).
+      pseudocount: auto  # Positive TPM scale or auto (training median of 1e6 / mapped OG count).
     sparse_feature_filter:
       enabled: true  # choices: true, false
       min_nonzero_fraction: 0.9  # type: number or null
@@ -127,7 +127,7 @@ report:
 
 runtime:
   seed: 42
-  n_jobs: 32
+  n_jobs: 8
   execution_stage: cv_only  # choices: cv_only, full_run
   # auto prefers packed for unranked amino-acid sites when native kernels are available.
   amino_acid_matrix: auto  # choices: auto, csc, packed
