@@ -43,9 +43,9 @@ preprocess:
       pseudocount: auto  # Positive TPM scale or auto (training median of 1e6 / mapped OG count).
     sparse_feature_filter:
       enabled: true  # choices: true, false
-      min_nonzero_fraction: 0.9  # type: number or null
-      scope: all_samples  # choices: all_samples, any_trait, trait_0, trait_1
-      weighting: species  # choices: species, block_equal
+      min_nonzero_fraction: 0.7  # type: number or null
+      scope: any_trait  # choices: all_samples, any_trait, trait_0, trait_1
+      weighting: block_equal  # choices: species, block_equal
     low_variance_filter:
       enabled: false  # choices: true, false
       min_variance: null  # type: number or null

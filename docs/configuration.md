@@ -16,7 +16,8 @@ including inactive and nullable fields. Each run saves its effective settings in
 The repository's working `config.yml` uses
 [PhenoRadar Prep analysis outputs](https://github.com/mkrg01/phenoradar_prep/blob/v0.8.19/docs/phenoradar_inputs.md),
 zero filling for absent expression values, an automatic pseudocount, and model
-selection. It uses a parallelism budget of eight CPUs.
+selection. Its sparse feature filter uses `block_equal` weighting and `any_trait`
+scope with a threshold of `0.7`. It uses a parallelism budget of eight CPUs.
 The defaults below describe `phenoradar config` without `-c`.
 
 Use these sections to find settings:
