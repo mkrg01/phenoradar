@@ -1485,6 +1485,7 @@ class ExpressionMatrixBuilder:
 
     _matrix_cache: RawExpressionMatrixCache | None = None
     _matrix_cache_signature: tuple[int, int, int, int, int] | None = None
+    _cached_og_counts: tuple[frozenset[str], dict[str, int]] | None = None
 
     _SOURCE_LINE_COL = "__phenoradar_source_line"
     _INVALID_TPM_PREVIEW_LIMIT = 10
@@ -1810,6 +1811,7 @@ class ExpressionMatrixBuilder:
         if self._matrix_cache is not None:
             self._matrix_cache.clear()
         self._matrix_cache_signature = None
+        self._cached_og_counts = None
         if self._cache_tempdir is not None:
             self._cache_tempdir.cleanup()
         self._cache_tempdir = None
@@ -1979,12 +1981,28 @@ class ExpressionMatrixBuilder:
         """Count normalized input coordinates, including explicit zero-TPM rows."""
         if not species:
             return {}
+        self._check_cache_source()
+        key = frozenset(species)
+        if self._cached_og_counts is not None and self._cached_og_counts[0] == key:
+            return self._cached_og_counts[1].copy()
         scan = self._long_scan_for_species(list(dict.fromkeys(species)))
         counts = self._collect_expression(scan.group_by("__species").len())
-        return {str(name): int(count) for name, count in counts.iter_rows()}
+        result = {str(name): int(count) for name, count in counts.iter_rows()}
+        if self._cache_source is not None:
+            self._cached_og_counts = (key, result.copy())
+        return result
+
+    def build_training_matrix(self, species_order: list[str]) -> tuple[np.ndarray, list[str]]:
+        """Reuse the complete, untransformed training matrix across stages and conditions."""
+        return self._build_matrix(species_order, None, training=True)
 
     def build_matrix(
         self, species_order: list[str], feature_order: list[str] | None = None
+    ) -> tuple[np.ndarray, list[str]]:
+        return self._build_matrix(species_order, feature_order)
+
+    def _build_matrix(
+        self, species_order: list[str], feature_order: list[str] | None, *, training: bool = False,
     ) -> tuple[np.ndarray, list[str]]:
         cache = self._matrix_cache
         if cache is None or not cache.byte_limit:
@@ -2021,7 +2039,12 @@ class ExpressionMatrixBuilder:
             matrix[known_rows, :] = known_values
             matrix[missing_rows, :] = missing
             self._record_timing(started, "input_matrix_cache_assembly")
-        cache.put(species_order, names, matrix, complete_schema=feature_order is None)
+        cache_started = self._start_timing() if training else None
+        matrix = cache.put(
+            species_order, names, matrix, complete_schema=feature_order is None, training=training,
+        )
+        if isinstance(matrix, np.memmap):
+            self._record_timing(cache_started, "input_training_matrix_spill")
         return matrix, names
 
     def _build_matrix_uncached(
@@ -2124,7 +2147,7 @@ class ExpressionMatrixBuilder:
 
 
 class RunExpressionCache:
-    """Own one lazily created expression builder for sequential stages of a run.
+    """Own one expression builder for sequential stages and study conditions.
 
     Only normalized raw expression is shared. Feature selection, transforms,
     scaling, and model fitting remain local to their existing training scopes.
@@ -2132,13 +2155,20 @@ class RunExpressionCache:
 
     def __init__(
         self, *, cache_directory: Path | None = None, cache_source: ExpressionSource | None = None,
-        matrix_cache_bytes: int = 128 * 1024 * 1024,
+        matrix_cache_bytes: int = 128 * 1024 * 1024, reuse_across_conditions: bool = False,
     ) -> None:
         self._cache_directory = cache_directory
         self._matrix_cache_bytes = matrix_cache_bytes
+        self._reuse_across_conditions = reuse_across_conditions
         self._cache_source = cache_source
         self._builder: ExpressionMatrixBuilder | None = None
         self._signature: tuple[object, ...] | None = None
+
+    def use_source(self, source: ExpressionSource | None) -> None:
+        """Reuse the builder only while the recorded input identity matches."""
+        if self._cache_source != source:
+            self.close()
+            self._cache_source = source
 
     @property
     def prepared_builder(self) -> ExpressionMatrixBuilder | None:
@@ -2157,7 +2187,13 @@ class RunExpressionCache:
             self._builder = ExpressionMatrixBuilder(
                 config, cache_directory=self._cache_directory, cache_source=self._cache_source,
             )
-            self._builder._matrix_cache = RawExpressionMatrixCache(self._matrix_cache_bytes)
+            self._builder._matrix_cache = RawExpressionMatrixCache(
+                self._matrix_cache_bytes,
+                spill_training=self._reuse_across_conditions or (
+                    config.runtime.execution_stage == "full_run"
+                    and _final_refit_can_prune_target_matrix(config)
+                ),
+            )
             self._signature = signature
         elif signature != self._signature:
             raise CVError("Run expression cache cannot be reused with different input settings")
@@ -4951,7 +4987,7 @@ def _build_outer_cv_matrix_cache(
     )
     cv_matrix, feature_names = _with_native_thread_limit_for_config(
         config,
-        matrix_builder.build_matrix,
+        matrix_builder.build_training_matrix,
         cv_species,
     )
     if inference_species:
@@ -6010,7 +6046,7 @@ def _run_final_refit_impl(
         )
         n_features_before_override = len(full_feature_names)
         x_train_raw, feature_names = _with_native_thread_limit_for_config(
-            config, matrix_builder.build_matrix, train_species
+            config, matrix_builder.build_training_matrix, train_species
         )
         x_target_raw: np.ndarray | None = None
     else:

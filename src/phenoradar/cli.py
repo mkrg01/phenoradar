@@ -852,6 +852,7 @@ def _run_single(
     split_artifacts_override: SplitArtifacts | None = None,
     run_dir_override: Path | None = None,
     study_context: dict[str, Any] | None = None,
+    study_expression_cache: RunExpressionCache | None = None,
 ) -> Path:
     """Run training/evaluation pipeline."""
     start_time = datetime.now(UTC)
@@ -970,13 +971,13 @@ def _run_single(
 
     candidate_evidence_artifacts: CandidateEvidenceArtifacts | None = None
     phylogenetic_artifacts = None
-    with (
-        RunExpressionCache(
-            cache_directory=Path("runs/.phenoradar_cache/expression"),
-            cache_source=expression_source,
-        ) as expression_cache,
-        ExitStack() as background,
-    ):
+    with ExitStack() as background:
+        expression_cache = study_expression_cache
+        if expression_cache is None:
+            expression_cache = background.enter_context(
+                RunExpressionCache(cache_directory=Path("runs/.phenoradar_cache/expression"))
+            )
+        expression_cache.use_source(expression_source)
         if resolved.runtime.execution_stage == "full_run":
             _log("Prepare shared expression input for CV and final refit.")
             input_started = timing_recorder.start()
@@ -2183,65 +2184,72 @@ def _run_condition_study(
         start_time=session_start,
         log_verbosity=log_verbosity,
     )
-    for row in manifest_rows:
-        condition_id = str(row["condition_id"])
-        condition = condition_by_id[condition_id]
-        if condition_run_is_complete(row):
-            row["status"] = "completed"
+    with RunExpressionCache(
+        cache_directory=Path("runs/.phenoradar_cache/expression"),
+        reuse_across_conditions=True,
+    ) as expression_cache:
+        for row in manifest_rows:
+            condition_id = str(row["condition_id"])
+            condition = condition_by_id[condition_id]
+            if condition_run_is_complete(row):
+                row["status"] = "completed"
+                write_condition_manifest(study_dir, manifest_rows)
+                _progress_log(
+                    "run",
+                    f"Skip completed condition {condition.index}/{len(manifest_rows)} "
+                    f"({condition_id}).",
+                    start_time=session_start,
+                    log_verbosity=log_verbosity,
+                )
+                continue
+
+            run_dir = prepare_condition_attempt(row, study_dir=study_dir)
+            row["status"] = "running"
+            row["started_at"] = datetime.now(UTC).isoformat()
+            row["ended_at"] = None
+            row["error"] = None
             write_condition_manifest(study_dir, manifest_rows)
             _progress_log(
                 "run",
-                f"Skip completed condition {condition.index}/{len(manifest_rows)} "
-                f"({condition_id}).",
+                f"Start condition {condition.index}/{len(manifest_rows)}: {condition.label}.",
                 start_time=session_start,
                 log_verbosity=log_verbosity,
             )
-            continue
-
-        run_dir = prepare_condition_attempt(row, study_dir=study_dir)
-        row["status"] = "running"
-        row["started_at"] = datetime.now(UTC).isoformat()
-        row["ended_at"] = None
-        row["error"] = None
-        write_condition_manifest(study_dir, manifest_rows)
-        _progress_log(
-            "run",
-            f"Start condition {condition.index}/{len(manifest_rows)}: {condition.label}.",
-            start_time=session_start,
-            log_verbosity=log_verbosity,
-        )
-        try:
-            completed_dir = _run_single(
-                config_paths,
-                execution_stage=execution_stage,
-                verbose=verbose,
-                quiet=quiet,
-                resolved_override=condition.config,
-                split_artifacts_override=split_artifacts,
-                run_dir_override=run_dir,
-                study_context={
-                    "study_dir": str(study_dir),
-                    "condition_index": condition.index,
-                    "condition_id": condition.condition_id,
-                    "condition_label": condition.label,
-                },
-            )
-            metadata = json.loads((completed_dir / "run_metadata.json").read_text(encoding="utf-8"))
-            if metadata.get("split_fingerprint") != split_sha256:
-                raise StudyError(f"Condition {condition_id} did not use the shared study split")
-        except Exception as exc:
-            row["status"] = "failed"
+            try:
+                completed_dir = _run_single(
+                    config_paths,
+                    execution_stage=execution_stage,
+                    verbose=verbose,
+                    quiet=quiet,
+                    resolved_override=condition.config,
+                    split_artifacts_override=split_artifacts,
+                    run_dir_override=run_dir,
+                    study_expression_cache=expression_cache,
+                    study_context={
+                        "study_dir": str(study_dir),
+                        "condition_index": condition.index,
+                        "condition_id": condition.condition_id,
+                        "condition_label": condition.label,
+                    },
+                )
+                metadata = json.loads(
+                    (completed_dir / "run_metadata.json").read_text(encoding="utf-8")
+                )
+                if metadata.get("split_fingerprint") != split_sha256:
+                    raise StudyError(f"Condition {condition_id} did not use the shared study split")
+            except Exception as exc:
+                row["status"] = "failed"
+                row["ended_at"] = datetime.now(UTC).isoformat()
+                row["error"] = str(exc)
+                write_condition_manifest(study_dir, manifest_rows)
+                study_metadata["status"] = "failed"
+                study_metadata["end_time"] = datetime.now(UTC).isoformat()
+                study_metadata["failed_condition_id"] = condition_id
+                _write_study_metadata(study_dir, study_metadata)
+                raise
+            row["status"] = "completed"
             row["ended_at"] = datetime.now(UTC).isoformat()
-            row["error"] = str(exc)
             write_condition_manifest(study_dir, manifest_rows)
-            study_metadata["status"] = "failed"
-            study_metadata["end_time"] = datetime.now(UTC).isoformat()
-            study_metadata["failed_condition_id"] = condition_id
-            _write_study_metadata(study_dir, study_metadata)
-            raise
-        row["status"] = "completed"
-        row["ended_at"] = datetime.now(UTC).isoformat()
-        write_condition_manifest(study_dir, manifest_rows)
 
     try:
         with use_figure_formats(condition_set.conditions[0].config.report.figures.formats):

@@ -697,7 +697,7 @@ def test_run_outer_cv_builds_expression_matrix_once_across_folds(
 
     build_calls = 0
     cache_calls = 0
-    original_build_matrix = cv_mod.ExpressionMatrixBuilder.build_matrix
+    original_build_matrix = cv_mod.ExpressionMatrixBuilder._build_matrix_uncached
     original_cache_species = cv_mod.ExpressionMatrixBuilder.cache_species
 
     def _counting_cache_species(self: object, species_order: list[str]) -> None:
@@ -706,14 +706,18 @@ def test_run_outer_cv_builds_expression_matrix_once_across_folds(
         original_cache_species(self, species_order)
 
     def _counting_build_matrix(
-        self: object, species_order: list[str]
+        self: cv_mod.ExpressionMatrixBuilder,
+        species_order: list[str],
+        feature_order: list[str] | None = None,
     ) -> tuple[np.ndarray, list[str]]:
         nonlocal build_calls
         build_calls += 1
-        return original_build_matrix(self, species_order)
+        return original_build_matrix(self, species_order, feature_order)
 
     monkeypatch.setattr(cv_mod.ExpressionMatrixBuilder, "cache_species", _counting_cache_species)
-    monkeypatch.setattr(cv_mod.ExpressionMatrixBuilder, "build_matrix", _counting_build_matrix)
+    monkeypatch.setattr(
+        cv_mod.ExpressionMatrixBuilder, "_build_matrix_uncached", _counting_build_matrix,
+    )
 
     cv_artifacts = run_outer_cv(config, split_artifacts.split_manifest)
 
