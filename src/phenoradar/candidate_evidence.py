@@ -17,6 +17,7 @@ from phenoradar.cv import (
     ExpressionMatrixBuilder,
     FinalModelEntry,
     FinalRefitArtifacts,
+    FittedEstimator,
     OuterPredictionContext,
     _apply_expression_transform_for_config,
     _compact_prediction_entry,
@@ -26,7 +27,8 @@ from phenoradar.cv import (
     apply_expression_transform,
     predict_external_cv_members,
 )
-from phenoradar.interpret import _linear_coefficients
+from phenoradar.glmnet import GlmnetLogisticRegression
+from phenoradar.interpret import LINEAR_SCORE_SCHEMA, _linear_coefficients, _mean_linear_intercept
 from phenoradar.local_evidence import iter_top_contributions
 from phenoradar.missing_expression import mark_expression_observations
 
@@ -50,6 +52,8 @@ _CANDIDATE_SCHEMA = {
     "species": pl.String,
     "prob": pl.Float64,
     "family": pl.String,
+    "n_models": pl.Int64,
+    **LINEAR_SCORE_SCHEMA,
 }
 _FEATURE_SCHEMA = {
     "species": pl.String,
@@ -99,6 +103,23 @@ def _require_columns(frame: pl.DataFrame, required: set[str], context: str) -> N
         raise CandidateEvidenceError(
             f"{context} is missing required column(s): {', '.join(missing)}"
         )
+
+
+def _with_linear_score_summary(
+    candidates: pl.DataFrame,
+    feature_sums: list[tuple[str, float]],
+    models: list[FittedEstimator],
+) -> pl.DataFrame:
+    scores = pl.DataFrame(
+        feature_sums, schema={"species": pl.String, "linear_score_feature_sum": pl.Float64},
+        orient="row",
+    )
+    score_kind = "log_odds" if isinstance(models[0], GlmnetLogisticRegression) else "decision_score"
+    return candidates.join(scores, how="left", on="species", maintain_order="left").with_columns(
+        pl.lit(len(models), dtype=pl.Int64).alias("n_models"),
+        pl.lit(score_kind).alias("linear_score_kind"),
+        pl.lit(_mean_linear_intercept(models), dtype=pl.Float64).alias("linear_score_intercept"),
+    )
 
 
 def _positive_candidates(pred_inference: pl.DataFrame) -> pl.DataFrame:
@@ -503,8 +524,9 @@ def build_candidate_evidence_artifacts(
         raise CandidateEvidenceError(str(exc)) from exc
 
     feature_rows: list[dict[str, Any]] = []
+    feature_sums: list[tuple[str, float]] = []
     selected_features: set[str] = set()
-    for candidate_idx, contributions in iter_top_contributions(
+    for candidate_idx, contributions, feature_sum in iter_top_contributions(
         candidate_transformed,
         transform_features,
         rows=np.arange(len(candidate_species)),
@@ -515,6 +537,7 @@ def build_candidate_evidence_artifacts(
         top_features=top_features,
     ):
         species = candidate_species[candidate_idx]
+        feature_sums.append((species, feature_sum))
         if not contributions:
             if not external:
                 warnings.append(
@@ -557,6 +580,9 @@ def build_candidate_evidence_artifacts(
     candidates, metadata_warnings = _candidate_family_metadata(
         config,
         targets.filter(pl.col("species").is_in(retained_candidate_species)),
+    )
+    candidates = _with_linear_score_summary(
+        candidates, feature_sums, [entry.model for entry in entries],
     )
     warnings.extend(metadata_warnings)
 

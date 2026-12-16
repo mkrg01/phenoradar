@@ -24,6 +24,7 @@ from phenoradar.candidate_evidence import (
     _candidate_model_inputs,
     _positive_candidates,
     _reference_model_inputs,
+    _with_linear_score_summary,
 )
 from phenoradar.config import PredictConfig
 from phenoradar.cv import FinalModelEntry, apply_feature_scaling
@@ -176,13 +177,15 @@ def build_predict_evidence_artifacts(
             for name, probability in zip(species, probabilities, strict=True)
         )
     rows: list[dict[str, Any]] = []
-    for row, contributions in iter_top_contributions(
+    feature_sums: list[tuple[str, float]] = []
+    for row, contributions, feature_sum in iter_top_contributions(
         transformed, alignment, rows=selected_rows,
         model_features=[entry.feature_names for entry in entries],
         scalers=[entry.scaler for entry in entries], coefficients=resolved_coefficients,
         scaling_method=bundle.feature_scaling, top_features=config.report.figures.top_features,
     ):
         name = species[row]
+        feature_sums.append((name, feature_sum))
         if not contributions:
             artifacts.warnings.append(
                 f"Skipped candidate evidence figure for {name}: all local contributions are zero"
@@ -233,6 +236,7 @@ def build_predict_evidence_artifacts(
     else:
         candidates = candidates.with_columns(pl.col("family").fill_null("unassigned"))
     coverage = [name for name in ABSTENTION_COLUMNS if name in predictions.columns]
+    candidates = _with_linear_score_summary(candidates, feature_sums, bundle.models)
     artifacts.candidates = candidates.join(
         predictions.select("species", *coverage), on="species", how="left"
     ).sort(["prob", "species"], descending=[True, False])

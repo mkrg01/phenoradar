@@ -12,6 +12,7 @@ from contextlib import nullcontext
 from functools import wraps
 from hashlib import sha256
 from inspect import signature
+from math import fsum
 from multiprocessing import get_context
 from pathlib import Path
 from time import perf_counter
@@ -115,6 +116,7 @@ _COLOR_SKY = "#56B4E9"
 _COLOR_GREEN = "#009E73"
 _COLOR_ORANGE = "#E69F00"
 _COLOR_PURPLE = "#CC79A7"
+_COLOR_RED = "#B3261E"
 _PROBABILITY_THRESHOLD_COLOR = "#999999"
 _MODEL_SELECTION_SAMPLE_SET_LIMIT = 1
 _FEATURE_IMPORTANCE_TOP_WIDTH_PX = _NATURE_DOUBLE_COLUMN_WIDTH_PX
@@ -5125,11 +5127,14 @@ def _draw_evidence_probabilities(
     if not model_rows and evidence_context != "external_test":
         model_rows = [(aggregate_label, float(candidate["prob"]))]
     elif not single_cv_model:
+        is_final_refit = evidence_context in {"candidate", "external_test"}
         ax.axvline(
-            float(candidate["prob"]), linestyle="--", color=_AXIS_COLOR, linewidth=0.8,
+            float(candidate["prob"]), linestyle="-" if is_final_refit else "--",
+            color=_COLOR_RED if is_final_refit else _AXIS_COLOR,
+            linewidth=1.15 if is_final_refit else 0.8,
             label=aggregate_label, zorder=3,
         )
-    ax.axvline(0.5, linestyle=":", color=_PROBABILITY_THRESHOLD_COLOR, linewidth=0.75, zorder=4)
+    ax.axvline(0.5, linestyle=":", color=_AXIS_COLOR, linewidth=0.95, zorder=4)
     if probability_threshold != FIXED_PROBABILITY_THRESHOLD_VALUE:
         ax.axvline(
             probability_threshold, linestyle=":", color=_PROBABILITY_THRESHOLD_COLOR,
@@ -5147,7 +5152,7 @@ def _draw_evidence_probabilities(
     else:
         ax.set_yticks([])
     ax.set_ylim(max(len(model_rows), 1) - 0.5, -0.5)
-    ax.set_xlim(-0.04, 1.05)
+    ax.set_xlim(0, 1.05)
     ax.set_xticks([0, 0.5, 1])
     ax.set_xlabel(textwrap.fill(f"{trait_name} probability", width=24))
     ax.tick_params(axis="y", length=2)
@@ -5156,6 +5161,30 @@ def _draw_evidence_probabilities(
             loc="lower left", bbox_to_anchor=(0.18, 1.01),
             frameon=False, borderaxespad=0, handlelength=1.4,
         )
+
+
+def _evidence_score_equation(
+    intercept: float, shown: float, feature_sum: float, *, mean: bool = False,
+) -> str:
+    total_cents = round(fsum((intercept, feature_sum)) * 100)
+    intercept_cents = round(intercept * 100)
+    feature_cents = total_cents - intercept_cents
+    other = feature_sum - shown
+    # Keep a shared intercept fixed and balance rounding across the two OG subtotals.
+    if other == 0:
+        shown_cents = feature_cents
+    elif shown == 0:
+        shown_cents = 0
+    else:
+        shown_cents = round((feature_cents + (shown - other) * 100) / 2)
+    other_cents = feature_cents - shown_cents
+    intercept_text = f"{intercept_cents / 100:.2f}".replace("-", "−")
+    total_text = f"{total_cents / 100:+.2f}".replace("-", "−")
+    terms = " ".join(
+        f"{'−' if cents < 0 else '+'} {abs(cents) / 100:.2f} ({name})"
+        for cents, name in [(shown_cents, "shown OGs"), (other_cents, "other OGs")]
+    )
+    return f"{intercept_text} (intercept) {terms} = {total_text}" + (" (mean)" if mean else "")
 
 
 def _candidate_evidence_figure(
@@ -5259,7 +5288,37 @@ def _candidate_evidence_figure(
     contribution_limit = max(float(np.max(np.abs(contributions))), 1e-9) * 1.12
     ax_contribution.set_xlim(-contribution_limit, contribution_limit)
     ax_contribution.xaxis.set_major_locator(MaxNLocator(nbins=4, symmetric=True, min_n_ticks=3))
-    ax_contribution.set_xlabel("Contribution to linear score")
+    score_label = {
+        "log_odds": f"{trait_name} log-odds",
+        "decision_score": "decision score",
+    }.get(str(candidate.get("linear_score_kind")), "linear score")
+    ax_contribution.set_xlabel(f"Contribution to {score_label}")
+    intercept = candidate.get("linear_score_intercept")
+    feature_sum = candidate.get("linear_score_feature_sum")
+    if (
+        intercept is not None and feature_sum is not None
+        and np.isfinite([intercept, feature_sum]).all()
+    ):
+        equation = _evidence_score_equation(
+            intercept, fsum(contributions), feature_sum,
+            mean=candidate.get("n_models", 1) > 1,
+        )
+        # The OG labels and contribution bars share the space between neighboring panels.
+        left = ax_stability.get_position().x1
+        right = ax_expression.get_position().x0
+        box = ax_contribution.get_position()
+        renderer = cast(Any, FigureCanvasAgg(fig)).get_renderer()
+        width, _, _ = renderer.get_text_width_height_descent(
+            equation, FontProperties(size=_TICK_FONTSIZE), ismath=False,
+        )
+        available = (right - left) * fig.bbox.width - 6 * _FIG_DPI / 72
+        legend = ax_contribution.legend(
+            handles=[Line2D([], [], linestyle="none", label=equation)],
+            loc="lower center", bbox_to_anchor=((left + right) / 2, box.y1 + 0.01 * box.height),
+            bbox_transform=fig.transFigure, frameon=False, borderaxespad=0,
+            handlelength=0, handletextpad=0,
+        )
+        legend.get_texts()[0].set_fontsize(_TICK_FONTSIZE * min(1.0, available / width))
     ax_contribution.set_yticks(
         positions, labels, fontsize=label_fontsize, linespacing=1.02, parse_math=False,
     )

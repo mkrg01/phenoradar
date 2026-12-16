@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 import polars as pl
 import pytest
+from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 from sklearn.preprocessing import StandardScaler
 
@@ -111,6 +112,7 @@ def test_build_candidate_evidence_uses_candidate_local_contribution(
     scaler = StandardScaler().fit(train_transformed)
     model = GlmnetLogisticRegression()
     model.coef_ = np.array([1.5, -0.5], dtype=float)
+    model.intercept_ = -0.3
     final_refit = SimpleNamespace(
         pred_inference=pl.DataFrame(
             {
@@ -160,6 +162,10 @@ def test_build_candidate_evidence_uses_candidate_local_contribution(
     )
 
     assert artifacts.candidates.row(0, named=True)["family"] == "Family three"
+    assert artifacts.candidates.item(0, "linear_score_intercept") == -0.3
+    assert artifacts.candidates.item(0, "linear_score_feature_sum") == pytest.approx(
+        (scaler.transform(np.log1p([[16.0, 1.0]])) @ model.coef_).item()
+    )
     assert artifacts.warnings == []
     assert artifacts.features.height == 1
     assert artifacts.features.row(0, named=True)["feature"] == "OG1"
@@ -317,6 +323,12 @@ def test_external_cv_members_keep_full_rank_schema_and_member_identity(tmp_path:
     )
 
 
+def test_evidence_score_equation_rounds_the_subtotals_to_the_displayed_total() -> None:
+    assert figures._evidence_score_equation(
+        -4.97498857, 5.458085, 5.25840211,
+    ) == "−4.97 (intercept) + 5.45 (shown OGs) − 0.20 (other OGs) = +0.28"
+
+
 @pytest.mark.parametrize("context", ["candidate", "external_test"])
 def test_write_candidate_evidence_figures_writes_probability_bin_pdf_and_manifest(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, context: str,
@@ -326,6 +338,10 @@ def test_write_candidate_evidence_figures_writes_probability_bin_pdf_and_manifes
             "species": ["Candidate species"],
             "prob": [0.97],
             "family": ["Family three"],
+            "linear_score_kind": ["log_odds"],
+            "linear_score_intercept": [-0.4],
+            "linear_score_feature_sum": [1.7],
+            "n_models": [2],
         }
     )
     features = pl.DataFrame(
@@ -383,12 +399,30 @@ def test_write_candidate_evidence_figures_writes_probability_bin_pdf_and_manifes
         assert all(not ax.get_title(loc="left") for ax in fig.axes)
         assert probability.get_position().x1 < contribution.get_position().x0
         assert contribution.get_position().x1 < expression.get_position().x0
+        assert probability.get_xlim()[0] == 0
+        assert contribution.get_xlabel() == "Contribution to C4 log-odds"
+        assert contribution.get_ylim() == expression.get_ylim() == model_input.get_ylim()
+        equation, = contribution.get_legend().get_texts()
+        assert equation.get_text() == (
+            "−0.40 (intercept) + 0.80 (shown OGs) + 0.90 (other OGs) = +1.30 (mean)"
+        )
+        canvas = FigureCanvasAgg(fig)
+        canvas.draw()
+        renderer = canvas.get_renderer()
+        equation_bottom = equation.get_window_extent(renderer).y0
+        for panel in (probability, expression):
+            label = panel.get_legend().get_texts()[0]
+            assert label.get_window_extent(renderer).y0 == pytest.approx(equation_bottom, abs=0.5)
         assert [tick.get_text() for tick in probability.get_yticklabels()] == ["2", "10", "30"]
         np.testing.assert_allclose(
             [bar.get_width() for bar in probability.patches], [0.92, 0.88, 0.95],
         )
-        assert any(line.get_linestyle() == ":" and list(line.get_xdata()) == [0.5, 0.5]
-                   for line in probability.lines)
+        final_refit = next(line for line in probability.lines if line.get_label() == "Final refit")
+        assert final_refit.get_linestyle() == "-"
+        assert final_refit.get_color() == "#B3261E"
+        threshold = next(line for line in probability.lines if list(line.get_xdata()) == [0.5, 0.5])
+        assert threshold.get_linestyle() == ":"
+        assert threshold.get_color() == "#222222"
         assert model_input.get_xlabel() == "Model input (z-score)"
         np.testing.assert_allclose(model_input.collections[-1].get_offsets()[:, 0], [1.6, -1.4])
         first_label = contribution.get_yticklabels()[0].get_text()
@@ -480,6 +514,7 @@ def test_build_cv_species_evidence_uses_held_out_fold_models_and_training_refere
         scalers.append(StandardScaler().fit(training[1:]))
     model = GlmnetLogisticRegression()
     model.coef_ = np.array([1.5, -0.5], dtype=float)
+    model.intercept_ = -0.3
 
     species, features, reference, warnings = _build_cv_species_evidence(
         config=config,
@@ -518,6 +553,11 @@ def test_build_cv_species_evidence_uses_held_out_fold_models_and_training_refere
         "log_loss": pytest.approx(-np.log(0.1)),
         "uncertainty_std": None,
         "n_models": len(scalers),
+        "linear_score_kind": "log_odds",
+        "linear_score_intercept": -0.3,
+        "linear_score_feature_sum": pytest.approx(
+            np.mean([(scaler.transform(training)[0] @ model.coef_) for scaler in scalers])
+        ),
     }
     assert features.height == 1
     assert features.row(0, named=True)["feature"] == "OG1"
@@ -559,6 +599,9 @@ def test_write_cv_species_evidence_figures_writes_error_pdf_and_manifest(
             "log_loss": [-np.log(0.12)],
             "uncertainty_std": [0.03],
             "n_models": [n_models],
+            "linear_score_kind": ["log_odds"],
+            "linear_score_intercept": [-0.9],
+            "linear_score_feature_sum": [-1.1],
         }
     )
     features = pl.DataFrame(
@@ -606,7 +649,12 @@ def test_write_cv_species_evidence_figures_writes_error_pdf_and_manifest(
 
     def verify_and_save(fig: Figure, path: Path, *, title: str) -> None:
         panel_a = fig.axes[0]
+        panel_b = fig.axes[1]
         panel_d = fig.axes[3]
+        assert panel_b.get_xlabel() == "Contribution to C4 log-odds"
+        equation, = panel_b.get_legend().get_texts()
+        expected_equation = "−0.90 (intercept) − 0.80 (shown OGs) − 0.30 (other OGs) = −2.00"
+        assert equation.get_text() == expected_equation + (" (mean)" if n_models > 1 else "")
         assert panel_d.get_xlabel() == "Model input (z-score)"
         assert panel_d.get_xlim()[0] < (-2.5 if n_models == 1 else -3.0)
         expected = [-2.0, 1.2] if n_models == 1 else [-2.0, -1.6, 1.2]

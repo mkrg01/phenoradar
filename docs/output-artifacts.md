@@ -336,7 +336,7 @@ Linear models can produce:
 | `inference/figures/candidate_evidence/<probability_bin>/` | Accepted positive candidates; final models or loaded bundle members |
 
 Thin horizontal bars use the saved fold or model IDs. A dotted line marks 0.5.
-On external-test figures, a dashed line marks the final-refit probability.
+On external-test figures, a solid red line marks the final-refit probability.
 Signed contributions are shown with full feature annotations and identifiers.
 Expression panels show individual reference values beside boxplots and mark the
 target with a black diamond. Boxes span the interquartile range and mark the
@@ -355,7 +355,15 @@ species manifest and reference-expression table for the species identity, exact
 probabilities, and sample sizes in a manuscript caption.
 
 Local features are ranked by mean absolute contribution. Absent member features
-contribute zero. Contributions add on the linear-score scale.
+contribute zero. The line above the contribution panel adds the intercept,
+shown OG contributions, and the sum for the remaining OGs. The result is the
+positive trait's log-odds for logistic regression and the decision score for a
+linear SVM. With multiple models, the equation uses the mean model score, while
+the probability panel shows the configured aggregation of model probabilities.
+The per-species tables record the score scale in `linear_score_kind`, the
+intercept in `linear_score_intercept`, and the sum over all OGs in
+`linear_score_feature_sum`. The equation rounds the displayed terms so they add
+to the displayed total.
 
 CV references include only species sampled for that target's training fold.
 External-test contributions and model inputs come from the final refit, with

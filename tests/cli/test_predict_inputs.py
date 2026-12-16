@@ -199,11 +199,14 @@ def test_full_run_writes_external_and_inference_model_input_evidence(
     Path("run.yml").write_text(yaml.safe_dump(config))
     saved_axes = {}
     saved_probabilities = {}
+    saved_equations = {}
     save = figures._save_pdf_figure
 
     def record(fig, path, *, title):
         if path.parent.parent.name in {"candidate_evidence", "species_evidence"}:
             saved_axes[path.name] = [ax.get_xlabel() for ax in fig.axes]
+            if legend := fig.axes[1].get_legend():
+                saved_equations[path.name], = [label.get_text() for label in legend.get_texts()]
             if "external_test" in path.parts and path.parent.parent.name == "species_evidence":
                 panel = fig.axes[0]
                 saved_probabilities[path.stem] = (
@@ -224,7 +227,11 @@ def test_full_run_writes_external_and_inference_model_input_evidence(
     ]:
         pdfs = list((run / stage / "figures").glob(f"{subdir}/{name}.pdf"))
         assert len(pdfs) == 1 and pdfs[0].read_bytes().startswith(b"%PDF")
+        assert saved_axes[pdfs[0].name][1] == "Contribution to C4 log-odds"
         assert saved_axes[pdfs[0].name][-1] == "Model input (z-score)"
+        equation = saved_equations[pdfs[0].name]
+        assert "(intercept)" in equation and "(other OGs)" in equation
+        assert "(C4 log-odds)" not in equation
         tables = run / stage / "tables"
         prefix = "species" if stage == "external_test" else "candidate"
         features = pl.read_csv(tables / f"{prefix}_feature_evidence.tsv", separator="\t")
@@ -247,6 +254,8 @@ def test_full_run_writes_external_and_inference_model_input_evidence(
         bars, line = saved_probabilities[species]
         assert bars == pytest.approx(members.filter(pl.col("species") == species)["prob"].to_list())
         assert line == pytest.approx(row["prob"])
+        log_odds = row["linear_score_intercept"] + row["linear_score_feature_sum"]
+        assert 1 / (1 + np.exp(-log_odds)) == pytest.approx(row["prob"])
     assert members.height == 4
 
     resolved = AppConfig.model_validate(config)

@@ -63,9 +63,11 @@ from phenoradar.glmnet import (
     predict_glmnet_path,
 )
 from phenoradar.interpret import (
+    LINEAR_SCORE_SCHEMA,
     InterpretationError,
     ModelFeatureEntry,
     _linear_coefficients,
+    _mean_linear_intercept,
     build_interpretation_tables,
 )
 from phenoradar.metrics import (
@@ -1150,6 +1152,7 @@ _CV_SPECIES_EVIDENCE_SCHEMA = {
     "log_loss": pl.Float64,
     "uncertainty_std": pl.Float64,
     "n_models": pl.Int64,
+    **LINEAR_SCORE_SCHEMA,
 }
 _CV_SPECIES_FEATURE_EVIDENCE_SCHEMA = {
     "fold_id": pl.String,
@@ -1335,6 +1338,9 @@ def _build_cv_species_evidence(
     contribution_mean_abs = np.mean(np.abs(contribution_cube), axis=0)
     contribution_min = np.min(contribution_cube, axis=0)
     contribution_max = np.max(contribution_cube, axis=0)
+    feature_sums = contribution_mean.sum(axis=1)
+    score_kind = "log_odds" if config.model.name == "logistic_elasticnet" else "decision_score"
+    intercept = _mean_linear_intercept([entry.model for entry in model_entries])
     uncertainty_values: list[float | None] = (
         [None] * n_valid
         if uncertainty_std is None
@@ -1385,6 +1391,9 @@ def _build_cv_species_evidence(
                 "log_loss": float(-np.log(true_class_probability)),
                 "uncertainty_std": uncertainty_values[valid_idx],
                 "n_models": len(model_entries),
+                "linear_score_kind": score_kind,
+                "linear_score_intercept": intercept,
+                "linear_score_feature_sum": float(feature_sums[error_idx]),
             }
         )
         for local_rank, feature_idx in enumerate(nonzero_order, start=1):

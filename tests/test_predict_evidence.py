@@ -148,6 +148,9 @@ def test_evidence_reproduces_actual_model_score_and_ignores_extra_rank_features(
     np.testing.assert_allclose(observed, expected[0] * bundle.models[0].coef_)
     logit = float(observed.sum() + bundle.models[0].intercept_[0])
     np.testing.assert_allclose(1 / (1 + np.exp(-logit)), predictions["prob"][0])
+    assert evidence.candidates.item(0, "linear_score_kind") == "log_odds"
+    assert evidence.candidates.item(0, "linear_score_intercept") == pytest.approx(0.2)
+    assert evidence.candidates.item(0, "linear_score_feature_sum") == pytest.approx(observed.sum())
     np.testing.assert_allclose(evidence.model_predictions["prob"], predictions["prob"])
     assert evidence.trait_name == "OtherTrait"
     assert evidence.reference_expression.is_empty()
