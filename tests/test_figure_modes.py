@@ -27,25 +27,26 @@ def test_all_feature_modes_generate_shared_diagnostics_once(
     raw["abstention"] = {"enabled": True, "threshold": 0.8}
     path.write_text(yaml.safe_dump(raw))
     calls = []
-    original = figures._prediction_calibration
+    original = figures._prediction_confusion_matrix
 
     def record(*args, **kwargs):
         calls.append(args[1].name)
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(figures, "_prediction_calibration", record)
+    monkeypatch.setattr(figures, "_prediction_confusion_matrix", record)
     result = CliRunner().invoke(app, ["run", "-c", str(path), "--quiet"])
     assert result.exit_code == 0, result.output
-    assert sorted(calls) == ["cv_calibration.svg", "external_calibration.svg"]
+    assert sorted(calls) == ["cv_confusion_matrix.svg", "external_confusion_matrix.svg"]
     run = next((tmp_path / "runs").glob("*_run_*"))
     for stage, stems in [
-        ("cv", ["cv_calibration", "cv_confusion_matrix"]),
-        ("external_test", ["external_calibration", "external_confusion_matrix"]),
+        ("cv", ["cv_confusion_matrix"]),
+        ("external_test", ["external_confusion_matrix"]),
     ]:
         for stem in stems:
             for population in ["", "accepted_only"]:
                 assert (run / stage / "figures" / population / f"{stem}.pdf").exists()
                 assert not (run / stage / "figures" / population / f"{stem}.svg").exists()
+        assert not list((run / stage / "figures").rglob("*calibration.*"))
     if mode in {"expression", "combined"}:
         assert not (run / "cv/figures/top_feature_expression_by_confusion.svg").exists()
         assert (run / "cv/figures/top_feature_expression_by_confusion.pdf").exists()

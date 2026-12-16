@@ -970,6 +970,7 @@ def _run_single(
     )
 
     candidate_evidence_artifacts: CandidateEvidenceArtifacts | None = None
+    external_candidate_evidence: CandidateEvidenceArtifacts | None = None
     phylogenetic_artifacts = None
     with ExitStack() as background:
         expression_cache = study_expression_cache
@@ -1109,6 +1110,16 @@ def _run_single(
                         include_model_reference=True,
                         expression_builder=expression_cache.prepared_builder,
                     )
+                    if not final_refit_artifacts.pred_external_test.is_empty():
+                        external_candidate_evidence = build_candidate_evidence_artifacts(
+                            config=resolved,
+                            split_manifest=split_artifacts.split_manifest,
+                            final_refit=final_refit_artifacts,
+                            cross_fold_predictions=None,
+                            top_features=resolved.report.figures.top_features,
+                            expression_builder=expression_cache.prepared_builder,
+                            stage="external_test",
+                        )
             except (ValueError, OSError, pl.exceptions.PolarsError) as exc:
                 raise typer.BadParameter(str(exc)) from exc
         else:
@@ -1312,27 +1323,27 @@ def _run_single(
                 candidate_evidence_artifacts.candidates, phylogenetic_artifacts,
             ),
         )
-        warnings.extend(candidate_evidence_artifacts.warnings)
-        if candidate_evidence_artifacts.features.height > 0:
-            candidate_evidence_artifacts.candidates.write_csv(
-                inference_tables_dir / "candidate_evidence_candidates.tsv",
-                separator="\t",
-                float_precision=8,
-                null_value="NA",
-            )
-            candidate_evidence_artifacts.features.write_csv(
-                inference_tables_dir / "candidate_feature_evidence.tsv",
-                separator="\t",
-                float_precision=8,
-                null_value="NA",
-            )
-        if candidate_evidence_artifacts.reference_expression.height > 0:
-            candidate_evidence_artifacts.reference_expression.write_csv(
-                inference_tables_dir / "candidate_reference_expression.tsv",
-                separator="\t",
-                float_precision=8,
-                null_value="NA",
-            )
+        for evidence_artifacts, tables_dir in [
+            (candidate_evidence_artifacts, inference_tables_dir),
+            (external_candidate_evidence, external_test_tables_dir),
+        ]:
+            if evidence_artifacts is None:
+                continue
+            warnings.extend(evidence_artifacts.warnings)
+            evidence_tables = [
+                (evidence_artifacts.candidates, "candidate_evidence_candidates.tsv"),
+                (evidence_artifacts.features, "candidate_feature_evidence.tsv"),
+                (evidence_artifacts.reference_expression, "candidate_reference_expression.tsv"),
+            ]
+            if evidence_artifacts is external_candidate_evidence:
+                evidence_tables.append((
+                    evidence_artifacts.cross_fold_predictions, "candidate_model_probabilities.tsv",
+                ))
+            for evidence_table, name in evidence_tables:
+                if not evidence_table.is_empty():
+                    evidence_table.write_csv(
+                        tables_dir / name, separator="\t", float_precision=8, null_value="NA",
+                    )
         final_refit_artifacts.loss_by_split_final_refit.write_csv(
             external_test_tables_dir / "loss_by_split_final_refit.tsv",
             separator="\t",
@@ -1704,21 +1715,13 @@ def _run_single(
                             ),
                         }
                     )
-                if (
-                    candidate_evidence_artifacts is not None
-                    and candidate_evidence_artifacts.features.height > 0
+                for evidence_artifacts in (
+                    candidate_evidence_artifacts, external_candidate_evidence,
                 ):
-                    annotation_features = sorted(
-                        {
-                            *annotation_features,
-                            *[
-                                str(value)
-                                for value in candidate_evidence_artifacts.features.get_column(
-                                    "feature"
-                                ).unique()
-                            ],
-                        }
-                    )
+                    if evidence_artifacts is not None and evidence_artifacts.features.height > 0:
+                        annotation_features = sorted({
+                            *annotation_features, *evidence_artifacts.features["feature"].unique(),
+                        })
                 if (
                     isinstance(cv_species_feature_evidence, pl.DataFrame)
                     and cv_species_feature_evidence.height > 0
@@ -1883,28 +1886,28 @@ def _run_single(
                     raise typer.BadParameter(str(exc)) from exc
                 figure_warnings.extend(cv_species_figure_warnings)
         with timing_recorder.measure(scope="figures", stage="candidate_evidence"):
-            if (
-                candidate_evidence_artifacts is not None
-                and candidate_evidence_artifacts.features.height > 0
-            ):
+            for evidence_artifacts, evidence_context in [
+                (candidate_evidence_artifacts, "candidate"),
+                (external_candidate_evidence, "external_test"),
+            ]:
+                if evidence_artifacts is None or evidence_artifacts.features.is_empty():
+                    continue
                 try:
-                    _candidate_manifest, candidate_figure_warnings = (
-                        write_candidate_evidence_figures(
-                            run_dir=run_dir,
-                            candidates=candidate_evidence_artifacts.candidates,
-                            features=candidate_evidence_artifacts.features,
-                            reference_expression=(
-                                candidate_evidence_artifacts.reference_expression
-                            ),
-                            cross_fold_predictions=(
-                                candidate_evidence_artifacts.cross_fold_predictions
-                            ),
-                            trait_name=resolved.dataset.metadata.trait_col,
-                            orthogroup_annotations=orthogroup_annotations,
-                            parallel_workers=resolved.runtime.n_jobs,
-                            timing_recorder=timing_recorder,
-                            workers=figure_workers,
-                        )
+                    _, candidate_figure_warnings = write_candidate_evidence_figures(
+                        run_dir=run_dir,
+                        candidates=evidence_artifacts.candidates,
+                        features=evidence_artifacts.features,
+                        reference_expression=evidence_artifacts.reference_expression,
+                        cross_fold_predictions=evidence_artifacts.cross_fold_predictions,
+                        trait_name=resolved.dataset.metadata.trait_col,
+                        orthogroup_annotations=orthogroup_annotations,
+                        parallel_workers=resolved.runtime.n_jobs,
+                        timing_recorder=timing_recorder,
+                        workers=figure_workers,
+                        evidence_context=evidence_context,
+                        model_input_standardized=(
+                            resolved.preprocess.expression.feature_scaling.method == "standard"
+                        ),
                     )
                 except FigureError as exc:
                     raise typer.BadParameter(str(exc)) from exc
@@ -2725,6 +2728,7 @@ def predict(
                 parallel_workers=resolved.runtime.n_jobs,
                 timing_recorder=timing_recorder, evidence_context="predict",
                 probability_threshold=bundle.threshold_fixed,
+                model_input_standardized=bundle.feature_scaling == "standard",
             )
         except FigureError as exc:
             raise typer.BadParameter(str(exc)) from exc

@@ -13,7 +13,12 @@ from sklearn.preprocessing import StandardScaler
 from phenoradar import figures
 from phenoradar.candidate_evidence import build_candidate_evidence_artifacts
 from phenoradar.config import load_and_resolve_config
-from phenoradar.cv import FinalModelEntry, RunExpressionCache, _build_cv_species_evidence
+from phenoradar.cv import (
+    FinalModelEntry,
+    RunExpressionCache,
+    _build_cv_species_evidence,
+    apply_expression_transform,
+)
 from phenoradar.figure_runtime import FigureWorkers
 from phenoradar.figures import (
     write_candidate_evidence_figures,
@@ -154,7 +159,14 @@ def test_build_candidate_evidence_uses_candidate_local_contribution(
     assert artifacts.features.height == 1
     assert artifacts.features.row(0, named=True)["feature"] == "OG1"
     assert artifacts.features.row(0, named=True)["local_rank"] == 1
+    assert artifacts.features.item(0, "target_model_input") == pytest.approx(
+        scaler.transform(np.log1p([[16.0, 1.0]]))[0, 0]
+    )
     assert artifacts.reference_expression.height == (8 if include_model_reference else 4)
+    np.testing.assert_allclose(
+        artifacts.reference_expression.filter(pl.col("feature") == "OG1")["model_input"],
+        scaler.transform(train_transformed)[:, 0],
+    )
     assert artifacts.cross_fold_predictions.height == 2
 
 
@@ -232,8 +244,43 @@ def test_reference_snapshot_is_available_without_positive_inference(tmp_path: Pa
     assert "candidate_a" not in evidence.reference_expression["species"].to_list()
 
 
+def test_candidate_rank_model_inputs_keep_the_full_rank_context(tmp_path: Path) -> None:
+    _, _, path = _candidate_fixture(tmp_path)
+    config = load_and_resolve_config([path])
+    config.preprocess.expression.expression_transform.method = "sample_rank"
+    config.preprocess.expression.feature_scaling.method = "none"
+    split = pl.DataFrame({
+        "species": ["known_0a", "known_0b", "known_1a", "known_1b"],
+        "pool": ["train", "validation", "train", "validation"],
+        "label": [0, 0, 1, 1],
+    })
+    model = GlmnetLogisticRegression()
+    model.coef_ = np.array([1.0])
+    refit = SimpleNamespace(
+        pred_inference=pl.DataFrame({
+            "species": ["candidate_a"], "prob": [0.9], "pred_label_fixed_threshold": [1],
+        }),
+        transform_feature_names=["OG1", "OG2"],
+        model_entries=[FinalModelEntry(["OG1"], None, model)],
+    )
+    evidence = build_candidate_evidence_artifacts(
+        config=config, split_manifest=split, final_refit=refit,
+        cross_fold_predictions=None, top_features=1, include_model_reference=True,
+    )
+    transformed = apply_expression_transform(
+        np.array([[1., 10.], [2., 8.], [8., 2.], [9., 1.], [16., 1.]]), "sample_rank",
+    )[:, 0]
+    assert evidence.reference_expression["feature"].unique().to_list() == ["OG1"]
+    np.testing.assert_array_equal(evidence.reference_expression["model_input"], transformed[:4])
+    np.testing.assert_array_equal(
+        evidence.reference_expression["transformed_expression"], transformed[:4],
+    )
+    assert evidence.features.item(0, "target_model_input") == transformed[-1]
+
+
+@pytest.mark.parametrize("context", ["candidate", "external_test"])
 def test_write_candidate_evidence_figures_writes_probability_bin_pdf_and_manifest(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, context: str,
 ) -> None:
     candidates = pl.DataFrame(
         {
@@ -249,6 +296,7 @@ def test_write_candidate_evidence_figures_writes_probability_bin_pdf_and_manifes
             "local_rank": [1, 2],
             "contribution_mean": [1.2, -0.4],
             "candidate_log2_tpm_plus1": [4.1, 1.0],
+            "target_model_input": [1.6, -1.4],
         }
     )
     reference_expression = pl.DataFrame(
@@ -257,6 +305,7 @@ def test_write_candidate_evidence_figures_writes_probability_bin_pdf_and_manifes
             "label": [0, 0, 1, 1] * 2,
             "feature": ["OG1"] * 4 + ["OG2"] * 4,
             "log2_tpm_plus1": [0.8, 1.2, 3.6, 4.0, 2.8, 3.0, 0.7, 1.1],
+            "model_input": [-1.2, -1.1, 1.1, 1.5, 1.0, 1.2, -1.0, -0.9],
         }
     )
     cross_fold = pl.DataFrame(
@@ -266,6 +315,9 @@ def test_write_candidate_evidence_figures_writes_probability_bin_pdf_and_manifes
             "prob": [0.88, 0.92, 0.95],
         }
     )
+    if context == "external_test":
+        candidates = candidates.with_columns(pl.lit(0).alias("true_label"))
+        cross_fold = cross_fold.rename({"fold_id": "model_index"})
     long_annotation = (
         "beta carbonic anhydrase with a long and informative annotation for a gene "
         "in a photosynthesis-related family"
@@ -283,14 +335,18 @@ def test_write_candidate_evidence_figures_writes_probability_bin_pdf_and_manifes
     save_pdf = figures._save_pdf_figure
 
     def verify_and_save(fig: Figure, path: Path, *, title: str) -> None:
-        probability, contribution, expression = fig.axes
-        assert [ax.get_title(loc="left") for ax in fig.axes] == ["a", "b", "c"]
+        probability, contribution, expression, model_input = fig.axes
+        assert all(not ax.get_title(loc="left") for ax in fig.axes)
         assert probability.get_position().x1 < contribution.get_position().x0
         assert contribution.get_position().x1 < expression.get_position().x0
         assert [tick.get_text() for tick in probability.get_yticklabels()] == ["2", "10", "30"]
         np.testing.assert_allclose(
-            probability.collections[0].get_offsets()[:, 0], [0.92, 0.88, 0.95],
+            [bar.get_width() for bar in probability.patches], [0.92, 0.88, 0.95],
         )
+        assert any(line.get_linestyle() == ":" and list(line.get_xdata()) == [0.5, 0.5]
+                   for line in probability.lines)
+        assert model_input.get_xlabel() == "Model input (z-score)"
+        np.testing.assert_allclose(model_input.collections[-1].get_offsets()[:, 0], [1.6, -1.4])
         first_label = contribution.get_yticklabels()[0].get_text()
         assert " ".join(first_label.split()) == f"{long_annotation} OG1"
         assert len(expression.patches) == 4
@@ -307,14 +363,21 @@ def test_write_candidate_evidence_figures_writes_probability_bin_pdf_and_manifes
         trait_name="C4",
         orthogroup_annotations=annotations,
         parallel_workers=1,
+        evidence_context=context,
+        model_input_standardized=True,
     )
 
     assert warnings == []
     assert manifest.height == 1
     row = manifest.row(0, named=True)
     assert row["probability_bin"] == "p_095_100"
-    assert row["n_cross_fold_predictions"] == 3
-    root = tmp_path / "inference" / "figures" / "candidate_evidence"
+    if context == "external_test":
+        assert row["n_final_models"] == 3
+        assert row["true_label"] == 0
+    else:
+        assert row["n_cross_fold_predictions"] == 3
+    stage = "external_test" if context == "external_test" else "inference"
+    root = tmp_path / stage / "figures" / "candidate_evidence"
     pdf_path = root / str(row["figure_path"])
     assert pdf_path.exists()
     assert pdf_path.read_bytes().startswith(b"%PDF")
@@ -502,15 +565,18 @@ def test_write_cv_species_evidence_figures_writes_error_pdf_and_manifest(
         assert panel_d.get_xlim()[0] < (-2.5 if n_models == 1 else -3.0)
         expected = [-2.0, 1.2] if n_models == 1 else [-2.0, -1.6, 1.2]
         np.testing.assert_allclose(panel_d.collections[-1].get_offsets()[:, 0], expected)
-        np.testing.assert_allclose(panel_a.collections[0].get_offsets()[:, 0], probabilities)
+        np.testing.assert_allclose([bar.get_width() for bar in panel_a.patches], probabilities)
+        threshold = panel_a.lines[-1]
+        assert threshold.get_linestyle() == ":"
+        assert list(threshold.get_xdata()) == [0.5, 0.5]
         tick_labels = [tick.get_text() for tick in panel_a.get_yticklabels()]
         if n_models == 1:
             assert tick_labels == ["2"]
-            assert not panel_a.lines
+            assert len(panel_a.lines) == 1
             assert panel_a.get_legend() is None
         else:
             assert tick_labels == ["0", "1"]
-            assert [line.get_label() for line in panel_a.lines] == ["OOF aggregate"]
+            assert panel_a.lines[0].get_label() == "OOF aggregate"
             np.testing.assert_allclose(panel_a.lines[0].get_xdata(), [0.12, 0.12])
         save_pdf(fig, path, title=title)
 

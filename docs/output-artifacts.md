@@ -243,7 +243,7 @@ gray. In grouped probability plots, gray squares show abstained predictions.
 
 | Purpose | Figures under `cv/figures/` |
 | --- | --- |
-| Performance | `cv_metrics_overview.pdf`, `cv_confusion_matrix.pdf`, `cv_calibration.pdf`, `roc_curve_cv.pdf`, `pr_curve_cv.pdf`, optional `group_bootstrap_metrics.pdf` |
+| Performance | `cv_metrics_overview.pdf`, `cv_confusion_matrix.pdf`, `roc_curve_cv.pdf`, `pr_curve_cv.pdf`, optional `group_bootstrap_metrics.pdf` |
 | Training gap | `cv_loss_by_split.pdf` |
 | Probability distributions | `cv_species_probability_by_trait.pdf`, `cv_fold_trait_probability.pdf`, `probability_by_<group>.pdf` |
 | Feature reliance | `feature_importance_top.pdf`, `feature_importance_by_fold_heatmap.pdf`, `coefficients_signed_top.pdf` |
@@ -264,7 +264,7 @@ figures under `model/figures/` use the `final_refit_` prefix and summarize final
 ensemble members.
 
 External-test figures include probability distributions, confusion matrix,
-`external_calibration.pdf`, ROC/PR curves, CV/external metric comparison, top-feature expression, and
+ROC/PR curves, CV/external metric comparison, top-feature expression, and
 `final_refit_loss_by_split.pdf`. Inference figures include
 `inference_probability_distribution.pdf` and
 `species_probability_cv_and_inference.pdf`. Group plots require the configured
@@ -331,26 +331,25 @@ Linear models can produce:
 | --- | --- |
 | `cv/figures/species_evidence/{false_positive,false_negative}/` | Raw fixed-0.5 OOF errors; only their actual held-out-fold models |
 | `cv/figures/species_evidence/abstained/` | The same OOF error diagnostics for withheld decisions |
+| `external_test/figures/candidate_evidence/<probability_bin>/` | Accepted predicted positives, including false positives; final model members |
 | `inference/figures/candidate_evidence/<probability_bin>/` | Accepted positive candidates; final models or loaded bundle members |
 
-Panel **a** uses the saved fold or
-model IDs and marks the aggregate probability with a dashed line. For a CV
-species with one held-out model, panel **a** shows the fold ID and its prediction
-point alone. Panel **b**
-shows signed contributions with full feature annotations and identifiers.
-Panel **c** shows individual reference values beside boxplots and marks the
+Horizontal bars use the saved fold or model IDs. A dotted line marks 0.5, and a
+dashed line marks the aggregate when individual probabilities are available.
+Signed contributions are shown with full feature annotations and identifiers.
+Expression panels show individual reference values beside boxplots and mark the
 target with a black diamond. Boxes span the interquartile range and mark the
 median. Whiskers reach the most extreme observations within 1.5 times that
 range. The number of observed reference values can vary by feature. Long labels
 or larger feature sets can increase the page height to keep the text readable.
-CV PDFs also show panel **d**, the values after the configured expression
-transform, training-fitted scaling, and missing-value policy. Diamonds show
-the held-out species' actual inputs for the models that retained the feature.
-The reference distributions pool those models' inputs. CV PDFs with this panel
-are 245 mm wide, while the three-panel PDFs are 180 mm wide.
+The model-input panel shows the values after the configured expression
+transform, training-fitted scaling, and missing-value policy. With standard
+scaling, these values are z-scores. Diamonds show the target species' actual
+inputs for the models that retained the feature. The reference distributions
+pool those models' inputs. PDFs with this panel are 245 mm wide.
 
 Figures showing the binary trait use blue for label 1 and vermilion for label 0.
-In panel **c**, triangles and circles also distinguish those labels. Use the
+In the expression panels, triangles and circles also distinguish those labels. Use the
 species manifest and reference-expression table for the species identity, exact
 probabilities, and sample sizes in a manuscript caption.
 
@@ -371,7 +370,8 @@ When several models retained it, the `target_model_inputs_by_member` and
 `model_inputs_by_member` columns map model indices to their input values.
 Candidates use `candidate_evidence_candidates.tsv`,
 `candidate_feature_evidence.tsv`, and `candidate_reference_expression.tsv` under
-`inference/tables/`. Each PDF directory has a species/candidate manifest with
+the corresponding stage's `tables/` directory. The external-test manifest includes
+the observed label. Each PDF directory has a species/candidate manifest with
 relative paths and probability summaries.
 
 ### Groups and trees
@@ -390,9 +390,9 @@ species absent from the tree stay in annotation tables.
 
 Toytree figures include `tree_feature_heatmap_log2_tpm.pdf` and
 `tree_feature_heatmap_zscore.pdf` for CV, external-test and inference species.
-Tree heatmaps keep the relative tip order of the input Newick across populations
-(the last Newick tip appears at the top). Use matching species-tree and
-phylogenetic block metadata to display tree-ordered group IDs.
+Tree heatmaps rotate sibling subtrees to show ascending group IDs from the top
+where the topology allows. Numeric IDs use numeric order. The figures retain the
+tree's clades and use the same orientation for filtered species.
 External/inference features are selected by the final trained models.
 AA/combined runs instead write `tree_feature_heatmap_amino_acid.pdf`.
 They also write `amino_acid_group_trait_composition.pdf` and its matching TSV:

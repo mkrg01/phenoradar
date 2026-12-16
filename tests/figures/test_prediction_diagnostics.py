@@ -10,25 +10,6 @@ from phenoradar.amino_acid_diagnostics import write_frequency_by_confusion
 from phenoradar.figure_runtime import use_figure_formats
 
 
-def test_calibration_includes_probability_endpoints_and_excludes_invalid_rows() -> None:
-    data = pl.DataFrame(
-        {
-            "label": [0, 1, 1, 0, 1, 0, 1, 1, None],
-            "prob": [0.0, 0.1, 0.99, 1.0, float("nan"), float("inf"), -0.1, 1.1, 0.5],
-        }
-    )
-    bins = figures._calibration_bins(data)
-    assert bins.height == 10
-    assert bins["n_species"].sum() == 4
-    assert bins.filter(pl.col("bin") == 0)["mean_probability"].item() == 0
-    assert bins.filter(pl.col("bin") == 1)["observed_fraction"].item() == 1
-    last = bins.filter(pl.col("bin") == 9)
-    assert last["n_species"].item() == 2
-    assert last["mean_probability"].item() == pytest.approx(0.995)
-    assert last["observed_fraction"].item() == 0.5
-    assert bins.filter(pl.col("bin") == 5)["mean_probability"].item() is None
-
-
 @pytest.mark.usefixtures("svg_figures")
 def test_cv_and_external_diagnostics_share_populations_and_counts(
     tmp_path: Path,
@@ -56,18 +37,13 @@ def test_cv_and_external_diagnostics_share_populations_and_counts(
         ("external", cv.rename({"label": "true_label"}), "true_label"),
     ]:
         figures._prediction_confusion_matrix(data, tmp_path / f"{name}_matrix.svg", label_col=label)
-        figures._prediction_calibration(data, tmp_path / f"{name}_calibration.svg", label_col=label)
-        for subdir, expected, count in [
-            ("", [[1, 1], [1, 1]], 4),
-            ("accepted_only", [[1, 0], [0, 1]], 2),
+        for subdir, expected in [
+            ("", [[1, 1], [1, 1]]),
+            ("accepted_only", [[1, 0], [0, 1]]),
         ]:
             matrix = rendered[tmp_path / subdir / f"{name}_matrix.svg"].axes[0].images[0]
             np.testing.assert_array_equal(matrix.get_array(), expected)
-            calibration = rendered[tmp_path / subdir / f"{name}_calibration.svg"]
-            assert calibration.axes[0].get_title() == ""
-            assert sum(bar.get_height() for bar in calibration.axes[1].patches) == count
             assert not list(tmp_path.rglob("*.caption.txt"))
-            assert not calibration.texts
             matrix_path = tmp_path / subdir / f"{name}_matrix.svg"
             assert "Threshold p" not in matrix_path.read_text()
     assert cv.equals(original)

@@ -2985,70 +2985,6 @@ def _external_roc_pr_curves(
     _pr_curve_external(y_true, prob, pr_out_path)
 
 
-def _calibration_bins(predictions: pl.DataFrame, *, label_col: str = "label") -> pl.DataFrame:
-    """Ten equal-width probability bins; preserve empty bins and include p=1."""
-    if not {label_col, "prob"}.issubset(predictions.columns):
-        raise FigureError("Calibration requires observed labels and probabilities")
-    valid = predictions.filter(
-        pl.col(label_col).is_in([0, 1])
-        & pl.col("prob").is_finite()
-        & pl.col("prob").is_between(0, 1)
-    ).with_columns((pl.col("prob") * 10).floor().clip(0, 9).cast(pl.Int64).alias("bin"))
-    grouped = valid.group_by("bin").agg(
-        pl.len().alias("n_species"),
-        pl.col("prob").mean().alias("mean_probability"),
-        pl.col(label_col).mean().alias("observed_fraction"),
-    )
-    return (
-        pl.DataFrame({"bin": range(10)})
-        .join(grouped, on="bin", how="left")
-        .with_columns(pl.col("n_species").fill_null(0))
-        .sort("bin")
-    )
-
-
-@_prediction_population_figures("predictions")
-def _prediction_calibration(
-    predictions: pl.DataFrame,
-    out_path: Path,
-    *,
-    label_col: str = "label",
-) -> None:
-    bins = _calibration_bins(predictions, label_col=label_col)
-    if bins["n_species"].sum() == 0:
-        _write_message_figure(
-            title="Probability calibration",
-            message="No usable labels and probabilities.",
-            out_path=out_path,
-            width_px=350,
-            height_px=220,
-        )
-        return
-    fig, (axis, counts) = plt.subplots(
-        2, 1, figsize=(3.5, 4.3), sharex=True, gridspec_kw={"height_ratios": [3, 1]}
-    )
-    axis.plot(
-        [0, 1], [0, 1], color="#999999", linestyle="--", linewidth=0.7, label="Perfect calibration"
-    )
-    axis.plot(
-        bins["mean_probability"].to_numpy(),
-        bins["observed_fraction"].to_numpy(),
-        "o-",
-        color=_COLOR_BLUE,
-        markersize=3,
-        linewidth=0.8,
-    )
-    axis.set_ylim(-0.03, 1.03)
-    axis.set_ylabel("Observed positive fraction")
-    axis.legend(loc="upper left", frameon=False)
-    counts.bar((np.arange(10) + 0.5) / 10, bins["n_species"], width=0.085, color=_COLOR_BLUE)
-    counts.set_yscale("symlog", linthresh=1)
-    counts.set_ylabel("Species count")
-    counts.set_xlim(0, 1)
-    counts.set_xlabel("Predicted probability")
-    _save_figure(fig, out_path)
-
-
 def _binary_metric_summary_from_counts(
     *, tn: int, fp: int, fn: int, tp: int
 ) -> dict[str, float | None]:
@@ -4577,12 +4513,6 @@ def write_run_figures(
         (oof_predictions, cv_dir / "cv_confusion_matrix.svg"),
         catch_figure_error=True,
     )
-    add_job(
-        "cv_calibration",
-        _prediction_calibration,
-        (oof_predictions, cv_dir / "cv_calibration.svg"),
-        catch_figure_error=True,
-    )
     if group_bootstrap_metrics is not None:
         add_job(
             "group_bootstrap_metrics",
@@ -4874,11 +4804,6 @@ def write_run_figures(
             catch_figure_error=True,
         )
         add_job(
-            "external_calibration", _prediction_calibration,
-            (pred_external_test, external_test_dir / "external_calibration.svg"),
-            {"label_col": "true_label"}, catch_figure_error=True,
-        )
-        add_job(
             "external_species_probability_by_trait",
             _species_probability_by_trait,
             kwargs={
@@ -5027,6 +4952,7 @@ def _evidence_model_rows(
         return "", []
     identifier, axis_label = {
         "candidate": ("fold_id", "Outer CV fold"),
+        "external_test": ("model_index", "Final refit member"),
         "cv_error": ("model_index", "Held-out fold member"),
         "predict": ("model_index", "Bundle member"),
     }[context]
@@ -5088,10 +5014,12 @@ def _draw_evidence_expression(
             if group is not None:
                 if model_input_label is None:
                     values = np.asarray(group["log2_tpm_plus1"].to_numpy(), dtype=float)
-                else:
+                elif "model_input" in group.columns:
                     values = np.asarray([
                         value for row in _evidence_model_input_values(group) for value in row
                     ], dtype=float)
+                else:
+                    continue
                 values = values[np.isfinite(values)]
                 if values.size:
                     sample_positions.append(i)
@@ -5171,7 +5099,7 @@ def _candidate_evidence_figure(
     probability_threshold: float = FIXED_PROBABILITY_THRESHOLD_VALUE,
     model_input_standardized: bool = False,
 ) -> None:
-    if evidence_context not in {"candidate", "cv_error", "predict"}:
+    if evidence_context not in {"candidate", "external_test", "cv_error", "predict"}:
         raise FigureError(f"Unsupported species evidence context: {evidence_context}")
     is_cv_error = evidence_context == "cv_error"
     expression_col = (
@@ -5201,11 +5129,7 @@ def _candidate_evidence_figure(
     features = ordered["feature"].to_list()
     contributions = np.asarray(ordered["contribution_mean"].to_numpy(), dtype=float)
     expression = np.asarray(ordered[expression_col].to_numpy(), dtype=float)
-    show_model_input = (
-        is_cv_error
-        and "target_model_input" in ordered.columns
-        and "model_input" in reference_expression.columns
-    )
+    show_model_input = "target_model_input" in ordered.columns
     model_label, model_rows = _evidence_model_rows(cross_fold_predictions, evidence_context)
     single_cv_model = (
         is_cv_error and len(model_rows) == 1 and candidate.get("n_models") in (None, 1)
@@ -5238,33 +5162,37 @@ def _candidate_evidence_figure(
     fig.set_size_inches(width_mm / 25.4, height_mm / 25.4)
     grid.update(top=1 - 10 / height_mm, bottom=12 / height_mm)
 
-    if not single_cv_model:
+    aggregate_label = {
+        "candidate": "Final refit", "external_test": "Final refit",
+        "cv_error": "OOF aggregate", "predict": "Bundle prediction",
+    }[evidence_context]
+    if not model_rows:
+        model_rows = [(aggregate_label, float(candidate["prob"]))]
+    elif not single_cv_model:
         ax_stability.axvline(
-            float(candidate["prob"]), linestyle="--", color=_MUTED_TEXT_COLOR, linewidth=0.8,
-            label={"candidate": "Final refit", "cv_error": "OOF aggregate",
-                   "predict": "Bundle prediction"}[evidence_context],
+            float(candidate["prob"]), linestyle="--", color=_AXIS_COLOR, linewidth=0.8,
+            label=aggregate_label, zorder=3,
         )
-    if not is_cv_error and (
-        evidence_context == "predict" or probability_threshold != FIXED_PROBABILITY_THRESHOLD_VALUE
-    ):
+    ax_stability.axvline(
+        0.5, linestyle=":", color=_PROBABILITY_THRESHOLD_COLOR, linewidth=0.75, zorder=4,
+    )
+    if probability_threshold != FIXED_PROBABILITY_THRESHOLD_VALUE:
         ax_stability.axvline(
             probability_threshold, linestyle=":", color=_PROBABILITY_THRESHOLD_COLOR,
-            linewidth=0.75, label="Decision threshold",
+            linewidth=0.75, label="Decision threshold", zorder=4,
         )
     model_positions = np.arange(len(model_rows))
-    if model_rows:
-        identifiers, probabilities = zip(*model_rows, strict=True)
-        ax_stability.scatter(probabilities, model_positions, s=6, color=_AXIS_COLOR, zorder=3)
-        ax_stability.set_yticks(model_positions, identifiers)
+    identifiers, probabilities = zip(*model_rows, strict=True)
+    ax_stability.barh(model_positions, probabilities, height=0.55, color="#737373", zorder=2)
+    ax_stability.set_yticks(model_positions, identifiers)
+    if len(model_rows) > 1 or single_cv_model or identifiers != (aggregate_label,):
         ax_stability.set_ylabel(model_label)
-    else:
-        ax_stability.set_yticks([])
     ax_stability.set_ylim(max(len(model_rows), 1) - 0.5, -0.5)
     ax_stability.set_xlim(-0.04, 1.05)
     ax_stability.set_xticks([0, 0.5, 1])
     ax_stability.set_xlabel(textwrap.fill(f"{trait_name} probability", width=24))
     ax_stability.tick_params(axis="y", length=2)
-    if not single_cv_model:
+    if ax_stability.get_legend_handles_labels()[0]:
         ax_stability.legend(
             loc="lower left", bbox_to_anchor=(0.18, 1.01),
             frameon=False, borderaxespad=0, handlelength=1.4,
@@ -5298,14 +5226,13 @@ def _candidate_evidence_figure(
         _draw_evidence_expression(
             ax_model, features, reference_expression,
             np.asarray([value for values in model_inputs for value in values], dtype=float),
-            trait_name, "OOF species", model_input_label=model_input_label,
+            trait_name, "OOF species" if is_cv_error else "Candidate",
+            model_input_label=model_input_label,
             target_positions=target_positions,
         )
         panels.append(ax_model)
     for ax in panels[1:]:
         ax.spines["left"].set_visible(False)
-    for panel, ax in zip("abcd"[: len(panels)], panels, strict=True):
-        ax.set_title(panel, loc="left", fontsize=8, fontweight="bold", pad=4)
 
     title_prefix = "CV misclassification evidence" if is_cv_error else "Candidate evidence"
     _save_pdf_figure(fig, out_path, title=f"{title_prefix}: {candidate['species']}")
@@ -5325,6 +5252,7 @@ def write_candidate_evidence_figures(
     workers: FigureWorkers | None = None,
     evidence_context: str = "candidate",
     probability_threshold: float = FIXED_PROBABILITY_THRESHOLD_VALUE,
+    model_input_standardized: bool = False,
 ) -> tuple[pl.DataFrame, list[str]]:
     """Write one publication-oriented candidate-evidence PDF per positive species."""
     if candidates.height == 0 or features.height == 0:
@@ -5336,7 +5264,8 @@ def write_candidate_evidence_figures(
             "Candidate evidence candidates schema is invalid: " + ", ".join(missing_candidates)
         )
 
-    output_root = run_dir / "inference" / "figures" / "candidate_evidence"
+    stage = "external_test" if evidence_context == "external_test" else "inference"
+    output_root = run_dir / stage / "figures" / "candidate_evidence"
     output_root.mkdir(parents=True, exist_ok=True)
     jobs: list[_FigureJob] = []
     manifest_rows: list[dict[str, Any]] = []
@@ -5371,6 +5300,7 @@ def write_candidate_evidence_figures(
                     "out_path": out_path,
                     "evidence_context": evidence_context,
                     "probability_threshold": probability_threshold,
+                    "model_input_standardized": model_input_standardized,
                 },
                 False,
             )
@@ -5418,11 +5348,17 @@ def write_candidate_evidence_figures(
     manifest = pl.DataFrame(manifest_rows, schema=_CANDIDATE_MANIFEST_SCHEMA).sort(
         ["prob", "species"], descending=[True, False]
     )
-    if evidence_context == "predict":
+    if evidence_context in {"external_test", "predict"}:
+        model_count = "n_bundle_models" if evidence_context == "predict" else "n_final_models"
         manifest = manifest.rename({
             name: name.replace("cross_fold", "model") for name in manifest.columns
             if name.startswith("cross_fold_")
-        }).rename({"n_cross_fold_predictions": "n_bundle_models"})
+        }).rename({"n_cross_fold_predictions": model_count})
+    if evidence_context == "external_test" and "true_label" in candidates.columns:
+        manifest = manifest.join(
+            candidates.select("species", "true_label"), on="species", how="left",
+            maintain_order="left",
+        )
     manifest.write_csv(
         output_root / "candidate_manifest.tsv",
         separator="\t",

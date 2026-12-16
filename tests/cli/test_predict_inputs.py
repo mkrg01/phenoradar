@@ -159,7 +159,64 @@ def test_predict_generates_species_evidence_from_portable_bundle(
     )
     assert reference["species"].n_unique() == 4
     assert "novel" not in reference["species"].to_list()
+    assert reference["model_input"].is_not_null().all()
     assert (run / "inference/tables/candidate_model_probabilities.tsv").exists()
+
+
+def test_full_run_writes_external_and_inference_model_input_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from phenoradar import figures
+
+    monkeypatch.chdir(tmp_path)
+    Path("metadata.tsv").write_text(
+        "species\tC4\tcontrast_pair_id\n"
+        "sp1\t0\tg1\nsp2\t1\tg1\nsp3\t0\tg2\nsp4\t1\tg2\n"
+        "external_fp\t0\t\nunknown\t\t\n"
+    )
+    Path("tpm.tsv").write_text(
+        "species\torthogroup\ttpm\nsp1\tOG1\t1\nsp2\tOG1\t10\n"
+        "sp3\tOG1\t2\nsp4\tOG1\t20\nexternal_fp\tOG1\t80\nunknown\tOG1\t100\n"
+    )
+    config = {
+        "dataset": {"metadata": {"path": "metadata.tsv"}, "orthogroup_tpm": {"path": "tpm.tsv"}},
+        "split": {"group_col": "contrast_pair_id"},
+        "preprocess": {"expression": {
+            "feature_scaling": {"method": "standard", "clip_to_training_range": True},
+            "expression_transform": {"method": "log1p", "pseudocount": 10.0},
+        }},
+        "report": {"phylogenetic_imputation": {"enabled": False}},
+        "runtime": {"execution_stage": "full_run", "n_jobs": 1},
+    }
+    Path("run.yml").write_text(yaml.safe_dump(config))
+    saved_axes = {}
+    save = figures._save_pdf_figure
+
+    def record(fig, path, *, title):
+        if path.parent.parent.name == "candidate_evidence":
+            saved_axes[path.name] = [ax.get_xlabel() for ax in fig.axes]
+        save(fig, path, title=title)
+
+    monkeypatch.setattr(figures, "_save_pdf_figure", record)
+    result = CliRunner().invoke(app, ["run", "-c", "run.yml", "--quiet"])
+    assert result.exit_code == 0, result.output + repr(result.exception)
+    run = next(Path("runs").glob("*_run_*"))
+    for stage, name in [("external_test", "external_fp"), ("inference", "unknown")]:
+        pdfs = list((run / stage / "figures/candidate_evidence").glob(f"*/{name}.pdf"))
+        assert len(pdfs) == 1 and pdfs[0].read_bytes().startswith(b"%PDF")
+        assert saved_axes[pdfs[0].name][-1] == "Model input (z-score)"
+        tables = run / stage / "tables"
+        features = pl.read_csv(tables / "candidate_feature_evidence.tsv", separator="\t")
+        reference = pl.read_csv(tables / "candidate_reference_expression.tsv", separator="\t")
+        assert set(reference["species"]) == {"sp1", "sp2", "sp3", "sp4"}
+        assert features.item(0, "target_model_input") == pytest.approx(
+            reference.filter(pl.col("species") == "sp4").item(0, "model_input")
+        )
+    external_tables = run / "external_test/tables"
+    external = pl.read_csv(external_tables / "candidate_evidence_candidates.tsv", separator="\t")
+    assert external["true_label"].to_list() == [0]
+    members = pl.read_csv(external_tables / "candidate_model_probabilities.tsv", separator="\t")
+    assert members["prob"].to_list() == pytest.approx(external["prob"].to_list())
 
 
 def test_bundle_verifies_optional_interpretation_snapshot(

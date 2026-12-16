@@ -21,10 +21,12 @@ from phenoradar.bundle import (
 from phenoradar.candidate_evidence import (
     _FEATURE_SCHEMA,
     _REFERENCE_SCHEMA,
+    _candidate_model_inputs,
     _positive_candidates,
+    _reference_model_inputs,
 )
 from phenoradar.config import PredictConfig
-from phenoradar.cv import apply_feature_scaling
+from phenoradar.cv import FinalModelEntry, apply_feature_scaling
 from phenoradar.interpret import _linear_coefficients
 from phenoradar.local_evidence import iter_top_contributions
 from phenoradar.orthogroup_annotation import load_orthogroup_annotations
@@ -69,6 +71,7 @@ def _load_interpretation_context(
     artifacts: PredictEvidenceArtifacts,
     config: PredictConfig,
     bundle: LoadedBundle,
+    entries: list[FinalModelEntry],
 ) -> None:
     saved = yaml.safe_load((bundle.bundle_dir / "resolved_config.yml").read_text()) or {}
     dataset = saved.get("dataset", {})
@@ -90,7 +93,12 @@ def _load_interpretation_context(
             )
             artifacts.input_paths.append(path)
     if reference is not None:
-        artifacts.reference_expression = reference.filter(pl.col("feature").is_in(features))
+        artifacts.reference_expression = _reference_model_inputs(
+            reference.filter(pl.col("feature").is_in(features)), features, entries,
+            expression_transform=bundle.expression_transform,
+            scaling_method=bundle.feature_scaling, pseudocount=bundle.expression_pseudocount,
+            zero_as_missing=bundle.zero_as_missing,
+        )
     available = set(artifacts.reference_expression["feature"].to_list())
     missing = sorted(set(features) - available)
     if missing:
@@ -144,7 +152,10 @@ def build_predict_evidence_artifacts(
         if len(context.model_probabilities) != len(bundle.models):
             raise ValueError("Prediction context model probabilities do not match the bundle")
     index = {name: i for i, name in enumerate(alignment)}
-    entries = bundle_preprocess_entries(bundle)
+    entries = [
+        FinalModelEntry(entry.feature_names, entry.scaler, model)
+        for entry, model in zip(bundle_preprocess_entries(bundle), bundle.models, strict=True)
+    ]
     probability_rows: list[dict[str, Any]] = []
     resolved_coefficients: list[np.ndarray] = []
     for number, (model, entry, coef) in enumerate(
@@ -195,6 +206,10 @@ def build_predict_evidence_artifacts(
     if not rows:
         return artifacts
     artifacts.features = pl.DataFrame(rows, schema=_FEATURE_SCHEMA).sort(["species", "local_rank"])
+    artifacts.features = _candidate_model_inputs(
+        artifacts.features, species, transformed, alignment, entries, bundle.feature_scaling,
+        row_indices=selected_rows,
+    )
     retained = artifacts.features["species"].unique().to_list()
     candidates = positive.filter(pl.col("species").is_in(retained)).drop(
         "pred_label_fixed_threshold"
@@ -226,5 +241,5 @@ def build_predict_evidence_artifacts(
         .filter(pl.col("species").is_in(retained))
         .sort(["species", "model_index"])
     )
-    _load_interpretation_context(artifacts, config, bundle)
+    _load_interpretation_context(artifacts, config, bundle, entries)
     return artifacts

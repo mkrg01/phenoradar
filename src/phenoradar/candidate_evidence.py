@@ -1,10 +1,10 @@
-"""Candidate-level evidence tables for predicted-positive inference species."""
+"""Local evidence for predicted-positive external test and inference species."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import polars as pl
@@ -12,12 +12,19 @@ import polars as pl
 from phenoradar.abstention import prediction_label_expr
 from phenoradar.config import AppConfig
 from phenoradar.cv import (
+    _CONTEXTUAL_EXPRESSION_TRANSFORMS,
     CVError,
     ExpressionMatrixBuilder,
+    FinalModelEntry,
     FinalRefitArtifacts,
     _apply_expression_transform_for_config,
     _compact_prediction_entry,
     _config_with_fitted_pseudocount,
+    _evidence_input_row,
+    _evidence_model_inputs,
+    _predict_positive_probability,
+    apply_expression_transform,
+    apply_feature_scaling,
 )
 from phenoradar.interpret import _linear_coefficients
 from phenoradar.local_evidence import iter_top_contributions
@@ -95,6 +102,10 @@ def _require_columns(frame: pl.DataFrame, required: set[str], context: str) -> N
 
 
 def _positive_candidates(pred_inference: pl.DataFrame) -> pl.DataFrame:
+    if pred_inference.is_empty():
+        return pl.DataFrame(schema={
+            "species": pl.String, "prob": pl.Float64, "pred_label_fixed_threshold": pl.Int64,
+        })
     _require_columns(
         pred_inference,
         {"species", "prob", "pred_label_fixed_threshold"},
@@ -220,6 +231,7 @@ def _reference_expression(
     matrix_builder: ExpressionMatrixBuilder,
     known: pl.DataFrame,
     features: list[str],
+    transform_features: list[str],
 ) -> pl.DataFrame:
     if not features or known.height == 0:
         return pl.DataFrame(schema=_REFERENCE_SCHEMA)
@@ -239,7 +251,98 @@ def _reference_expression(
         table = mark_expression_observations(
             table, zero_as_missing=config.preprocess.expression.missing_expression.zero_as_missing
         )
+    transform_method = config.preprocess.expression.expression_transform.method
+    if transform_method in _CONTEXTUAL_EXPRESSION_TRANSFORMS:
+        try:
+            complete, _ = matrix_builder.build_matrix(species, feature_order=transform_features)
+            transformed = _apply_expression_transform_for_config(config, complete)
+        except CVError as exc:
+            raise CandidateEvidenceError(str(exc)) from exc
+        index = {name: i for i, name in enumerate(transform_features)}
+        values = pl.DataFrame({
+            "species": np.repeat(species, len(features)),
+            "feature": np.tile(features, len(species)),
+            "transformed_expression": transformed[:, [index[name] for name in features]].ravel(),
+        })
+        table = table.join(values, on=["species", "feature"], maintain_order="left")
     return table
+
+
+def _candidate_model_inputs(
+    features: pl.DataFrame,
+    species: list[str],
+    transformed: np.ndarray,
+    transform_features: list[str],
+    entries: list[FinalModelEntry],
+    scaling_method: str,
+    row_indices: np.ndarray | None = None,
+) -> pl.DataFrame:
+    plotted = features["feature"].unique(maintain_order=True).to_list()
+    columns = {feature: column for column, feature in enumerate(transform_features)}
+    rows = {name: row for row, name in enumerate(species)}
+    if row_indices is None:
+        row_indices = np.arange(len(species))
+    plotted_columns = np.array([columns[name] for name in plotted], dtype=int)
+    inputs = _evidence_model_inputs(
+        entries, plotted, transformed[np.ix_(row_indices, plotted_columns)], scaling_method,
+    )
+    values, member_values = zip(*[
+        _evidence_input_row(inputs[feature], rows[name])
+        for name, feature in features.select("species", "feature").iter_rows()
+    ], strict=True)
+    return features.with_columns(
+        pl.Series("target_model_input", values, dtype=pl.Float64),
+        pl.Series("target_model_inputs_by_member", member_values, dtype=pl.String),
+    )
+
+
+def _reference_model_inputs(
+    reference: pl.DataFrame,
+    features: list[str],
+    entries: list[FinalModelEntry],
+    *,
+    expression_transform: str,
+    scaling_method: str,
+    pseudocount: float = 1.0,
+    zero_as_missing: bool = False,
+) -> pl.DataFrame:
+    """Apply the same fitted states as the target, for only the plotted reference features."""
+    subset = reference.filter(pl.col("feature").is_in(features))
+    if subset.is_empty():
+        return reference
+    if "transformed_expression" in reference.columns:
+        value_col = "transformed_expression"
+    elif expression_transform in {"none", "log1p"}:
+        value_col = "tpm"
+    else:
+        # Older bundles may only contain a projection of the raw rank-transform input.
+        return reference
+    plotted = subset["feature"].unique(maintain_order=True).to_list()
+    species = subset["species"].unique(maintain_order=True).to_list()
+    rows = {name: row for row, name in enumerate(species)}
+    columns = {name: column for column, name in enumerate(plotted)}
+    coordinates = subset.select("species", "feature").rows()
+    transformed = np.full((len(rows), len(columns)), np.nan)
+    transformed[
+        [rows[name] for name, _ in coordinates], [columns[name] for _, name in coordinates],
+    ] = subset.get_column(value_col).cast(pl.Float64).to_numpy()
+    if value_col == "tpm":
+        transformed = apply_expression_transform(
+            transformed, expression_transform, zero_as_missing=zero_as_missing,
+            pseudocount=pseudocount,
+        )
+    inputs = _evidence_model_inputs(entries, plotted, transformed, scaling_method)
+    values, member_values = zip(*[
+        _evidence_input_row(inputs[feature], rows[species])
+        for species, feature in subset.select("species", "feature").iter_rows()
+    ], strict=True)
+    return reference.drop("model_input", "model_inputs_by_member", strict=False).join(
+        subset.select("species", "feature").with_columns(
+            pl.Series("model_input", values, dtype=pl.Float64),
+            pl.Series("model_inputs_by_member", member_values, dtype=pl.String),
+        ),
+        on=["species", "feature"], how="left", maintain_order="left",
+    )
 
 
 def build_candidate_evidence_artifacts(
@@ -251,16 +354,20 @@ def build_candidate_evidence_artifacts(
     top_features: int,
     include_model_reference: bool = False,
     expression_builder: ExpressionMatrixBuilder | None = None,
+    stage: Literal["inference", "external_test"] = "inference",
 ) -> CandidateEvidenceArtifacts:
     """Build candidate-local contributions and known-trait expression references."""
     if top_features < 1:
         raise CandidateEvidenceError("candidate evidence top_features must be >= 1")
 
     warnings: list[str] = []
-    positive = _positive_candidates(final_refit.pred_inference)
+    predictions = (
+        final_refit.pred_inference if stage == "inference" else final_refit.pred_external_test
+    )
+    positive = _positive_candidates(predictions)
+    empty_warning = f"Skipped candidate evidence figures: no {stage} species predicted as 1"
     if positive.height == 0 and not include_model_reference:
-        warnings.append("Skipped candidate evidence figures: no inference species predicted as 1")
-        return _empty_artifacts(warnings=warnings)
+        return _empty_artifacts(warnings=[] if predictions.is_empty() else [empty_warning])
 
     entries = final_refit.model_entries
     if not entries:
@@ -285,17 +392,23 @@ def build_candidate_evidence_artifacts(
         feature for entry, coef in zip(entries, coefficients, strict=True)
         for feature, value in zip(entry.feature_names, coef, strict=True) if value != 0.0
     })
+    transform_method = config.preprocess.expression.expression_transform.method
     if positive.height == 0:
+        transform_features = (
+            final_refit.transform_feature_names
+            if transform_method in _CONTEXTUAL_EXPRESSION_TRANSFORMS else active_features
+        )
         try:
             reference = _reference_expression(
                 config, expression_builder or ExpressionMatrixBuilder(config),
                 _known_species(split_manifest),
                 active_features,
+                transform_features,
             )
         except CVError as exc:
             raise CandidateEvidenceError(str(exc)) from exc
         return _empty_artifacts(
-            warnings=["Skipped candidate evidence figures: no inference species predicted as 1"],
+            warnings=[empty_warning],
             reference_expression=reference,
         )
 
@@ -317,7 +430,7 @@ def build_candidate_evidence_artifacts(
             + ", ".join(missing_model_features[:10])
         )
 
-    if config.preprocess.expression.expression_transform.method in {"none", "log1p"}:
+    if transform_method in {"none", "log1p"}:
         compact_entries = [
             _compact_prediction_entry(config, entry.feature_names, entry.scaler, entry.model)
             for entry in entries
@@ -388,6 +501,11 @@ def build_candidate_evidence_artifacts(
         warnings.append("Skipped candidate evidence figures: no non-zero local features")
         return _empty_artifacts(warnings=warnings)
     features = pl.DataFrame(feature_rows, schema=_FEATURE_SCHEMA).sort(["species", "local_rank"])
+    scaling_method = config.preprocess.expression.feature_scaling.method
+    features = _candidate_model_inputs(
+        features, candidate_species, candidate_transformed, transform_features, entries,
+        scaling_method,
+    )
     retained_candidate_species = features.get_column("species").unique().to_list()
     candidates, metadata_warnings = _candidate_family_metadata(
         config,
@@ -396,11 +514,41 @@ def build_candidate_evidence_artifacts(
     warnings.extend(metadata_warnings)
 
     reference_features = active_features if include_model_reference else sorted(selected_features)
-    reference_expression = _reference_expression(config, matrix_builder, known, reference_features)
-    normalized_cross_fold = _normalized_cross_fold_predictions(
-        cross_fold_predictions,
-        candidate_species=[str(value) for value in retained_candidate_species],
+    reference_expression = _reference_expression(
+        config, matrix_builder, known, reference_features, transform_features,
     )
+    reference_expression = _reference_model_inputs(
+        reference_expression, sorted(selected_features), entries,
+        expression_transform=transform_method,
+        scaling_method=scaling_method,
+        pseudocount=float(config.preprocess.expression.expression_transform.pseudocount),
+        zero_as_missing=config.preprocess.expression.missing_expression.zero_as_missing,
+    )
+    if stage == "external_test":
+        candidates = candidates.join(
+            predictions.select("species", "true_label"), on="species", how="left",
+            maintain_order="left",
+        )
+        prediction_rows: list[dict[str, Any]] = []
+        for i, entry in enumerate(entries):
+            matrix = candidate_transformed[
+                :, [transform_index[name] for name in entry.feature_names]
+            ]
+            prob = _predict_positive_probability(
+                entry.model, apply_feature_scaling(matrix, entry.scaler, scaling_method),
+            )
+            prediction_rows.extend(
+                {"species": name, "model_index": i, "prob": float(value)}
+                for name, value in zip(candidate_species, prob, strict=True)
+            )
+        normalized_cross_fold = pl.DataFrame(prediction_rows).filter(
+            pl.col("species").is_in(retained_candidate_species),
+        ).sort(["species", "model_index"])
+    else:
+        normalized_cross_fold = _normalized_cross_fold_predictions(
+            cross_fold_predictions,
+            candidate_species=[str(value) for value in retained_candidate_species],
+        )
     if normalized_cross_fold.height == 0:
         warnings.append(
             "Candidate evidence figures have no outer-CV model predictions; "

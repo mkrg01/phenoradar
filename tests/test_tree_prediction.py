@@ -56,12 +56,12 @@ def _metadata() -> pl.DataFrame:
     )
 
 
-def test_tree_heatmap_keeps_tip_order_when_pruning_contracts_an_edge(tmp_path: Path) -> None:
+def test_tree_heatmap_rotates_groups_and_keeps_order_when_pruning(tmp_path: Path) -> None:
     tree = tmp_path / "ordered.nwk"
     tree.write_text("(((A:1,excluded:1):1,B:2):1,(C:1,D:1):2);\n")
     annotation = pl.DataFrame({
         "species": ["B", "A", "C", "D"],
-        "group_id": ["2", "2", "1", "1"],
+        "group_id": ["2", "2", "10", "10"],
         "decision_status": ["accepted", "accepted", "abstained", "accepted"],
         "prob": [.2, .3, .4, .6],
         "true_label": [0, 0, 1, 1],
@@ -75,8 +75,8 @@ def test_tree_heatmap_keeps_tip_order_when_pruning_contracts_an_edge(tmp_path: P
         tree_path=tree, annotation=annotation, value_col="log2_tpm_plus_1",
         out_path=out, title="", cmap_name="viridis",
     )
-    for path, tips in [(out, ["D", "C", "B", "A"]),
-                       (out.parent / "accepted_only" / out.name, ["D", "B", "A"])]:
+    for path, tips in [(out, ["B", "A", "D", "C"]),
+                       (out.parent / "accepted_only" / out.name, ["B", "A", "D"])]:
         svg = path.read_text()
         y_positions = [_svg_text_absolute_y(svg, tip) for tip in tips]
         assert y_positions == sorted(y_positions)

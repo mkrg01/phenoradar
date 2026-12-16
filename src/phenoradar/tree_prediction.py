@@ -77,6 +77,8 @@ def _tree_population_figures(func: Callable[..., list[str]]) -> Callable[..., li
     def render(*, population_suffix: str | None = None, **kwargs: Any) -> list[str]:
         warnings = []
         kwargs.setdefault("tracks", tree_context_tracks(kwargs["annotation"]))
+        if "value_col" in kwargs and kwargs.get("tip_groups") is None:
+            kwargs["tip_groups"] = _tip_group_ids(kwargs["annotation"])
         populations = (
             _tree_population_inputs(kwargs)
             if population_suffix is None
@@ -171,7 +173,7 @@ def write_expression_tree_heatmaps(
     orthogroup_annotations: pl.DataFrame | None = None,
     preserve_missing: bool = False, zero_as_missing: bool = False,
     parallel_workers: int = 1, timing_recorder: TimingRecorder | None = None,
-    workers: FigureWorkers | None = None,
+    workers: FigureWorkers | None = None, tip_groups: dict[str, str] | None = None,
 ) -> list[str]:
     """Display only this prediction stage's species using training-selected features."""
     if tree_path is None or predictions.is_empty() or feature_importance.is_empty():
@@ -193,7 +195,7 @@ def write_expression_tree_heatmaps(
         "tree_path": tree_path, "annotation": annotation, "value_col": column,
         "out_path": _stage_figures_dir(run_dir, stage) / f"tree_feature_heatmap_{suffix}.svg",
         "title": "", "cmap_name": cmap, "annotate_features": True,
-        "trait_name": trait_name,
+        "trait_name": trait_name, "tip_groups": tip_groups,
     }) for suffix, column, cmap in [("log2_tpm", "log2_tpm_plus1", "viridis"),
                                     ("zscore", "z_score_log2_tpm", "coolwarm")]]
     results = _run_tree_svg_jobs(jobs, parallel_workers=parallel_workers,
@@ -242,6 +244,7 @@ def write_run_tree_prediction_artifacts(
         trait_col=trait_col,
         group_col=group_col,
     )
+    tip_groups = _tip_group_ids(metadata, group_col)
     ordered_steps: list[tuple[str, int]] = []
     warning_steps: list[list[str]] = []
     svg_jobs: list[_TreeSvgJob] = []
@@ -310,6 +313,7 @@ def write_run_tree_prediction_artifacts(
                     "cmap_name": "coolwarm",
                     "annotate_features": orthogroup_annotations is not None,
                     "trait_name": trait_col,
+                    "tip_groups": tip_groups,
                 },
             )
             add_svg_job(
@@ -324,6 +328,7 @@ def write_run_tree_prediction_artifacts(
                     "cmap_name": "viridis",
                     "annotate_features": orthogroup_annotations is not None,
                     "trait_name": trait_col,
+                    "tip_groups": tip_groups,
                 },
             )
         else:
@@ -380,7 +385,7 @@ def write_run_tree_prediction_artifacts(
                     orthogroup_annotations=orthogroup_annotations,
                     preserve_missing=preserve_missing,
                     zero_as_missing=zero_as_missing, parallel_workers=parallel_workers,
-                    timing_recorder=timing_recorder, workers=workers,
+                    timing_recorder=timing_recorder, workers=workers, tip_groups=tip_groups,
                 ))
     svg_warnings = _run_tree_svg_jobs(
         svg_jobs,
@@ -469,7 +474,7 @@ def write_predict_tree_prediction_artifacts(
         trait_name=trait_col,
         feature_limit=feature_limit,
         orthogroup_annotations=orthogroup_annotations, preserve_missing=preserve_missing,
-        zero_as_missing=zero_as_missing,
+        zero_as_missing=zero_as_missing, tip_groups=_tip_group_ids(metadata, group_col),
     )
 
 
@@ -1202,6 +1207,51 @@ def _write_tree_prediction_svg(
     return warnings
 
 
+def _tip_group_ids(frame: pl.DataFrame, group_col: str = "group_id") -> dict[str, str]:
+    if not {"species", group_col}.issubset(frame.columns):
+        return {}
+    return {
+        str(species): group_id
+        for species, group in frame.select("species", group_col).unique().iter_rows()
+        if species is not None and group is not None
+        and (group_id := str(group).strip()) not in {"", "NA"}
+    }
+
+
+def _group_ordered_tips(tree: Any, tip_groups: dict[str, str]) -> list[str]:
+    """Rotate sibling subtrees for group order, preserving all clades."""
+    if not tip_groups:
+        return [str(tip) for tip in tree.get_tip_labels()]
+    ranks: dict[Any, tuple[int, int, str]] = {}
+    ordered_children: dict[Any, list[Any]] = {}
+    for node in tree.treenode.traverse("postorder"):
+        if not node.children:
+            group = tip_groups.get(str(node.name))
+            if group is not None:
+                ranks[node] = (0, int(group), "") if group.isdecimal() else (1, 0, group)
+            continue
+        grouped = sorted(
+            (child for child in node.children if child in ranks),
+            key=ranks.__getitem__,
+            reverse=True,  # Toytree positions tips from bottom to top.
+        )
+        if grouped:
+            ranks[node] = ranks[grouped[0]]
+        ordered = iter(grouped)
+        ordered_children[node] = [
+            next(ordered) if child in ranks else child for child in node.children
+        ]
+    tips = []
+    stack = [tree.treenode]
+    while stack:
+        node = stack.pop()
+        if node.children:
+            stack.extend(reversed(ordered_children[node]))
+        else:
+            tips.append(str(node.name))
+    return tips
+
+
 @_tree_population_figures
 def _write_tree_feature_heatmap_svg(
     *,
@@ -1214,6 +1264,7 @@ def _write_tree_feature_heatmap_svg(
     annotate_features: bool = False,
     tracks: list[str] | None = None,
     trait_name: str = "trait",
+    tip_groups: dict[str, str] | None = None,
 ) -> list[str]:
     if annotation.height == 0:
         return [f"Skipped {out_path.name}: annotation table is empty."]
@@ -1230,7 +1281,7 @@ def _write_tree_feature_heatmap_svg(
     except Exception as exc:
         raise TreePredictionError(f"Failed to read tree with Toytree: {tree_path}") from exc
 
-    tip_labels = [str(v) for v in tree.get_tip_labels()]
+    tip_labels = _group_ordered_tips(tree, tip_groups or {})
     tip_set = set(tip_labels)
     requested_species = [
         str(v)
