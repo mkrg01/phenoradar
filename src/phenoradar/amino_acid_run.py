@@ -1181,10 +1181,14 @@ def _save_bundle(
                                 writer.writerow([*key, float(og.tpm[row])])
                                 seen.add(key)
         payload_files.append("sequence_tpm.tsv.gz")
+    combined_version = (
+        "combined-2" if config.preprocess.expression.feature_scaling.clip_to_training_range
+        else "combined-1"
+    )
     manifest = {
         "feature_mode": config.feature_mode,
         "bundle_format_version": (
-            "combined-1" if config.feature_mode == "combined" else
+            combined_version if config.feature_mode == "combined" else
             "aa-3"
             if any(member.transform.representative_columns is not None for member in members)
             else "aa-2"
@@ -1239,7 +1243,9 @@ def predict_amino_acid(
     from phenoradar.config import load_and_resolve_config
 
     manifest = json.loads((bundle / "bundle_manifest.json").read_text())
-    if manifest.get("bundle_format_version") not in {"aa-1", "aa-2", "aa-3", "combined-1"}:
+    if manifest.get("bundle_format_version") not in {
+        "aa-1", "aa-2", "aa-3", "combined-1", "combined-2",
+    }:
         raise AlignmentError("Unsupported amino-acid bundle version")
     for name in [
         "model_state.joblib",

@@ -27,9 +27,11 @@ from phenoradar.cv import (
     ExpressionMatrixBuilder,
     FeatureScaler,
     FinalRefitArtifacts,
+    TrainingRangeScaler,
     _with_native_thread_limit,
     apply_expression_transform,
     apply_feature_scaling,
+    underlying_scaler,
 )
 from phenoradar.metrics import (
     FIXED_PROBABILITY_THRESHOLD_DERIVED_FROM_CV,
@@ -40,13 +42,15 @@ from phenoradar.missing_expression import NeutralStandardScaler
 from phenoradar.provenance import phenoradar_build_snapshot, runtime_environment_snapshot
 from phenoradar.trait_reference import read_observed_traits, validate_observed_traits
 
-BUNDLE_FORMAT_VERSION = "4"
+BUNDLE_FORMAT_VERSION = "5"
+_PSEUDOCOUNT_BUNDLE_FORMAT_VERSION = "4"
 _DEFAULT_TRANSFORM_BUNDLE_FORMAT_VERSION = "3"
 _LEGACY_BUNDLE_FORMAT_VERSION = "1"
 _SUPPORTED_BUNDLE_FORMAT_VERSIONS = {
     _LEGACY_BUNDLE_FORMAT_VERSION,
     "2",
     _DEFAULT_TRANSFORM_BUNDLE_FORMAT_VERSION,
+    _PSEUDOCOUNT_BUNDLE_FORMAT_VERSION,
     BUNDLE_FORMAT_VERSION,
 }
 _BUNDLE_DIRNAME = "model_bundle"
@@ -260,13 +264,31 @@ def _validate_scaler_state(
     feature_scaling: str,
     context: str,
     standard_message: str,
+    clip_to_training_range: bool,
+    n_features: int | None = None,
 ) -> FeatureScaler:
+    if isinstance(scaler, TrainingRangeScaler) != clip_to_training_range:
+        raise BundleError(f"{context} training range does not match the bundle format")
+    fitted_scaler = underlying_scaler(scaler)
     if feature_scaling == "none":
-        if scaler is not None:
+        if fitted_scaler is not None:
             raise BundleError(f"{context} scaler must be null when feature_scaling=none")
-        return None
-    if not isinstance(scaler, StandardScaler):
+    elif not isinstance(fitted_scaler, StandardScaler):
         raise BundleError(standard_message)
+    if isinstance(scaler, TrainingRangeScaler):
+        lower, upper = scaler.minimum, scaler.maximum
+        if (
+            not isinstance(lower, np.ndarray) or not isinstance(upper, np.ndarray)
+            or lower.ndim != 1 or lower.shape != upper.shape
+            or lower.dtype.kind != "f" or upper.dtype.kind != "f"
+            or (n_features is not None and lower.size != n_features)
+            or (fitted_scaler is not None and lower.size != fitted_scaler.n_features_in_)
+            or not np.all(
+                (np.isfinite(lower) & np.isfinite(upper) & (lower <= upper))
+                | (np.isneginf(lower) & np.isposinf(upper))
+            )
+        ):
+            raise BundleError(f"{context} has invalid fitted training bounds")
     return scaler
 
 
@@ -327,6 +349,9 @@ def export_model_bundle(
         raise BundleError("Final refit artifacts produced zero model preprocessing entries")
     if len(model_entries) != len(final_refit_artifacts.models):
         raise BundleError("Model preprocessing entries count does not match model count")
+    clipped = isinstance(final_refit_artifacts.scaler, TrainingRangeScaler)
+    if any(isinstance(entry.scaler, TrainingRangeScaler) != clipped for entry in model_entries):
+        raise BundleError("Model preprocessing entries disagree on training-range clipping")
 
     feature_schema = sorted(
         {
@@ -433,10 +458,9 @@ def export_model_bundle(
 
     threshold_fixed = _threshold_value(thresholds, FIXED_PROBABILITY_THRESHOLD_NAME)
     manifest_base = {
-        # Readers of format 3 would silently apply the default transform.
         "bundle_format_version": (
-            BUNDLE_FORMAT_VERSION
-            if pseudocount != 1.0
+            BUNDLE_FORMAT_VERSION if clipped else
+            _PSEUDOCOUNT_BUNDLE_FORMAT_VERSION if pseudocount != 1.0
             else _DEFAULT_TRANSFORM_BUNDLE_FORMAT_VERSION
         ),
         "source_run_dir": str(run_dir),
@@ -599,8 +623,11 @@ def load_model_bundle(bundle_dir: Path) -> LoadedBundle:
         raise BundleError("model_state.joblib must contain a mapping")
 
     expression_transform, feature_scaling = _preprocess_methods(preprocess_state)
-    if version_value == BUNDLE_FORMAT_VERSION and "expression_pseudocount" not in preprocess_state:
-        raise BundleError("Bundle format 4 is missing its expression pseudocount")
+    clipped = version_value == BUNDLE_FORMAT_VERSION
+    if (clipped or version_value == _PSEUDOCOUNT_BUNDLE_FORMAT_VERSION) and (
+        "expression_pseudocount" not in preprocess_state
+    ):
+        raise BundleError(f"Bundle format {version_value} is missing its expression pseudocount")
     try:
         transform_config = ExpressionTransformConfig.model_validate({
             "method": expression_transform,
@@ -642,6 +669,7 @@ def load_model_bundle(bundle_dir: Path) -> LoadedBundle:
         feature_scaling=feature_scaling,
         context="preprocess_state.joblib",
         standard_message="preprocess_state.joblib is missing a valid StandardScaler",
+        clip_to_training_range=clipped,
     )
     if state_features != feature_names:
         raise BundleError("preprocess_state feature_names do not match feature_schema.tsv")
@@ -660,7 +688,10 @@ def load_model_bundle(bundle_dir: Path) -> LoadedBundle:
             "transform_feature_schema.tsv"
         )
 
-    if version_value in {_DEFAULT_TRANSFORM_BUNDLE_FORMAT_VERSION, BUNDLE_FORMAT_VERSION} and not {
+    if version_value in {
+        _DEFAULT_TRANSFORM_BUNDLE_FORMAT_VERSION, _PSEUDOCOUNT_BUNDLE_FORMAT_VERSION,
+        BUNDLE_FORMAT_VERSION,
+    } and not {
         "missing_expression",
         "abstention",
         "abstention_top_features",
@@ -678,6 +709,8 @@ def load_model_bundle(bundle_dir: Path) -> LoadedBundle:
     model_preprocess_raw = preprocess_state.get("model_preprocess")
     model_preprocess: list[ModelPreprocessEntry] = []
     if model_preprocess_raw is None:
+        if clipped:
+            raise BundleError("Bundle format 5 requires model-local preprocessing state")
         model_preprocess = [ModelPreprocessEntry(feature_names=feature_names, scaler=scaler)] * len(
             models
         )
@@ -695,6 +728,10 @@ def load_model_bundle(bundle_dir: Path) -> LoadedBundle:
             if not isinstance(entry, dict):
                 raise BundleError("preprocess_state.joblib model_preprocess contains invalid entry")
             entry_features = entry.get("feature_names")
+            if not isinstance(entry_features, list) or not entry_features:
+                raise BundleError(
+                    "preprocess_state.joblib model_preprocess entry feature_names is invalid"
+                )
             entry_scaler = entry.get("scaler")
             entry_scaler = _validate_scaler_state(
                 entry_scaler,
@@ -703,11 +740,9 @@ def load_model_bundle(bundle_dir: Path) -> LoadedBundle:
                 standard_message=(
                     "preprocess_state.joblib model_preprocess entry is missing a valid scaler"
                 ),
+                clip_to_training_range=clipped,
+                n_features=len(entry_features),
             )
-            if not isinstance(entry_features, list) or not entry_features:
-                raise BundleError(
-                    "preprocess_state.joblib model_preprocess entry feature_names is invalid"
-                )
             normalized_features = [str(value) for value in entry_features]
             if len(set(normalized_features)) != len(normalized_features):
                 raise BundleError(
@@ -731,17 +766,21 @@ def load_model_bundle(bundle_dir: Path) -> LoadedBundle:
             or feature_scaling != "standard"
             or absent_feature_fill != "nan"
             or model_state.get("model_name") != "logistic_elasticnet"
-            or not isinstance(scaler, NeutralStandardScaler)
+            or not isinstance(underlying_scaler(scaler), NeutralStandardScaler)
             or any(
-                not isinstance(entry.scaler, NeutralStandardScaler) for entry in model_preprocess
+                not isinstance(underlying_scaler(entry.scaler), NeutralStandardScaler)
+                for entry in model_preprocess
             )
         ):
             raise BundleError("Neutral bundle has inconsistent model or preprocessing state")
     elif (
         missing_policy.zero_as_missing
         or abstention.enabled
-        or isinstance(scaler, NeutralStandardScaler)
-        or any(isinstance(entry.scaler, NeutralStandardScaler) for entry in model_preprocess)
+        or isinstance(underlying_scaler(scaler), NeutralStandardScaler)
+        or any(
+            isinstance(underlying_scaler(entry.scaler), NeutralStandardScaler)
+            for entry in model_preprocess
+        )
     ):
         raise BundleError("Bundled neutral scaler/abstention requires the neutral policy")
 

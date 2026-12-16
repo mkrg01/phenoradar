@@ -93,7 +93,17 @@ from phenoradar.model_selection import (
 )
 from phenoradar.timing import TimingRecorder
 
-type FeatureScaler = StandardScaler | None
+
+@dataclass(frozen=True)
+class TrainingRangeScaler:
+    """Per-feature bounds in transformed expression units, followed by optional scaling."""
+
+    minimum: np.ndarray
+    maximum: np.ndarray
+    scaler: StandardScaler | None
+
+
+type FeatureScaler = StandardScaler | TrainingRangeScaler | None
 type FittedEstimator = GlmnetLogisticRegression | CalibratedClassifierCV | RandomForestClassifier
 
 try:
@@ -1047,18 +1057,27 @@ def _pseudocount_for_training_sets(
     return _fit_expression_pseudocount(og_counts_train[training_rows])
 
 
+def underlying_scaler(scaler: FeatureScaler) -> StandardScaler | None:
+    return scaler.scaler if isinstance(scaler, TrainingRangeScaler) else scaler
+
+
 def apply_feature_scaling(matrix: np.ndarray, scaler: FeatureScaler, method: str) -> np.ndarray:
-    """Apply a previously fitted feature scaling state."""
+    """Apply fitted bounds and scaling to transformed expression values."""
 
     resolved_method = _validate_feature_scaling_method(str(method))
     values = np.asarray(matrix, dtype=float)
+    clipped = isinstance(scaler, TrainingRangeScaler)
+    if isinstance(scaler, TrainingRangeScaler):
+        values = np.clip(values, scaler.minimum, scaler.maximum)
+    fitted_scaler = underlying_scaler(scaler)
     if resolved_method == "none":
-        if scaler is not None:
+        if fitted_scaler is not None:
             raise CVError("feature_scaling.method=none requires scaler state to be null")
         return values
-    if not isinstance(scaler, StandardScaler):
+    if not isinstance(fitted_scaler, StandardScaler):
         raise CVError("feature_scaling.method=standard requires a fitted StandardScaler")
-    return np.asarray(scaler.transform(values), dtype=float)
+    # The clipped array is private, so scaling can reuse its storage.
+    return np.asarray(fitted_scaler.transform(values, copy=False if clipped else None), dtype=float)
 
 
 def fit_feature_scaling(
@@ -1066,33 +1085,46 @@ def fit_feature_scaling(
     x_train: np.ndarray,
     x_target: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray, FeatureScaler]:
-    method = _validate_feature_scaling_method(config.preprocess.expression.feature_scaling.method)
+    settings = config.preprocess.expression.feature_scaling
+    method = _validate_feature_scaling_method(settings.method)
     x_train_values = np.asarray(x_train, dtype=float)
     x_target_values = np.asarray(x_target, dtype=float)
-    if method == "none":
-        return x_train_values, x_target_values, None
-
-    scaler = (
-        NeutralStandardScaler()
-        if config.preprocess.expression.missing_expression.method == "neutral"
-        else StandardScaler()
-    )
-    x_train_scaled = np.asarray(scaler.fit_transform(x_train_values), dtype=float)
+    scaler: FeatureScaler = None
+    x_train_scaled = x_train_values
+    if method == "standard":
+        scaler = (
+            NeutralStandardScaler()
+            if config.preprocess.expression.missing_expression.method == "neutral"
+            else StandardScaler()
+        )
+        x_train_scaled = np.asarray(scaler.fit_transform(x_train_values), dtype=float)
+    if settings.clip_to_training_range:
+        minimum = np.fmin.reduce(x_train_values, axis=0, initial=np.inf)
+        maximum = np.fmax.reduce(x_train_values, axis=0, initial=-np.inf)
+        # A feature with no observed training values has no learned bounds.
+        unobserved = minimum > maximum
+        minimum[unobserved] = -np.inf
+        maximum[unobserved] = np.inf
+        scaler = TrainingRangeScaler(minimum, maximum, scaler)
     if x_target_values.shape[0] == 0:
         x_target_scaled = np.empty((0, x_train_values.shape[1]), dtype=float)
     else:
-        x_target_scaled = np.asarray(scaler.transform(x_target_values), dtype=float)
+        x_target_scaled = apply_feature_scaling(x_target_values, scaler, method)
     return x_train_scaled, x_target_scaled, scaler
 
 
-def _subset_fitted_scaler(scaler: StandardScaler, columns: np.ndarray) -> StandardScaler:
+def _subset_fitted_scaler(scaler: FeatureScaler, columns: np.ndarray) -> FeatureScaler:
     """Keep the fitted state for a subset of independent feature columns."""
-    subset = copy(scaler)
-    subset.n_features_in_ = int(columns.size)
-    for name in ("mean_", "var_", "scale_", "n_samples_seen_", "feature_names_in_"):
-        value = getattr(scaler, name, None)
-        if isinstance(value, np.ndarray) and value.shape == (scaler.n_features_in_,):
-            setattr(subset, name, value[columns].copy())
+    fitted_scaler = underlying_scaler(scaler)
+    subset = copy(fitted_scaler)
+    if fitted_scaler is not None and subset is not None:
+        subset.n_features_in_ = int(columns.size)
+        for name in ("mean_", "var_", "scale_", "n_samples_seen_", "feature_names_in_"):
+            value = getattr(fitted_scaler, name, None)
+            if isinstance(value, np.ndarray) and value.shape == (fitted_scaler.n_features_in_,):
+                setattr(subset, name, value[columns].copy())
+    if isinstance(scaler, TrainingRangeScaler):
+        return TrainingRangeScaler(scaler.minimum[columns], scaler.maximum[columns], subset)
     return subset
 
 
@@ -5329,7 +5361,7 @@ def _compact_prediction_entry(
     if (
         config.preprocess.expression.expression_transform.method not in {"none", "log1p"}
         or config.preprocess.expression.missing_expression.method != "neutral"
-        or not isinstance(scaler, NeutralStandardScaler)
+        or not isinstance(underlying_scaler(scaler), NeutralStandardScaler)
         or not isinstance(model, GlmnetLogisticRegression)
     ):
         return original

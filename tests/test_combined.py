@@ -26,7 +26,7 @@ from phenoradar.cli import app
 from phenoradar.combined import ExpressionInput, fit_expression
 from phenoradar.config import load_and_resolve_config
 from phenoradar.config.schema import AppConfig
-from phenoradar.cv import InnerCvPreprocessedFold, _score_glmnet_paths
+from phenoradar.cv import InnerCvPreprocessedFold, _score_glmnet_paths, underlying_scaler
 from phenoradar.glmnet import GlmnetError, fit_glmnet_path
 from phenoradar.model_selection import Candidate, active_search_space, generate_candidates
 
@@ -136,7 +136,8 @@ def test_expression_preprocessing_is_training_only(tmp_path: Path) -> None:
                                              np.repeat(["g0", "g1", "g2", "g3"], 2), [])
         assert "TARGET_ONLY" not in fitted.orthogroups
         raw = source.matrix(species[:8], fitted.orthogroups)
-        np.testing.assert_allclose(fitted.scaler.mean_, np.log1p(raw).mean(axis=0))
+        scaler = underlying_scaler(fitted.scaler)
+        np.testing.assert_allclose(scaler.mean_, np.log1p(raw).mean(axis=0))
         np.testing.assert_allclose(train.mean(axis=0), 0, atol=1e-12)
         missing, observed = fitted.transform(source, ["not_in_expression"])
         np.testing.assert_array_equal(missing, 0)
@@ -184,7 +185,7 @@ def test_combined_full_run_and_frozen_predictions(
     bundle = destination / "model_bundle"
     manifest = json.loads((bundle / "bundle_manifest.json").read_text())
     assert manifest["feature_mode"] == "combined"
-    assert manifest["bundle_format_version"] == "combined-1"
+    assert manifest["bundle_format_version"] == "combined-2"
     state = joblib.load(bundle / "model_state.joblib")
     for member in state:
         assert member.expression_width > 0

@@ -172,7 +172,12 @@ def test_v2_bundle_without_missing_expression_policy_keeps_legacy_predictions(
     tmp_path: Path,
 ) -> None:
     metadata, tpm = _fixture_data(tmp_path)
-    config, bundle = _export_and_load_bundle(tmp_path, metadata, tpm)
+    config, bundle = _export_and_load_bundle(tmp_path, metadata, tpm, """
+preprocess:
+  expression:
+    feature_scaling:
+      clip_to_training_range: false
+""")
     expected, _ = predict_with_bundle(config, bundle)
     state_path = bundle.bundle_dir / "preprocess_state.joblib"
     state = joblib.load(state_path)
@@ -186,6 +191,7 @@ def test_v2_bundle_without_missing_expression_policy_keeps_legacy_predictions(
     legacy = load_model_bundle(bundle.bundle_dir)
     assert legacy.missing_expression_method == "none"
     assert not legacy.abstention_enabled
+    config.preprocess.expression.feature_scaling.clip_to_training_range = True
     actual, _ = predict_with_bundle(config, legacy)
     assert actual.equals(expected)
 
@@ -305,6 +311,26 @@ def test_bundle_export_load_and_predict(tmp_path: Path) -> None:
     assert isinstance(warnings, list)
 
 
+def test_bundle_applies_fitted_bounds_to_both_tails_after_reload(tmp_path: Path) -> None:
+    metadata, tpm = _fixture_data(tmp_path)
+    tpm.write_text(tpm.read_text().replace("sp6\tOG1\t6.0", "sp6\tOG1\t900.0").replace(
+        "sp6\tOG2\t0.2", "sp6\tOG2\t0.0"
+    ))
+    config, bundle = _export_and_load_bundle(tmp_path, metadata, tpm, """
+model_selection:
+  search_space:
+    lambda: [0.001]
+""")
+    assert bundle.manifest["bundle_format_version"] == "5"
+    assert any(np.any(model.coef_) for model in bundle.models)
+    # Prediction uses the saved bounds even with a conflicting run-time setting.
+    config.preprocess.expression.feature_scaling.clip_to_training_range = False
+    predictions, _ = predict_with_bundle(config, bundle)
+    scores = dict(predictions.select("species", "prob").iter_rows())
+    # The fitted bounds for OG1 and OG2 map sp6's values to sp4's observed inputs.
+    assert scores["sp6"] == pytest.approx(scores["sp4"], abs=1e-12)
+
+
 def test_bundle_reuses_training_pseudocount_for_prediction(tmp_path: Path) -> None:
     metadata, tpm = _fixture_data(tmp_path)
     config, bundle = _export_and_load_bundle(
@@ -316,6 +342,8 @@ preprocess:
   expression:
     expression_transform:
       pseudocount: 10
+    feature_scaling:
+      clip_to_training_range: false
 """,
     )
     assert bundle.manifest["bundle_format_version"] == "4"
@@ -344,7 +372,7 @@ preprocess:
     expected = np.median(1e6 / np.array([3, 2, 4, 2]))
     assert config.preprocess.expression.expression_transform.pseudocount == "auto"
     assert bundle.expression_pseudocount == pytest.approx(expected)
-    assert bundle.manifest["bundle_format_version"] == "4"
+    assert bundle.manifest["bundle_format_version"] == "5"
     raw, transformed, _, _ = bundle_mod.prepare_bundle_input(config, bundle, ["sp6"])
     np.testing.assert_allclose(transformed, np.log1p(raw / expected))
 
@@ -371,8 +399,10 @@ preprocess:
 
     assert bundle.expression_transform == "sample_percentile_rank"
     assert bundle.feature_scaling == "none"
-    assert bundle.scaler is None
-    assert all(entry.scaler is None for entry in bundle.model_preprocess)
+    assert bundle_mod.underlying_scaler(bundle.scaler) is None
+    assert all(
+        bundle_mod.underlying_scaler(entry.scaler) is None for entry in bundle.model_preprocess
+    )
     assert pred_df.height == 6
     assert warnings == []
 
@@ -861,7 +891,12 @@ def test_load_model_bundle_rejects_unsupported_version(tmp_path: Path) -> None:
 
 def test_load_model_bundle_supports_v1_feature_wise_transform(tmp_path: Path) -> None:
     metadata, tpm = _fixture_data(tmp_path)
-    config, bundle = _export_and_load_bundle(tmp_path, metadata, tpm)
+    config, bundle = _export_and_load_bundle(tmp_path, metadata, tpm, """
+preprocess:
+  expression:
+    feature_scaling:
+      clip_to_training_range: false
+""")
     expected, expected_warnings = predict_with_bundle(config, bundle)
     _rewrite_bundle_as_v1(bundle.bundle_dir)
 
@@ -892,6 +927,8 @@ preprocess:
   expression:
     expression_transform:
       method: sample_rank
+    feature_scaling:
+      clip_to_training_range: false
 """,
     )
     _rewrite_bundle_as_v1(bundle.bundle_dir)
@@ -974,19 +1011,10 @@ def test_load_model_bundle_rejects_non_contiguous_feature_index(tmp_path: Path) 
 def test_load_model_bundle_rejects_invalid_scaler_type(tmp_path: Path) -> None:
     metadata, tpm = _fixture_data(tmp_path)
     _config, bundle = _export_and_load_bundle(tmp_path, metadata, tpm)
-    schema = pl.read_csv(bundle.bundle_dir / "feature_schema.tsv", separator="\t").sort(
-        "feature_index"
-    )
-    feature_names = [str(v) for v in schema.select("feature").to_series().to_list()]
-    joblib.dump(
-        {
-            "feature_names": feature_names,
-            "transform_feature_names": bundle.transform_feature_names,
-            "scaler": "not-a-scaler",
-            "transform": "log1p_then_standard_scaler",
-        },
-        bundle.bundle_dir / "preprocess_state.joblib",
-    )
+    state_path = bundle.bundle_dir / "preprocess_state.joblib"
+    state = joblib.load(state_path)
+    state["scaler"] = replace(state["scaler"], scaler="not-a-scaler")
+    joblib.dump(state, state_path)
     _rewrite_manifest_to_current_files(bundle.bundle_dir)
 
     with pytest.raises(BundleError, match="missing a valid StandardScaler"):
@@ -996,15 +1024,10 @@ def test_load_model_bundle_rejects_invalid_scaler_type(tmp_path: Path) -> None:
 def test_load_model_bundle_rejects_mismatched_preprocess_feature_names(tmp_path: Path) -> None:
     metadata, tpm = _fixture_data(tmp_path)
     _config, bundle = _export_and_load_bundle(tmp_path, metadata, tpm)
-    joblib.dump(
-        {
-            "feature_names": ["OTHER"],
-            "transform_feature_names": bundle.transform_feature_names,
-            "scaler": bundle.scaler,
-            "transform": "log1p_then_standard_scaler",
-        },
-        bundle.bundle_dir / "preprocess_state.joblib",
-    )
+    state_path = bundle.bundle_dir / "preprocess_state.joblib"
+    state = joblib.load(state_path)
+    state["feature_names"] = ["OTHER"]
+    joblib.dump(state, state_path)
     _rewrite_manifest_to_current_files(bundle.bundle_dir)
 
     with pytest.raises(BundleError, match="feature_names do not match"):

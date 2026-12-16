@@ -395,6 +395,11 @@ class FeatureScalingConfig(StrictModel):
     """Train-fitted feature scaling settings."""
 
     method: FeatureScalingMethod = "standard"
+    clip_to_training_range: bool = True
+
+    def __setstate__(self, state: dict[Any, Any]) -> None:
+        super().__setstate__(state)
+        self.__dict__.setdefault("clip_to_training_range", False)
 
 
 class MissingExpressionConfig(StrictModel):

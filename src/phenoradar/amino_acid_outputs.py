@@ -146,10 +146,12 @@ def write_site_effects(
 def write_combined_coefficients(
     destination: Path, member: AAMember,
 ) -> None:
-    from phenoradar.cv import _glmnet_candidate_params
+    from phenoradar.cv import _glmnet_candidate_params, underlying_scaler
 
     expression = member.expression
-    assert expression is not None and expression.scaler is not None
+    assert expression is not None
+    scaler = underlying_scaler(expression.scaler)
+    assert scaler is not None
     assert member.aa_standard_deviation is not None
     _, ratio = _glmnet_candidate_params(expression.config, member.candidate.params)
     n = member.expression_width
@@ -161,9 +163,7 @@ def write_combined_coefficients(
     frame = pl.DataFrame({
         "feature": expression.features, "modality": ["expression"] * n,
         "orthogroup": expression.orthogroups, "coefficient": coefficient,
-        "coefficient_original_unit": coefficient / np.asarray(
-            expression.scaler.scale_, dtype=float
-        ),
+        "coefficient_original_unit": coefficient / np.asarray(scaler.scale_, dtype=float),
         "coefficient_standardized": coefficient,
         "original_unit": [original_unit] * n,
         "penalty_factor": np.ones(n),

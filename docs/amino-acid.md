@@ -309,7 +309,8 @@ target species/required OGs need matching TPMs, and the actual hash is recorded.
 Input overrides do not refit preprocessing.
 
 Sequence bundles use `aa-3`; readers also accept `aa-1`/`aa-2` with their original
-representative rules. Combined bundles use `combined-1`. New representative
+representative rules. Combined bundles with expression range clipping use
+`combined-2`. Combined bundles without clipping use `combined-1`. New representative
 bundles retain pre-ranking scoring masks.
 
 ## Caching and memory

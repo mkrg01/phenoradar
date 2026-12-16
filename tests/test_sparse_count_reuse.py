@@ -218,8 +218,13 @@ def test_validation_values_and_labels_cannot_change_training_preprocessing(
     np.testing.assert_array_equal(actual[0], expected[0])
     assert actual[2:4] == expected[2:4]  # Feature order and every filter-stage count.
     assert actual[5:] == expected[5:]  # Ranked scores and warnings.
+    assert isinstance(actual[4], cv.TrainingRangeScaler)
+    np.testing.assert_array_equal(actual[4].minimum, expected[4].minimum)
+    np.testing.assert_array_equal(actual[4].maximum, expected[4].maximum)
     for name in ("mean_", "var_", "scale_", "n_samples_seen_"):
-        np.testing.assert_array_equal(getattr(actual[4], name), getattr(expected[4], name))
+        np.testing.assert_array_equal(
+            getattr(actual[4].scaler, name), getattr(expected[4].scaler, name)
+        )
 
 
 @pytest.mark.parametrize("scope", ["any_trait", "trait_0", "trait_1"])

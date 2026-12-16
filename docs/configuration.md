@@ -133,7 +133,7 @@ Expression processing runs in this order:
 3. Low-variance filter
 4. Ranked feature filter
 5. Correlation filter
-6. Feature scaling
+6. Clipping to the training range and feature scaling
 
 Each model learns filters and scaling from its sampled training rows, including
 within inner CV. Validation and prediction rows never fit preprocessing.
@@ -145,6 +145,7 @@ Expression preprocessing is inactive in sequence-only mode.
 | `expression_transform.method` | `log1p` | `none`, `log1p`, `sample_rank`, `sample_percentile_rank` |
 | `expression_transform.pseudocount` | `1.0` | Positive, finite TPM scale or `auto` for `log1p` |
 | `feature_scaling.method` | `standard` | `standard` or `none` |
+| `feature_scaling.clip_to_training_range` | `true` | Clip transformed values to each OG's training minimum and maximum |
 
 `log1p` computes `log(1 + TPM / pseudocount)`. Larger pseudocounts reduce
 differences among low TPM values while observed zeros still transform to zero.
@@ -169,6 +170,14 @@ trials when those trials are enabled.
 
 `standard` fits training means and standard deviations, then reuses them for
 validation and prediction. The absent-feature policy is also saved in bundles.
+Training-range clipping fits separate bounds for each retained OG in each
+model's training rows. It applies both bounds before scaling, including with
+`method: none`. Bounds use observed values, and missing values keep their
+configured handling. For `none` and `log1p` expression transforms, this is
+equivalent to clipping the input TPM to its observed training range. For rank
+transforms, the bounds apply to the ranks. Raw TPM in evidence tables keeps
+the measured value. New model bundles save the fitted bounds. Earlier bundles
+continue to use their original fitted preprocessing.
 
 ### Sparse feature filter
 

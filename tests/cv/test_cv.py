@@ -1941,7 +1941,7 @@ def test_preprocess_fold_scales_validation_with_training_statistics(tmp_path: Pa
     )
 
     x_train_log = np.log1p(x_train_raw)
-    x_valid_log = np.log1p(x_valid_raw)
+    x_valid_log = np.log1p([[4.0, 3.0], [4.0, 7.0]])
     train_mean = np.mean(x_train_log, axis=0)
     train_std = np.std(x_train_log, axis=0, ddof=0)
 
@@ -2441,9 +2441,14 @@ def test_preprocess_train_and_target_rejects_negative_tpm_values(tmp_path: Path)
         )
 
 
-def test_preprocess_train_and_target_returns_training_fitted_scaler(tmp_path: Path) -> None:
+@pytest.mark.parametrize("clipping", [True, False])
+def test_preprocess_train_and_target_returns_training_fitted_scaler(
+    tmp_path: Path, clipping: bool,
+) -> None:
     metadata, tpm = _write_fixture(tmp_path)
     config = load_and_resolve_config([_config_path(tmp_path, metadata, tpm)])
+    if not clipping:
+        config.preprocess.expression.feature_scaling.clip_to_training_range = False
     x_train_raw = np.array(
         [
             [1.0, 10.0],
@@ -2455,7 +2460,7 @@ def test_preprocess_train_and_target_returns_training_fitted_scaler(tmp_path: Pa
     x_target_raw = np.array(
         [
             [2.0, 11.0],
-            [9.0, 20.0],
+            [9.0, 0.0],
         ],
         dtype=float,
     )
@@ -2470,6 +2475,11 @@ def test_preprocess_train_and_target_returns_training_fitted_scaler(tmp_path: Pa
 
     x_train_log = np.log1p(x_train_raw)
     x_target_log = np.log1p(x_target_raw)
+    if clipping:
+        assert isinstance(scaler, cv_mod.TrainingRangeScaler)
+        assert scaler.minimum == pytest.approx(np.log1p([1.0, 10.0]))
+        assert scaler.maximum == pytest.approx(np.log1p([7.0, 18.0]))
+        x_target_log[1] = np.log1p([7.0, 10.0])
     train_mean = np.mean(x_train_log, axis=0)
     train_std = np.std(x_train_log, axis=0, ddof=0)
 
@@ -2477,8 +2487,9 @@ def test_preprocess_train_and_target_returns_training_fitted_scaler(tmp_path: Pa
     expected_target = (x_target_log - train_mean) / train_std
 
     assert selected_features == ["OG1", "OG2"]
-    assert scaler.mean_ == pytest.approx(train_mean)
-    assert scaler.scale_ == pytest.approx(train_std)
+    fitted_scaler = cv_mod.underlying_scaler(scaler)
+    assert fitted_scaler.mean_ == pytest.approx(train_mean)
+    assert fitted_scaler.scale_ == pytest.approx(train_std)
     assert x_train_scaled == pytest.approx(expected_train)
     assert x_target_scaled == pytest.approx(expected_target)
 
@@ -2530,7 +2541,10 @@ def test_sample_rank_transforms_preserve_nan_values(method: str) -> None:
     assert transformed[0, 1] > transformed[0, 3] > 0.0
 
 
-def test_preprocess_train_and_target_can_disable_feature_scaling(tmp_path: Path) -> None:
+@pytest.mark.parametrize("clipping", [True, False])
+def test_preprocess_train_and_target_can_disable_feature_scaling(
+    tmp_path: Path, clipping: bool,
+) -> None:
     metadata, tpm = _write_fixture(tmp_path)
     config = load_and_resolve_config(
         [
@@ -2551,6 +2565,7 @@ preprocess:
             )
         ]
     )
+    config.preprocess.expression.feature_scaling.clip_to_training_range = clipping
     x_train_raw = np.array(
         [
             [0.0, 10.0, 5.0],
@@ -2568,7 +2583,7 @@ preprocess:
     )
 
     assert selected_features == ["OG1", "OG2", "OG3"]
-    assert scaler is None
+    assert cv_mod.underlying_scaler(scaler) is None
     assert x_train == pytest.approx(
         np.array(
             [
@@ -2578,7 +2593,7 @@ preprocess:
             dtype=float,
         )
     )
-    assert x_target == pytest.approx(np.array([[0.5, 1.0, 0.0]], dtype=float))
+    assert x_target == pytest.approx(np.array([[0.5, 1.0, 0.5 if clipping else 0.0]]))
 
 
 def test_build_prediction_table_rejects_probability_length_mismatch() -> None:
@@ -3111,7 +3126,8 @@ model_selection:
         expected = np.median(1e6 / counts[train])
         assert fold.fitted_pseudocount == expected
         np.testing.assert_allclose(fold.x_train, np.log1p(raw[train] / expected))
-        np.testing.assert_allclose(fold.x_valid, np.log1p(raw[valid] / expected))
+        bounded = np.clip(raw[valid], raw[train].min(axis=0), raw[train].max(axis=0))
+        np.testing.assert_allclose(fold.x_valid, np.log1p(bounded / expected))
 
 
 def test_prepare_source_selection_wraps_candidate_generation_error(

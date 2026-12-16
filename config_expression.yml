@@ -57,6 +57,7 @@ preprocess:
       max_abs_correlation: null  # type: number or null
     feature_scaling:
       method: standard  # choices: none, standard
+      clip_to_training_range: true  # Clamp each OG to its fitted training minimum and maximum.
 
 model:
   name: logistic_elasticnet  # choices: logistic_elasticnet, linear_svm, random_forest

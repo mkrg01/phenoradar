@@ -18,9 +18,11 @@ from phenoradar.cli import app
 from phenoradar.config import AppConfig, write_resolved_config
 from phenoradar.cv import (
     CVError,
+    TrainingRangeScaler,
     _preprocess_train_and_target,
     run_final_refit,
     run_outer_cv,
+    underlying_scaler,
 )
 from phenoradar.missing_expression import NeutralStandardScaler
 from phenoradar.split import build_split_artifacts
@@ -47,17 +49,20 @@ def neutral_config(**updates: object) -> AppConfig:
 def test_observed_only_scaling_and_target_do_not_change_training_reference() -> None:
     config = neutral_config()
     train = np.array([[1.0, 8.0, 4.0, np.nan], [3.0, 0.0, 4.0, np.nan], [0.0, 2.0, 4.0, np.nan]])
-    target = np.array([[0.0, 4.0, 100.0, 1.0], [3.0, 0.0, 2.0, 5.0]])
+    target = np.array([[0.0, 400.0, 100.0, 1.0], [0.1, 0.0, 2.0, 5.0]])
     scaled, transformed, names, scaler = _preprocess_train_and_target(
         config, train, target, ["a", "b", "constant", "absent"]
     )
     assert names == ["a", "b"]
-    assert isinstance(scaler, NeutralStandardScaler)
+    assert isinstance(scaler, TrainingRangeScaler)
+    fitted_scaler = underlying_scaler(scaler)
+    assert isinstance(fitted_scaler, NeutralStandardScaler)
     np.testing.assert_allclose(
-        scaler.mean_, [np.log1p([1.0, 3.0]).mean(), np.log1p([8.0, 2.0]).mean()]
+        fitted_scaler.mean_, [np.log1p([1.0, 3.0]).mean(), np.log1p([8.0, 2.0]).mean()]
     )
     assert scaled[2, 0] == scaled[1, 1] == transformed[0, 0] == transformed[1, 1] == 0
     np.testing.assert_allclose(scaled[:, 0], [-1, 1, 0])
+    np.testing.assert_allclose(transformed, [[0, 1], [-1, 0]])
     assert train[2, 0] == 0  # no mutation of raw evidence
     with pytest.raises(CVError, match="removed all features"):
         _preprocess_train_and_target(config, np.zeros((3, 2)), np.zeros((1, 2)), ["a", "b"])
