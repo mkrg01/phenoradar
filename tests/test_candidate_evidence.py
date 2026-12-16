@@ -14,10 +14,15 @@ from phenoradar import figures
 from phenoradar.candidate_evidence import build_candidate_evidence_artifacts
 from phenoradar.config import load_and_resolve_config
 from phenoradar.cv import (
+    ExpressionMatrixBuilder,
     FinalModelEntry,
+    OuterInferencePlan,
+    OuterInferenceSampleSet,
+    OuterPredictionContext,
     RunExpressionCache,
     _build_cv_species_evidence,
     apply_expression_transform,
+    predict_external_cv_members,
 )
 from phenoradar.figure_runtime import FigureWorkers
 from phenoradar.figures import (
@@ -278,6 +283,40 @@ def test_candidate_rank_model_inputs_keep_the_full_rank_context(tmp_path: Path) 
     assert evidence.features.item(0, "target_model_input") == transformed[-1]
 
 
+def test_external_cv_members_keep_full_rank_schema_and_member_identity(tmp_path: Path) -> None:
+    _, _, path = _candidate_fixture(tmp_path)
+    config = load_and_resolve_config([path])
+    config.preprocess.expression.expression_transform.method = "sample_rank"
+    config.preprocess.expression.feature_scaling.method = "none"
+    models = []
+    for coefficient in (1.5, -0.4):
+        model = GlmnetLogisticRegression()
+        model.coef_ = np.array([coefficient])
+        model.intercept_ = 0.0
+        model.n_features_in_ = 1
+        models.append(model)
+    context = OuterPredictionContext(
+        plans=(OuterInferencePlan(
+            fold_id="2", sample_sets=[OuterInferenceSampleSet(
+                sample_set_id=3, feature_names=["OG1"], scaler=None,
+                models=models, candidate_indices=[6, 8],
+            )],
+        ),),
+        feature_names=["OG1", "OG2"],
+    )
+    predictions = predict_external_cv_members(
+        config, context, ExpressionMatrixBuilder(config), ["candidate_a"],
+    )
+    expected_rank = apply_expression_transform(np.array([[16.0, 1.0]]), "sample_rank")[:, :1]
+    assert predictions["fold_id"].to_list() == ["2", "2"]
+    assert predictions["model_index"].to_list() == [0, 1]
+    assert predictions["sample_set_id"].to_list() == [3, 3]
+    assert predictions["candidate_index"].to_list() == [6, 8]
+    np.testing.assert_allclose(
+        predictions["prob"], [model.predict_proba(expected_rank)[0, 1] for model in models],
+    )
+
+
 @pytest.mark.parametrize("context", ["candidate", "external_test"])
 def test_write_candidate_evidence_figures_writes_probability_bin_pdf_and_manifest(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, context: str,
@@ -316,8 +355,13 @@ def test_write_candidate_evidence_figures_writes_probability_bin_pdf_and_manifes
         }
     )
     if context == "external_test":
-        candidates = candidates.with_columns(pl.lit(0).alias("true_label"))
-        cross_fold = cross_fold.rename({"fold_id": "model_index"})
+        candidates = candidates.with_columns(
+            pl.lit(0).alias("true_label"), pl.lit(1).alias("pred_label"),
+            pl.lit("FP").alias("confusion_group"), pl.lit("accepted").alias("decision_status"),
+            pl.lit(3.5).alias("log_loss"),
+        )
+        features = features.rename({"candidate_log2_tpm_plus1": "target_log2_tpm_plus1"})
+        cross_fold = cross_fold.with_columns(pl.lit(0).alias("model_index"))
     long_annotation = (
         "beta carbonic anhydrase with a long and informative annotation for a gene "
         "in a photosynthesis-related family"
@@ -370,18 +414,20 @@ def test_write_candidate_evidence_figures_writes_probability_bin_pdf_and_manifes
     assert warnings == []
     assert manifest.height == 1
     row = manifest.row(0, named=True)
-    assert row["probability_bin"] == "p_095_100"
     if context == "external_test":
-        assert row["n_final_models"] == 3
+        assert row["n_model_predictions"] == 3
         assert row["true_label"] == 0
+        assert row["figure_path"] == "false_positive/Candidate_species.pdf"
+        root = tmp_path / "external_test" / "figures" / "species_evidence"
+        assert (root / "species_manifest.tsv").exists()
     else:
+        assert row["probability_bin"] == "p_095_100"
         assert row["n_cross_fold_predictions"] == 3
-    stage = "external_test" if context == "external_test" else "inference"
-    root = tmp_path / stage / "figures" / "candidate_evidence"
+        root = tmp_path / "inference" / "figures" / "candidate_evidence"
+        assert (root / "candidate_manifest.tsv").exists()
     pdf_path = root / str(row["figure_path"])
     assert pdf_path.exists()
     assert pdf_path.read_bytes().startswith(b"%PDF")
-    assert (root / "candidate_manifest.tsv").exists()
 
 
 def test_candidate_pdf_releases_shared_pool_under_memory_limit(
@@ -566,6 +612,10 @@ def test_write_cv_species_evidence_figures_writes_error_pdf_and_manifest(
         expected = [-2.0, 1.2] if n_models == 1 else [-2.0, -1.6, 1.2]
         np.testing.assert_allclose(panel_d.collections[-1].get_offsets()[:, 0], expected)
         np.testing.assert_allclose([bar.get_width() for bar in panel_a.patches], probabilities)
+        panel_height_pt = panel_a.get_position().height * fig.get_figheight() * 72
+        assert all(
+            bar.get_height() * panel_height_pt / n_models <= 4.0001 for bar in panel_a.patches
+        )
         threshold = panel_a.lines[-1]
         assert threshold.get_linestyle() == ":"
         assert list(threshold.get_xdata()) == [0.5, 0.5]

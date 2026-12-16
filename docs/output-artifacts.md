@@ -331,11 +331,12 @@ Linear models can produce:
 | --- | --- |
 | `cv/figures/species_evidence/{false_positive,false_negative}/` | Raw fixed-0.5 OOF errors; only their actual held-out-fold models |
 | `cv/figures/species_evidence/abstained/` | The same OOF error diagnostics for withheld decisions |
-| `external_test/figures/candidate_evidence/<probability_bin>/` | Accepted predicted positives, including false positives; final model members |
+| `external_test/figures/species_evidence/{false_positive,false_negative}/` | Fixed-0.5 final-refit errors; predictions from all outer-CV members on each external species |
+| `external_test/figures/species_evidence/abstained/` | The same error diagnostics for withheld external decisions |
 | `inference/figures/candidate_evidence/<probability_bin>/` | Accepted positive candidates; final models or loaded bundle members |
 
-Horizontal bars use the saved fold or model IDs. A dotted line marks 0.5, and a
-dashed line marks the aggregate when individual probabilities are available.
+Thin horizontal bars use the saved fold or model IDs. A dotted line marks 0.5.
+On external-test figures, a dashed line marks the final-refit probability.
 Signed contributions are shown with full feature annotations and identifiers.
 Expression panels show individual reference values beside boxplots and mark the
 target with a black diamond. Boxes span the interquartile range and mark the
@@ -357,8 +358,10 @@ Local features are ranked by mean absolute contribution. Absent member features
 contribute zero. Contributions add on the linear-score scale.
 
 CV references include only species sampled for that target's training fold.
-Full-run candidates use known-trait training/CV references and can show
-outer-fold prediction sensitivity alongside the final probability. Expression
+External-test contributions and model inputs come from the final refit, with
+known-trait training/CV references. Each bar uses its outer-CV member's own
+fitted preprocessing. Inference candidates can show outer-fold prediction
+sensitivity alongside the final probability. Expression
 `predict` shows bundle-member probabilities instead. Nonlinear models skip
 local linear PDFs with a warning.
 
@@ -370,9 +373,11 @@ When several models retained it, the `target_model_inputs_by_member` and
 `model_inputs_by_member` columns map model indices to their input values.
 Candidates use `candidate_evidence_candidates.tsv`,
 `candidate_feature_evidence.tsv`, and `candidate_reference_expression.tsv` under
-the corresponding stage's `tables/` directory. The external-test manifest includes
-the observed label. Each PDF directory has a species/candidate manifest with
-relative paths and probability summaries.
+`inference/tables/`. External test uses `species_evidence.tsv`,
+`species_feature_evidence.tsv`, `species_reference_expression.tsv`, and
+`species_model_probabilities.tsv` under `external_test/tables/`. The external
+manifest includes the observed and predicted labels. Each PDF directory has a
+species or candidate manifest with relative paths and probability summaries.
 
 ### Groups and trees
 

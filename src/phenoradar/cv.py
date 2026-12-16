@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import warnings as warning_control
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from copy import copy
 from dataclasses import dataclass, field
@@ -161,6 +161,9 @@ class CVArtifacts:
     cv_species_feature_evidence: pl.DataFrame
     cv_species_reference_expression: pl.DataFrame
     fitted_pseudocounts: dict[str, float] = field(default_factory=dict)
+    external_predictors: OuterPredictionContext | None = field(
+        default=None, repr=False, compare=False,
+    )
 
 
 @dataclass(frozen=True)
@@ -383,6 +386,14 @@ class OuterInferencePlan:
     fold_id: str
     sample_sets: list[OuterInferenceSampleSet]
     fitted_pseudocount: float | None = None
+
+
+@dataclass(frozen=True)
+class OuterPredictionContext:
+    """Outer-CV models and their shared transform schema for post-refit diagnostics."""
+
+    plans: tuple[OuterInferencePlan, ...]
+    feature_names: list[str]
 
 
 @dataclass(frozen=True)
@@ -6628,6 +6639,7 @@ def _run_outer_fold(
     progress_callback: Callable[[str], None] | None = None,
     timing_recorder: TimingRecorder | None = None,
     defer_inference: bool = False,
+    retain_external_predictors: bool = False,
 ) -> OuterFoldResult:
     warnings: list[str] = []
 
@@ -7267,7 +7279,7 @@ def _run_outer_fold(
                     for sample_set_id in range(len(sampled_sets))
                 ],
             )
-            if defer_inference else None
+            if defer_inference or retain_external_predictors else None
         ),
     )
     if timing_recorder is not None and postprocess_started is not None:
@@ -7287,6 +7299,86 @@ def _can_defer_outer_inference(config: AppConfig) -> bool:
     return config.preprocess.expression.expression_transform.method in {"none", "log1p"}
 
 
+def _predict_outer_plan_members(
+    config: AppConfig,
+    plan: OuterInferencePlan,
+    matrix: np.ndarray,
+    feature_names: list[str],
+    *,
+    already_transformed: bool = False,
+    recorder: TimingRecorder | None = None,
+) -> Iterator[tuple[int, int, np.ndarray]]:
+    config = _config_with_fitted_pseudocount(config, plan.fitted_pseudocount)
+    feature_index = {name: i for i, name in enumerate(feature_names)}
+    for sample in plan.sample_sets:
+        transformed_by_features: dict[tuple[str, ...], np.ndarray] = {}
+        for model, candidate_index in zip(sample.models, sample.candidate_indices, strict=True):
+            preprocess_started = None if recorder is None else recorder.start()
+            entry = _compact_prediction_entry(config, sample.feature_names, sample.scaler, model)
+            key = tuple(entry.feature_names)
+            if key not in transformed_by_features:
+                indices = np.array([feature_index[name] for name in entry.feature_names], dtype=int)
+                selected = matrix[:, indices]
+                if not already_transformed:
+                    selected = _apply_expression_transform_for_config(config, selected)
+                transformed_by_features[key] = apply_feature_scaling(
+                    selected, entry.scaler, config.preprocess.expression.feature_scaling.method
+                )
+            transformed = transformed_by_features[key]
+            if recorder is not None and preprocess_started is not None:
+                recorder.record_since(
+                    preprocess_started, scope="outer_fold", stage="inference_preprocessing",
+                    fold_id=plan.fold_id, sample_set_id=sample.sample_set_id,
+                    candidate_index=candidate_index,
+                )
+            prediction_started = None if recorder is None else recorder.start()
+            probability = _predict_positive_probability(entry.model, transformed)
+            if recorder is not None and prediction_started is not None:
+                recorder.record_since(
+                    prediction_started, scope="outer_fold", stage="inference_prediction",
+                    fold_id=plan.fold_id, sample_set_id=sample.sample_set_id,
+                    candidate_index=candidate_index,
+                )
+            yield sample.sample_set_id, candidate_index, probability
+
+
+def predict_external_cv_members(
+    config: AppConfig,
+    context: OuterPredictionContext,
+    matrix_builder: ExpressionMatrixBuilder,
+    species: list[str],
+) -> pl.DataFrame:
+    """Score the selected external species with each already fitted outer-CV member."""
+    contextual = not _can_defer_outer_inference(config)
+    feature_names = context.feature_names if contextual else sorted({
+        feature for plan in context.plans for sample in plan.sample_sets
+        for feature in sample.feature_names
+    })
+    def predict() -> pl.DataFrame:
+        matrix, _ = matrix_builder.build_matrix(species, feature_order=feature_names)
+        if contextual:
+            matrix = _apply_expression_transform_for_config(config, matrix)
+        frames = []
+        for plan in context.plans:
+            for model_index, (sample_set_id, candidate_index, prob) in enumerate(
+                _predict_outer_plan_members(
+                    config, plan, matrix, feature_names, already_transformed=contextual,
+                )
+            ):
+                frames.append(pl.DataFrame({
+                    "species": species,
+                    "prob": prob,
+                }).with_columns(
+                    pl.lit(plan.fold_id).alias("fold_id"),
+                    pl.lit(model_index).alias("model_index"),
+                    pl.lit(sample_set_id).alias("sample_set_id"),
+                    pl.lit(candidate_index).alias("candidate_index"),
+                ))
+        return pl.concat(frames).sort("species", "fold_id", "model_index")
+
+    return _with_native_thread_limit_for_config(config, predict)
+
+
 def _predict_outer_inference_plan(
     config: AppConfig,
     plan: OuterInferencePlan,
@@ -7297,35 +7389,15 @@ def _predict_outer_inference_plan(
 ) -> list[dict[str, float | str]]:
     config = _config_with_fitted_pseudocount(config, plan.fitted_pseudocount)
     started = recorder.start()
-    feature_index = {name: i for i, name in enumerate(feature_names)}
-    model_probs: list[np.ndarray] = []
-    entries: list[FinalModelEntry] = []
-    for sample in plan.sample_sets:
-        transformed_by_features: dict[tuple[str, ...], np.ndarray] = {}
-        for model, candidate_index in zip(sample.models, sample.candidate_indices, strict=True):
-            preprocess_started = recorder.start()
-            entry = _compact_prediction_entry(config, sample.feature_names, sample.scaler, model)
-            key = tuple(entry.feature_names)
-            if key not in transformed_by_features:
-                indices = np.array([feature_index[name] for name in entry.feature_names], dtype=int)
-                selected = _apply_expression_transform_for_config(config, raw_matrix[:, indices])
-                transformed_by_features[key] = apply_feature_scaling(
-                    selected, entry.scaler, config.preprocess.expression.feature_scaling.method
-                )
-            transformed = transformed_by_features[key]
-            recorder.record_since(
-                preprocess_started, scope="outer_fold", stage="inference_preprocessing",
-                fold_id=plan.fold_id, sample_set_id=sample.sample_set_id,
-                candidate_index=candidate_index,
-            )
-            prediction_started = recorder.start()
-            model_probs.append(_predict_positive_probability(entry.model, transformed))
-            recorder.record_since(
-                prediction_started, scope="outer_fold", stage="inference_prediction",
-                fold_id=plan.fold_id, sample_set_id=sample.sample_set_id,
-                candidate_index=candidate_index,
-            )
-            entries.append(FinalModelEntry(sample.feature_names, sample.scaler, model))
+    model_probs = [
+        prob for _, _, prob in _predict_outer_plan_members(
+            config, plan, raw_matrix, feature_names, recorder=recorder,
+        )
+    ]
+    entries = [
+        FinalModelEntry(sample.feature_names, sample.scaler, model)
+        for sample in plan.sample_sets for model in sample.models
+    ]
     probabilities = _aggregate_probabilities(
         model_probs, aggregation=config.model.probability_aggregation
     )
@@ -7435,6 +7507,11 @@ def _run_outer_cv_impl(
     fold_ids = _fold_ids(split_manifest)
     inference_species = _outer_cv_inference_species(config, split_manifest)
     defer_inference = bool(inference_species and _can_defer_outer_inference(config))
+    retain_external_predictors = (
+        config.runtime.execution_stage == "full_run"
+        and config.model.name != "random_forest"
+        and (split_manifest["pool"] == "external_test").any()
+    )
     inference_plans: dict[str, OuterInferencePlan] = {}
     inference_raw: np.ndarray | None = None
     inference_feature_names: list[str] = []
@@ -7509,6 +7586,7 @@ def _run_outer_cv_impl(
             progress_callback=_emit_progress,
             timing_recorder=recorder,
             defer_inference=defer_inference,
+            retain_external_predictors=retain_external_predictors,
         )
         recorder.record_since(
             fold_started,
@@ -7576,7 +7654,8 @@ def _run_outer_cv_impl(
             inference_species, recorder, interpretation_artifacts.feature_importance,
         )
         inference_prediction_rows.extend(deferred_rows)
-        inference_plans.clear()
+        if not retain_external_predictors:
+            inference_plans.clear()
 
     postprocess_started = recorder.start()
     oof_df = pl.DataFrame(oof_rows, infer_schema_length=None).sort(["fold_id", "species"])
@@ -7767,6 +7846,13 @@ def _run_outer_cv_impl(
         cv_species_feature_evidence=cv_species_feature_evidence,
         cv_species_reference_expression=cv_species_reference_expression,
         fitted_pseudocounts=fitted_pseudocounts,
+        external_predictors=(
+            OuterPredictionContext(
+                tuple(inference_plans[fold_id] for fold_id in fold_ids),
+                outer_matrix_cache.feature_names,
+            )
+            if retain_external_predictors else None
+        ),
     )
 
 

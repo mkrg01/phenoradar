@@ -970,7 +970,7 @@ def _run_single(
     )
 
     candidate_evidence_artifacts: CandidateEvidenceArtifacts | None = None
-    external_candidate_evidence: CandidateEvidenceArtifacts | None = None
+    external_species_evidence: CandidateEvidenceArtifacts | None = None
     phylogenetic_artifacts = None
     with ExitStack() as background:
         expression_cache = study_expression_cache
@@ -1111,14 +1111,15 @@ def _run_single(
                         expression_builder=expression_cache.prepared_builder,
                     )
                     if not final_refit_artifacts.pred_external_test.is_empty():
-                        external_candidate_evidence = build_candidate_evidence_artifacts(
-                            config=resolved,
+                        external_species_evidence = build_candidate_evidence_artifacts(
+                            config=training_config,
                             split_manifest=split_artifacts.split_manifest,
                             final_refit=final_refit_artifacts,
                             cross_fold_predictions=None,
                             top_features=resolved.report.figures.top_features,
                             expression_builder=expression_cache.prepared_builder,
                             stage="external_test",
+                            external_predictors=getattr(cv_artifacts, "external_predictors", None),
                         )
             except (ValueError, OSError, pl.exceptions.PolarsError) as exc:
                 raise typer.BadParameter(str(exc)) from exc
@@ -1325,20 +1326,27 @@ def _run_single(
         )
         for evidence_artifacts, tables_dir in [
             (candidate_evidence_artifacts, inference_tables_dir),
-            (external_candidate_evidence, external_test_tables_dir),
+            (external_species_evidence, external_test_tables_dir),
         ]:
             if evidence_artifacts is None:
                 continue
             warnings.extend(evidence_artifacts.warnings)
-            evidence_tables = [
-                (evidence_artifacts.candidates, "candidate_evidence_candidates.tsv"),
-                (evidence_artifacts.features, "candidate_feature_evidence.tsv"),
-                (evidence_artifacts.reference_expression, "candidate_reference_expression.tsv"),
-            ]
-            if evidence_artifacts is external_candidate_evidence:
-                evidence_tables.append((
-                    evidence_artifacts.cross_fold_predictions, "candidate_model_probabilities.tsv",
-                ))
+            if evidence_artifacts is external_species_evidence:
+                evidence_tables = [
+                    (evidence_artifacts.candidates, "species_evidence.tsv"),
+                    (evidence_artifacts.features, "species_feature_evidence.tsv"),
+                    (evidence_artifacts.reference_expression, "species_reference_expression.tsv"),
+                    (evidence_artifacts.cross_fold_predictions, "species_model_probabilities.tsv"),
+                ]
+            else:
+                evidence_tables = [
+                    (evidence_artifacts.candidates, "candidate_evidence_candidates.tsv"),
+                    (evidence_artifacts.features, "candidate_feature_evidence.tsv"),
+                    (
+                        evidence_artifacts.reference_expression,
+                        "candidate_reference_expression.tsv",
+                    ),
+                ]
             for evidence_table, name in evidence_tables:
                 if not evidence_table.is_empty():
                     evidence_table.write_csv(
@@ -1716,7 +1724,7 @@ def _run_single(
                         }
                     )
                 for evidence_artifacts in (
-                    candidate_evidence_artifacts, external_candidate_evidence,
+                    candidate_evidence_artifacts, external_species_evidence,
                 ):
                     if evidence_artifacts is not None and evidence_artifacts.features.height > 0:
                         annotation_features = sorted({
@@ -1888,9 +1896,9 @@ def _run_single(
         with timing_recorder.measure(scope="figures", stage="candidate_evidence"):
             for evidence_artifacts, evidence_context in [
                 (candidate_evidence_artifacts, "candidate"),
-                (external_candidate_evidence, "external_test"),
+                (external_species_evidence, "external_test"),
             ]:
-                if evidence_artifacts is None or evidence_artifacts.features.is_empty():
+                if evidence_artifacts is None or evidence_artifacts.candidates.is_empty():
                     continue
                 try:
                     _, candidate_figure_warnings = write_candidate_evidence_figures(

@@ -21,7 +21,12 @@ from phenoradar.bundle import (
 from phenoradar.candidate_evidence import build_candidate_evidence_artifacts
 from phenoradar.cli import app
 from phenoradar.config import AppConfig, write_resolved_config
-from phenoradar.cv import run_final_refit, run_outer_cv
+from phenoradar.cv import (
+    apply_expression_transform,
+    apply_feature_scaling,
+    run_final_refit,
+    run_outer_cv,
+)
 from phenoradar.split import build_split_artifacts
 
 
@@ -172,51 +177,97 @@ def test_full_run_writes_external_and_inference_model_input_evidence(
     Path("metadata.tsv").write_text(
         "species\tC4\tcontrast_pair_id\n"
         "sp1\t0\tg1\nsp2\t1\tg1\nsp3\t0\tg2\nsp4\t1\tg2\n"
-        "external_fp\t0\t\nunknown\t\t\n"
+        "external_fp\t0\t\nexternal_fn\t1\t\nexternal_tn\t0\t\nexternal_tp\t1\t\n"
+        "unknown\t\t\n"
     )
     Path("tpm.tsv").write_text(
         "species\torthogroup\ttpm\nsp1\tOG1\t1\nsp2\tOG1\t10\n"
-        "sp3\tOG1\t2\nsp4\tOG1\t20\nexternal_fp\tOG1\t80\nunknown\tOG1\t100\n"
+        "sp1\tOG2\t1\nsp2\tOG2\t1\nsp3\tOG1\t2\nsp4\tOG1\t20\n"
+        "external_fp\tOG1\t80\nexternal_fn\tOG1\t0\n"
+        "external_tn\tOG1\t0\nexternal_tp\tOG1\t80\nunknown\tOG1\t100\n"
     )
     config = {
         "dataset": {"metadata": {"path": "metadata.tsv"}, "orthogroup_tpm": {"path": "tpm.tsv"}},
         "split": {"group_col": "contrast_pair_id"},
         "preprocess": {"expression": {
             "feature_scaling": {"method": "standard", "clip_to_training_range": True},
-            "expression_transform": {"method": "log1p", "pseudocount": 10.0},
+            "expression_transform": {"method": "log1p", "pseudocount": "auto"},
         }},
         "report": {"phylogenetic_imputation": {"enabled": False}},
         "runtime": {"execution_stage": "full_run", "n_jobs": 1},
     }
     Path("run.yml").write_text(yaml.safe_dump(config))
     saved_axes = {}
+    saved_probabilities = {}
     save = figures._save_pdf_figure
 
     def record(fig, path, *, title):
-        if path.parent.parent.name == "candidate_evidence":
+        if path.parent.parent.name in {"candidate_evidence", "species_evidence"}:
             saved_axes[path.name] = [ax.get_xlabel() for ax in fig.axes]
+            if "external_test" in path.parts and path.parent.parent.name == "species_evidence":
+                panel = fig.axes[0]
+                saved_probabilities[path.stem] = (
+                    [bar.get_width() for bar in panel.patches],
+                    next(line for line in panel.lines if line.get_label() == "Final refit")
+                    .get_xdata()[0],
+                )
         save(fig, path, title=title)
 
     monkeypatch.setattr(figures, "_save_pdf_figure", record)
     result = CliRunner().invoke(app, ["run", "-c", "run.yml", "--quiet"])
     assert result.exit_code == 0, result.output + repr(result.exception)
     run = next(Path("runs").glob("*_run_*"))
-    for stage, name in [("external_test", "external_fp"), ("inference", "unknown")]:
-        pdfs = list((run / stage / "figures/candidate_evidence").glob(f"*/{name}.pdf"))
+    for stage, subdir, name, reference_species in [
+        ("external_test", "species_evidence/false_positive", "external_fp", "sp4"),
+        ("external_test", "species_evidence/false_negative", "external_fn", "sp1"),
+        ("inference", "candidate_evidence/*", "unknown", "sp4"),
+    ]:
+        pdfs = list((run / stage / "figures").glob(f"{subdir}/{name}.pdf"))
         assert len(pdfs) == 1 and pdfs[0].read_bytes().startswith(b"%PDF")
         assert saved_axes[pdfs[0].name][-1] == "Model input (z-score)"
         tables = run / stage / "tables"
-        features = pl.read_csv(tables / "candidate_feature_evidence.tsv", separator="\t")
-        reference = pl.read_csv(tables / "candidate_reference_expression.tsv", separator="\t")
+        prefix = "species" if stage == "external_test" else "candidate"
+        features = pl.read_csv(tables / f"{prefix}_feature_evidence.tsv", separator="\t")
+        reference = pl.read_csv(tables / f"{prefix}_reference_expression.tsv", separator="\t")
         assert set(reference["species"]) == {"sp1", "sp2", "sp3", "sp4"}
-        assert features.item(0, "target_model_input") == pytest.approx(
-            reference.filter(pl.col("species") == "sp4").item(0, "model_input")
+        assert features.filter(pl.col("species") == name).item(0, "target_model_input") == (
+            pytest.approx(reference.filter(pl.col("species") == reference_species)
+                          .item(0, "model_input"))
         )
     external_tables = run / "external_test/tables"
-    external = pl.read_csv(external_tables / "candidate_evidence_candidates.tsv", separator="\t")
-    assert external["true_label"].to_list() == [0]
-    members = pl.read_csv(external_tables / "candidate_model_probabilities.tsv", separator="\t")
-    assert members["prob"].to_list() == pytest.approx(external["prob"].to_list())
+    assert not (run / "external_test/figures/candidate_evidence").exists()
+    assert (run / "external_test/figures/species_evidence/species_manifest.tsv").exists()
+    external = pl.read_csv(external_tables / "species_evidence.tsv", separator="\t")
+    assert dict(external.select("species", "confusion_group").iter_rows()) == {
+        "external_fp": "FP", "external_fn": "FN",
+    }
+    members = pl.read_csv(external_tables / "species_model_probabilities.tsv", separator="\t")
+    for row in external.iter_rows(named=True):
+        species = row["species"]
+        bars, line = saved_probabilities[species]
+        assert bars == pytest.approx(members.filter(pl.col("species") == species)["prob"].to_list())
+        assert line == pytest.approx(row["prob"])
+    assert members.height == 4
+
+    resolved = AppConfig.model_validate(config)
+    split = build_split_artifacts(resolved).split_manifest
+    context = run_outer_cv(resolved, split).external_predictors
+    assert context is not None
+    assert {plan.fitted_pseudocount for plan in context.plans} == {500_000.0, 1_000_000.0}
+    for plan in context.plans:
+        assert plan.fitted_pseudocount is not None
+        for sample in plan.sample_sets:
+            raw = np.array([[tpm if feature == "OG1" else 0.0 for feature in sample.feature_names]
+                            for tpm in (0.0, 80.0)])
+            transformed = apply_expression_transform(
+                raw, "log1p", pseudocount=plan.fitted_pseudocount,
+            )
+            scaled = apply_feature_scaling(transformed, sample.scaler, "standard")
+            expected = sample.models[0].predict_proba(scaled)[:, 1]
+            observed = members.filter(
+                pl.col("fold_id").cast(pl.String) == plan.fold_id,
+            ).sort("species")["prob"].to_numpy()
+            np.testing.assert_allclose(observed, expected, atol=1e-8)
 
 
 def test_bundle_verifies_optional_interpretation_snapshot(

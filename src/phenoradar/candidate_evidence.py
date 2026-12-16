@@ -1,4 +1,4 @@
-"""Local evidence for predicted-positive external test and inference species."""
+"""Local evidence for external test errors and predicted-positive inference species."""
 
 from __future__ import annotations
 
@@ -17,14 +17,14 @@ from phenoradar.cv import (
     ExpressionMatrixBuilder,
     FinalModelEntry,
     FinalRefitArtifacts,
+    OuterPredictionContext,
     _apply_expression_transform_for_config,
     _compact_prediction_entry,
     _config_with_fitted_pseudocount,
     _evidence_input_row,
     _evidence_model_inputs,
-    _predict_positive_probability,
     apply_expression_transform,
-    apply_feature_scaling,
+    predict_external_cv_members,
 )
 from phenoradar.interpret import _linear_coefficients
 from phenoradar.local_evidence import iter_top_contributions
@@ -37,7 +37,7 @@ class CandidateEvidenceError(ValueError):
 
 @dataclass(frozen=True)
 class CandidateEvidenceArtifacts:
-    """Tables required to render one evidence figure per positive candidate."""
+    """Tables required to render local evidence for the selected species."""
 
     candidates: pl.DataFrame
     features: pl.DataFrame
@@ -131,6 +131,41 @@ def _positive_candidates(pred_inference: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def _external_error_targets(predictions: pl.DataFrame) -> pl.DataFrame:
+    """Use fixed-threshold errors, matching the CV species evidence policy."""
+    if predictions.is_empty():
+        return predictions
+    _require_columns(
+        predictions, {"species", "prob", "true_label", "pred_label_fixed_threshold"},
+        "prediction_external_test.tsv",
+    )
+    decision_status = (
+        pl.col("decision_status") if "decision_status" in predictions.columns
+        else pl.lit("accepted").alias("decision_status")
+    )
+    return (
+        predictions.select(
+            "species", "prob", "true_label", decision_status,
+            pl.col("pred_label_fixed_threshold").alias("pred_label"),
+        )
+        .filter(
+            pl.col("true_label").is_in([0, 1])
+            & pl.col("pred_label").is_in([0, 1])
+            & (pl.col("true_label") != pl.col("pred_label"))
+            & pl.col("prob").is_finite()
+        )
+        .with_columns(
+            pl.when(pl.col("true_label") == 1).then(pl.lit("FN")).otherwise(pl.lit("FP"))
+            .alias("confusion_group"),
+            (
+                -pl.when(pl.col("true_label") == 1).then(pl.col("prob"))
+                .otherwise(1 - pl.col("prob")).clip(1e-15, 1.0).log()
+            ).alias("log_loss"),
+        )
+        .sort(["confusion_group", "log_loss", "species"], descending=[False, True, False])
+    )
+
+
 def _known_species(split_manifest: pl.DataFrame) -> pl.DataFrame:
     _require_columns(split_manifest, {"species", "pool", "label"}, "split_manifest.tsv")
     known = (
@@ -186,7 +221,7 @@ def _candidate_family_metadata(
         .unique("species")
     )
     return (
-        candidates.select("species", "prob")
+        candidates.drop("pred_label_fixed_threshold", strict=False)
         .join(family, on="species", how="left")
         .with_columns(
             pl.when(pl.col("family").is_null() | (pl.col("family") == ""))
@@ -355,6 +390,7 @@ def build_candidate_evidence_artifacts(
     include_model_reference: bool = False,
     expression_builder: ExpressionMatrixBuilder | None = None,
     stage: Literal["inference", "external_test"] = "inference",
+    external_predictors: OuterPredictionContext | None = None,
 ) -> CandidateEvidenceArtifacts:
     """Build candidate-local contributions and known-trait expression references."""
     if top_features < 1:
@@ -364,9 +400,15 @@ def build_candidate_evidence_artifacts(
     predictions = (
         final_refit.pred_inference if stage == "inference" else final_refit.pred_external_test
     )
-    positive = _positive_candidates(predictions)
-    empty_warning = f"Skipped candidate evidence figures: no {stage} species predicted as 1"
-    if positive.height == 0 and not include_model_reference:
+    external = stage == "external_test"
+    targets = (
+        _external_error_targets(predictions) if external else _positive_candidates(predictions)
+    )
+    empty_warning = (
+        "Skipped external test species evidence: no false positives or false negatives"
+        if external else "Skipped candidate evidence figures: no inference species predicted as 1"
+    )
+    if targets.is_empty() and not include_model_reference:
         return _empty_artifacts(warnings=[] if predictions.is_empty() else [empty_warning])
 
     entries = final_refit.model_entries
@@ -393,7 +435,7 @@ def build_candidate_evidence_artifacts(
         for feature, value in zip(entry.feature_names, coef, strict=True) if value != 0.0
     })
     transform_method = config.preprocess.expression.expression_transform.method
-    if positive.height == 0:
+    if targets.is_empty():
         transform_features = (
             final_refit.transform_feature_names
             if transform_method in _CONTEXTUAL_EXPRESSION_TRANSFORMS else active_features
@@ -412,7 +454,7 @@ def build_candidate_evidence_artifacts(
             reference_expression=reference,
         )
 
-    candidate_species = [str(value) for value in positive.get_column("species").to_list()]
+    candidate_species = [str(value) for value in targets.get_column("species").to_list()]
     known = _known_species(split_manifest)
     known_species = [str(value) for value in known.get_column("species").to_list()]
     transform_features = [str(value) for value in final_refit.transform_feature_names]
@@ -453,9 +495,10 @@ def build_candidate_evidence_artifacts(
             candidate_species,
             feature_order=transform_features,
         )
+        refit_config = config
         if config.preprocess.expression.expression_transform.pseudocount == "auto":
-            config = _config_with_fitted_pseudocount(config, final_refit.fitted_pseudocount)
-        candidate_transformed = _apply_expression_transform_for_config(config, candidate_raw)
+            refit_config = _config_with_fitted_pseudocount(config, final_refit.fitted_pseudocount)
+        candidate_transformed = _apply_expression_transform_for_config(refit_config, candidate_raw)
     except CVError as exc:
         raise CandidateEvidenceError(str(exc)) from exc
 
@@ -473,10 +516,11 @@ def build_candidate_evidence_artifacts(
     ):
         species = candidate_species[candidate_idx]
         if not contributions:
-            warnings.append(
-                f"Skipped candidate evidence figure for {species}: "
-                "all final-model local contributions are zero"
-            )
+            if not external:
+                warnings.append(
+                    f"Skipped candidate evidence figure for {species}: "
+                    "all final-model local contributions are zero"
+                )
             continue
         for local_rank, contribution in enumerate(contributions, start=1):
             feature = contribution.feature
@@ -497,53 +541,47 @@ def build_candidate_evidence_artifacts(
                 }
             )
 
-    if not feature_rows:
+    if not feature_rows and not external:
         warnings.append("Skipped candidate evidence figures: no non-zero local features")
         return _empty_artifacts(warnings=warnings)
     features = pl.DataFrame(feature_rows, schema=_FEATURE_SCHEMA).sort(["species", "local_rank"])
     scaling_method = config.preprocess.expression.feature_scaling.method
-    features = _candidate_model_inputs(
-        features, candidate_species, candidate_transformed, transform_features, entries,
-        scaling_method,
+    if not features.is_empty():
+        features = _candidate_model_inputs(
+            features, candidate_species, candidate_transformed, transform_features, entries,
+            scaling_method,
+        )
+    retained_candidate_species = (
+        candidate_species if external else features.get_column("species").unique().to_list()
     )
-    retained_candidate_species = features.get_column("species").unique().to_list()
     candidates, metadata_warnings = _candidate_family_metadata(
         config,
-        positive.filter(pl.col("species").is_in(retained_candidate_species)),
+        targets.filter(pl.col("species").is_in(retained_candidate_species)),
     )
     warnings.extend(metadata_warnings)
 
     reference_features = active_features if include_model_reference else sorted(selected_features)
     reference_expression = _reference_expression(
-        config, matrix_builder, known, reference_features, transform_features,
+        refit_config, matrix_builder, known, reference_features, transform_features,
     )
     reference_expression = _reference_model_inputs(
         reference_expression, sorted(selected_features), entries,
         expression_transform=transform_method,
         scaling_method=scaling_method,
-        pseudocount=float(config.preprocess.expression.expression_transform.pseudocount),
+        pseudocount=float(refit_config.preprocess.expression.expression_transform.pseudocount),
         zero_as_missing=config.preprocess.expression.missing_expression.zero_as_missing,
     )
-    if stage == "external_test":
-        candidates = candidates.join(
-            predictions.select("species", "true_label"), on="species", how="left",
-            maintain_order="left",
+    if external:
+        features = features.rename({
+            "candidate_tpm": "target_tpm",
+            "candidate_log2_tpm_plus1": "target_log2_tpm_plus1",
+        })
+        normalized_cross_fold = (
+            predict_external_cv_members(
+                config, external_predictors, matrix_builder, candidate_species,
+            )
+            if external_predictors is not None else pl.DataFrame(schema=_CROSS_FOLD_SCHEMA)
         )
-        prediction_rows: list[dict[str, Any]] = []
-        for i, entry in enumerate(entries):
-            matrix = candidate_transformed[
-                :, [transform_index[name] for name in entry.feature_names]
-            ]
-            prob = _predict_positive_probability(
-                entry.model, apply_feature_scaling(matrix, entry.scaler, scaling_method),
-            )
-            prediction_rows.extend(
-                {"species": name, "model_index": i, "prob": float(value)}
-                for name, value in zip(candidate_species, prob, strict=True)
-            )
-        normalized_cross_fold = pl.DataFrame(prediction_rows).filter(
-            pl.col("species").is_in(retained_candidate_species),
-        ).sort(["species", "model_index"])
     else:
         normalized_cross_fold = _normalized_cross_fold_predictions(
             cross_fold_predictions,
