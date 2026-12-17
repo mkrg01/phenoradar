@@ -11,7 +11,7 @@ import pytest
 from typer.testing import CliRunner
 
 from phenoradar.cli import app
-from phenoradar.go_enrichment import test_overrepresentation as overrepresentation
+from phenoradar.orthogroup_enrichment import test_overrepresentation as overrepresentation
 
 _ONTOLOGY = """format-version: 1.2
 data-version: releases/2026-12-14
@@ -77,7 +77,7 @@ def _rows(path: Path) -> list[dict[str, str]]:
 
 def test_go_adjustment_includes_terms_without_selected_hits() -> None:
     counts = Counter({"hit": 2, "zero_hits": 3, "universal": 20})
-    tests = {row.go_id: row for row in overrepresentation(counts, {"hit": ["a", "b"]}, 20, 2)}
+    tests = {row.term_id: row for row in overrepresentation(counts, {"hit": ["a", "b"]}, 20, 2)}
     expected = 1 / comb(20, 2)
     assert set(tests) == {"hit", "zero_hits"}
     assert tests["hit"].p_value == pytest.approx(expected)
@@ -169,7 +169,11 @@ def test_go_report_uses_annotated_og_background_per_scope(
     assert coverage[0]["n_selected_total"] == "2"
     assert coverage[0]["n_selected_annotated"] == "1"
     assert (out / "final_refit").exists() is full_run
-    assert (out / "cv/fold_1/positive.pdf").read_bytes().startswith(b"%PDF-")
+    cv_figures = run / "cv/figures/go_enrichment"
+    assert (cv_figures / "fold_1/positive.pdf").read_bytes().startswith(b"%PDF-")
+    assert (cv_figures / "summary_negative.pdf").is_file()
+    assert (run / "model/figures/go_enrichment/positive.pdf").is_file() is full_run
+    assert not list(out.rglob("*.pdf"))
     metadata = json.loads((out / "metadata.json").read_text())
     assert metadata["unresolved_go_ids"] == ["GO:1234567"]
     assert metadata["aspects"] == aspects

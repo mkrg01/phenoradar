@@ -1,4 +1,4 @@
-"""Publication plots for signed orthogroup GO enrichment."""
+"""Publication plots for signed orthogroup enrichment."""
 
 from __future__ import annotations
 
@@ -14,18 +14,19 @@ from matplotlib.layout_engine import ConstrainedLayoutEngine
 from matplotlib.lines import Line2D
 from matplotlib.ticker import MaxNLocator
 
+from phenoradar.colors import BINARY_TRAIT_COLORS
 from phenoradar.config.schema import FigureFormat
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
-    from phenoradar.go_enrichment import GOTest
-    from phenoradar.go_ontology import GOTerm
+    from phenoradar.orthogroup_enrichment import EnrichmentTest
 
 _MAX_DISPLAY_TERMS = 12
 _FIGURE_WIDTH = 180 / 25.4
 _AXIS_COLOR = "#29343C"
-_SIGN_COLORS = {"positive": "#A33B4B", "negative": "#326589"}
+_SIGNIFICANT_TERM_COLOR = "#A5293A"
+_SIGN_COLORS = {"positive": BINARY_TRAIT_COLORS[1], "negative": BINARY_TRAIT_COLORS[0]}
 _P_VALUE_CMAP = LinearSegmentedColormap.from_list(
     "adjusted_p_blue",
     ["#C4DCEB", "#73A8CB", "#3676A3", "#163F62"],
@@ -78,12 +79,15 @@ def _save(fig: Figure, destination: Path, formats: list[FigureFormat]) -> None:
 
 def _term_rows(
     term_ids: list[str],
-    terms: dict[str, GOTerm],
+    terms: dict[str, str],
 ) -> tuple[list[str], list[float], float]:
-    labels = [fill(terms[term].name, 43) for term in term_ids]
+    labels: list[str] = []
     centers: list[float] = []
     height = 0.0
-    for label in labels:
+    for term_id in term_ids:
+        name = terms[term_id]
+        label = fill(f"{name} ({term_id})" if name != term_id else term_id, 43)
+        labels.append(label)
         row_height = 0.24 + 0.13 * label.count("\n")
         centers.append(height + row_height / 2)
         height += row_height
@@ -112,14 +116,14 @@ def _empty_plot(
 
 def _plot_scope(
     destination: Path,
-    shown: list[GOTest],
-    terms: dict[str, GOTerm],
+    shown: list[EnrichmentTest],
+    terms: dict[str, str],
     fdr: float,
     color_max: float,
     area_per_og: float,
     formats: list[FigureFormat],
 ) -> None:
-    labels, centers, height = _term_rows([test.go_id for test in shown], terms)
+    labels, centers, height = _term_rows([test.term_id for test in shown], terms)
     fig = _figure(max(2.3, height + 0.88))
     grid = fig.add_gridspec(2, 1, height_ratios=[0.43, max(height, 1.42)])
     legend_ax = fig.add_subplot(grid[0])
@@ -133,11 +137,14 @@ def _plot_scope(
         cmap=_P_VALUE_CMAP,
         vmin=0,
         vmax=color_max,
-        edgecolors=[_AXIS_COLOR if test.adjusted_p_value < fdr else "none" for test in shown],
-        linewidths=0.65,
+        edgecolors="none",
+        linewidths=0,
         zorder=3,
     )
     _set_term_axis(ax, labels, centers, height)
+    for label, test in zip(ax.get_yticklabels(), shown, strict=True):
+        if test.adjusted_p_value < fdr:
+            label.set_color(_SIGNIFICANT_TERM_COLOR)
     ax.grid(axis="y")
     ax.set_xlim(left=0)
     ax.set_xlabel("Fold enrichment")
@@ -154,8 +161,8 @@ def _plot_scope(
     colorbar.ax.spines["outline"].set_linewidth(0.45)
 
     hits = sorted({test.selected_hits for test in shown})
-    sizes = sorted({hits[0], hits[len(hits) // 2], hits[-1]})
-    size_legend = legend_ax.legend(
+    sizes = hits if len(hits) <= 5 else [hits[0], hits[len(hits) // 2], hits[-1]]
+    legend_ax.legend(
         handles=[
             Line2D(
                 [],
@@ -163,12 +170,13 @@ def _plot_scope(
                 linestyle="none",
                 marker="o",
                 color="#5C7283",
+                markeredgewidth=0,
                 label=str(size),
                 markersize=sqrt(area_per_og * size),
             )
             for size in sizes
         ],
-        title="Selected OGs",
+        title="Selected OGs" if len(sizes) == len(hits) else "Selected OGs (size scale)",
         alignment="left",
         loc="center left",
         ncols=len(sizes),
@@ -177,33 +185,24 @@ def _plot_scope(
         columnspacing=1.0,
         borderaxespad=0,
     )
-    legend_ax.add_artist(size_legend)
-    threshold = Line2D(
-        [],
-        [],
-        linestyle="none",
-        marker="o",
-        markersize=5.5,
-        markerfacecolor="white",
-        markeredgecolor=_AXIS_COLOR,
-        markeredgewidth=0.65,
-        label=f"BH-adjusted $P$ < {fdr:g}",
-    )
-    legend_ax.legend(
-        handles=[threshold],
-        loc="center right",
-        frameon=False,
-        handletextpad=0.4,
-        borderaxespad=0,
+    legend_ax.text(
+        1, 0.5, f"BH-adjusted $P$ < {fdr:g}",
+        transform=legend_ax.transAxes,
+        ha="right",
+        va="center",
+        color=_SIGNIFICANT_TERM_COLOR,
+        fontsize=7,
     )
     _save(fig, destination, formats)
 
 
 def plot_scopes(
-    scopes: list[tuple[Path, list[GOTest]]],
-    terms: dict[str, GOTerm],
+    scopes: list[tuple[Path, list[EnrichmentTest]]],
+    terms: dict[str, str],
     fdr: float,
     formats: list[FigureFormat],
+    *,
+    term_kind: str,
 ) -> None:
     """Draw signed reports with the same count and significance scales in every scope."""
     panels = [
@@ -220,7 +219,7 @@ def plot_scopes(
                 label = (
                     "No selected OGs matched the tested terms."
                     if tests
-                    else "No testable GO terms."
+                    else f"No testable {term_kind}."
                 )
                 _empty_plot(destination, label, formats)
                 continue
@@ -231,14 +230,16 @@ def plot_fold_summary(
     destination: Path,
     sign: str,
     summary: list[tuple[str, int, int, float]],
-    terms: dict[str, GOTerm],
+    terms: dict[str, str],
     n_folds: int,
     formats: list[FigureFormat],
+    *,
+    term_kind: str,
 ) -> None:
     shown = [row for row in summary if row[1] > 0][:_MAX_DISPLAY_TERMS]
     with rc_context(_FIGURE_STYLE):
         if not shown:
-            _empty_plot(destination, "No GO terms passed the FDR threshold.", formats)
+            _empty_plot(destination, f"No {term_kind} passed the FDR threshold.", formats)
             return
 
         labels, centers, height = _term_rows([row[0] for row in shown], terms)
@@ -248,18 +249,18 @@ def plot_fold_summary(
         ax.barh(centers, [row[1] for row in shown], color=_SIGN_COLORS[sign], height=0.13)
         ax.grid(axis="x")
         for position, (_, significant, tested, _) in zip(centers, shown, strict=True):
-            inside = significant > n_folds * 0.85
             ax.annotate(
                 f"{significant}/{tested}",
                 (significant, position),
-                xytext=(-3 if inside else 3, 0),
+                xytext=(3, 0),
                 textcoords="offset points",
-                ha="right" if inside else "left",
+                ha="left",
                 va="center",
-                color="white" if inside else _AXIS_COLOR,
+                color=_AXIS_COLOR,
                 fontsize=7,
+                annotation_clip=False,
             )
         ax.set_xlim(0, n_folds)
         ax.xaxis.set_major_locator(MaxNLocator(nbins=6, integer=True))
-        ax.set_xlabel("Significant CV folds")
+        ax.set_xlabel("CV folds with significant enrichment")
         _save(fig, destination, formats)

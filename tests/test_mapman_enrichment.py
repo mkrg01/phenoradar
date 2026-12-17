@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+import csv
+import json
+from pathlib import Path
+
+from typer.testing import CliRunner
+
+from phenoradar.cli import app
+from phenoradar.provenance import sha256_file
+
+
+def _write(path: Path, content: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    return path
+
+
+def test_mapman_uses_ancestors_at_a_single_depth(tmp_path: Path) -> None:
+    run = tmp_path / "run"
+    _write(
+        run / "resolved_config.yml",
+        "dataset: {orthodb_release: v12.2}\nruntime: {execution_stage: full_run}\n",
+    )
+    features = ("A", "B", "C", "D", "E")
+    _write(
+        run / "model/tables/retained_features.tsv", "scope\tfold_id\tfeature\n"
+        + "".join(f"{scope}\t{fold}\t{og}\n" for scope, fold in
+                  [("outer_fold", "1"), ("final_refit", "")] for og in features),
+    )
+    coeff = dict(zip(features, (1, 0, -1, 1, 1), strict=True))
+    _write(
+        run / "cv/tables/coefficients_by_fold.tsv", "fold_id\tfeature\tcoef_mean\tmethod\n"
+        + "".join(f"1\t{og}\t{value}\tcoef_signed\n" for og, value in coeff.items()),
+    )
+    _write(
+        run / "model/tables/final_refit_coefficients.tsv", "feature\tcoef_mean\tmethod\n"
+        + "".join(f"{og}\t{value}\tcoef_signed\n" for og, value in coeff.items()),
+    )
+    annotation = tmp_path / "annotation"
+    data = _write(
+        annotation / "og_mapman.tsv", "orthogroup\tbin_id\tassignment_status\n"
+        "A\t3.10.1\tassigned\nB\t3.10.2\tassigned\nC\t24.2\tancestor\n"
+        "D\t24\tancestor\nE\t\tno_hit\n",
+    )
+    bins = _write(
+        annotation / "bins.tsv", "bin_id\tname\n3.10\tgluconeogenesis\n3.10.1\tenzyme 1\n"
+        "3.10.2\tenzyme 2\n24\ttransport\n24.2\tcarrier-mediated transport\n",
+    )
+    _write(annotation / "provenance.json", json.dumps({
+        "schema_version": 1, "annotation_scope": "orthogroup", "orthodb_release": "v12",
+        "plaza_release": "5.0", "panel": ["monocots_05:zma"],
+        "results": [{"path": path.name, "sha256": sha256_file(path)} for path in (data, bins)],
+    }))
+
+    result = CliRunner().invoke(
+        app, ["mapman-enrichment", str(run), "--annotation-dir", str(annotation)]
+    )
+    assert result.exit_code == 0, result.output
+    with (run / "mapman_enrichment/final_refit/positive.tsv").open() as handle:
+        rows = list(csv.DictReader(handle, delimiter="\t"))
+    assert {row["bin_id"] for row in rows} == {"3.10", "24.2"}
+    row = next(row for row in rows if row["bin_id"] == "3.10")
+    assert [row[key] for key in ("n_background", "background_hits", "selected_ogs")] == [
+        "3", "2", "A",
+    ]
+    assert (run / "cv/figures/mapman_enrichment/summary_positive.pdf").is_file()
+    assert (run / "model/figures/mapman_enrichment/positive.pdf").is_file()
+
+    data.write_text(data.read_text() + "F\t3.10\tassigned\n")
+    result = CliRunner().invoke(
+        app, ["mapman-enrichment", str(run), "--annotation-dir", str(annotation)]
+    )
+    assert result.exit_code != 0
+    assert "checksum differs" in result.output

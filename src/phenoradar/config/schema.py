@@ -731,6 +731,23 @@ class GOEnrichmentConfig(StrictModel):
         return value
 
 
+class KEGGEnrichmentConfig(StrictModel):
+    """Optional pathway and module enrichment from prepared OG-to-KO annotations."""
+
+    enabled: bool = False
+    annotation_dir: str | None = None
+    fdr: float = Field(default=0.05, gt=0, lt=1)
+
+
+class MapManEnrichmentConfig(StrictModel):
+    """Optional enrichment from projected OG-to-MapMan annotations."""
+
+    enabled: bool = False
+    annotation_dir: str | None = None
+    bin_depth: PositiveInt = 2
+    fdr: float = Field(default=0.05, gt=0, lt=1)
+
+
 class ReportConfig(PredictReportConfig):
     """Evaluation and interpretation outputs from model runs."""
 
@@ -738,6 +755,8 @@ class ReportConfig(PredictReportConfig):
     structure: StructureReportConfig = Field(default_factory=StructureReportConfig)
     cell_type_expression: CellTypeExpressionConfig = Field(default_factory=CellTypeExpressionConfig)
     go_enrichment: GOEnrichmentConfig = Field(default_factory=GOEnrichmentConfig)
+    kegg_enrichment: KEGGEnrichmentConfig = Field(default_factory=KEGGEnrichmentConfig)
+    mapman_enrichment: MapManEnrichmentConfig = Field(default_factory=MapManEnrichmentConfig)
 
 
 class AminoAcidSiteFilter(StrictModel):
@@ -817,6 +836,18 @@ class AppConfig(StrictModel):
                 raise ValueError("report.go_enrichment requires a signed linear expression model")
             if self.dataset.orthodb_release is None:
                 raise ValueError("report.go_enrichment requires dataset.orthodb_release")
+        if self.report.kegg_enrichment.enabled:
+            if self.feature_mode != "expression" or self.model.name == "random_forest":
+                raise ValueError("report.kegg_enrichment requires a signed linear expression model")
+            if not self.report.kegg_enrichment.annotation_dir:
+                raise ValueError("report.kegg_enrichment requires an annotation_dir")
+        if self.report.mapman_enrichment.enabled:
+            if self.feature_mode != "expression" or self.model.name == "random_forest":
+                raise ValueError(
+                    "report.mapman_enrichment requires a signed linear expression model"
+                )
+            if not self.report.mapman_enrichment.annotation_dir:
+                raise ValueError("report.mapman_enrichment requires an annotation_dir")
         if self.report.structure.enabled and self.feature_mode == "expression":
             raise ValueError("report.structure requires amino_acid or combined mode")
         if self.runtime.amino_acid_matrix == "packed" and (

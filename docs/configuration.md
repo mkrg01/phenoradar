@@ -484,6 +484,24 @@ annotations from all aspects.
 The first analysis downloads the OrthoDB OG cross-references and GO ontology.
 Both are reused from `${XDG_CACHE_HOME:-~/.cache}/phenoradar/`.
 
+### KEGG enrichment
+
+Set `report.kegg_enrichment.enabled: true` for signed linear expression runs.
+Point `annotation_dir` to the dataset's phenoradar_prep KEGG output containing
+`og_kos.tsv`, `ko_modules.tsv`, and `ko_pathways.tsv`. Set `fdr` to the desired
+BH-adjusted p-value cutoff (default `0.05`). Optional `module_names.tsv` and
+`pathway_names.tsv` are headerless KEGG REST name lists from `/list/module` and
+`/list/pathway`. The report uses identifiers as labels when names are unavailable.
+
+### MapMan enrichment
+
+Set `report.mapman_enrichment.enabled: true` and point `annotation_dir` to the
+phenoradar_prep MapMan annotation directory. Set `bin_depth` to the hierarchy
+depth to test (default 2) and `fdr` to the BH-adjusted p-value cutoff
+(default 0.05). Each scope uses its retained OGs with an assignment resolved to
+at least that depth. One-sided enrichment tests run separately for each
+coefficient sign.
+
 ### Structure annotation
 
 Set `report.structure.enabled: true` to map sites after amino-acid or combined

@@ -21,6 +21,8 @@ from phenoradar.config import AppConfig, ConfigConditionSet, ConfigError, Predic
 from phenoradar.config.schema import (
     DatasetConfig,
     GOEnrichmentConfig,
+    KEGGEnrichmentConfig,
+    MapManEnrichmentConfig,
     MetadataConfig,
     OrthogroupTPMConfig,
 )
@@ -103,6 +105,8 @@ def _stub_resolved_config(
             ),
             cell_type_expression=SimpleNamespace(enabled=False),
             go_enrichment=GOEnrichmentConfig(),
+            kegg_enrichment=KEGGEnrichmentConfig(),
+            mapman_enrichment=MapManEnrichmentConfig(),
             summary=SimpleNamespace(group_col="family"),
             figures=SimpleNamespace(top_features=top_features, formats=["pdf"]),
             phylogenetic_imputation=SimpleNamespace(enabled=False),

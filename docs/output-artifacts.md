@@ -230,11 +230,45 @@ p-values are BH-adjusted separately for each scope and sign.
 | `final_refit/{positive,negative}.tsv` | Per-term results for the model fit on all training data in a `full_run` |
 | `metadata.json` | OrthoDB and GO versions and checksums, unresolved GO IDs, and test settings |
 
-Figures are written next to the corresponding tables in the configured figure
-formats. Dot area encodes the selected OG count, and color encodes the
-BH-adjusted p-value on a log scale. Both scales are shared across the report.
-GO IDs are listed in the tables. Labels on the CV summary show significant
-folds out of tested folds, describing stability across overlapping training sets.
+In the paths below, replace `<format>` with the configured figure format.
+
+| Figure path under the run directory | Content |
+| --- | --- |
+| `cv/figures/go_enrichment/fold_<id>/{positive,negative}.<format>` | Per-fold dot plots |
+| `cv/figures/go_enrichment/summary_{positive,negative}.<format>` | Significant folds out of tested folds |
+| `model/figures/go_enrichment/{positive,negative}.<format>` | Final-refit dot plots for a `full_run` |
+
+Dot area encodes the selected OG count, and fill color encodes the BH-adjusted
+p-value on a log scale. Both scales are shared across the report. Red labels
+mark significant terms. Figure labels pair each GO term name with its ID.
+
+CV summary bars count folds with significant enrichment. The label beside each
+bar gives the number of significant folds out of the number tested for that
+term. Positive and negative coefficient summaries use the trait 1 and trait 0
+colors, respectively.
+
+### KEGG enrichment
+
+The `kegg_enrichment/` report uses accepted OG-to-KO assignments from
+phenoradar_prep. Every scope uses its model-input OGs with an accepted KO
+as the background for both collections, including OGs with no membership
+in a tested module or pathway. An OG counts once per term even when it has
+multiple contributing KOs. The one-sided hypergeometric p-values are
+BH-adjusted separately within each collection, scope, and coefficient sign.
+
+The `kegg_enrichment/{module,pathway}/` directories each contain coverage,
+per-fold tests, CV summary tables, and final-refit tests for a `full_run`.
+The report's `metadata.json` records the annotation sources and their checksums.
+
+| Figure path under the run directory | Content |
+| --- | --- |
+| `cv/figures/kegg_enrichment/{module,pathway}/fold_<id>/{positive,negative}.<format>` | Per-fold dot plots |
+| `cv/figures/kegg_enrichment/{module,pathway}/summary_{positive,negative}.<format>` | Significant folds out of tested folds |
+| `model/figures/kegg_enrichment/{module,pathway}/{positive,negative}.<format>` | Final-refit dot plots for a `full_run` |
+
+Figure labels show term names and IDs when names are available. Module results
+describe over-representation of membership. KEGG's logical module-completeness
+evaluation is a separate analysis.
 
 ### Candidate selection diagnostics
 

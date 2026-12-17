@@ -86,8 +86,36 @@ phenoradar go-enrichment runs/<run_id>
 ```
 
 The command uses the run's resolved OrthoDB release and report settings. It runs
-even when `report.go_enrichment.enabled` is false, and writes
-`go_enrichment/` under the run directory.
+even when `report.go_enrichment.enabled` is false. Tables and metadata go under
+`go_enrichment/`. CV figures go under `cv/figures/go_enrichment/` and final-refit
+figures go under `model/figures/go_enrichment/` in a full run.
+
+## `kegg-enrichment`
+
+Test KEGG modules and pathways for signed OG coefficients in a completed
+expression run.
+
+```bash
+phenoradar kegg-enrichment runs/<run_id> --annotation-dir /path/to/prep/kegg
+```
+
+Use the KEGG output directory from the same phenoradar_prep dataset. The option
+overrides the run's `report.kegg_enrichment.annotation_dir`. Tables and metadata
+go under `kegg_enrichment/`. CV figures go under `cv/figures/kegg_enrichment/`
+and final-refit figures go under `model/figures/kegg_enrichment/` in a full run.
+
+## `mapman-enrichment`
+
+Test MapMan bins for signed OG coefficients in a completed expression run.
+
+```bash
+phenoradar mapman-enrichment runs/<run_id> --annotation-dir /path/to/prep/mapman
+```
+
+Use the phenoradar_prep directory containing `og_mapman.tsv`, `bins.tsv` and
+`provenance.json`. Pass `--bin-depth` to override the saved depth for this
+report. Tables go under `mapman_enrichment/`; figures go under
+`cv/figures/mapman_enrichment/` and `model/figures/mapman_enrichment/`.
 
 ## `predict`
 

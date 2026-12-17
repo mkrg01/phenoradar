@@ -1985,6 +1985,32 @@ def _run_single(
             _warning_log("run", warning, start_time=start_time)
         timing_recorder.record_since(enrichment_started, scope="run", stage="go_enrichment")
 
+    if resolved.report.kegg_enrichment.enabled:
+        from phenoradar.kegg_enrichment import write_kegg_enrichment
+
+        enrichment_started = timing_recorder.start()
+        try:
+            enrichment_dir = write_kegg_enrichment(run_dir, resolved, progress=_log)
+            _log(f"KEGG enrichment written: {enrichment_dir}.")
+        except (OSError, ValueError, EOFError) as exc:
+            warning = f"KEGG enrichment failed: {exc}"
+            warnings.append(warning)
+            _warning_log("run", warning, start_time=start_time)
+        timing_recorder.record_since(enrichment_started, scope="run", stage="kegg_enrichment")
+
+    if resolved.report.mapman_enrichment.enabled:
+        from phenoradar.mapman_enrichment import write_mapman_enrichment
+
+        enrichment_started = timing_recorder.start()
+        try:
+            enrichment_dir = write_mapman_enrichment(run_dir, resolved, progress=_log)
+            _log(f"MapMan enrichment written: {enrichment_dir}.")
+        except (OSError, ValueError, EOFError) as exc:
+            warning = f"MapMan enrichment failed: {exc}"
+            warnings.append(warning)
+            _warning_log("run", warning, start_time=start_time)
+        timing_recorder.record_since(enrichment_started, scope="run", stage="mapman_enrichment")
+
     _log("Collect runtime provenance metadata.")
     runtime_provenance_started = timing_recorder.start()
     build_meta = phenoradar_build_snapshot()
@@ -2390,6 +2416,57 @@ def go_enrichment_command(
     except (OSError, ValueError, EOFError) as exc:
         raise typer.BadParameter(str(exc)) from exc
     typer.echo(f"Wrote GO enrichment report at {output}.")
+
+
+@app.command("kegg-enrichment")
+def kegg_enrichment_command(
+    run_dir: Annotated[Path, typer.Argument(exists=True, file_okay=False, resolve_path=True)],
+    annotation_dir: Annotated[
+        Path | None,
+        typer.Option(
+            "--annotation-dir", file_okay=False, exists=True, resolve_path=True,
+            help="phenoradar_prep KEGG annotation directory.",
+        ),
+    ] = None,
+) -> None:
+    """Run signed KEGG module and pathway enrichment on an existing expression run."""
+    from phenoradar.kegg_enrichment import write_kegg_enrichment
+
+    try:
+        resolved = load_and_resolve_config([run_dir / "resolved_config.yml"])
+        output = write_kegg_enrichment(
+            run_dir, resolved, annotation_dir=annotation_dir, progress=typer.echo,
+        )
+    except (OSError, ValueError, EOFError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo(f"Wrote KEGG enrichment report at {output}.")
+
+
+@app.command("mapman-enrichment")
+def mapman_enrichment_command(
+    run_dir: Annotated[Path, typer.Argument(exists=True, file_okay=False, resolve_path=True)],
+    annotation_dir: Annotated[
+        Path | None,
+        typer.Option(
+            "--annotation-dir", file_okay=False, exists=True, resolve_path=True,
+            help="phenoradar_prep MapMan annotation directory.",
+        ),
+    ] = None,
+    bin_depth: Annotated[int | None, typer.Option(min=1, help="MapMan hierarchy depth.")] = None,
+) -> None:
+    """Test MapMan bins for signed OG coefficients in a completed expression run."""
+    from phenoradar.mapman_enrichment import write_mapman_enrichment
+
+    try:
+        resolved = load_and_resolve_config([run_dir / "resolved_config.yml"])
+        if bin_depth is not None:
+            resolved.report.mapman_enrichment.bin_depth = bin_depth
+        output = write_mapman_enrichment(
+            run_dir, resolved, annotation_dir=annotation_dir, progress=typer.echo,
+        )
+    except (OSError, ValueError, EOFError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo(f"Wrote MapMan enrichment report at {output}.")
 
 
 @app.command("config")
