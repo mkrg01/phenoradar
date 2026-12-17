@@ -469,6 +469,21 @@ Sequence and combined runs save nonzero model coefficients, feature membership,
 selected-site details, and global summaries. Classification uses a fixed
 probability threshold of 0.5.
 
+### GO enrichment
+
+Set `report.go_enrichment.enabled: true` to include a GO report in future
+signed linear expression runs. Set `dataset.orthodb_release` to the exact
+release used for the input OGs. The default `ontology_release: "2026-12-14"`
+pins the GO ontology snapshot, and `fdr: 0.05` sets the BH-adjusted p-value
+cutoff. Set `aspects` to any combination of `BP` (biological process), `MF`
+(molecular function), and `CC` (cellular component). The default is
+`[BP, MF, CC]`. Only terms from the selected aspects enter the tests and the
+BH correction. The background and selected OGs are still defined using
+annotations from all aspects.
+
+The first analysis downloads the OrthoDB OG cross-references and GO ontology.
+Both are reused from `${XDG_CACHE_HOME:-~/.cache}/phenoradar/`.
+
 ### Structure annotation
 
 Set `report.structure.enabled: true` to map sites after amino-acid or combined

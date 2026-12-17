@@ -213,6 +213,29 @@ evaluated feature set retrospectively would leak validation information.
 Their variation is across final ensemble members, not CV folds. A feature absent
 from a member has zero importance/coefficient in that member's summary.
 
+### GO enrichment
+
+The `go_enrichment/` report uses the retained model-input OGs in each scope,
+including OGs with zero coefficients. Both the background and selected sets
+are restricted to OGs with a resolved GO annotation. Each OG is counted once
+per term after propagation through `is_a` and `part_of`. The sign of the saved
+mean coefficient defines the two selected sets. One-sided hypergeometric
+p-values are BH-adjusted separately for each scope and sign.
+
+| Path under `go_enrichment/` | Content |
+| --- | --- |
+| `coverage.tsv` | Model-input and selected OG counts before and after GO mapping, with tested and significant term counts |
+| `cv/fold_<id>/{positive,negative}.tsv` | Per-term counts, fold enrichment, p-values, and matching selected OG IDs |
+| `cv/summary_{positive,negative}.tsv` | Per-term significant and tested fold counts and median fold enrichment |
+| `final_refit/{positive,negative}.tsv` | Per-term results for the model fit on all training data in a `full_run` |
+| `metadata.json` | OrthoDB and GO versions and checksums, unresolved GO IDs, and test settings |
+
+Figures are written next to the corresponding tables in the configured figure
+formats. Dot area encodes the selected OG count, and color encodes the
+BH-adjusted p-value on a log scale. Both scales are shared across the report.
+GO IDs are listed in the tables. Labels on the CV summary show significant
+folds out of tested folds, describing stability across overlapping training sets.
+
 ### Candidate selection diagnostics
 
 | Table | Content / condition |

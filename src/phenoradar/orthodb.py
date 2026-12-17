@@ -1,4 +1,4 @@
-"""Fetch and cache the orthogroup names from an exact OrthoDB release."""
+"""Fetch and cache orthogroup tables from exact OrthoDB releases."""
 
 from __future__ import annotations
 
@@ -30,7 +30,9 @@ def _cached(path: Path) -> bool:
         return False
 
 
-def _download(url: str, destination: Path) -> None:
+def _download(
+    url: str, destination: Path, validate_header: Callable[[list[bytes]], bool],
+) -> None:
     temporary: Path | None = None
     try:
         with NamedTemporaryFile(
@@ -40,8 +42,8 @@ def _download(url: str, destination: Path) -> None:
             with urlopen(url, timeout=60) as response:
                 shutil.copyfileobj(response, handle, _CHUNK_SIZE)
         with gzip.open(temporary, "rb") as archive:
-            fields = archive.readline(_CHUNK_SIZE).rstrip(b"\r\n").split(b"\t", 2)
-            if len(fields) != 3 or not fields[0] or not fields[1].isdigit():
+            fields = archive.readline(_CHUNK_SIZE).rstrip(b"\r\n").split(b"\t")
+            if not validate_header(fields):
                 raise ValueError("expected an OrthoDB orthogroup table")
             # Reading to EOF also verifies the gzip checksum and catches incomplete downloads.
             while archive.read(_CHUNK_SIZE):
@@ -52,22 +54,28 @@ def _download(url: str, destination: Path) -> None:
             temporary.unlink(missing_ok=True)
 
 
-def orthodb_annotations_path(release: str) -> Path:
-    """Return the cache location for a pinned release, without accessing the network."""
+def _orthodb_table_path(release: str, table: str) -> Path:
     match = re.fullmatch(ORTHODB_RELEASE_PATTERN, release)
     if match is None:
         raise OrthoDBDownloadError("Use an exact OrthoDB release such as v12.2.")
     major, minor = match.groups()
-    filename = f"odb{major}v{minor}_OGs.tab.gz"
+    filename = f"odb{major}v{minor}_{table}.tab.gz"
     cache_home = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
     return cache_home.expanduser().resolve() / "phenoradar" / "orthodb" / filename
 
 
-def fetch_orthodb_annotations(
-    release: str, *, progress: Callable[[str], None] | None = None,
+def orthodb_annotations_path(release: str) -> Path:
+    """Return the cache location for a pinned release's orthogroup names."""
+    return _orthodb_table_path(release, "OGs")
+
+
+def _fetch_table(
+    release: str,
+    destination: Path,
+    description: str,
+    validate_header: Callable[[list[bytes]], bool],
+    progress: Callable[[str], None] | None,
 ) -> Path:
-    """Return the local gzip table, downloading once per release on a cache miss."""
-    destination = orthodb_annotations_path(release)
     archive = release.replace(".", "-")
     # v12.1 predates the odb_data_dump subdirectory on the release archive.
     directory = "download" if release == "v12.1" else "download/odb_data_dump"
@@ -79,12 +87,40 @@ def fetch_orthodb_annotations(
         with cache_lock(destination.with_suffix(".gz.lock")):
             if not _cached(destination):
                 if progress is not None:
-                    progress(f"Download OrthoDB {release} orthogroup annotations.")
-                _download(url, destination)
+                    progress(f"Download OrthoDB {release} {description}.")
+                _download(url, destination, validate_header)
     except (OSError, EOFError, HTTPException, ValueError, zlib.error) as exc:
         raise OrthoDBDownloadError(
-            f"Could not cache OrthoDB {release} orthogroup annotations from {url} "
-            f"at {destination}: {exc}. Set dataset.orthogroup_annotation_path to a local "
-            "table from the same release if the download is unavailable."
+            f"Could not cache OrthoDB {release} {description} from {url} "
+            f"at {destination}: {exc}."
         ) from exc
     return destination
+
+
+def fetch_orthodb_annotations(
+    release: str, *, progress: Callable[[str], None] | None = None,
+) -> Path:
+    """Return the local gzip table, downloading once per release on a cache miss."""
+    destination = orthodb_annotations_path(release)
+    try:
+        return _fetch_table(
+            release, destination, "orthogroup annotations",
+            lambda fields: len(fields) >= 3 and bool(fields[0]) and fields[1].isdigit(),
+            progress,
+        )
+    except OrthoDBDownloadError as exc:
+        raise OrthoDBDownloadError(
+            f"{exc} Set dataset.orthogroup_annotation_path to a local table from the same release "
+            "if the download is unavailable."
+        ) from exc
+
+
+def fetch_orthodb_og_xrefs(
+    release: str, *, progress: Callable[[str], None] | None = None,
+) -> Path:
+    """Cache the release's exact OG-to-GO, COG and InterPro cross-references."""
+    return _fetch_table(
+        release, _orthodb_table_path(release, "OG_xrefs"), "orthogroup cross-references",
+        lambda fields: len(fields) == 4 and b"at" in fields[0] and fields[3].isdigit(),
+        progress,
+    )

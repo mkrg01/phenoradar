@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from datetime import date
 from math import isfinite
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -702,12 +703,41 @@ class PredictReportConfig(StrictModel):
     )
 
 
+GOAspect = Literal["BP", "MF", "CC"]
+_DEFAULT_GO_ASPECTS: tuple[GOAspect, ...] = ("BP", "MF", "CC")
+
+
+class GOEnrichmentConfig(StrictModel):
+    """Optional over-representation analysis of signed expression coefficients."""
+
+    enabled: bool = False
+    ontology_release: Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")] = "2026-12-14"
+    fdr: float = Field(default=0.05, gt=0, lt=1)
+    aspects: list[GOAspect] = Field(
+        default_factory=lambda: list(_DEFAULT_GO_ASPECTS), min_length=1,
+    )
+
+    @field_validator("aspects")
+    @classmethod
+    def distinct_aspects(cls, values: list[GOAspect]) -> list[GOAspect]:
+        if len(values) != len(set(values)):
+            raise ValueError("report.go_enrichment.aspects must not contain duplicates")
+        return values
+
+    @field_validator("ontology_release")
+    @classmethod
+    def validate_release_date(cls, value: str) -> str:
+        date.fromisoformat(value)
+        return value
+
+
 class ReportConfig(PredictReportConfig):
     """Evaluation and interpretation outputs from model runs."""
 
     group_bootstrap: GroupBootstrapConfig = Field(default_factory=GroupBootstrapConfig)
     structure: StructureReportConfig = Field(default_factory=StructureReportConfig)
     cell_type_expression: CellTypeExpressionConfig = Field(default_factory=CellTypeExpressionConfig)
+    go_enrichment: GOEnrichmentConfig = Field(default_factory=GOEnrichmentConfig)
 
 
 class AminoAcidSiteFilter(StrictModel):
@@ -782,6 +812,11 @@ class AppConfig(StrictModel):
             raise ValueError(
                 "report.cell_type_expression.enabled requires report.cell_type_expression.atlas"
             )
+        if self.report.go_enrichment.enabled:
+            if self.feature_mode != "expression" or self.model.name == "random_forest":
+                raise ValueError("report.go_enrichment requires a signed linear expression model")
+            if self.dataset.orthodb_release is None:
+                raise ValueError("report.go_enrichment requires dataset.orthodb_release")
         if self.report.structure.enabled and self.feature_mode == "expression":
             raise ValueError("report.structure requires amino_acid or combined mode")
         if self.runtime.amino_acid_matrix == "packed" and (

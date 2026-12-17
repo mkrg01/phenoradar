@@ -77,6 +77,18 @@ split. See [multi-condition runs](configuration.md#ordered-multi-condition-runs)
 Run and study results are created under `runs/`; file details belong in
 [outputs and interpretation](output-artifacts.md).
 
+## `go-enrichment`
+
+Analyze the signed coefficients of a completed expression run without refitting.
+
+```bash
+phenoradar go-enrichment runs/<run_id>
+```
+
+The command uses the run's resolved OrthoDB release and report settings. It runs
+even when `report.go_enrichment.enabled` is false, and writes
+`go_enrichment/` under the run directory.
+
 ## `predict`
 
 ```bash

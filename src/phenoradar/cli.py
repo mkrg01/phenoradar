@@ -1972,6 +1972,19 @@ def _run_single(
     )
     _log(f"Run figures generated (figure_warnings={len(figure_warnings)}).")
 
+    if resolved.report.go_enrichment.enabled:
+        from phenoradar.go_enrichment import write_go_enrichment
+
+        enrichment_started = timing_recorder.start()
+        try:
+            enrichment_dir = write_go_enrichment(run_dir, resolved, progress=_log)
+            _log(f"GO enrichment written: {enrichment_dir}.")
+        except (OSError, ValueError, EOFError) as exc:
+            warning = f"GO enrichment failed: {exc}"
+            warnings.append(warning)
+            _warning_log("run", warning, start_time=start_time)
+        timing_recorder.record_since(enrichment_started, scope="run", stage="go_enrichment")
+
     _log("Collect runtime provenance metadata.")
     runtime_provenance_started = timing_recorder.start()
     build_meta = phenoradar_build_snapshot()
@@ -2362,6 +2375,21 @@ def run(
         quiet=quiet,
         resume_dir=resume,
     )
+
+
+@app.command("go-enrichment")
+def go_enrichment_command(
+    run_dir: Annotated[Path, typer.Argument(exists=True, file_okay=False, resolve_path=True)],
+) -> None:
+    """Run signed GO enrichment on an existing expression run without retraining."""
+    from phenoradar.go_enrichment import write_go_enrichment
+
+    try:
+        resolved = load_and_resolve_config([run_dir / "resolved_config.yml"])
+        output = write_go_enrichment(run_dir, resolved, progress=typer.echo)
+    except (OSError, ValueError, EOFError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo(f"Wrote GO enrichment report at {output}.")
 
 
 @app.command("config")

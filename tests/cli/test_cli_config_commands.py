@@ -18,7 +18,12 @@ from phenoradar import __version__
 from phenoradar.bundle import BundleError
 from phenoradar.cli import app
 from phenoradar.config import AppConfig, ConfigConditionSet, ConfigError, PredictConfig
-from phenoradar.config.schema import DatasetConfig, MetadataConfig, OrthogroupTPMConfig
+from phenoradar.config.schema import (
+    DatasetConfig,
+    GOEnrichmentConfig,
+    MetadataConfig,
+    OrthogroupTPMConfig,
+)
 from phenoradar.cv import CVError, RunExpressionCache
 from phenoradar.expression_input_cache import ExpressionCacheError
 from phenoradar.figures import FigureError
@@ -97,6 +102,7 @@ def _stub_resolved_config(
                 confidence_level=0.95,
             ),
             cell_type_expression=SimpleNamespace(enabled=False),
+            go_enrichment=GOEnrichmentConfig(),
             summary=SimpleNamespace(group_col="family"),
             figures=SimpleNamespace(top_features=top_features, formats=["pdf"]),
             phylogenetic_imputation=SimpleNamespace(enabled=False),
