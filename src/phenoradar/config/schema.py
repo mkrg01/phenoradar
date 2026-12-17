@@ -487,12 +487,19 @@ class ModelConfig(StrictModel):
 class SamplingConfig(StrictModel):
     """Sample-set construction."""
 
-    strategy: SamplingStrategy = "group_balanced"
-    max_samples_per_label_per_group: PositiveInt | None = 1
-    sampled_set_count: PositiveInt = 10
+    strategy: SamplingStrategy = "all_samples"
+    max_samples_per_label_per_group: PositiveInt | None = None
+    sampled_set_count: PositiveInt = 1
     training_group_count: PositiveInt | None = None
     group_subsample_repeats: PositiveInt = 1
     group_subsample_repeat_index: PositiveInt = 1
+
+    @model_validator(mode="before")
+    @classmethod
+    def apply_group_balanced_defaults(cls, value: Any) -> Any:
+        if isinstance(value, Mapping) and value.get("strategy") == "group_balanced":
+            return {"max_samples_per_label_per_group": 1, "sampled_set_count": 10, **value}
+        return value
 
     @model_validator(mode="after")
     def validate_sampling_compatibility(self) -> SamplingConfig:

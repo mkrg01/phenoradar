@@ -92,22 +92,15 @@ one label; metrics requiring both labels are then `NA`.
 
 | Key | Default | Purpose / accepted values |
 | --- | --- | --- |
-| `strategy` | `group_balanced` | Balanced subsets per group, or `all_samples` |
-| `max_samples_per_label_per_group` | `1` | Positive per-label cap for balanced sampling; `null` for no cap |
-| `sampled_set_count` | `10` | Positive number of sampled training sets |
+| `strategy` | `all_samples` | Use all eligible training samples, or choose `group_balanced` |
+| `max_samples_per_label_per_group` | `null` | Positive per-label cap for balanced sampling. Use `null` for no cap. |
+| `sampled_set_count` | `1` | Positive number of sampled training sets |
 | `training_group_count` | `null` | Exact positive number of training groups; `null` keeps all |
 | `group_subsample_repeats` | `1` | Positive number of independent group-subset conditions |
 
-For `all_samples`, set both related fields explicitly:
-
-```yaml
-sampling:
-  strategy: all_samples
-  max_samples_per_label_per_group: null
-  sampled_set_count: 1
-```
-
-`group_balanced` requires both labels in every training group.
+`all_samples` uses one training set and requires a `null` per-label cap.
+When you select `group_balanced`, the per-label cap defaults to 1 and the
+number of sampled sets defaults to 10. Each training group must contain both labels.
 
 `training_group_count` changes only the training side of each outer fold and is
 also applied during final refit. It fails if any scope has too few groups.

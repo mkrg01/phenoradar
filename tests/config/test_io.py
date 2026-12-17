@@ -241,9 +241,9 @@ def test_empty_config_file_resolves_to_defaults(tmp_path: Path) -> None:
     assert resolved.dataset.metadata.species_col == "species"
     assert resolved.dataset.orthogroup_annotation_path is None
     assert resolved.split.require_both_labels_per_group is False
-    assert resolved.sampling.strategy == "group_balanced"
-    assert resolved.sampling.max_samples_per_label_per_group == 1
-    assert resolved.sampling.sampled_set_count == 10
+    assert resolved.sampling.strategy == "all_samples"
+    assert resolved.sampling.max_samples_per_label_per_group is None
+    assert resolved.sampling.sampled_set_count == 1
     assert resolved.sampling.training_group_count is None
     assert resolved.sampling.group_subsample_repeats == 1
     assert resolved.sampling.group_subsample_repeat_index == 1
@@ -277,9 +277,9 @@ def test_allow_empty_config_paths_resolves_to_defaults() -> None:
     assert resolved.dataset.metadata.species_col == "species"
     assert resolved.dataset.orthogroup_annotation_path is None
     assert resolved.split.require_both_labels_per_group is False
-    assert resolved.sampling.strategy == "group_balanced"
-    assert resolved.sampling.max_samples_per_label_per_group == 1
-    assert resolved.sampling.sampled_set_count == 10
+    assert resolved.sampling.strategy == "all_samples"
+    assert resolved.sampling.max_samples_per_label_per_group is None
+    assert resolved.sampling.sampled_set_count == 1
     assert resolved.sampling.training_group_count is None
     assert resolved.sampling.group_subsample_repeats == 1
     assert resolved.sampling.group_subsample_repeat_index == 1
@@ -431,6 +431,27 @@ split:
 
     assert resolved.split.outer_cv_strategy == "stratified_group_kfold"
     assert resolved.split.outer_cv_n_splits == 5
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected_cap", "expected_count"),
+    [("", 1, 10), ("  max_samples_per_label_per_group: null\n  sampled_set_count: 3\n", None, 3)],
+)
+def test_group_balanced_sampling_defaults_and_overrides(
+    tmp_path: Path,
+    overrides: str,
+    expected_cap: int | None,
+    expected_count: int,
+) -> None:
+    config_path = _write(
+        tmp_path / "sampling.yml",
+        "sampling:\n  strategy: group_balanced\n" + overrides,
+    )
+
+    sampling = load_and_resolve_config([config_path]).sampling
+
+    assert sampling.max_samples_per_label_per_group == expected_cap
+    assert sampling.sampled_set_count == expected_count
 
 
 def test_all_samples_rejects_group_balancing_fields(tmp_path: Path) -> None:
@@ -947,6 +968,8 @@ dataset:
     contrast_group_col: contrast_pair_id
 split:
   group_col: family
+sampling:
+  strategy: group_balanced
 preprocess:
   expression:
     ranked_feature_filter:
