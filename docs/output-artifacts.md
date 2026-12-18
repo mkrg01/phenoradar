@@ -111,8 +111,8 @@ use the final aggregated predictions.
 `cv_metrics_overview` aligns the six metric values by held-out fold and includes
 numerically labeled macro and pooled summary rows. `cv_external_metric_comparison`
 uses the same compact layout for the two CV summaries and external-test metrics.
-Each metric has its own labeled scale; tightly clustered ROC AUC and AP values
-can use a restricted horizontal range to make small differences visible.
+Balanced accuracy, ROC AUC, and AP use the full 0–1 scale. The MCC axis includes
+negative scores when present, and probability losses use their own scales.
 The macro ROC curve averages true-positive rates at common false-positive rates.
 The macro PR curve averages stepwise precision at common recall values, with the
 mean positive prevalence of eligible folds as its baseline. Each curve weights

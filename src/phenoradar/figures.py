@@ -774,11 +774,6 @@ def _performance_axis(ax: Any, metric: str, values: Sequence[float]) -> None:
         minimum = min(finite, default=0.0)
         if metric == "mcc" and minimum < 0:
             lower = -1.0
-        elif metric in ("roc_auc", "pr_auc") and minimum >= 0.9:
-            # Dot plots can use a labeled local range to resolve high scores.
-            span = next(value for value in (0.01, 0.02, 0.05, 0.1, 1.0)
-                        if minimum >= 1.0 - value)
-            lower = 1.0 - span
         ticks = np.linspace(lower, upper, 3)
     padding = (upper - lower) * 0.055
     ax.set_xlim(lower - padding, upper + padding)

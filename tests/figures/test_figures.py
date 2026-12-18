@@ -2151,3 +2151,14 @@ def test_cv_metric_overview_retains_unequal_fold_scores_and_log_loss(tmp_path: P
     labels = _svg_text_values(path)
     assert {"Group A", "Group B", "Log loss", "Macro mean",
             "Pooled"}.issubset(labels)
+
+
+@pytest.mark.parametrize("metric", ["balanced_accuracy", "roc_auc", "pr_auc"])
+def test_performance_scores_use_full_unit_axis(metric: str) -> None:
+    fig, ax = figures_mod.plt.subplots()
+    try:
+        figures_mod._performance_axis(ax, metric, [0.998, 0.999, 1.0])
+        np.testing.assert_allclose(ax.get_xticks(), [0.0, 0.5, 1.0])
+        assert ax.spines["bottom"].get_bounds() == (0.0, 1.0)
+    finally:
+        figures_mod.plt.close(fig)
