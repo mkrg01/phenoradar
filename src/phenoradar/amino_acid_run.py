@@ -161,22 +161,40 @@ def _prepare_inner_fold(
     species: list[str], y: np.ndarray, groups: np.ndarray, pairs: np.ndarray,
     split: tuple[np.ndarray, np.ndarray, str], warnings: list[str],
 ) -> InnerCvPreprocessedFold:
+    return _prepare_inner_fold_views(config, store, expression, species, y, groups, pairs,
+                                     split, warnings)[0]
+
+
+def _prepare_inner_fold_views(
+    config: AppConfig, store: AlignmentStore, expression: ExpressionInput | None,
+    species: list[str], y: np.ndarray, groups: np.ndarray, pairs: np.ndarray,
+    split: tuple[np.ndarray, np.ndarray, str], warnings: list[str],
+    alternatives: Sequence[tuple[str, list[str], np.ndarray]] = (),
+) -> list[InnerCvPreprocessedFold]:
     train, valid, fold = split
     train_species = [species[i] for i in train]
     valid_species = [species[i] for i in valid]
     packed = config.runtime.amino_acid_matrix == "packed"
     deferred = (packed and expression is None and config.feature_mode == "amino_acid"
                 and config.model_selection.search_strategy == "grid")
+    if alternatives and not deferred:
+        raise AlignmentError("Shared AA training requires deferred validation")
     fit = partial(
         fit_sparse_encoded, store, train_species, config.preprocess.amino_acid,
         y=y[train], groups=groups[train],
         contrast_groups=pairs[train], audit=False, n_jobs=_runtime_n_jobs(config),
         packed=packed,
     )
+    views: list[tuple[str, DeferredAAValidation, np.ndarray]] = []
     if deferred:
         fitted, (x_train,), shift = fit([train_species])
-        x_valid = DeferredAAValidation(fitted, store, valid_species, shift,
-                                       lambda: fit([valid_species])[1][0])
+
+        def validation_view(names: list[str]) -> DeferredAAValidation:
+            return DeferredAAValidation(fitted, store, names, shift,
+                                        lambda: fit([names])[1][0])
+        x_valid = validation_view(valid_species)
+        views = [(identifier, validation_view(names), labels)
+                 for identifier, names, labels in alternatives]
     else:
         fitted, (x_train, x_valid), _ = fit([train_species, valid_species])
     n_expression = None
@@ -192,9 +210,11 @@ def _prepare_inner_fold(
     if x_train.nnz >= SPARSE_INDEX_LIMIT:
         warnings.append(f"Inner fold {fold}: use glmnet with full KKT checks "
                         f"for {x_train.nnz:,} sparse training entries.")
-    return InnerCvPreprocessedFold(fold, x_train, x_valid, y[train], y[valid],
-                                   _fit_sample_weights(config, y[train], groups[train]),
-                                   n_expression)
+    primary = InnerCvPreprocessedFold(fold, x_train, x_valid, y[train], y[valid],
+                                      _fit_sample_weights(config, y[train], groups[train]),
+                                      n_expression)
+    return [primary, *(replace(primary, inner_fold_id=identifier, x_valid=view, y_valid=labels)
+                       for identifier, view, labels in views)]
 
 
 def _select(

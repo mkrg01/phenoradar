@@ -64,6 +64,7 @@ def snapshot(store: AlignmentStore, expression: ExpressionInput | None) -> dict[
              ["ogs", "species", "retained_species", "cache_frequencies",
               "_frequency_caches", "tpm_identity", "_frequency_directory"]}
     state["_site_presence"] = store._site_presence.entries
+    state["_group_presence"] = store._group_presence
     return {
         "store": state,
         "expression": None if expression is None else expression.worker_snapshot(),

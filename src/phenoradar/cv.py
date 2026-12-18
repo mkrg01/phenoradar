@@ -4524,8 +4524,11 @@ def _score_glmnet_paths(
     timing_recorder: TimingRecorder | None,
     consume_training_matrix: bool = False,
     max_path_workers: int | None = None,
+    additional_validations: Sequence[InnerCvPreprocessedFold] = (),
 ) -> list[tuple[float, list[dict[str, Any]]]]:
     """Fit one native lambda path per fold and combination of other parameters."""
+    if additional_validations and len(preprocessed_folds) != 1:
+        raise CVError("Shared validation requires exactly one fitted training fold")
     paths: dict[tuple[float, float, int, float], list[Candidate]] = {}
     for candidate in sorted(
         candidates, key=lambda item: -_numeric_candidate_param(item, "lambda", DEFAULT_LAMBDA)
@@ -4587,25 +4590,33 @@ def _score_glmnet_paths(
             )
         except GlmnetError as exc:
             raise CVError(f"Inner fold {fold.inner_fold_id}: {exc}") from exc
+        trials: list[list[dict[str, Any]]] = [[] for _ in path]
+        for validation in (fold, *additional_validations):
+            probabilities = (predict_glmnet_path(models, validation.x_valid)
+                             if isinstance(validation.x_valid, DeferredAAValidation)
+                             or validation.x_valid.shape[1] >= 100_000 else
+                             [_predict_positive_probability(m, validation.x_valid) for m in models])
+            for rows, candidate, model, prob in zip(
+                trials, path, models, probabilities, strict=True,
+            ):
+                score = _selection_metric_from_probability(config, validation.y_valid, prob)
+                rows.append({
+                    "candidate_index": candidate.candidate_index,
+                    "inner_fold_id": validation.inner_fold_id,
+                    "metric_name": config.model_selection.selection_metric,
+                    "metric_value": score,
+                    "params_json": json.dumps(candidate.params, ensure_ascii=True, sort_keys=True),
+                    "fit_diagnostic": _glmnet_fit_diagnostic(model),
+                    **(
+                        {"expression_pseudocount": validation.fitted_pseudocount}
+                        if validation.fitted_pseudocount is not None else {}
+                    ),
+                })
         results = []
-        probabilities = (predict_glmnet_path(models, fold.x_valid)
-                         if isinstance(fold.x_valid, DeferredAAValidation)
-                         or fold.x_valid.shape[1] >= 100_000 else
-                         [_predict_positive_probability(m, fold.x_valid) for m in models])
-        for candidate, model, prob in zip(path, models, probabilities, strict=True):
-            score = _selection_metric_from_probability(config, fold.y_valid, prob)
-            rows = [{
-                "candidate_index": candidate.candidate_index,
-                "inner_fold_id": fold.inner_fold_id,
-                "metric_name": config.model_selection.selection_metric,
-                "metric_value": score,
-                "params_json": json.dumps(candidate.params, ensure_ascii=True, sort_keys=True),
-                "fit_diagnostic": _glmnet_fit_diagnostic(model),
-                **(
-                    {"expression_pseudocount": fold.fitted_pseudocount}
-                    if fold.fitted_pseudocount is not None else {}
-                ),
-            }]
+        for candidate, rows in zip(path, trials, strict=True):
+            values = [row["metric_value"] for row in rows if not np.isnan(row["metric_value"])]
+            score = (rows[0]["metric_value"] if len(rows) == 1 else
+                     float(np.mean(values)) if values else float("nan"))
             results.append((candidate.candidate_index, score, rows))
         if timing_recorder is not None and started is not None:
             scope, fold_id = _selection_timing_location(training_scope_id)
