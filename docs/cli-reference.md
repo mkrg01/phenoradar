@@ -112,7 +112,7 @@ Test MapMan bins for signed OG coefficients in a completed expression run.
 phenoradar mapman-enrichment runs/<run_id> --annotation-dir /path/to/prep/mapman
 ```
 
-Use the phenoradar_prep directory containing `og_mapman.tsv`, `bins.tsv` and
+Use the phenoradar_prep Mercator output containing `og_mapman.tsv`, `bins.tsv` and
 `provenance.json`. Pass `--bin-depth` to override the saved depth for this
 report. Tables go under `mapman_enrichment/`; figures go under
 `cv/figures/mapman_enrichment/` and `model/figures/mapman_enrichment/`.

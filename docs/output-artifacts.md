@@ -293,7 +293,9 @@ evaluation is a separate analysis.
 
 The `mapman_enrichment/` directory uses the same group-specific table and
 figure paths as GO enrichment, with MapMan BIN identifiers and names. Tests
-use retained OGs annotated at the configured BIN depth.
+use retained OGs annotated at the configured BIN depth, counting an OG once
+per distinct bin. `metadata.json` records the annotation method and Mercator
+version.
 
 ### Candidate selection diagnostics
 

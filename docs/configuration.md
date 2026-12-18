@@ -510,10 +510,12 @@ BH-adjusted p-value cutoff (default `0.05`). Optional `module_names.tsv` and
 ### MapMan enrichment
 
 Set `report.mapman_enrichment.enabled: true` and point `annotation_dir` to the
-phenoradar_prep MapMan annotation directory. Set `bin_depth` to the hierarchy
+phenoradar_prep Mercator annotation directory. Set `bin_depth` to the hierarchy
 depth to test (default 2) and `fdr` to the BH-adjusted p-value cutoff
 (default 0.05). Each scope uses its retained OGs with an assignment resolved to
-at least that depth. One-sided enrichment tests run for the configured coefficient groups.
+at least that depth. An OG can belong to several distinct bins at the chosen depth,
+and contributes once to each bin. One-sided enrichment tests run for the configured
+coefficient groups.
 
 ### Structure annotation
 

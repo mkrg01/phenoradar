@@ -756,7 +756,7 @@ class KEGGEnrichmentConfig(CoefficientGroupConfig):
 
 
 class MapManEnrichmentConfig(CoefficientGroupConfig):
-    """Optional enrichment from projected OG-to-MapMan annotations."""
+    """Optional enrichment from OG-to-MapMan functional annotations."""
 
     enabled: bool = False
     annotation_dir: str | None = None

@@ -1,4 +1,4 @@
-"""Enrichment of signed expression features by projected PLAZA MapMan bin."""
+"""Enrichment of signed expression features by MapMan functional bins."""
 from __future__ import annotations
 
 import csv
@@ -47,8 +47,11 @@ def write_mapman_enrichment(
     provenance = annotation_dir / "provenance.json"
     source = json.loads(provenance.read_text(encoding="utf-8"))
     release = config.dataset.orthodb_release
-    if source.get("schema_version") != 1 or source.get("annotation_scope") != "orthogroup":
+    schema = source.get("schema_version")
+    if schema not in {1, 2} or source.get("annotation_scope") != "orthogroup":
         raise ValueError("Expected a phenoradar_prep MapMan annotation bundle.")
+    if schema == 2 and (source.get("method") != "Mercator" or not source.get("mercator_version")):
+        raise ValueError("Expected Mercator method and version in MapMan provenance.")
     source_release = str(source.get("orthodb_release", "")).removeprefix("v")
     if release:
         run_release = release.removeprefix("v")
@@ -64,14 +67,19 @@ def write_mapman_enrichment(
     names = dict(_read_columns(bins, "bin_id", "name"))
     tested_ogs = scopes.features()
     annotations: dict[str, set[str]] = {}
-    seen = set()
+    seen: dict[str, str] = {}
     rows = _read_columns(assignments, "orthogroup", "bin_id", "assignment_status")
     for og, bin_id, status in rows:
         if og not in tested_ogs:
             continue
-        if og in seen:
-            raise ValueError(f"Duplicate MapMan assignment for {og}")
-        seen.add(og)
+        if og in seen and (schema == 1 or seen[og] != status or status != "assigned"):
+            raise ValueError(f"Conflicting or duplicate MapMan assignment for {og}")
+        seen[og] = status
+        if schema == 2:
+            if status not in {"assigned", "unassigned", "no_representative"}:
+                raise ValueError(f"Invalid Mercator assignment status for {og}: {status}")
+            if status != "assigned" and bin_id:
+                raise ValueError(f"Unexpected Mercator BIN for unassigned OG {og}")
         if status in {"assigned", "ancestor"}:
             if _BIN.fullmatch(bin_id) is None or bin_id not in names:
                 raise ValueError(f"Missing or invalid MapMan BIN for {og}: {bin_id!r}")
@@ -80,7 +88,13 @@ def write_mapman_enrichment(
                 term = ".".join(parts[:settings.bin_depth])
                 if term not in names:
                     raise ValueError(f"Missing parent MapMan BIN {term}")
-                annotations[og] = {term}
+                # Several original assignments can resolve to the same ancestor.
+                annotations.setdefault(og, set()).add(term)
+    missing_ogs = tested_ogs - seen.keys()
+    if schema == 2 and missing_ogs:
+        raise ValueError(
+            f"Mercator annotation bundle is missing {len(missing_ogs):,} model-input OGs."
+        )
     if not annotations:
         raise ValueError(
             f"No model-input OGs have MapMan assignments at depth {settings.bin_depth}."
@@ -104,8 +118,7 @@ def write_mapman_enrichment(
         "annotation_sources": identities,
         "orthodb_release": source["orthodb_release"],
         "run_orthodb_release": release,
-        "plaza_release": source["plaza_release"],
-        "plaza_panel": source["panel"],
+        "annotation_method": source.get("method", "PLAZA MapMan bin transfer with DIAMOND"),
         "bin_depth": settings.bin_depth,
         "background": "retained model-input OGs with a MapMan assignment at the selected depth",
         "foreground": "nonzero saved mean coefficients, grouped by sign when requested",
@@ -116,5 +129,11 @@ def write_mapman_enrichment(
         "cv_fold_count": len(scopes.cv),
         "final_refit": scopes.final_refit is not None,
     }
+    if schema == 2:
+        metadata["mercator_version"] = source["mercator_version"]
+        metadata["excluded_top_level_bins"] = source.get("excluded_top_level_bins", [])
+    else:
+        metadata["plaza_release"] = source["plaza_release"]
+        metadata["plaza_panel"] = source["panel"]
     (out / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
     return out

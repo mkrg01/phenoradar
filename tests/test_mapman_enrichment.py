@@ -4,6 +4,7 @@ import csv
 import json
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from phenoradar.cli import app
@@ -16,7 +17,8 @@ def _write(path: Path, content: str) -> Path:
     return path
 
 
-def test_mapman_uses_ancestors_at_a_single_depth(tmp_path: Path) -> None:
+@pytest.mark.parametrize("schema", [1, 2])
+def test_mapman_uses_ancestors_at_a_single_depth(tmp_path: Path, schema: int) -> None:
     run = tmp_path / "run"
     _write(
         run / "resolved_config.yml",
@@ -39,18 +41,27 @@ def test_mapman_uses_ancestors_at_a_single_depth(tmp_path: Path) -> None:
         + "".join(f"{og}\t{value}\tcoef_signed\n" for og, value in coeff.items()),
     )
     annotation = tmp_path / "annotation"
-    data = _write(
-        annotation / "og_mapman.tsv", "orthogroup\tbin_id\tassignment_status\n"
+    assignment_rows = (
         "A\t3.10.1\tassigned\nB\t3.10.2\tassigned\nC\t24.2\tancestor\n"
-        "D\t24\tancestor\nE\t\tno_hit\n",
+        "D\t24\tancestor\nE\t\tno_hit\n"
+        if schema == 1 else
+        "A\t3.10.1\tassigned\nA\t3.10.2\tassigned\nA\t24.2\tassigned\n"
+        "B\t3.10.2\tassigned\nC\t24.2\tassigned\nD\t24\tassigned\nE\t\tunassigned\n"
+    )
+    data = _write(
+        annotation / "og_mapman.tsv", "orthogroup\tbin_id\tassignment_status\n" + assignment_rows,
     )
     bins = _write(
         annotation / "bins.tsv", "bin_id\tname\n3.10\tgluconeogenesis\n3.10.1\tenzyme 1\n"
         "3.10.2\tenzyme 2\n24\ttransport\n24.2\tcarrier-mediated transport\n",
     )
-    _write(annotation / "provenance.json", json.dumps({
-        "schema_version": 1, "annotation_scope": "orthogroup", "orthodb_release": "v12",
-        "plaza_release": "5.0", "panel": ["monocots_05:zma"],
+    source = (
+        {"plaza_release": "5.0", "panel": ["monocots_05:zma"]} if schema == 1
+        else {"method": "Mercator", "mercator_version": "v9.0"}
+    )
+    provenance = _write(annotation / "provenance.json", json.dumps({
+        "schema_version": schema, "annotation_scope": "orthogroup", "orthodb_release": "v12",
+        **source,
         "results": [{"path": path.name, "sha256": sha256_file(path)} for path in (data, bins)],
     }))
 
@@ -65,12 +76,21 @@ def test_mapman_uses_ancestors_at_a_single_depth(tmp_path: Path) -> None:
     assert [row[key] for key in ("n_background", "background_hits", "selected_ogs")] == [
         "3", "2", "A",
     ]
+    if schema == 2:
+        transport = next(row for row in rows if row["bin_id"] == "24.2")
+        assert [transport[key] for key in ("n_background", "background_hits", "selected_ogs")] == [
+            "3", "2", "A",
+        ]
+        metadata = json.loads((run / "mapman_enrichment/metadata.json").read_text())
+        assert metadata["mercator_version"] == "v9.0"
     assert (run / "cv/figures/mapman_enrichment/summary_positive.pdf").is_file()
     assert (run / "model/figures/mapman_enrichment/positive.pdf").is_file()
     with (run / "mapman_enrichment/final_refit/all.tsv").open() as handle:
         all_rows = list(csv.DictReader(handle, delimiter="\t"))
     assert {row["n_selected"] for row in all_rows} == {"2"}
-    assert {row["selected_ogs"] for row in all_rows} == {"A", "C"}
+    assert {row["selected_ogs"] for row in all_rows} == (
+        {"A", "C"} if schema == 1 else {"A", "A,C"}
+    )
     assert (run / "cv/figures/mapman_enrichment/summary_all.pdf").is_file()
 
     config = run / "resolved_config.yml"
@@ -91,3 +111,16 @@ def test_mapman_uses_ancestors_at_a_single_depth(tmp_path: Path) -> None:
     )
     assert result.exit_code != 0
     assert "checksum differs" in result.output
+
+    if schema == 2:
+        data.write_text("orthogroup\tbin_id\tassignment_status\n" + assignment_rows.replace(
+            "E\t\tunassigned\n", ""
+        ))
+        info = json.loads(provenance.read_text())
+        info["results"][0]["sha256"] = sha256_file(data)
+        provenance.write_text(json.dumps(info))
+        result = CliRunner().invoke(
+            app, ["mapman-enrichment", str(run), "--annotation-dir", str(annotation)]
+        )
+        assert result.exit_code != 0
+        assert "missing 1 model-input OGs" in result.output
