@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from dataclasses import replace
 from datetime import UTC, datetime
-from math import sqrt
+from math import isfinite
 from pathlib import Path
 from typing import Annotated, Any, Literal
 from uuid import uuid4
@@ -46,7 +46,13 @@ from phenoradar.config import (
     write_resolved_config,
 )
 from phenoradar.config.schema import DEFAULT_FIGURE_FORMATS, FigureFormat
-from phenoradar.cv import CVError, RunExpressionCache, run_final_refit, run_outer_cv
+from phenoradar.cv import (
+    CVError,
+    RunExpressionCache,
+    external_test_metrics,
+    run_final_refit,
+    run_outer_cv,
+)
 from phenoradar.cv_display import fold_group_labels
 from phenoradar.expression_input_cache import (
     ExpressionCacheError,
@@ -73,6 +79,7 @@ from phenoradar.group_summary_outputs import (
 )
 from phenoradar.metrics import (
     FIXED_PROBABILITY_THRESHOLD_NAME,
+    binary_probability_metrics,
     evaluation_metric_contract,
     evaluation_metric_contract_rows,
 )
@@ -524,7 +531,7 @@ def _emit_run_metric_summary(
     start_time: datetime,
     log_verbosity: LogVerbosity,
 ) -> None:
-    metric_names = ("mcc", "balanced_accuracy", "roc_auc", "pr_auc", "brier")
+    metric_names = ("mcc", "balanced_accuracy", "roc_auc", "pr_auc", "brier", "log_loss")
     parts: list[str] = []
     for metric_name in metric_names:
         metric_value = _extract_macro_metric(metrics_cv, metric_name)
@@ -730,8 +737,9 @@ def _append_classification_summary_rows(
         f1: float | None = None
         if precision is not None and recall is not None and (precision + recall) > 0.0:
             f1 = float(2.0 * precision * recall / (precision + recall))
-        mcc_denom = sqrt(float((tp + fp) * (tp + fn) * (tn + fp) * (tn + fn)))
-        mcc = float((tp * tn - fp * fn) / mcc_denom) if mcc_denom > 0.0 else 0.0
+        performance = binary_probability_metrics(
+            labels.to_numpy(), probs.to_numpy(), threshold=threshold_value,
+        )
         rows.append(
             {
                 "pool": pool,
@@ -747,7 +755,8 @@ def _append_classification_summary_rows(
                 "precision": precision,
                 "recall": recall,
                 "f1": f1,
-                "mcc": mcc,
+                **{name: value if isfinite(value) else None
+                   for name, value in performance.items()},
             }
         )
 
@@ -836,6 +845,11 @@ def _classification_summary(
                 "recall": pl.Float64,
                 "f1": pl.Float64,
                 "mcc": pl.Float64,
+                "balanced_accuracy": pl.Float64,
+                "roc_auc": pl.Float64,
+                "pr_auc": pl.Float64,
+                "brier": pl.Float64,
+                "log_loss": pl.Float64,
             }
         )
 
@@ -1294,6 +1308,10 @@ def _run_single(
             separator="\t",
             float_precision=8,
             null_value="NA",
+        )
+        external_test_metrics(final_refit_artifacts.pred_external_test).write_csv(
+            external_test_tables_dir / "metrics_external_test.tsv",
+            separator="\t", float_precision=8, null_value="NA",
         )
         final_refit_artifacts.pred_inference.write_csv(
             inference_tables_dir / "prediction_inference.tsv",

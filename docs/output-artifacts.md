@@ -69,6 +69,7 @@ estimates for those species.
 | `balanced_accuracy` | Higher | Mean sensitivity and specificity at 0.5 |
 | `mcc` | Higher | Matthews correlation coefficient at 0.5 |
 | `brier` | Lower | Mean squared probability error |
+| `log_loss` | Lower | Mean negative log probability assigned to the true label |
 
 `model/tables/evaluation_contract.tsv` records exact implementations, directions,
 input types, and threshold dependencies, including model-selection log loss.
@@ -84,9 +85,13 @@ accuracy, and MCC. Brier score and log loss remain defined. `n_valid_folds` show
 the number contributing to each aggregate; pooled micro metrics can remain
 defined when individual folds are single-label.
 
+`external_test/tables/metrics_external_test.tsv` uses the same six metrics and
+schema for pooled external-test predictions in `full_run`. Its `n_valid_folds`
+is `NA` because the predictions come from the final refit.
+
 `summary/tables/classification_summary.tsv` gives pooled and per-fold OOF
-confusion counts (`tp`, `fp`, `tn`, `fn`), accuracy, precision, recall, F1, and MCC.
-`full_run` adds pooled external-test results. Precision is `NA` without predicted
+confusion counts (`tp`, `fp`, `tn`, `fn`), the six metrics above, and accuracy,
+precision, recall, and F1. `full_run` adds pooled external-test results. Precision is `NA` without predicted
 positives; recall is `NA` without positive labels in the population; F1 is `NA`
 when precision/recall is undefined or both are zero.
 
@@ -100,7 +105,16 @@ when precision/recall is undefined or both are zero.
 | `cv/tables/group_bootstrap_replicates.tsv` | Per-replicate metric values, group counts, multiplicities, and label counts |
 
 Loss diagnostics average sampled-set ensemble losses when multiple sampled sets
-exist. Use the training/validation gap to inspect overfitting.
+exist. Use the training/validation gap to inspect overfitting. The evaluation metrics
+use the final aggregated predictions.
+
+`cv_metrics_overview` shows each fold’s six metric values, with macro and pooled
+reference lines. `cv_external_metric_comparison` compares the macro and pooled
+CV metrics with external-test metrics, using a separate scale for each metric.
+The macro ROC curve averages true-positive rates at common false-positive rates.
+The macro PR curve averages stepwise precision at common recall values, with the
+mean positive prevalence of eligible folds as its baseline. Each curve weights
+folds containing both labels equally and reports their mean AUC or AP.
 
 Bootstrap tables require `report.group_bootstrap.enabled: true`. Each
 replicate draws G groups with replacement from the G unique `split.group_col`
@@ -308,7 +322,7 @@ gray. In grouped probability plots, gray squares show abstained predictions.
 
 | Purpose | Figures under `cv/figures/` |
 | --- | --- |
-| Performance | `cv_metrics_overview.pdf`, `cv_confusion_matrix.pdf`, `roc_curve_cv.pdf`, `pr_curve_cv.pdf`, optional `group_bootstrap_metrics.pdf` |
+| Performance | `cv_metrics_overview.pdf`, `cv_confusion_matrix.pdf`, `roc_curve_cv.pdf`, `pr_curve_cv.pdf`, `roc_curve_cv_macro.pdf`, `pr_curve_cv_macro.pdf`, optional `group_bootstrap_metrics.pdf` |
 | Training gap | `cv_loss_by_split.pdf` |
 | Probability distributions | `cv_species_probability_by_trait.pdf`, `cv_fold_trait_probability.pdf`, `probability_by_<group>.pdf` |
 | Feature reliance | `feature_importance_top.pdf`, `feature_importance_by_fold_heatmap.pdf`, `coefficients_signed_top.pdf` |

@@ -209,6 +209,12 @@ def test_run_outer_cv_generates_metrics_and_thresholds(tmp_path: Path) -> None:
     aggregate_rows = cv_artifacts.metrics_cv.filter(pl.col("fold_id") == "NA")
     assert aggregate_rows.height > 0
     assert aggregate_rows.filter(pl.col("n_valid_folds").is_null()).height == 0
+    oof = cv_artifacts.oof_predictions
+    pooled_loss = cv_mod._binary_log_loss(oof["label"].to_numpy(), oof["prob"].to_numpy())
+    logged_loss = aggregate_rows.filter(
+        (pl.col("metric") == "log_loss") & (pl.col("aggregate_scope") == "micro")
+    )["metric_value"][0]
+    assert logged_loss == pytest.approx(pooled_loss)
     assert "uncertainty_std" not in cv_artifacts.oof_predictions.columns
     assert cv_artifacts.ensemble_model_probs is None
     assert cv_artifacts.model_selection_selected is None
@@ -682,6 +688,7 @@ sampling:
     assert valid_counts == {
         "balanced_accuracy": 1,
         "brier": 3,
+        "log_loss": 3,
         "mcc": 1,
         "pr_auc": 1,
         "roc_auc": 1,

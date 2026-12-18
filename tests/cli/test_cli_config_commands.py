@@ -1037,7 +1037,7 @@ report:
     )
     classification_summary = pl.read_csv(
         run_dirs[0] / "summary" / "tables" / "classification_summary.tsv",
-        separator="\t",
+        separator="\t", null_values="NA",
     )
     assert {
         "species",
@@ -1071,7 +1071,24 @@ report:
         "recall",
         "f1",
         "mcc",
+        "balanced_accuracy",
+        "roc_auc",
+        "pr_auc",
+        "brier",
+        "log_loss",
     }.issubset(classification_summary.columns)
+    cv_metrics = pl.read_csv(run_dirs[0] / "cv" / "tables" / "metrics_cv.tsv", separator="\t")
+    test_metrics = pl.read_csv(
+        run_dirs[0] / "external_test" / "tables" / "metrics_external_test.tsv", separator="\t",
+    )
+    assert set(cv_metrics["metric"]) == set(test_metrics["metric"]) == {
+        "mcc", "balanced_accuracy", "roc_auc", "pr_auc", "brier", "log_loss",
+    }
+    cv_loss = cv_metrics.filter(pl.col("metric") == "log_loss")
+    assert cv_loss.filter(pl.col("aggregate_scope") == "macro")["metric_value"][0] == (
+        pytest.approx(cv_loss.filter(pl.col("aggregate_scope") == "NA")["metric_value"].mean())
+    )
+    assert test_metrics.filter(pl.col("metric") == "log_loss")["metric_value"].is_finite().all()
     assert classification_summary.filter((pl.col("mcc") < -1.0) | (pl.col("mcc") > 1.0)).height == 0
     assert classification_summary.height == 4
     assert set(classification_summary.select("pool").to_series().to_list()) == {
@@ -1202,7 +1219,7 @@ dataset:
     assert not (run_dirs[0] / "model_bundle").exists()
     classification_summary = pl.read_csv(
         run_dirs[0] / "summary" / "tables" / "classification_summary.tsv",
-        separator="\t",
+        separator="\t", null_values="NA",
     )
     assert classification_summary.height == 3
     assert set(classification_summary.select("pool").to_series().to_list()) == {"validation_oof"}

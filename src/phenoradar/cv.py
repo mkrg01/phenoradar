@@ -5258,6 +5258,24 @@ def _metrics_dataframe(
     ).sort(["aggregate_scope", "fold_id", "metric"])
 
 
+def external_test_metrics(predictions: pl.DataFrame) -> pl.DataFrame:
+    """Evaluate the final predictions with the same metric definitions as pooled CV."""
+    y_true = predictions["true_label"].to_numpy()
+    probability = predictions["prob"].to_numpy()
+    if y_true.size == 0:
+        return pl.DataFrame(schema={
+            "aggregate_scope": pl.String, "fold_id": pl.String, "metric": pl.String,
+            "metric_value": pl.Float64, "n_pos": pl.Int64, "n_neg": pl.Int64,
+            "n_valid_folds": pl.Int64,
+        })
+    scores = binary_probability_metrics(
+        y_true, probability, threshold=FIXED_PROBABILITY_THRESHOLD_VALUE,
+    )
+    return _metrics_dataframe(_metric_rows(
+        None, "micro", scores, int(np.sum(y_true == 1)), int(np.sum(y_true == 0)), None,
+    ))
+
+
 def _preprocess_train_and_target(
     config: AppConfig,
     x_train_raw: np.ndarray,

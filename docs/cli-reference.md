@@ -162,7 +162,7 @@ phenoradar report --run-dir runs/RUN_A --run-dir runs/RUN_B --out reports/compar
 | `--runs-root` | None | Root to scan for run directories |
 | `--glob` | `*` | Pattern when scanning the root |
 | `--latest` | All matches | Keep latest N directories after glob expansion |
-| `--primary-metric` | `mcc` | `mcc`, `balanced_accuracy`, `roc_auc`, `pr_auc`, or `brier` |
+| `--primary-metric` | `mcc` | `mcc`, `balanced_accuracy`, `roc_auc`, `pr_auc`, `brier`, or `log_loss` |
 | `--aggregate-scope` | `macro` | `macro` or `micro` |
 | `--include-stage` | `all` | `cv_only`, `full_run`, `predict`, or `all` |
 | `--strict` | Off | Fail on invalid/missing artifacts |

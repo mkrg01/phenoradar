@@ -2,14 +2,18 @@ from __future__ import annotations
 
 from typing import get_args
 
+import numpy as np
+import polars as pl
 import pytest
 
 from phenoradar.config.schema import SelectionMetricName
+from phenoradar.cv import external_test_metrics
 from phenoradar.metrics import (
     EVALUATION_METRIC_CONTRACT_VERSION,
     FIXED_PROBABILITY_THRESHOLD_NAME,
     FIXED_PROBABILITY_THRESHOLD_VALUE,
     METRIC_DIRECTIONS,
+    binary_probability_metrics,
     evaluation_metric_contract,
     evaluation_metric_contract_rows,
     metric_contract,
@@ -84,3 +88,14 @@ def test_evaluation_metric_contract_rows_cover_direction_registry() -> None:
     assert {int(row["metric_contract_version"]) for row in rows} == {
         EVALUATION_METRIC_CONTRACT_VERSION
     }
+
+
+def test_external_test_uses_shared_metric_definitions() -> None:
+    labels = np.array([0, 0, 1, 1])
+    probabilities = np.array([0.1, 0.6, 0.4, 0.8])
+    frame = pl.DataFrame({"true_label": labels, "prob": probabilities})
+    scores = external_test_metrics(frame)
+    expected = binary_probability_metrics(labels, probabilities, threshold=0.5)
+    assert dict(scores.select("metric", "metric_value").iter_rows()) == pytest.approx(expected)
+    assert set(scores["aggregate_scope"]) == {"micro"}
+    assert scores["n_valid_folds"].null_count() == len(expected)

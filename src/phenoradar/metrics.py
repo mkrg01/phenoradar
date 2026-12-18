@@ -189,6 +189,7 @@ def binary_probability_metrics(
             "balanced_accuracy": np.nan,
             "mcc": np.nan,
             "brier": brier,
+            "log_loss": binary_log_loss(y_true, probability),
         }
 
     metric_functions: dict[str, Callable[[], float]] = {
@@ -197,6 +198,7 @@ def binary_probability_metrics(
         "balanced_accuracy": lambda: balanced_accuracy_score(y_true, y_pred),
         "mcc": lambda: matthews_corrcoef(y_true, y_pred),
         "brier": lambda: brier_score_loss(y_true, probability),
+        "log_loss": lambda: binary_log_loss(y_true, probability),
     }
     metrics: dict[str, float] = {}
     for metric_name, compute in metric_functions.items():

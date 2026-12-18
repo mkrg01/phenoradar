@@ -80,6 +80,7 @@ from phenoradar.cv import (
     _selection_source_sample_set_id,
     _tpe_trial_params,
     _with_native_thread_limit,
+    external_test_metrics,
 )
 from phenoradar.figure_runtime import use_figure_formats
 from phenoradar.fold_identity import configure_fold_seed_ids, seed_scope
@@ -786,10 +787,7 @@ def _coordinate_rows(
 
 
 def _metrics(y: np.ndarray, probabilities: np.ndarray) -> dict[str, float]:
-    return {
-        **binary_probability_metrics(y, probabilities, threshold=0.5),
-        "log_loss": binary_log_loss(y, probabilities),
-    }
+    return binary_probability_metrics(y, probabilities, threshold=0.5)
 
 
 def run_amino_acid(
@@ -1049,6 +1047,11 @@ def run_amino_acid(
                                 on="species",
                             )
                             prediction.write_csv(dest / f"pred_{stage}.tsv", separator="\t")
+                            if pool == "external_test":
+                                external_test_metrics(prediction).write_csv(
+                                    dest / "metrics_external_test.tsv",
+                                    separator="\t", float_precision=8, null_value="NA",
+                                )
                             from phenoradar.amino_acid_stage_figures import (
                                 write_prediction_interpretation,
                             )
