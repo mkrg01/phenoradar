@@ -124,15 +124,12 @@ def write_amino_acid_figures(
         .head(limit)
         .collect(engine="streaming")
     )
+    requested = sorted(set(importance["feature"]))
     coefficients = (
         _scan(cv, "coefficients")
-        .with_columns(pl.col("coef_mean").abs().alias("_abs"))
-        .sort(["_abs", "feature"], descending=[True, False])
-        .head(limit)
-        .drop("_abs")
+        .filter(pl.col("feature").is_in(requested))
         .collect(engine="streaming")
     )
-    requested = sorted(set(importance["feature"]) | set(coefficients["feature"]))
     if report is None:
         by_fold = {
             name: _scan(cv, name)

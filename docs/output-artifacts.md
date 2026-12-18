@@ -215,7 +215,8 @@ Importances are normalized per model, averaged within each fold, then across
 folds. Standard deviations describe fold-level variation. Linear importance uses
 absolute coefficients; random forest uses native feature importance. Signed
 coefficients describe the configured transformed/scaled inputs; positive values
-push toward class 1. Nonlinear coefficients are `NA` with an explanatory reason.
+push toward class 1. Nonlinear coefficients are `NA` with an explanatory reason. Importance and signed-coefficient figures
+use the same features in descending mean-importance order within each scope.
 
 `selection_frequency` counts nonzero fold signals across all outer folds;
 `selection_frequency_when_retained` conditions on surviving preprocessing.

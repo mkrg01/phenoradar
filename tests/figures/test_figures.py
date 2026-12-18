@@ -599,10 +599,14 @@ def test_write_run_figures_uses_annotations_in_standard_feature_figures(
         oof_predictions=_minimal_oof(),
         feature_importance=_minimal_feature_importance(),
         feature_importance_by_fold=_minimal_feature_importance_by_fold(),
-        coefficients=_minimal_coefficients(),
+        coefficients=_minimal_coefficients().with_columns(
+            pl.when(pl.col("feature") == "OG2").then(-9.0).otherwise(pl.col("coef_mean"))
+            .alias("coef_mean")
+        ),
         ensemble_model_probs=None,
         model_selection_trials=None,
         orthogroup_annotations=_minimal_orthogroup_annotations(),
+        top_features=1,
     )
 
     cv_figures_dir = tmp_path / "run" / "cv" / "figures"
@@ -617,6 +621,7 @@ def test_write_run_figures_uses_annotations_in_standard_feature_figures(
     assert "(OG1)" in feature_importance_svg
     assert "beta carbonic anhydrase" in heatmap_svg
     assert "beta carbonic anhydrase" in coefficients_svg
+    assert "OG2" not in coefficients_svg
     assert not (cv_figures_dir / "feature_importance_top_annotated.svg").exists()
     assert not (cv_figures_dir / "feature_importance_by_fold_heatmap_annotated.svg").exists()
     assert not (cv_figures_dir / "coefficients_signed_top_annotated.svg").exists()
@@ -2162,3 +2167,24 @@ def test_performance_scores_use_full_unit_axis(metric: str) -> None:
         assert ax.spines["bottom"].get_bounds() == (0.0, 1.0)
     finally:
         figures_mod.plt.close(fig)
+
+
+def test_signed_coefficients_follow_mean_importance_ranking(tmp_path: Path) -> None:
+    importance = pl.DataFrame({
+        "feature": ["OG1", "OG2", "OG3"], "importance_mean": [0.2, 0.7, 0.1],
+    })
+    coefficients = pl.DataFrame({
+        "feature": ["OG1", "OG2", "OG3"], "coef_mean": [0.3, -0.1, 9.0],
+        "method": ["coef_signed"] * 3,
+    })
+    path = tmp_path / "coefficients_signed_top.svg"
+    figures_mod._coefficients_signed_top(
+        coefficients, path, feature_importance=importance, top_features=2,
+    )
+    assert _svg_text_y_and_viewbox_height(path, "OG2")[0] < (
+        _svg_text_y_and_viewbox_height(path, "OG1")[0]
+    )
+    assert "OG3" not in _svg_text_values(path)
+    assert figures_mod.figure_annotation_features(
+        feature_importance=importance, coefficients=coefficients, top_features=2,
+    ) == ["OG1", "OG2"]

@@ -509,26 +509,10 @@ def figure_annotation_features(
     top_features: int,
 ) -> list[str]:
     """Return sorted feature names whose labels can appear in run figures."""
-    return sorted(
-        {
-            *[
-                feature.strip()
-                for feature in _top_feature_importance_features(
-                    feature_importance,
-                    top_features=top_features,
-                )
-                if feature.strip()
-            ],
-            *[
-                feature.strip()
-                for feature in _top_coefficient_features(
-                    coefficients,
-                    top_features=top_features,
-                )
-                if feature.strip()
-            ],
-        }
-    )
+    features = _top_feature_importance_features(feature_importance, top_features=top_features)
+    if not features:
+        features = _top_coefficient_features(coefficients, top_features=top_features)
+    return sorted({feature.strip() for feature in features if feature.strip()})
 
 
 def _execute_figure_job(
@@ -1516,6 +1500,7 @@ def _coefficients_signed_top(
     top_features: int = DEFAULT_TOP_FEATURES,
     orthogroup_annotations: pl.DataFrame | None = None,
     x_label: str = "Mean signed coefficient per fold",
+    feature_importance: pl.DataFrame | None = None,
 ) -> None:
     required = {"feature", "coef_mean", "method"}
     if not required.issubset(coefficients.columns):
@@ -1527,16 +1512,17 @@ def _coefficients_signed_top(
     if linear.height == 0:
         return
 
-    top = (
-        linear.with_columns(pl.col("coef_mean").abs().alias("__abs_coef"))
-        .sort(
-            by=["__abs_coef", "feature"],
-            descending=[True, False],
-        )
-        .head(top_features)
-    )
-
-    features = [str(v) for v in top.select("feature").to_series().to_list()]
+    if feature_importance is None:
+        features = _top_coefficient_features(coefficients, top_features=top_features)
+    else:
+        features = _top_feature_importance_features(feature_importance, top_features=top_features)
+    if not features:
+        return
+    rank = pl.DataFrame({"feature": features, "__rank": list(range(len(features)))})
+    top = rank.join(linear, on="feature", how="inner").sort("__rank")
+    if top.height == 0:
+        return
+    features = [str(v) for v in top["feature"].to_list()]
     feature_labels = _feature_axis_labels(features, orthogroup_annotations)
     feature_axis_title = _feature_label_axis_title(feature_labels)
     row_height_px = _feature_label_row_height_px(feature_labels)
@@ -4428,6 +4414,7 @@ def write_run_figures(
         (coefficients, cv_dir / "coefficients_signed_top.svg"),
         {
             "coefficients_by_fold": coefficients_by_fold,
+            "feature_importance": feature_importance,
             "top_features": top_features,
             "orthogroup_annotations": feature_label_annotations,
         },
@@ -4480,6 +4467,7 @@ def write_run_figures(
             ),
             {
                 "coefficients_by_fold": final_coefficient_replicates,
+                "feature_importance": final_refit_feature_importance,
                 "top_features": top_features,
                 "orthogroup_annotations": final_refit_feature_label_annotations,
                 "x_label": "Signed coefficient per final model",
