@@ -9,15 +9,25 @@ import phenoradar.cv as cv
 from phenoradar.config import AppConfig
 
 
+def _assert_same_scaler(expected: cv.FeatureScaler, actual: cv.FeatureScaler) -> None:
+    assert isinstance(expected, cv.TrainingRangeScaler)
+    assert isinstance(actual, cv.TrainingRangeScaler)
+    np.testing.assert_array_equal(actual.minimum, expected.minimum)
+    np.testing.assert_array_equal(actual.maximum, expected.maximum)
+    if expected.scaler is None:
+        assert actual.scaler is None
+    else:
+        for name in ("mean_", "var_", "scale_", "n_samples_seen_"):
+            np.testing.assert_array_equal(
+                getattr(actual.scaler, name), getattr(expected.scaler, name)
+            )
+
+
 def _assert_same_preprocessing(expected: tuple[Any, ...], actual: tuple[Any, ...]) -> None:
     np.testing.assert_array_equal(actual[0], expected[0])
     np.testing.assert_array_equal(actual[1], expected[1])
     assert actual[2:4] == expected[2:4]
-    if expected[4] is None:
-        assert actual[4] is None
-    else:
-        for name in ("mean_", "var_", "scale_", "n_samples_seen_"):
-            np.testing.assert_array_equal(getattr(actual[4], name), getattr(expected[4], name))
+    _assert_same_scaler(expected[4], actual[4])
 
 
 @pytest.mark.parametrize("layout", ["C", "F", "strided"])
@@ -151,8 +161,7 @@ def test_indexed_filters_use_only_training_rows(
     )
     np.testing.assert_array_equal(changed[0], actual[0])
     assert changed[2:4] == actual[2:4]
-    for name in ("mean_", "var_", "scale_"):
-        np.testing.assert_array_equal(getattr(changed[4], name), getattr(actual[4], name))
+    _assert_same_scaler(actual[4], changed[4])
 
 
 @pytest.mark.parametrize("layout", ["C", "F"])

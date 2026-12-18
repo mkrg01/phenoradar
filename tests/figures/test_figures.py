@@ -17,6 +17,8 @@ from phenoradar.figures import (
     write_run_figures,
 )
 
+pytestmark = pytest.mark.usefixtures("svg_figures")
+
 
 def _svg_text_y_and_viewbox_height(svg_path: Path, text: str) -> tuple[float, float]:
     root = ET.parse(svg_path).getroot()
@@ -469,6 +471,8 @@ def test_write_run_figures_writes_required_artifacts(tmp_path: Path) -> None:
     assert (cv_figures_dir / "cv_fold_trait_probability.svg").exists()
     assert (cv_figures_dir / "roc_curve_cv.svg").exists()
     assert (cv_figures_dir / "pr_curve_cv.svg").exists()
+    assert (cv_figures_dir / "roc_curve_cv_macro.svg").exists()
+    assert (cv_figures_dir / "pr_curve_cv_macro.svg").exists()
     assert not (external_figures_dir / "final_refit_loss_by_split.svg").exists()
     assert not (external_figures_dir / "external_species_probability_by_trait.svg").exists()
     assert not (inference_figures_dir / "inference_probability_distribution.svg").exists()
@@ -595,10 +599,14 @@ def test_write_run_figures_uses_annotations_in_standard_feature_figures(
         oof_predictions=_minimal_oof(),
         feature_importance=_minimal_feature_importance(),
         feature_importance_by_fold=_minimal_feature_importance_by_fold(),
-        coefficients=_minimal_coefficients(),
+        coefficients=_minimal_coefficients().with_columns(
+            pl.when(pl.col("feature") == "OG2").then(-9.0).otherwise(pl.col("coef_mean"))
+            .alias("coef_mean")
+        ),
         ensemble_model_probs=None,
         model_selection_trials=None,
         orthogroup_annotations=_minimal_orthogroup_annotations(),
+        top_features=1,
     )
 
     cv_figures_dir = tmp_path / "run" / "cv" / "figures"
@@ -613,6 +621,7 @@ def test_write_run_figures_uses_annotations_in_standard_feature_figures(
     assert "(OG1)" in feature_importance_svg
     assert "beta carbonic anhydrase" in heatmap_svg
     assert "beta carbonic anhydrase" in coefficients_svg
+    assert "OG2" not in coefficients_svg
     assert not (cv_figures_dir / "feature_importance_top_annotated.svg").exists()
     assert not (cv_figures_dir / "feature_importance_by_fold_heatmap_annotated.svg").exists()
     assert not (cv_figures_dir / "coefficients_signed_top_annotated.svg").exists()
@@ -763,8 +772,10 @@ def test_write_run_figures_writes_external_trait_probability_when_available(tmp_
     comparison_path = external_figures_dir / "cv_external_metric_comparison.svg"
     assert comparison_path.exists()
     comparison_svg = comparison_path.read_text(encoding="utf-8")
-    assert "Validation OOF" in comparison_svg
-    assert "External test" in comparison_svg
+    assert "CV (pooled)" in comparison_svg
+    assert "CV (macro)" in comparison_svg
+    assert "Log loss" in comparison_svg
+    assert "Test set" in comparison_svg
     assert "MCC" in comparison_svg
     assert (inference_figures_dir / "inference_probability_distribution.svg").exists()
     cv_inference_path = inference_figures_dir / "species_probability_cv_and_inference.svg"
@@ -1414,7 +1425,7 @@ def test_binary_trait_color_map_uses_expected_colors() -> None:
         [0, 1],
         source_table_name="prediction_cv.tsv",
         figure_name="cv_species_probability_by_trait.svg",
-    ) == {0: "#D55E00", 1: "#0072B2"}
+    ) == {0: "#293449", 1: "#00865F"}
 
 
 def test_binary_trait_color_map_rejects_non_binary_values() -> None:
@@ -1476,6 +1487,7 @@ def test_species_probability_cv_and_inference_writes_svg(tmp_path: Path) -> None
     assert "unannotated" in svg_text
     assert "n=3" in svg_text
     assert "stroke-dasharray" in svg_text
+    assert "#cbd0d6" in svg_text and "#737d89" in svg_text
 
 
 def test_group_probability_figure_writes_all_groups(tmp_path: Path) -> None:
@@ -1486,6 +1498,7 @@ def test_group_probability_figure_writes_all_groups(tmp_path: Path) -> None:
             "prob": 1.0 - (i * 0.01),
             "group_id": f"Family {i:02d}",
             "pred_label_fixed_threshold": 1 if i <= 20 else 0,
+            "pred_label_selective": None if i == 31 else int(i <= 20),
         }
         for i in range(1, 32)
     ]
@@ -1502,6 +1515,8 @@ def test_group_probability_figure_writes_all_groups(tmp_path: Path) -> None:
     svg_text = out_path.read_text(encoding="utf-8")
     assert "Family 01" in svg_text
     assert "Family 31" in svg_text
+    assert "abstained" in svg_text
+    assert "#cbd0d6" in svg_text and "#737d89" in svg_text
     first_group_y, _ = _svg_text_y_and_viewbox_height(out_path, "Family 01 (n=1)")
     legend_y, _ = _svg_text_y_and_viewbox_height(out_path, "pred 0")
     assert 0 < legend_y < first_group_y < 45
@@ -2020,7 +2035,7 @@ def test_roc_pr_curves_preserves_pr_curve_threshold_order(
         original_plot = ax.plot
 
         def plot_spy(x, y, *plot_args, **plot_kwargs):
-            if plot_kwargs.get("color") == figures_mod._COLOR_ORANGE:
+            if plot_kwargs.get("drawstyle") == "steps-post":
                 captured["recall"] = np.asarray(x, dtype=float)
                 captured["precision"] = np.asarray(y, dtype=float)
                 captured["drawstyle"] = plot_kwargs.get("drawstyle")
@@ -2098,3 +2113,78 @@ def test_predict_uncertainty_optional_empty_table_returns_without_writing(
     )
 
     assert not out_path.exists()
+
+
+def test_mean_cv_curves_preserve_exact_fold_auc_and_ap() -> None:
+    folds = [
+        (np.array([0, 1, 0, 1]), np.array([0.1, 0.4, 0.6, 0.9])),
+        (np.array([0, 0, 0, 1, 1]), np.array([0.2, 0.4, 0.4, 0.4, 0.8])),
+    ]
+    roc_curves, pr_curves, aucs, aps = [], [], [], []
+    for labels, probabilities in folds:
+        fpr, tpr, _ = figures_mod.roc_curve(labels, probabilities)
+        precision, recall, _ = figures_mod.precision_recall_curve(labels, probabilities)
+        roc_curves.append((fpr, tpr))
+        pr_curves.append((recall, precision))
+        aucs.append(figures_mod.roc_auc_score(labels, probabilities))
+        aps.append(figures_mod.average_precision_score(labels, probabilities))
+    fpr, tpr = figures_mod._mean_roc_points(roc_curves)
+    recall, precision = figures_mod._mean_pr_points(pr_curves)
+    assert np.sum(np.diff(fpr) * (tpr[:-1] + tpr[1:]) / 2) == pytest.approx(np.mean(aucs))
+    assert np.sum(np.diff(recall) * precision[1:]) == pytest.approx(np.mean(aps))
+
+
+def test_cv_metric_overview_retains_unequal_fold_scores_and_log_loss(tmp_path: Path) -> None:
+    frame = pl.DataFrame({
+        "fold_id": ["1", "1", "2", "2", "2", "2"],
+        "label": [0, 1, 0, 0, 1, 1],
+        "prob": [0.1, 0.9, 0.1, 0.9, 0.2, 0.8],
+    })
+    data = pl.DataFrame(figures_mod._cv_population_metric_rows(frame))
+    log_loss = data.filter(pl.col("metric") == "log_loss")
+    fold_losses = log_loss.filter(pl.col("aggregate_scope") == "NA").sort("fold_id")[
+        "metric_value"
+    ].to_numpy()
+    assert log_loss.filter(pl.col("aggregate_scope") == "macro")["metric_value"][0] == (
+        pytest.approx(np.mean(fold_losses))
+    )
+    assert log_loss.filter(pl.col("aggregate_scope") == "micro")["metric_value"][0] == (
+        pytest.approx(np.average(fold_losses, weights=[2, 4]))
+    )
+    path = tmp_path / "cv_metrics_overview.svg"
+    figures_mod._cv_metrics_overview(data, path, fold_groups={"1": "Group A", "2": "Group B"})
+    labels = _svg_text_values(path)
+    assert {"Group A", "Group B", "Log loss", "Macro mean",
+            "Pooled"}.issubset(labels)
+
+
+@pytest.mark.parametrize("metric", ["balanced_accuracy", "roc_auc", "pr_auc"])
+def test_performance_scores_use_full_unit_axis(metric: str) -> None:
+    fig, ax = figures_mod.plt.subplots()
+    try:
+        figures_mod._performance_axis(ax, metric, [0.998, 0.999, 1.0])
+        np.testing.assert_allclose(ax.get_xticks(), [0.0, 0.5, 1.0])
+        assert ax.spines["bottom"].get_bounds() == (0.0, 1.0)
+    finally:
+        figures_mod.plt.close(fig)
+
+
+def test_signed_coefficients_follow_mean_importance_ranking(tmp_path: Path) -> None:
+    importance = pl.DataFrame({
+        "feature": ["OG1", "OG2", "OG3"], "importance_mean": [0.2, 0.7, 0.1],
+    })
+    coefficients = pl.DataFrame({
+        "feature": ["OG1", "OG2", "OG3"], "coef_mean": [0.3, -0.1, 9.0],
+        "method": ["coef_signed"] * 3,
+    })
+    path = tmp_path / "coefficients_signed_top.svg"
+    figures_mod._coefficients_signed_top(
+        coefficients, path, feature_importance=importance, top_features=2,
+    )
+    assert _svg_text_y_and_viewbox_height(path, "OG2")[0] < (
+        _svg_text_y_and_viewbox_height(path, "OG1")[0]
+    )
+    assert "OG3" not in _svg_text_values(path)
+    assert figures_mod.figure_annotation_features(
+        feature_importance=importance, coefficients=coefficients, top_features=2,
+    ) == ["OG1", "OG2"]

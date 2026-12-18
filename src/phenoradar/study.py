@@ -380,10 +380,10 @@ def _pairwise_rows(
 
 def _save_figure_formats(fig: Any, base_path: Path) -> tuple[Path, ...]:
     paths: list[Path] = []
-    for extension in figure_formats.get() or ("svg", "pdf", "png"):
+    for extension in figure_formats.get():
         path = base_path.with_suffix(f".{extension}")
         metadata = {"Date": None} if extension == "svg" else (
-            {"CreationDate": None, "ModDate": None} if extension == "pdf" else None
+            {"CreationDate": None, "ModDate": None}
         )
         fig.savefig(path, dpi=300, bbox_inches="tight", metadata=metadata)
         paths.append(path)

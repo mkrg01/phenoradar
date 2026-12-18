@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import hashlib
+import importlib
 import json
 import os
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
@@ -18,6 +20,30 @@ def signature(path: Path) -> dict[str, int]:
 
 def digest_key(value: Any) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+@contextmanager
+def cache_lock(path: Path) -> Iterator[None]:
+    """Serialize writers of a cache entry across processes."""
+    with path.open("a+b") as handle:
+        if os.name == "nt":
+            windows_lock = importlib.import_module("msvcrt")
+            handle.write(b"\0")
+            handle.flush()
+            handle.seek(0)
+            windows_lock.locking(handle.fileno(), windows_lock.LK_LOCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if os.name == "nt":
+                handle.seek(0)
+                windows_lock.locking(handle.fileno(), windows_lock.LK_UNLCK, 1)
+            else:
+                fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def atomic_json(path: Path, value: Any) -> None:

@@ -217,7 +217,7 @@ def write_cell_type_expression_figures(
     atlas = config.report.cell_type_expression.atlas
     assert atlas is not None
     stage = "model" if config.runtime.execution_stage == "full_run" else "cv"
-    limit = config.figures.top_features
+    limit = config.report.figures.top_features
     orthogroups = []
     warnings: list[str] = []
     if expression_importance is not None and {"feature", "importance_mean"}.issubset(
@@ -250,11 +250,10 @@ def write_cell_type_expression_figures(
         raise FigureError(f"Could not read cell-type expression inputs: {exc}") from exc
 
     out = run_dir / stage / "figures"
-    with use_figure_formats(config.figures.formats):
+    with use_figure_formats(config.report.figures.formats):
         if orthogroups:
-            annotation_path = config.dataset.orthogroup_annotation_path
             annotations = load_orthogroup_annotations(
-                Path(annotation_path) if annotation_path is not None else None,
+                config.dataset.resolve_annotation_path(),
                 feature_names=orthogroups,
             )
             labels = _feature_axis_labels(orthogroups, annotations)
@@ -271,5 +270,6 @@ def write_cell_type_expression_figures(
             candidate_cpm = cpm[[indices[og] for og in candidate_ogs]]
             warnings.extend(write_cell_type_enrichment(
                 run_dir, enrichment_candidates, cell_types, candidate_cpm, seed=config.runtime.seed,
+                coefficient_groups=options.coefficient_groups,
             ))
     return warnings

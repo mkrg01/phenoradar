@@ -13,6 +13,8 @@ from phenoradar.amino_acid_tree import build_residue_annotation, write_residue_t
 from phenoradar.figures import _feature_axis_labels, _feature_label_annotations_subset
 from phenoradar.residue_colors import RESIDUE_COLORS, residue_color
 
+pytestmark = pytest.mark.usefixtures("svg_figures")
+
 
 def inputs(tmp_path: Path) -> tuple[AlignmentStore, pl.DataFrame, pl.DataFrame, pl.DataFrame]:
     aa = tmp_path / 'aa'
@@ -112,6 +114,7 @@ def test_aa_run_generates_annotated_figures_and_tree(tmp_path: Path) -> None:
 
     path = fixture_config(tmp_path, 'tpm_weighted_frequency')
     config = yaml.safe_load(path.read_text())
+    config["report"]["figures"] = {"formats": ["svg"]}
     metadata = pl.read_csv(config['dataset']['metadata']['path'], separator='\t')
     tree = tmp_path / 'tree.nwk'
     tree.write_text('(' + ','.join(f'{s}:1' for s in metadata['species']) + ');')
@@ -147,6 +150,7 @@ def test_sequence_modes_write_group_and_cv_prediction_trees(
     path = (combined_config(tmp_path, 'tpm_weighted_frequency') if mode == 'combined' else
             fixture_config(tmp_path, 'tpm_weighted_frequency'))
     raw = yaml.safe_load(path.read_text())
+    raw["report"]["figures"] = {"formats": ["svg"]}
     raw['runtime']['execution_stage'] = 'full_run' if full else 'cv_only'
     if mode == 'amino_acid':
         # Context trees must never read the inactive expression input.
@@ -228,7 +232,7 @@ def test_sequence_modes_write_group_and_cv_prediction_trees(
         targets = tmp_path / 'targets-only.tsv'
         targets.write_text('species\nunknown\n')
         predicted = predict_amino_acid(out / 'model_bundle', tmp_path / 'predicted',
-                                       metadata_path=targets)
+                                       metadata_path=targets, figure_formats=("svg",))
         table = pl.read_csv(predicted / 'predict/tables/'
                             'tree_feature_heatmap_amino_acid_annotation.tsv', separator='\t')
         assert set(table['species']) == {'unknown'}
@@ -251,6 +255,7 @@ def test_sequence_context_trees_fall_back_to_split_group_without_contrast_pairs(
     path = combined_config(tmp_path) if mode == 'combined' else fixture_config(
         tmp_path, 'aa_frequency', full=False)
     raw = yaml.safe_load(path.read_text())
+    raw["report"]["figures"] = {"formats": ["svg"]}
     raw['runtime']['execution_stage'] = 'cv_only'
     raw['dataset']['metadata']['contrast_group_col'] = None
     raw['split'] = {'group_col': 'family'}

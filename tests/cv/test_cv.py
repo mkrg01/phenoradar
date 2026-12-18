@@ -209,6 +209,12 @@ def test_run_outer_cv_generates_metrics_and_thresholds(tmp_path: Path) -> None:
     aggregate_rows = cv_artifacts.metrics_cv.filter(pl.col("fold_id") == "NA")
     assert aggregate_rows.height > 0
     assert aggregate_rows.filter(pl.col("n_valid_folds").is_null()).height == 0
+    oof = cv_artifacts.oof_predictions
+    pooled_loss = cv_mod._binary_log_loss(oof["label"].to_numpy(), oof["prob"].to_numpy())
+    logged_loss = aggregate_rows.filter(
+        (pl.col("metric") == "log_loss") & (pl.col("aggregate_scope") == "micro")
+    )["metric_value"][0]
+    assert logged_loss == pytest.approx(pooled_loss)
     assert "uncertainty_std" not in cv_artifacts.oof_predictions.columns
     assert cv_artifacts.ensemble_model_probs is None
     assert cv_artifacts.model_selection_selected is None
@@ -682,6 +688,7 @@ sampling:
     assert valid_counts == {
         "balanced_accuracy": 1,
         "brier": 3,
+        "log_loss": 3,
         "mcc": 1,
         "pr_auc": 1,
         "roc_auc": 1,
@@ -697,7 +704,7 @@ def test_run_outer_cv_builds_expression_matrix_once_across_folds(
 
     build_calls = 0
     cache_calls = 0
-    original_build_matrix = cv_mod.ExpressionMatrixBuilder.build_matrix
+    original_build_matrix = cv_mod.ExpressionMatrixBuilder._build_matrix_uncached
     original_cache_species = cv_mod.ExpressionMatrixBuilder.cache_species
 
     def _counting_cache_species(self: object, species_order: list[str]) -> None:
@@ -706,14 +713,18 @@ def test_run_outer_cv_builds_expression_matrix_once_across_folds(
         original_cache_species(self, species_order)
 
     def _counting_build_matrix(
-        self: object, species_order: list[str]
+        self: cv_mod.ExpressionMatrixBuilder,
+        species_order: list[str],
+        feature_order: list[str] | None = None,
     ) -> tuple[np.ndarray, list[str]]:
         nonlocal build_calls
         build_calls += 1
-        return original_build_matrix(self, species_order)
+        return original_build_matrix(self, species_order, feature_order)
 
     monkeypatch.setattr(cv_mod.ExpressionMatrixBuilder, "cache_species", _counting_cache_species)
-    monkeypatch.setattr(cv_mod.ExpressionMatrixBuilder, "build_matrix", _counting_build_matrix)
+    monkeypatch.setattr(
+        cv_mod.ExpressionMatrixBuilder, "_build_matrix_uncached", _counting_build_matrix,
+    )
 
     cv_artifacts = run_outer_cv(config, split_artifacts.split_manifest)
 
@@ -1941,7 +1952,7 @@ def test_preprocess_fold_scales_validation_with_training_statistics(tmp_path: Pa
     )
 
     x_train_log = np.log1p(x_train_raw)
-    x_valid_log = np.log1p(x_valid_raw)
+    x_valid_log = np.log1p([[4.0, 3.0], [4.0, 7.0]])
     train_mean = np.mean(x_train_log, axis=0)
     train_std = np.std(x_train_log, axis=0, ddof=0)
 
@@ -2441,9 +2452,14 @@ def test_preprocess_train_and_target_rejects_negative_tpm_values(tmp_path: Path)
         )
 
 
-def test_preprocess_train_and_target_returns_training_fitted_scaler(tmp_path: Path) -> None:
+@pytest.mark.parametrize("clipping", [True, False])
+def test_preprocess_train_and_target_returns_training_fitted_scaler(
+    tmp_path: Path, clipping: bool,
+) -> None:
     metadata, tpm = _write_fixture(tmp_path)
     config = load_and_resolve_config([_config_path(tmp_path, metadata, tpm)])
+    if not clipping:
+        config.preprocess.expression.feature_scaling.clip_to_training_range = False
     x_train_raw = np.array(
         [
             [1.0, 10.0],
@@ -2455,7 +2471,7 @@ def test_preprocess_train_and_target_returns_training_fitted_scaler(tmp_path: Pa
     x_target_raw = np.array(
         [
             [2.0, 11.0],
-            [9.0, 20.0],
+            [9.0, 0.0],
         ],
         dtype=float,
     )
@@ -2470,6 +2486,11 @@ def test_preprocess_train_and_target_returns_training_fitted_scaler(tmp_path: Pa
 
     x_train_log = np.log1p(x_train_raw)
     x_target_log = np.log1p(x_target_raw)
+    if clipping:
+        assert isinstance(scaler, cv_mod.TrainingRangeScaler)
+        assert scaler.minimum == pytest.approx(np.log1p([1.0, 10.0]))
+        assert scaler.maximum == pytest.approx(np.log1p([7.0, 18.0]))
+        x_target_log[1] = np.log1p([7.0, 10.0])
     train_mean = np.mean(x_train_log, axis=0)
     train_std = np.std(x_train_log, axis=0, ddof=0)
 
@@ -2477,10 +2498,24 @@ def test_preprocess_train_and_target_returns_training_fitted_scaler(tmp_path: Pa
     expected_target = (x_target_log - train_mean) / train_std
 
     assert selected_features == ["OG1", "OG2"]
-    assert scaler.mean_ == pytest.approx(train_mean)
-    assert scaler.scale_ == pytest.approx(train_std)
+    fitted_scaler = cv_mod.underlying_scaler(scaler)
+    assert fitted_scaler.mean_ == pytest.approx(train_mean)
+    assert fitted_scaler.scale_ == pytest.approx(train_std)
     assert x_train_scaled == pytest.approx(expected_train)
     assert x_target_scaled == pytest.approx(expected_target)
+
+
+@pytest.mark.parametrize("zero_as_missing", [False, True])
+def test_log1p_with_pseudocount_preserves_observation_status(zero_as_missing: bool) -> None:
+    raw = np.array([[0.0, 1.0, 10.0, np.nan]])
+    transformed = apply_expression_transform(
+        raw, "log1p", zero_as_missing=zero_as_missing, pseudocount=10.0
+    )
+    expected_zero = np.nan if zero_as_missing else 0.0
+    np.testing.assert_allclose(
+        transformed, [[expected_zero, np.log1p(0.1), np.log(2), np.nan]]
+    )
+    assert raw[0, 0] == 0.0
 
 
 def test_sample_percentile_rank_transform_preserves_zero_values() -> None:
@@ -2517,7 +2552,10 @@ def test_sample_rank_transforms_preserve_nan_values(method: str) -> None:
     assert transformed[0, 1] > transformed[0, 3] > 0.0
 
 
-def test_preprocess_train_and_target_can_disable_feature_scaling(tmp_path: Path) -> None:
+@pytest.mark.parametrize("clipping", [True, False])
+def test_preprocess_train_and_target_can_disable_feature_scaling(
+    tmp_path: Path, clipping: bool,
+) -> None:
     metadata, tpm = _write_fixture(tmp_path)
     config = load_and_resolve_config(
         [
@@ -2538,6 +2576,7 @@ preprocess:
             )
         ]
     )
+    config.preprocess.expression.feature_scaling.clip_to_training_range = clipping
     x_train_raw = np.array(
         [
             [0.0, 10.0, 5.0],
@@ -2555,7 +2594,7 @@ preprocess:
     )
 
     assert selected_features == ["OG1", "OG2", "OG3"]
-    assert scaler is None
+    assert cv_mod.underlying_scaler(scaler) is None
     assert x_train == pytest.approx(
         np.array(
             [
@@ -2565,7 +2604,7 @@ preprocess:
             dtype=float,
         )
     )
-    assert x_target == pytest.approx(np.array([[0.5, 1.0, 0.0]], dtype=float))
+    assert x_target == pytest.approx(np.array([[0.5, 1.0, 0.5 if clipping else 0.0]]))
 
 
 def test_build_prediction_table_rejects_probability_length_mismatch() -> None:
@@ -2754,7 +2793,7 @@ def test_predict_positive_probability_rejects_invalid_shape() -> None:
 
 
 def test_aggregate_probabilities_rejects_unknown_aggregation() -> None:
-    with pytest.raises(CVError, match="Unsupported ensemble.probability_aggregation"):
+    with pytest.raises(CVError, match="Unsupported model.probability_aggregation"):
         _aggregate_probabilities([np.array([0.2, 0.8], dtype=float)], "invalid")
 
 
@@ -3064,6 +3103,42 @@ model_selection:
     ):
         np.testing.assert_array_equal(fold.x_train, expected_train)
         np.testing.assert_array_equal(fold.x_valid, expected_valid)
+
+
+def test_auto_pseudocount_uses_only_each_inner_training_split(tmp_path: Path) -> None:
+    metadata, tpm = _write_fixture(tmp_path)
+    config = load_and_resolve_config([
+        _config_path(tmp_path, metadata, tpm, extra="""
+preprocess:
+  expression:
+    expression_transform:
+      pseudocount: auto
+    sparse_feature_filter:
+      enabled: false
+    feature_scaling:
+      method: none
+model_selection:
+  selected_candidate_count: 1
+  inner_cv_strategy: logo
+""".strip())
+    ])
+    raw = np.array([[0., 50.], [200., 0.], [50., 200.], [5., 20.]])
+    counts = np.array([10_000, 20_000, 100_000, 100_000])
+    labels = np.array([0, 1, 0, 1])
+    groups = np.array(["g1", "g1", "g2", "g2"])
+    folds = cv_mod._build_inner_cv_preprocessed_folds(
+        config=config, x_source_raw=raw, y_source=labels, groups_source=groups,
+        contrast_groups_source=None, feature_names=["OG1", "OG2"], og_counts_source=counts,
+    )
+    assert len(folds) == 2
+    for fold, (train, valid, _) in zip(
+        folds, cv_mod._inner_cv_splits(config, labels, groups), strict=True,
+    ):
+        expected = np.median(1e6 / counts[train])
+        assert fold.fitted_pseudocount == expected
+        np.testing.assert_allclose(fold.x_train, np.log1p(raw[train] / expected))
+        bounded = np.clip(raw[valid], raw[train].min(axis=0), raw[train].max(axis=0))
+        np.testing.assert_allclose(fold.x_valid, np.log1p(bounded / expected))
 
 
 def test_prepare_source_selection_wraps_candidate_generation_error(
@@ -5513,7 +5588,7 @@ def test_fit_sample_weights_returns_group_label_inverse_weights(tmp_path: Path) 
                 metadata,
                 tpm,
                 extra="""
-sampling:
+model:
   weighting: group_label_inverse
 """.strip(),
             )

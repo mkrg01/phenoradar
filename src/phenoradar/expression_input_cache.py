@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import argparse
-import contextlib
 import hashlib
-import importlib
 import inspect
 import json
 import math
@@ -14,12 +12,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import polars as pl
+
+from phenoradar.cache_identity import cache_lock
 
 NORMALIZATION_VERSION = 2
 _PARTITION_SPECIES = 64
@@ -66,30 +66,6 @@ def identify_source(
     if source_signature(path) != before:
         raise ExpressionCacheError(f"Expression input changed while hashing: {path}")
     return ExpressionSource(digest=digest, signature=before)
-
-
-@contextlib.contextmanager
-def _entry_lock(path: Path) -> Iterator[None]:
-    with path.open("a+b") as handle:
-        if os.name == "nt":
-            windows_lock = importlib.import_module("msvcrt")
-
-            handle.write(b"\0")
-            handle.flush()
-            handle.seek(0)
-            windows_lock.locking(handle.fileno(), windows_lock.LK_LOCK, 1)
-        else:
-            import fcntl
-
-            fcntl.flock(handle, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            if os.name == "nt":
-                handle.seek(0)
-                windows_lock.locking(handle.fileno(), windows_lock.LK_UNLCK, 1)
-            else:
-                fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def _restore(entry: Path, key_payload: Mapping[str, Any]) -> bool:
@@ -153,7 +129,7 @@ def normalized_cache(
     key = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
     directory.mkdir(parents=True, exist_ok=True)
     entry = directory / key
-    with _entry_lock(directory / f"{key}.lock"):
+    with cache_lock(directory / f"{key}.lock"):
         hit = _restore(entry, payload)
         if not hit:
             with tempfile.TemporaryDirectory(prefix=f".{key}.building-", dir=directory) as raw:

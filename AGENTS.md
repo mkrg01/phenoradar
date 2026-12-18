@@ -1,0 +1,12 @@
+# AGENTS.md
+
+## Commits and releases
+
+- Use Conventional Commits for the subjects that reach `main`. Use `feat: add ...`
+  for features, `fix: ...` for bug fixes, and `perf: ...` for performance
+  improvements. Use `docs:`, `refactor:`, or `chore:` when those describe the change.
+- Add `!` to a subject or a `BREAKING CHANGE:` footer only when the user explicitly
+  requests a breaking-change marker.
+- Push development commits to `dev` and open a PR from `dev` to `main` at a
+  checkpoint. Preserve Conventional Commit subjects when merging into `main`.
+- Release Please uses those commits to publish notes in GitHub Releases.

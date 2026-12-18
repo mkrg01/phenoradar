@@ -17,6 +17,9 @@ from phenoradar.study import (
     generate_study_report,
 )
 
+pytestmark = pytest.mark.usefixtures("svg_figures")
+
+
 _METRICS = (
     "roc_auc",
     "pr_auc",
@@ -213,7 +216,7 @@ def test_generate_study_report_preserves_order_and_uses_paired_replicates(
     assert comparisons.filter(pl.col("ci_lower") <= 0).height == 0
     assert comparisons.get_column("probability_a_better").unique().to_list() == [1.0]
     assert comparisons.get_column("n_valid_resamples").unique().to_list() == [3]
-    assert len(artifacts.figure_paths) == 3
+    assert artifacts.figure_paths == (tmp_path / "figures" / "condition_metrics.svg",)
     assert all(path.exists() for path in artifacts.figure_paths)
     assert not (tmp_path / "figures" / "pairwise_improvement.svg").exists()
     condition_svg = (tmp_path / "figures" / "condition_metrics.svg").read_text(
@@ -438,7 +441,9 @@ def test_ranked_feature_sensitivity_figures_use_matched_feature_counts(
         output_dir=output_dir,
     )
 
-    assert len(paths) == 6
+    assert {path.name for path in paths} == {
+        "ranked_feature_sensitivity.svg", "ranked_feature_method_difference.svg",
+    }
     assert all(path.exists() for path in paths)
     sensitivity_svg = (output_dir / "ranked_feature_sensitivity.svg").read_text(
         encoding="utf-8"
@@ -538,8 +543,9 @@ def test_generate_study_report_aggregates_training_group_subsample_repeats(
     assert full["training_group_count_label"] == "All available"
     assert full["effective_training_groups_mean"] == 4.0
     assert (tmp_path / "tables" / "training_group_sensitivity.tsv").exists()
-    for extension in ("svg", "pdf", "png"):
-        assert (tmp_path / "figures" / f"training_group_sensitivity.{extension}").exists()
+    assert {path.name for path in (tmp_path / "figures").glob("training_group_sensitivity.*")} == {
+        "training_group_sensitivity.svg",
+    }
     sensitivity_svg = (
         tmp_path / "figures" / "training_group_sensitivity.svg"
     ).read_text(encoding="utf-8")

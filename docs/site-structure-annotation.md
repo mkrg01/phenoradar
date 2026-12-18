@@ -15,7 +15,7 @@ report:
     top_orthogroups: 20
 ```
 
-Run `phenoradar run -c config.yml` as usual. PhenoRadar uses final-model sites for
+Run `phenoradar run -c sequence.yml` as usual. PhenoRadar uses final-model sites for
 `full_run` and outer-CV sites for `cv_only`. It ranks OGs by their maximum mean
 site PSS, with ties broken by OG ID, and maps their selected sites. For each OG,
 it searches RCSB PDB with the training MSA row closest to the median ungapped
@@ -27,8 +27,8 @@ queries and is separate from the full-length coordinate reference.
 Results are written to `RUN/site_annotations/`. `RUN/site_annotation_inputs/`
 contains the generated query FASTA, candidate catalog and `status.json`, which
 records duration and success or failure independently of model fitting.
-Automatic reports look for `mafft` and `pymol` on `PATH`. Set
-`report.structure.cache_dir` to change the resource cache. Open `sites.pse`
+Automatic reports look for `mafft` and `pymol` on `PATH` and cache resources
+under `runs/.phenoradar_cache/site_resources`. Open `sites.pse`
 directly in PyMOL or run `pymol sites.pml` from the structure directory to
 rebuild the session with the saved coordinates.
 

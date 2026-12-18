@@ -56,9 +56,9 @@ paths are omitted. See [configuration](configuration.md) for all settings.
 ## `run`
 
 ```bash
-phenoradar run -c config.yml
-phenoradar run -c config.yml --execution-stage full_run
-phenoradar run -c config.yml --resume runs/STUDY_ID
+phenoradar run -c config_expression.yml
+phenoradar run -c config_expression.yml --execution-stage full_run
+phenoradar run -c study.yml --resume runs/STUDY_ID
 ```
 
 | Option | Required / default | Meaning |
@@ -76,6 +76,46 @@ A list in a normally scalar setting creates an ordered study on one shared outer
 split. See [multi-condition runs](configuration.md#ordered-multi-condition-runs).
 Run and study results are created under `runs/`; file details belong in
 [outputs and interpretation](output-artifacts.md).
+
+## `go-enrichment`
+
+Analyze the signed coefficients of a completed expression run without refitting.
+
+```bash
+phenoradar go-enrichment runs/<run_id>
+```
+
+The command uses the run's resolved OrthoDB release and report settings. It runs
+even when `report.go_enrichment.enabled` is false. Tables and metadata go under
+`go_enrichment/`. CV figures go under `cv/figures/go_enrichment/` and final-refit
+figures go under `model/figures/go_enrichment/` in a full run.
+
+## `kegg-enrichment`
+
+Test KEGG modules and pathways for signed OG coefficients in a completed
+expression run.
+
+```bash
+phenoradar kegg-enrichment runs/<run_id> --annotation-dir /path/to/prep/kegg
+```
+
+Use the KEGG output directory from the same phenoradar_prep dataset. The option
+overrides the run's `report.kegg_enrichment.annotation_dir`. Tables and metadata
+go under `kegg_enrichment/`. CV figures go under `cv/figures/kegg_enrichment/`
+and final-refit figures go under `model/figures/kegg_enrichment/` in a full run.
+
+## `mapman-enrichment`
+
+Test MapMan bins for signed OG coefficients in a completed expression run.
+
+```bash
+phenoradar mapman-enrichment runs/<run_id> --annotation-dir /path/to/prep/mapman
+```
+
+Use the phenoradar_prep Mercator output containing `og_mapman.tsv`, `bins.tsv` and
+`provenance.json`. Pass `--bin-depth` to override the saved depth for this
+report. Tables go under `mapman_enrichment/`; figures go under
+`cv/figures/mapman_enrichment/` and `model/figures/mapman_enrichment/`.
 
 ## `predict`
 
@@ -122,12 +162,13 @@ phenoradar report --run-dir runs/RUN_A --run-dir runs/RUN_B --out reports/compar
 | `--runs-root` | None | Root to scan for run directories |
 | `--glob` | `*` | Pattern when scanning the root |
 | `--latest` | All matches | Keep latest N directories after glob expansion |
-| `--primary-metric` | `mcc` | `mcc`, `balanced_accuracy`, `roc_auc`, `pr_auc`, or `brier` |
+| `--primary-metric` | `mcc` | `mcc`, `balanced_accuracy`, `roc_auc`, `pr_auc`, `brier`, or `log_loss` |
 | `--aggregate-scope` | `macro` | `macro` or `micro` |
 | `--include-stage` | `all` | `cv_only`, `full_run`, `predict`, or `all` |
 | `--strict` | Off | Fail on invalid/missing artifacts |
 | `--allow-mixed-experiments` | Off | Allow rankings across different or unknown experiment fingerprints |
 | `--output-format` | `tsv` | `tsv`, `md`, `html`, or `json` |
+| `--figure-format` | `pdf` | `pdf`, `svg`, or `both` |
 | `--out` | New directory under `reports/` | Report destination |
 
 Ranks higher scores first except for Brier score, where lower is better.

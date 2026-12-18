@@ -172,11 +172,14 @@ def test_non_glmnet_selected_fit_preserves_sample_weight_behavior() -> None:
 
 
 @pytest.mark.parametrize("scope", ["outer_fold", "final_refit"])
+@pytest.mark.parametrize("constraint", ["none", "nonnegative", "nonpositive"])
 def test_sample_set_refits_rebuild_paths_using_own_preprocessing_and_weights(
-    scope: str, monkeypatch: pytest.MonkeyPatch
+    scope: str, monkeypatch: pytest.MonkeyPatch, constraint: str,
 ) -> None:
     config = AppConfig.model_validate(
-        {"runtime": {"n_jobs": 1}, "sampling": {"weighting": "group_label_inverse"}}
+        {"runtime": {"n_jobs": 1}, "model": {
+            "weighting": "group_label_inverse", "coefficient_constraint": constraint,
+        }}
     )
     x, y, _ = _weighted_problem()
     x = np.exp(x)
@@ -194,6 +197,7 @@ def test_sample_set_refits_rebuild_paths_using_own_preprocessing_and_weights(
     def tracked_fit(
         train: np.ndarray, labels: np.ndarray, lambdas: list[float], **kwargs: Any
     ) -> list[GlmnetLogisticRegression]:
+        assert kwargs["coefficient_constraint"] == constraint
         calls.append((train.copy(), labels.copy(), kwargs["sample_weight"].copy(), list(lambdas)))
         return fit_glmnet_path(train, labels, lambdas, **kwargs)
 
@@ -242,6 +246,7 @@ def test_sample_set_refits_rebuild_paths_using_own_preprocessing_and_weights(
             [0.2, 0.043, 0.017],
             alpha=0.7,
             sample_weight=expected_weight,
+            coefficient_constraint=config.model.coefficient_constraint,
         )[-1]
         assert len(calls) == sample_set_id + 1
         fitted_x, fitted_y, fitted_weight, fitted_path = calls[-1]

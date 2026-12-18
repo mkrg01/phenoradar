@@ -117,22 +117,19 @@ def write_amino_acid_figures(
     """Reuse common plots, without loading millions of zero coefficients into RAM."""
     cv = run_dir / "cv/tables"
     model = run_dir / "model/tables"
-    limit = config.figures.top_features
+    limit = config.report.figures.top_features
     importance = (
         _scan(cv, "feature_importance")
         .sort(["importance_mean", "feature"], descending=[True, False])
         .head(limit)
         .collect(engine="streaming")
     )
+    requested = sorted(set(importance["feature"]))
     coefficients = (
         _scan(cv, "coefficients")
-        .with_columns(pl.col("coef_mean").abs().alias("_abs"))
-        .sort(["_abs", "feature"], descending=[True, False])
-        .head(limit)
-        .drop("_abs")
+        .filter(pl.col("feature").is_in(requested))
         .collect(engine="streaming")
     )
-    requested = sorted(set(importance["feature"]) | set(coefficients["feature"]))
     if report is None:
         by_fold = {
             name: _scan(cv, name)
@@ -220,9 +217,7 @@ def write_amino_acid_figures(
     ogs = {figures._feature_address(f)[0] for f in annotation_features}
     ogs.update(top_sites["orthogroup"])
     annotations = load_orthogroup_annotations(
-        Path(config.dataset.orthogroup_annotation_path)
-        if config.dataset.orthogroup_annotation_path
-        else None,
+        config.dataset.resolve_annotation_path(),
         feature_names=sorted(ogs),
     )
     metrics = _read(cv, "metrics_cv")
@@ -392,7 +387,7 @@ def _write_combined_expression_figures(
             matrix=matrix,
             feature_names=names,
             feature_importance=top,
-            feature_limit=config.figures.top_features,
+            feature_limit=config.report.figures.top_features,
         )
         missing = config.preprocess.expression.missing_expression
         if missing.method == "neutral":
@@ -404,7 +399,7 @@ def _write_combined_expression_figures(
             feature_importance=top,
             coefficients=coefficients,
             out_path=run_dir / stage / "figures/top_feature_expression_by_confusion.svg",
-            top_features=config.figures.top_features,
+            top_features=config.report.figures.top_features,
             orthogroup_annotations=annotations,
             label_col=label,
         )

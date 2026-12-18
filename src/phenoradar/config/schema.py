@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
+from datetime import date
 from math import isfinite
-from typing import Any, Literal
+from pathlib import Path
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -13,11 +16,13 @@ from pydantic import (
     PositiveFloat,
     PositiveInt,
     PrivateAttr,
+    TypeAdapter,
     field_validator,
     model_validator,
 )
 
 from phenoradar.contrast_metadata import canonical_column, canonical_config_fields
+from phenoradar.orthodb import ORTHODB_RELEASE_PATTERN, fetch_orthodb_annotations
 
 ExecutionStage = Literal["cv_only", "full_run"]
 FigureFormat = Literal["svg", "pdf"]
@@ -25,6 +30,8 @@ OuterCvStrategy = Literal["logo", "group_kfold", "stratified_group_kfold"]
 SamplingStrategy = Literal["all_samples", "group_balanced"]
 WeightingMode = Literal["none", "group_label_inverse"]
 ModelName = Literal["logistic_elasticnet", "linear_svm", "random_forest"]
+CoefficientConstraint = Literal["none", "nonnegative", "nonpositive"]
+CoefficientGroup = Literal["positive", "negative", "all"]
 ProbabilityAggregation = Literal["mean", "median"]
 SearchStrategy = Literal["grid", "random", "tpe"]
 CandidateSourcePolicy = Literal["per_sample_set", "reuse_first_sample_set"]
@@ -32,13 +39,19 @@ SelectionMetricName = Literal["mcc", "balanced_accuracy", "log_loss"]
 SelectionRule = Literal["best", "one_se"]
 CorrelationMethod = Literal["pearson", "spearman"]
 ExpressionTransformMethod = Literal["none", "log1p", "sample_rank", "sample_percentile_rank"]
+ExpressionPseudocount = Annotated[float, Field(strict=True, gt=0, allow_inf_nan=False)] | Literal[
+    "auto"
+]
 FeatureScalingMethod = Literal["none", "standard"]
 RankedFeatureFilterMethod = Literal["none", "pair_aware", "unpaired", "variance"]
 AbsentFeatureFill = Literal[0, "nan"]
 SparseFeatureScope = Literal["all_samples", "any_trait", "trait_0", "trait_1"]
+SparseFeatureWeighting = Literal["species", "block_equal"]
 
 DEFAULT_TOP_FEATURES = 20
-DEFAULT_SEQUENCE_TPM_CACHE_DIR = "runs/.phenoradar_cache/sequence_tpm"
+DEFAULT_FIGURE_FORMATS: tuple[FigureFormat, ...] = ("pdf",)
+COEFFICIENT_GROUPS: tuple[CoefficientGroup, ...] = ("positive", "negative", "all")
+_DEFAULT_COEFFICIENT_GROUPS: tuple[CoefficientGroup, ...] = ("positive", "negative")
 _PHYLOGENETIC_BLOCK_COL = "phylogenetic_block_id"
 
 
@@ -199,14 +212,28 @@ class AminoAcidInputsConfig(StrictModel):
     sequence_tpm_path: str | None = None
 
 
-class DatasetConfig(StrictModel):
+class OrthogroupAnnotationConfig(StrictModel):
+    orthogroup_annotation_path: str | None = None
+    orthodb_release: Annotated[str, Field(pattern=rf"^{ORTHODB_RELEASE_PATTERN}$")] | None = None
+
+    def resolve_annotation_path(
+        self, *, progress: Callable[[str], None] | None = None,
+    ) -> Path | None:
+        if self.orthogroup_annotation_path is not None:
+            return Path(self.orthogroup_annotation_path)
+        release: str | None = getattr(self, "orthodb_release", None)
+        if release is None:
+            return None
+        return fetch_orthodb_annotations(release, progress=progress)
+
+
+class DatasetConfig(OrthogroupAnnotationConfig):
     """Shared inputs for fitting, evaluation, and reporting."""
 
     metadata: MetadataConfig = Field(default_factory=MetadataConfig)
     orthogroup_tpm: OrthogroupTPMConfig = Field(default_factory=OrthogroupTPMConfig)
     amino_acid: AminoAcidInputsConfig = Field(default_factory=AminoAcidInputsConfig)
     tree_path: str | None = None
-    orthogroup_annotation_path: str | None = None
 
 
 class SplitConfig(StrictModel):
@@ -257,6 +284,7 @@ class SparseFeatureFilterConfig(StrictModel):
         le=1.0,
     )
     scope: SparseFeatureScope = "any_trait"
+    weighting: SparseFeatureWeighting = "species"
 
     @model_validator(mode="after")
     def validate_enabled_args(self) -> SparseFeatureFilterConfig:
@@ -267,6 +295,10 @@ class SparseFeatureFilterConfig(StrictModel):
                 "is required when enabled=true"
             )
         return self
+
+    def __setstate__(self, state: dict[Any, Any]) -> None:
+        super().__setstate__(state)
+        self.__dict__.setdefault("weighting", "species")
 
 
 class LowVarianceFilterConfig(StrictModel):
@@ -350,12 +382,28 @@ class ExpressionTransformConfig(StrictModel):
     """Sample x feature expression value transform settings."""
 
     method: ExpressionTransformMethod = "log1p"
+    pseudocount: ExpressionPseudocount = 1.0
+
+    @model_validator(mode="after")
+    def validate_pseudocount_method(self) -> ExpressionTransformConfig:
+        if self.pseudocount != 1.0 and self.method != "log1p":
+            raise ValueError("A non-default expression pseudocount requires method=log1p")
+        return self
+
+    def __setstate__(self, state: dict[Any, Any]) -> None:
+        super().__setstate__(state)
+        self.__dict__.setdefault("pseudocount", 1.0)
 
 
 class FeatureScalingConfig(StrictModel):
     """Train-fitted feature scaling settings."""
 
     method: FeatureScalingMethod = "standard"
+    clip_to_training_range: bool = True
+
+    def __setstate__(self, state: dict[Any, Any]) -> None:
+        super().__setstate__(state)
+        self.__dict__.setdefault("clip_to_training_range", False)
 
 
 class MissingExpressionConfig(StrictModel):
@@ -405,22 +453,57 @@ class ExpressionPreprocessConfig(StrictModel):
         return value
 
 
+_BOOLEAN_CONFIG: TypeAdapter[bool] = TypeAdapter(bool)
+
+
+def canonical_model_config(value: Any) -> Any:
+    """Translate the former coefficient flag, including a study condition list."""
+    if not isinstance(value, Mapping) or "nonnegative_coefficients" not in value:
+        return value
+    result = dict(value)
+    legacy = result.pop("nonnegative_coefficients")
+    flags = legacy if isinstance(legacy, list) else [legacy]
+    constraints = [
+        "nonnegative" if _BOOLEAN_CONFIG.validate_python(flag) else "none" for flag in flags
+    ]
+    constraint = constraints if isinstance(legacy, list) else constraints[0]
+    if result.setdefault("coefficient_constraint", constraint) != constraint:
+        raise ValueError(
+            "model.coefficient_constraint conflicts with model.nonnegative_coefficients"
+        )
+    return result
+
+
 class ModelConfig(StrictModel):
-    """Model family selection."""
+    """Model family, training weights, and probability aggregation."""
 
     name: ModelName = "logistic_elasticnet"
+    weighting: WeightingMode = "none"
+    probability_aggregation: ProbabilityAggregation = "mean"
+    coefficient_constraint: CoefficientConstraint = "none"
+
+    @model_validator(mode="before")
+    @classmethod
+    def resolve_coefficient_constraint(cls, value: Any) -> Any:
+        return canonical_model_config(value)
 
 
 class SamplingConfig(StrictModel):
-    """Sample-set construction and weighting policy."""
+    """Sample-set construction."""
 
-    strategy: SamplingStrategy = "group_balanced"
-    max_samples_per_label_per_group: PositiveInt | None = 1
-    sampled_set_count: PositiveInt = 10
+    strategy: SamplingStrategy = "all_samples"
+    max_samples_per_label_per_group: PositiveInt | None = None
+    sampled_set_count: PositiveInt = 1
     training_group_count: PositiveInt | None = None
     group_subsample_repeats: PositiveInt = 1
     group_subsample_repeat_index: PositiveInt = 1
-    weighting: WeightingMode = "none"
+
+    @model_validator(mode="before")
+    @classmethod
+    def apply_group_balanced_defaults(cls, value: Any) -> Any:
+        if isinstance(value, Mapping) and value.get("strategy") == "group_balanced":
+            return {"max_samples_per_label_per_group": 1, "sampled_set_count": 10, **value}
+        return value
 
     @model_validator(mode="after")
     def validate_sampling_compatibility(self) -> SamplingConfig:
@@ -436,12 +519,6 @@ class SamplingConfig(StrictModel):
                     "when sampling.strategy=all_samples"
                 )
         return self
-
-
-class EnsembleConfig(StrictModel):
-    """Ensemble output controls."""
-
-    probability_aggregation: ProbabilityAggregation = "mean"
 
 
 class ModelSelectionConfig(StrictModel):
@@ -540,10 +617,22 @@ class StructureReportConfig(StrictModel):
 
     enabled: bool = False
     top_orthogroups: PositiveInt = DEFAULT_TOP_FEATURES
-    cache_dir: str = "runs/.phenoradar_cache/site_resources"
 
 
-class CellTypeExpressionConfig(StrictModel):
+class CoefficientGroupConfig(StrictModel):
+    coefficient_groups: list[CoefficientGroup] = Field(
+        default_factory=lambda: list(_DEFAULT_COEFFICIENT_GROUPS), min_length=1,
+    )
+
+    @field_validator("coefficient_groups")
+    @classmethod
+    def distinct_coefficient_groups(cls, values: list[CoefficientGroup]) -> list[CoefficientGroup]:
+        if len(values) != len(set(values)):
+            raise ValueError("coefficient_groups must not contain duplicates")
+        return values
+
+
+class CellTypeExpressionConfig(CoefficientGroupConfig):
     """Controls for cell-type expression reports."""
 
     enabled: bool = False
@@ -561,25 +650,12 @@ class CellTypeExpressionConfig(StrictModel):
         return labels
 
 
-class ReportConfig(StrictModel):
-    """Interpretation table retention; independent of fitting and prediction."""
-
-    structure: StructureReportConfig = Field(default_factory=StructureReportConfig)
-    cell_type_expression: CellTypeExpressionConfig = Field(default_factory=CellTypeExpressionConfig)
-
-
 class GroupBootstrapConfig(StrictModel):
     """OOF group-bootstrap confidence interval controls."""
 
     enabled: bool = False
     n_resamples: PositiveInt = 2000
     confidence_level: float = Field(default=0.95, gt=0.0, lt=1.0)
-
-
-class EvaluationConfig(StrictModel):
-    """Evaluation uncertainty controls."""
-
-    group_bootstrap: GroupBootstrapConfig = Field(default_factory=GroupBootstrapConfig)
 
 
 class SummaryConfig(StrictModel):
@@ -597,13 +673,15 @@ class FiguresConfig(StrictModel):
     """Figure output controls."""
 
     top_features: PositiveInt = Field(default=DEFAULT_TOP_FEATURES, le=100)
-    formats: list[FigureFormat] | None = Field(default=None, min_length=1)
+    formats: list[FigureFormat] = Field(
+        default_factory=lambda: list(DEFAULT_FIGURE_FORMATS), min_length=1,
+    )
 
     @field_validator("formats")
     @classmethod
-    def distinct_formats(cls, formats: list[FigureFormat] | None) -> list[FigureFormat] | None:
-        if formats is not None and len(formats) != len(set(formats)):
-            raise ValueError("figures.formats must not contain duplicate formats")
+    def distinct_formats(cls, formats: list[FigureFormat]) -> list[FigureFormat]:
+        if len(formats) != len(set(formats)):
+            raise ValueError("report.figures.formats must not contain duplicate formats")
         return formats
 
 
@@ -613,8 +691,7 @@ class RuntimeConfig(StrictModel):
     seed: int = 42
     n_jobs: int = 1
     execution_stage: ExecutionStage = "cv_only"
-    amino_acid_matrix: Literal["csc", "packed"] = "csc"
-    sequence_tpm_cache_dir: str | None = DEFAULT_SEQUENCE_TPM_CACHE_DIR
+    amino_acid_matrix: Literal["auto", "csc", "packed"] = "auto"
 
     @model_validator(mode="after")
     def validate_runtime(self) -> RuntimeConfig:
@@ -630,6 +707,72 @@ class PhylogeneticImputationConfig(StrictModel):
     branch_length_mode: Literal["input", "unit"] = "input"
     model: Literal["ER", "ARD"] = "ER"
     root_prior: Literal["equal", "empirical"] = "equal"
+
+
+class PredictReportConfig(StrictModel):
+    """Reports available from saved-model prediction."""
+
+    summary: SummaryConfig = Field(default_factory=SummaryConfig)
+    figures: FiguresConfig = Field(default_factory=FiguresConfig)
+    phylogenetic_imputation: PhylogeneticImputationConfig = Field(
+        default_factory=PhylogeneticImputationConfig
+    )
+
+
+GOAspect = Literal["BP", "MF", "CC"]
+_DEFAULT_GO_ASPECTS: tuple[GOAspect, ...] = ("BP", "MF", "CC")
+
+
+class GOEnrichmentConfig(CoefficientGroupConfig):
+    """Optional over-representation analysis of signed expression coefficients."""
+
+    enabled: bool = False
+    ontology_release: Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")] = "2026-12-14"
+    fdr: float = Field(default=0.05, gt=0, lt=1)
+    aspects: list[GOAspect] = Field(
+        default_factory=lambda: list(_DEFAULT_GO_ASPECTS), min_length=1,
+    )
+
+    @field_validator("aspects")
+    @classmethod
+    def distinct_aspects(cls, values: list[GOAspect]) -> list[GOAspect]:
+        if len(values) != len(set(values)):
+            raise ValueError("report.go_enrichment.aspects must not contain duplicates")
+        return values
+
+    @field_validator("ontology_release")
+    @classmethod
+    def validate_release_date(cls, value: str) -> str:
+        date.fromisoformat(value)
+        return value
+
+
+class KEGGEnrichmentConfig(CoefficientGroupConfig):
+    """Optional pathway and module enrichment from prepared OG-to-KO annotations."""
+
+    enabled: bool = False
+    annotation_dir: str | None = None
+    fdr: float = Field(default=0.05, gt=0, lt=1)
+
+
+class MapManEnrichmentConfig(CoefficientGroupConfig):
+    """Optional enrichment from OG-to-MapMan functional annotations."""
+
+    enabled: bool = False
+    annotation_dir: str | None = None
+    bin_depth: PositiveInt = 2
+    fdr: float = Field(default=0.05, gt=0, lt=1)
+
+
+class ReportConfig(PredictReportConfig):
+    """Evaluation and interpretation outputs from model runs."""
+
+    group_bootstrap: GroupBootstrapConfig = Field(default_factory=GroupBootstrapConfig)
+    structure: StructureReportConfig = Field(default_factory=StructureReportConfig)
+    cell_type_expression: CellTypeExpressionConfig = Field(default_factory=CellTypeExpressionConfig)
+    go_enrichment: GOEnrichmentConfig = Field(default_factory=GOEnrichmentConfig)
+    kegg_enrichment: KEGGEnrichmentConfig = Field(default_factory=KEGGEnrichmentConfig)
+    mapman_enrichment: MapManEnrichmentConfig = Field(default_factory=MapManEnrichmentConfig)
 
 
 class AminoAcidSiteFilter(StrictModel):
@@ -678,13 +821,6 @@ class AppConfig(StrictModel):
     model: ModelConfig = Field(default_factory=ModelConfig)
     abstention: AbstentionConfig = Field(default_factory=AbstentionConfig)
     model_selection: ModelSelectionConfig = Field(default_factory=ModelSelectionConfig)
-    ensemble: EnsembleConfig = Field(default_factory=EnsembleConfig)
-    evaluation: EvaluationConfig = Field(default_factory=EvaluationConfig)
-    summary: SummaryConfig = Field(default_factory=SummaryConfig)
-    figures: FiguresConfig = Field(default_factory=FiguresConfig)
-    phylogenetic_imputation: PhylogeneticImputationConfig = Field(
-        default_factory=PhylogeneticImputationConfig
-    )
     report: ReportConfig = Field(default_factory=ReportConfig)
     runtime: RuntimeConfig = Field(default_factory=RuntimeConfig)
 
@@ -699,11 +835,42 @@ class AppConfig(StrictModel):
 
     @model_validator(mode="after")
     def validate_contrast_pair_dependencies(self) -> AppConfig:
+        if self.model.coefficient_constraint != "none" and (
+            self.feature_mode != "expression" or self.model.name != "logistic_elasticnet"
+        ):
+            raise ValueError(
+                "model.coefficient_constraint requires "
+                "feature_mode=expression and model.name=logistic_elasticnet"
+            )
         cell_type_expression = self.report.cell_type_expression
+        if self.feature_mode == "amino_acid" and (
+            "coefficient_groups" not in cell_type_expression.model_fields_set
+        ):
+            cell_type_expression = cell_type_expression.model_copy(
+                update={"coefficient_groups": ["all"]},
+            )
+            self.report.cell_type_expression = cell_type_expression
         if cell_type_expression.enabled and cell_type_expression.atlas is None:
             raise ValueError(
                 "report.cell_type_expression.enabled requires report.cell_type_expression.atlas"
             )
+        if self.report.go_enrichment.enabled:
+            if self.feature_mode != "expression" or self.model.name == "random_forest":
+                raise ValueError("report.go_enrichment requires a signed linear expression model")
+            if self.dataset.orthodb_release is None:
+                raise ValueError("report.go_enrichment requires dataset.orthodb_release")
+        if self.report.kegg_enrichment.enabled:
+            if self.feature_mode != "expression" or self.model.name == "random_forest":
+                raise ValueError("report.kegg_enrichment requires a signed linear expression model")
+            if not self.report.kegg_enrichment.annotation_dir:
+                raise ValueError("report.kegg_enrichment requires an annotation_dir")
+        if self.report.mapman_enrichment.enabled:
+            if self.feature_mode != "expression" or self.model.name == "random_forest":
+                raise ValueError(
+                    "report.mapman_enrichment requires a signed linear expression model"
+                )
+            if not self.report.mapman_enrichment.annotation_dir:
+                raise ValueError("report.mapman_enrichment requires an annotation_dir")
         if self.report.structure.enabled and self.feature_mode == "expression":
             raise ValueError("report.structure requires amino_acid or combined mode")
         if self.runtime.amino_acid_matrix == "packed" and (
@@ -715,8 +882,9 @@ class AppConfig(StrictModel):
                 "with ranked_site_filter.method=none"
             )
         if self.feature_mode in {"amino_acid", "combined"}:
-            if "enabled" not in self.phylogenetic_imputation.model_fields_set:
-                self.phylogenetic_imputation = self.phylogenetic_imputation.model_copy(
+            imputation = self.report.phylogenetic_imputation
+            if "enabled" not in imputation.model_fields_set:
+                self.report.phylogenetic_imputation = imputation.model_copy(
                     update={"enabled": False}
                 )
             if not self.dataset.amino_acid.alignment_dir:
@@ -821,7 +989,7 @@ class AppConfig(StrictModel):
                 if any(isinstance(v, bool) or not isinstance(v, (int, float))
                        or not isfinite(v) or v <= 0 for v in bounds):
                     raise ValueError("amino_acid_penalty_ratio must be finite and > 0")
-                if self.phylogenetic_imputation.enabled:
+                if self.report.phylogenetic_imputation.enabled:
                     raise ValueError("combined mode does not support phylogenetic imputation")
             unsupported = sorted(set(self.model_selection.search_space) - supported)
             if unsupported:

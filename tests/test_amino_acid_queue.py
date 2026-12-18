@@ -65,7 +65,7 @@ def test_queued_sample_ensembles_match_serial_all_public_tables(
     config.model_selection.candidate_source_policy = policy
     config.model_selection.selection_rule = selection_rule
     config.preprocess.amino_acid.ranked_site_filter.method = "none"
-    config.figures.top_features = 3
+    config.report.figures.top_features = 3
     serial = run_amino_acid(config, tmp_path / "serial")
     config.runtime.n_jobs = 4
     events = []
@@ -83,8 +83,8 @@ def test_queued_sample_ensembles_match_serial_all_public_tables(
                             infer_schema_length=None)
         assert_frame_equal(left.sort(left.columns), right.sort(right.columns),
                            check_exact=False, abs_tol=1e-14, rel_tol=1e-14)
-    assert sorted(p.relative_to(serial) for p in serial.rglob("*.svg")) == sorted(
-        p.relative_to(queued) for p in queued.rglob("*.svg")
+    assert sorted(p.relative_to(serial) for p in serial.rglob("*.pdf")) == sorted(
+        p.relative_to(queued) for p in queued.rglob("*.pdf")
     )
 
 

@@ -18,9 +18,11 @@ from phenoradar.cli import app
 from phenoradar.config import AppConfig, write_resolved_config
 from phenoradar.cv import (
     CVError,
+    TrainingRangeScaler,
     _preprocess_train_and_target,
     run_final_refit,
     run_outer_cv,
+    underlying_scaler,
 )
 from phenoradar.missing_expression import NeutralStandardScaler
 from phenoradar.split import build_split_artifacts
@@ -47,17 +49,20 @@ def neutral_config(**updates: object) -> AppConfig:
 def test_observed_only_scaling_and_target_do_not_change_training_reference() -> None:
     config = neutral_config()
     train = np.array([[1.0, 8.0, 4.0, np.nan], [3.0, 0.0, 4.0, np.nan], [0.0, 2.0, 4.0, np.nan]])
-    target = np.array([[0.0, 4.0, 100.0, 1.0], [3.0, 0.0, 2.0, 5.0]])
+    target = np.array([[0.0, 400.0, 100.0, 1.0], [0.1, 0.0, 2.0, 5.0]])
     scaled, transformed, names, scaler = _preprocess_train_and_target(
         config, train, target, ["a", "b", "constant", "absent"]
     )
     assert names == ["a", "b"]
-    assert isinstance(scaler, NeutralStandardScaler)
+    assert isinstance(scaler, TrainingRangeScaler)
+    fitted_scaler = underlying_scaler(scaler)
+    assert isinstance(fitted_scaler, NeutralStandardScaler)
     np.testing.assert_allclose(
-        scaler.mean_, [np.log1p([1.0, 3.0]).mean(), np.log1p([8.0, 2.0]).mean()]
+        fitted_scaler.mean_, [np.log1p([1.0, 3.0]).mean(), np.log1p([8.0, 2.0]).mean()]
     )
     assert scaled[2, 0] == scaled[1, 1] == transformed[0, 0] == transformed[1, 1] == 0
     np.testing.assert_allclose(scaled[:, 0], [-1, 1, 0])
+    np.testing.assert_allclose(transformed, [[0, 1], [-1, 0]])
     assert train[2, 0] == 0  # no mutation of raw evidence
     with pytest.raises(CVError, match="removed all features"):
         _preprocess_train_and_target(config, np.zeros((3, 2)), np.zeros((1, 2)), ["a", "b"])
@@ -301,8 +306,7 @@ def test_cli_run_and_predict_preserve_abstention_and_missing_evidence(
             "tree_path": str(tree_path),
         },
         runtime={"execution_stage": "full_run"},
-        figures={"top_features": 2},
-        summary={"group_col": "contrast_pair_id"},
+        report={"figures": {"top_features": 2}, "summary": {"group_col": "contrast_pair_id"}},
     )
     config_path = tmp_path / "config.yml"
     write_resolved_config(config, config_path)
@@ -311,12 +315,12 @@ def test_cli_run_and_predict_preserve_abstention_and_missing_evidence(
     assert result.exit_code == 0, (result.output, result.exception)
     run_dir = next((tmp_path / "runs").glob("*_run_*"))
     for relative in (
-        "cv/figures/accepted_only/cv_metrics_overview.svg",
-        "cv/figures/accepted_only/roc_curve_cv.svg",
-        "external_test/figures/accepted_only/external_confusion_matrix.svg",
-        "external_test/figures/accepted_only/cv_external_metric_comparison.svg",
-        "external_test/figures/accepted_only/tree_feature_heatmap_log2_tpm.svg",
-        "inference/figures/accepted_only/inference_probability_distribution.svg",
+        "cv/figures/accepted_only/cv_metrics_overview.pdf",
+        "cv/figures/accepted_only/roc_curve_cv.pdf",
+        "external_test/figures/accepted_only/external_confusion_matrix.pdf",
+        "external_test/figures/accepted_only/cv_external_metric_comparison.pdf",
+        "external_test/figures/accepted_only/tree_feature_heatmap_log2_tpm.pdf",
+        "inference/figures/accepted_only/inference_probability_distribution.pdf",
     ):
         assert (run_dir / relative).exists(), relative
     heatmap = pl.read_csv(
@@ -361,7 +365,7 @@ def test_cli_run_and_predict_preserve_abstention_and_missing_evidence(
     assert result.exit_code == 0, (result.output, result.exception)
     predict_dir = next((tmp_path / "runs").glob("*_predict_*"))
     assert (
-        predict_dir / "inference/figures/accepted_only/predict_probability_distribution.svg"
+        predict_dir / "inference/figures/accepted_only/predict_probability_distribution.pdf"
     ).exists()
     predictions = pl.read_csv(
         predict_dir / "inference" / "tables" / "prediction_inference.tsv",

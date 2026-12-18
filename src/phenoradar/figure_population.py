@@ -64,7 +64,7 @@ def write_population_message(
     path: Path, message: str, *, formats: tuple[FigureFormat, ...] | None = None,
 ) -> None:
     """Make undefined populations explicit, including trees with too few tips."""
-    selected = formats or figure_formats.get() or ("svg",)
+    selected = formats if formats is not None else figure_formats.get()
     if "pdf" in selected:
         from matplotlib.figure import Figure
 

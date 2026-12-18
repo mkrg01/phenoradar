@@ -3,6 +3,7 @@
   "packages": {
     ".": {
       "release-type": "python",
+      "skip-changelog": true,
       "bump-minor-pre-major": true,
       "include-component-in-tag": false,
       "include-v-in-tag": true

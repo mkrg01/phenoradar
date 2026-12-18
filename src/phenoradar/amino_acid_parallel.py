@@ -64,6 +64,7 @@ def snapshot(store: AlignmentStore, expression: ExpressionInput | None) -> dict[
              ["ogs", "species", "retained_species", "cache_frequencies",
               "_frequency_caches", "tpm_identity", "_frequency_directory"]}
     state["_site_presence"] = store._site_presence.entries
+    state["_group_presence"] = store._group_presence
     return {
         "store": state,
         "expression": None if expression is None else expression.worker_snapshot(),
@@ -92,7 +93,7 @@ def run_fold(config: AppConfig, store: AlignmentStore, expression: ExpressionInp
     with AAReportWriter(tables, model_base=model_base) as report:
         report.add(members)
         report.export(directory / "reports")
-    compact = prediction_members(members, padding_sites=config.figures.top_features)
+    compact = prediction_members(members, padding_sites=config.report.figures.top_features)
     prediction = predict_members(config, store, valid["species"].to_list(), compact,
                                  tables=tables, expression=expression)
     prediction = prediction.join(valid.select("species", "label", "group_id"), on="species")

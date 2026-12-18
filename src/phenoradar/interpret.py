@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -13,6 +14,11 @@ from phenoradar.glmnet import GlmnetLogisticRegression
 
 _METHOD_COEF_ABS_L1 = "coef_abs_l1_norm"
 _METHOD_IMPORTANCES_L1 = "feature_importances_l1_norm"
+LINEAR_SCORE_SCHEMA = {
+    "linear_score_kind": pl.String,
+    "linear_score_intercept": pl.Float64,
+    "linear_score_feature_sum": pl.Float64,
+}
 
 
 class InterpretationError(ValueError):
@@ -64,6 +70,28 @@ def _linear_coefficients(
         return np.asarray(np.mean(np.vstack(coef_list), axis=0), dtype=float)
 
     return None
+
+
+def _mean_linear_intercept(
+    models: Sequence[GlmnetLogisticRegression | CalibratedClassifierCV | RandomForestClassifier],
+) -> float | None:
+    """Average intercepts in the same order as the linear coefficients."""
+    intercepts: list[float] = []
+    for model in models:
+        if isinstance(model, GlmnetLogisticRegression):
+            estimators = [model]
+        elif isinstance(model, CalibratedClassifierCV):
+            estimators = [
+                member.estimator for member in getattr(model, "calibrated_classifiers_", ())
+            ]
+        else:
+            return None
+        values = [np.asarray(getattr(estimator, "intercept_", None), dtype=float)
+                  for estimator in estimators]
+        if not values or any(value.size != 1 or not np.isfinite(value).all() for value in values):
+            return None
+        intercepts.append(float(np.mean([value.item() for value in values])))
+    return float(np.mean(intercepts)) if intercepts else None
 
 
 def _raw_importance(

@@ -82,6 +82,37 @@ def test_cell_type_report_switch_requires_atlas_only_when_enabled(tmp_path: Path
     assert config.report.cell_type_expression.atlas.counts_layer is None
 
 
+@pytest.mark.parametrize("section", [
+    "cell_type_expression", "go_enrichment", "kegg_enrichment", "mapman_enrichment",
+])
+def test_enrichment_coefficient_groups_config(section: str, tmp_path: Path) -> None:
+    path = tmp_path / "config.yml"
+    for groups in (["all"], ["negative", "all", "positive"]):
+        path.write_text(yaml.safe_dump({"report": {section: {"coefficient_groups": groups}}}))
+        config = load_and_resolve_config([path])
+        assert getattr(config.report, section).coefficient_groups == groups
+        assert yaml.safe_load(serialize_resolved_config(config))["report"][section][
+            "coefficient_groups"
+        ] == groups
+    for groups in ([], ["all", "all"], ["unknown"]):
+        path.write_text(yaml.safe_dump({"report": {section: {"coefficient_groups": groups}}}))
+        with pytest.raises(ConfigError, match="coefficient_groups"):
+            load_and_resolve_config([path])
+
+
+def test_amino_acid_cell_type_coefficient_groups_default_to_all() -> None:
+    raw = {
+        "feature_mode": "amino_acid",
+        "dataset": {"amino_acid": {"alignment_dir": "alignments"}},
+        "preprocess": {"amino_acid": {"aggregation": "best_covered"}},
+    }
+    assert AppConfig.model_validate(raw).report.cell_type_expression.coefficient_groups == ["all"]
+    raw["report"] = {"cell_type_expression": {"coefficient_groups": ["positive", "negative"]}}
+    config = AppConfig.model_validate(raw)
+    assert config.report.cell_type_expression.coefficient_groups == ["positive", "negative"]
+    assert AppConfig.model_validate(config.model_dump(mode="python")) == config
+
+
 @pytest.mark.parametrize(
     "spec",
     [
@@ -116,15 +147,21 @@ def test_annotated_search_space_preserves_values_and_lists_range_types(
         assert "inclusive_end: false  # choices: true, false" in rendered
 
 
-def test_checked_in_config_explicitly_contains_all_user_fields() -> None:
-    path = Path(__file__).resolve().parents[2] / "config.yml"
+def test_checked_in_expression_config_contains_only_its_user_fields() -> None:
+    path = Path(__file__).resolve().parents[2] / "config_expression.yml"
     payload = yaml.safe_load(path.read_text(encoding="utf-8"))
-    assert payload == load_and_resolve_config([path]).model_dump(
+    assert payload["feature_mode"] == "expression"
+    assert payload == load_and_resolve_config([path], require_group_col=True).model_dump(
         mode="python",
-        exclude={"sampling": {"group_subsample_repeat_index"},
-                 "runtime": {"sequence_tpm_cache_dir"}},
+        exclude={
+            "dataset": {"amino_acid"},
+            "sampling": {"group_subsample_repeat_index"},
+            "preprocess": {"amino_acid"},
+            "model_selection": {"search_space": {"amino_acid_penalty_ratio"}},
+            "report": {"structure"},
+            "runtime": {"amino_acid_matrix"},
+        },
     )
-    assert list(payload["preprocess"]) == ["expression", "amino_acid"]
     assert "amino_acid" not in payload
 
 
@@ -134,12 +171,10 @@ def test_one_user_config_groups_preprocessing_by_modality(mode: str) -> None:
         "feature_mode": mode,
         "dataset": {"amino_acid": {"alignment_dir": "alignments"}},
         "preprocess": {"amino_acid": {"aggregation": "best_covered"}},
-        "runtime": {"sequence_tpm_cache_dir": "custom-cache"},
     })
     rendered = serialize_resolved_config(config, include_internal=False)
     payload = yaml.safe_load(rendered)
     assert list(payload["preprocess"]) == ["expression", "amino_acid"]
-    assert "sequence_tpm_cache_dir" not in payload["runtime"]
     assert "max_pivot_cells" not in rendered
     assert AppConfig.model_validate(payload).preprocess == config.preprocess
     assert yaml.safe_load(serialize_resolved_config(config)) == config.model_dump(mode="python")
@@ -148,6 +183,11 @@ def test_one_user_config_groups_preprocessing_by_modality(mode: str) -> None:
 @pytest.mark.parametrize("raw", [
     {"amino_acid": {}},
     {"features": {"mode": "expression"}},
+    {"sampling": {"weighting": "group_label_inverse"}},
+    {"ensemble": {"probability_aggregation": "mean"}},
+    {"runtime": {"sequence_tpm_cache_dir": "cache"}},
+    {"report": {"structure": {"cache_dir": "cache"}}},
+    *[{section: {}} for section in ("evaluation", "figures", "summary", "phylogenetic_imputation")],
     {"preprocess": {"absent_feature_fill": 0}},
     {"preprocess": {"max_pivot_cells": 7}},
     {"preprocess": {"expression": {"max_pivot_cells": 7}}},
@@ -176,7 +216,7 @@ def test_deep_merge_and_seed_default(tmp_path: Path) -> None:
         """
 runtime:
   seed: 99
-sampling:
+model:
   weighting: none
 model_selection:
   search_space:
@@ -187,7 +227,7 @@ model_selection:
     override = _write(
         tmp_path / "override.yml",
         """
-sampling:
+model:
   weighting: group_label_inverse
 model_selection:
   search_space:
@@ -199,8 +239,24 @@ model_selection:
     resolved = load_and_resolve_config([base, override])
 
     assert resolved.runtime.seed == 99
-    assert resolved.sampling.weighting == "group_label_inverse"
+    assert resolved.model.weighting == "group_label_inverse"
     assert resolved.model_selection.search_space["lambda"] == [10.0]
+
+
+def test_coefficient_constraint_accepts_legacy_config_layers(tmp_path: Path) -> None:
+    old = _write(tmp_path / "old.yml", "model:\n  nonnegative_coefficients: true\n")
+    new = _write(tmp_path / "new.yml", "model:\n  coefficient_constraint: nonpositive\n")
+
+    assert load_and_resolve_config([old, new]).model.coefficient_constraint == "nonpositive"
+    resolved = load_and_resolve_config([new, old])
+    assert resolved.model.coefficient_constraint == "nonnegative"
+    assert "nonnegative_coefficients" not in resolved.model.model_dump()
+
+    conflict = _write(
+        tmp_path / "conflict.yml", old.read_text() + "  coefficient_constraint: none\n"
+    )
+    with pytest.raises(ConfigError, match="conflicts with model.nonnegative_coefficients"):
+        load_and_resolve_config([conflict])
 
 
 def test_missing_config_file_is_rejected(tmp_path: Path) -> None:
@@ -216,13 +272,13 @@ def test_empty_config_file_resolves_to_defaults(tmp_path: Path) -> None:
     assert resolved.dataset.metadata.species_col == "species"
     assert resolved.dataset.orthogroup_annotation_path is None
     assert resolved.split.require_both_labels_per_group is False
-    assert resolved.sampling.strategy == "group_balanced"
-    assert resolved.sampling.max_samples_per_label_per_group == 1
-    assert resolved.sampling.sampled_set_count == 10
+    assert resolved.sampling.strategy == "all_samples"
+    assert resolved.sampling.max_samples_per_label_per_group is None
+    assert resolved.sampling.sampled_set_count == 1
     assert resolved.sampling.training_group_count is None
     assert resolved.sampling.group_subsample_repeats == 1
     assert resolved.sampling.group_subsample_repeat_index == 1
-    assert resolved.sampling.weighting == "none"
+    assert resolved.model.weighting == "none"
     assert resolved.model_selection.selection_metric == "log_loss"
     assert resolved.model_selection.selection_rule == "best"
     assert resolved.model_selection.candidate_source_policy == "per_sample_set"
@@ -236,11 +292,13 @@ def test_empty_config_file_resolves_to_defaults(tmp_path: Path) -> None:
     assert resolved.preprocess.expression.sparse_feature_filter.scope == "any_trait"
     assert resolved.preprocess.expression.ranked_feature_filter.higher_in_trait is None
     assert resolved.preprocess.expression.feature_scaling.method == "standard"
-    assert resolved.evaluation.group_bootstrap.enabled is False
-    assert resolved.evaluation.group_bootstrap.n_resamples == 2000
-    assert resolved.evaluation.group_bootstrap.confidence_level == 0.95
-    assert resolved.summary.group_col == "family"
-    assert resolved.figures.top_features == 20
+    assert resolved.report.group_bootstrap.enabled is False
+    assert resolved.report.group_bootstrap.n_resamples == 2000
+    assert resolved.report.group_bootstrap.confidence_level == 0.95
+    assert resolved.report.summary.group_col == "family"
+    assert resolved.report.figures.top_features == 20
+    assert resolved.report.figures.formats == ["pdf"]
+    assert resolved.abstention.enabled is False
 
 
 def test_allow_empty_config_paths_resolves_to_defaults() -> None:
@@ -250,13 +308,13 @@ def test_allow_empty_config_paths_resolves_to_defaults() -> None:
     assert resolved.dataset.metadata.species_col == "species"
     assert resolved.dataset.orthogroup_annotation_path is None
     assert resolved.split.require_both_labels_per_group is False
-    assert resolved.sampling.strategy == "group_balanced"
-    assert resolved.sampling.max_samples_per_label_per_group == 1
-    assert resolved.sampling.sampled_set_count == 10
+    assert resolved.sampling.strategy == "all_samples"
+    assert resolved.sampling.max_samples_per_label_per_group is None
+    assert resolved.sampling.sampled_set_count == 1
     assert resolved.sampling.training_group_count is None
     assert resolved.sampling.group_subsample_repeats == 1
     assert resolved.sampling.group_subsample_repeat_index == 1
-    assert resolved.sampling.weighting == "none"
+    assert resolved.model.weighting == "none"
     assert resolved.model_selection.selection_metric == "log_loss"
     assert resolved.model_selection.selection_rule == "best"
     assert resolved.model_selection.candidate_source_policy == "per_sample_set"
@@ -270,33 +328,36 @@ def test_allow_empty_config_paths_resolves_to_defaults() -> None:
     assert resolved.preprocess.expression.sparse_feature_filter.scope == "any_trait"
     assert resolved.preprocess.expression.ranked_feature_filter.higher_in_trait is None
     assert resolved.preprocess.expression.feature_scaling.method == "standard"
-    assert resolved.evaluation.group_bootstrap.enabled is False
-    assert resolved.evaluation.group_bootstrap.n_resamples == 2000
-    assert resolved.evaluation.group_bootstrap.confidence_level == 0.95
-    assert resolved.summary.group_col == "family"
-    assert resolved.figures.top_features == 20
+    assert resolved.report.group_bootstrap.enabled is False
+    assert resolved.report.group_bootstrap.n_resamples == 2000
+    assert resolved.report.group_bootstrap.confidence_level == 0.95
+    assert resolved.report.summary.group_col == "family"
+    assert resolved.report.figures.top_features == 20
+    assert resolved.report.figures.formats == ["pdf"]
+    assert resolved.abstention.enabled is False
 
 
 def test_summary_group_column_is_configurable(tmp_path: Path) -> None:
     cfg = _write(
         tmp_path / "config.yml",
         """
-summary:
-  group_col: order
+report:
+  summary:
+    group_col: order
 """.strip()
         + "\n",
     )
 
     resolved = load_and_resolve_config([cfg])
 
-    assert resolved.summary.group_col == "order"
+    assert resolved.report.summary.group_col == "order"
 
 
 def test_group_bootstrap_is_configurable(tmp_path: Path) -> None:
     cfg = _write(
         tmp_path / "config.yml",
         """
-evaluation:
+report:
   group_bootstrap:
     enabled: true
     n_resamples: 123
@@ -307,9 +368,9 @@ evaluation:
 
     resolved = load_and_resolve_config([cfg])
 
-    assert resolved.evaluation.group_bootstrap.enabled is True
-    assert resolved.evaluation.group_bootstrap.n_resamples == 123
-    assert resolved.evaluation.group_bootstrap.confidence_level == 0.9
+    assert resolved.report.group_bootstrap.enabled is True
+    assert resolved.report.group_bootstrap.n_resamples == 123
+    assert resolved.report.group_bootstrap.confidence_level == 0.9
 
 
 @pytest.mark.parametrize("confidence_level", [0.0, 1.0, -0.1, 1.1])
@@ -319,7 +380,7 @@ def test_group_bootstrap_rejects_invalid_confidence_level(
     cfg = _write(
         tmp_path / "invalid.yml",
         f"""
-evaluation:
+report:
   group_bootstrap:
     confidence_level: {confidence_level}
 """.strip()
@@ -401,6 +462,27 @@ split:
 
     assert resolved.split.outer_cv_strategy == "stratified_group_kfold"
     assert resolved.split.outer_cv_n_splits == 5
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected_cap", "expected_count"),
+    [("", 1, 10), ("  max_samples_per_label_per_group: null\n  sampled_set_count: 3\n", None, 3)],
+)
+def test_group_balanced_sampling_defaults_and_overrides(
+    tmp_path: Path,
+    overrides: str,
+    expected_cap: int | None,
+    expected_count: int,
+) -> None:
+    config_path = _write(
+        tmp_path / "sampling.yml",
+        "sampling:\n  strategy: group_balanced\n" + overrides,
+    )
+
+    sampling = load_and_resolve_config([config_path]).sampling
+
+    assert sampling.max_samples_per_label_per_group == expected_cap
+    assert sampling.sampled_set_count == expected_count
 
 
 def test_all_samples_rejects_group_balancing_fields(tmp_path: Path) -> None:
@@ -873,7 +955,7 @@ dataset:
     contrast_group_col: null
 split:
   group_col: family
-sampling:
+model:
   weighting: group_label_inverse
 """.strip()
         + "\n",
@@ -883,7 +965,7 @@ sampling:
 
     assert resolved.dataset.metadata.contrast_group_col is None
     assert resolved.split.group_col == "family"
-    assert resolved.sampling.weighting == "group_label_inverse"
+    assert resolved.model.weighting == "group_label_inverse"
 
 
 def test_pair_aware_filter_requires_contrast_group_col(tmp_path: Path) -> None:
@@ -917,6 +999,8 @@ dataset:
     contrast_group_col: contrast_pair_id
 split:
   group_col: family
+sampling:
+  strategy: group_balanced
 preprocess:
   expression:
     ranked_feature_filter:
@@ -969,16 +1053,18 @@ def test_figures_top_features_must_be_between_one_and_one_hundred(tmp_path: Path
     cfg_zero = _write(
         tmp_path / "zero.yml",
         """
-figures:
-  top_features: 0
+report:
+  figures:
+    top_features: 0
 """.strip()
         + "\n",
     )
     cfg_too_many = _write(
         tmp_path / "too-many.yml",
         """
-figures:
-  top_features: 101
+report:
+  figures:
+    top_features: 101
 """.strip()
         + "\n",
     )
@@ -987,6 +1073,16 @@ figures:
         load_and_resolve_config([cfg_zero])
     with pytest.raises(ConfigError):
         load_and_resolve_config([cfg_too_many])
+
+
+@pytest.mark.parametrize("formats", [None, [], ["pdf", "pdf"], ["png"]])
+def test_figure_formats_reject_invalid_selections(tmp_path: Path, formats: object) -> None:
+    raw = {"report": {"figures": {"formats": formats}}}
+    config = _write(tmp_path / "invalid.yml", yaml.safe_dump(raw))
+    with pytest.raises(ConfigError, match=r"report\.figures\.formats"):
+        load_and_resolve_config([config])
+    with pytest.raises(ConfigError, match=r"report\.figures\.formats"):
+        load_predict_config([config], require_tpm=False)
 
 
 def test_runtime_n_jobs_must_be_at_least_one(tmp_path: Path) -> None:

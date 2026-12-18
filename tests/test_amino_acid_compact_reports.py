@@ -166,7 +166,7 @@ def test_sequence_run_writes_report_artifacts(
     config.preprocess.amino_acid.ranked_site_filter.method = 'none'
     if n_jobs == 4 and not combined and aggregation == 'tpm_weighted_frequency':
         config.runtime.amino_acid_matrix = 'packed'
-    config.figures.top_features = 3
+    config.report.figures.top_features = 3
     run = run_amino_acid(config, tmp_path / "run")
     for stage in ['cv', 'model']:
         directory = run / stage / "tables"

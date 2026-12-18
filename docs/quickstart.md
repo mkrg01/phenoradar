@@ -14,7 +14,7 @@ phenoradar run -c demo.yml
 
 `dataset` copies the bundled data into `testdata/c4_tiny/` without network
 access. `config` writes built-in defaults to `demo.yml`; these differ from the
-repository's working `config.yml`.
+repository's `config_expression.yml`.
 
 The default run performs cross-validation (CV) and writes
 `runs/<timestamp>_run_<id>/`. Start with:
@@ -30,10 +30,10 @@ See [outputs and interpretation](output-artifacts.md) for the complete guide.
 
 ## Use your own data
 
-Point `c4_dataset` at one completed `phenoradar_prep` analysis directory, or
-replace that prefix in the paths below. Use the metadata, expression data and
-dated tree from the same analysis. See [data format](data-format.md) for
-required columns.
+Start from `config_expression.yml` in the repository. Point `c4_dataset` at
+a completed `phenoradar_prep` analysis directory, or replace the prefix in the
+paths below. Use the metadata, expression data and dated tree from the same
+analysis. See [data format](data-format.md) for required columns.
 
 ```yaml
 dataset:
@@ -46,8 +46,9 @@ dataset:
 
 split:
   group_col: phylogenetic_block_id
-phylogenetic_imputation:
-  branch_length_mode: input
+report:
+  phylogenetic_imputation:
+    branch_length_mode: input
 runtime:
   n_jobs: 4
 ```
@@ -58,8 +59,8 @@ selected samples with unknown traits. To validate and inspect settings before
 training:
 
 ```bash
-phenoradar config -c demo.yml --out resolved.yml
-phenoradar run -c demo.yml
+phenoradar config -c config_expression.yml --out resolved.yml
+phenoradar run -c config_expression.yml
 ```
 
 Add `--verbose` for detailed logs or `--quiet` for final summaries and warnings.
@@ -67,10 +68,11 @@ Add `--verbose` for detailed logs or `--quiet` for final summaries and warnings.
 ## Export a model and predict
 
 A full run refits on the eligible labeled training pool, evaluates external-test
-species, predicts unknown species, and exports a reusable model bundle:
+species, predicts unknown species, and exports a reusable model bundle. Use the
+same YAML as for cross-validation:
 
 ```bash
-phenoradar run -c demo.yml --execution-stage full_run
+phenoradar run -c config_expression.yml --execution-stage full_run
 ```
 
 Replace `RUN_ID` below with that run's directory name:
