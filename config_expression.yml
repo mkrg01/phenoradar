@@ -108,20 +108,24 @@ report:
     confidence_level: 0.95
   go_enrichment:
     enabled: false
+    coefficient_groups: [positive, negative]  # choices: positive, negative, all
     ontology_release: "2026-12-14"  # GO releases at https://github.com/geneontology/go-ontology/releases/
     aspects: [BP, MF, CC]  # Use [BP] to test biological processes only.
-    fdr: 0.05  # BH-adjusted p-value cutoff per fold and coefficient sign.
+    fdr: 0.05  # BH-adjusted p-value cutoff per scope and coefficient group.
   kegg_enrichment:
     enabled: false
+    coefficient_groups: [positive, negative]  # choices: positive, negative, all
     annotation_dir: null  # phenoradar_prep directory containing og_kos.tsv and KO sets.
-    fdr: 0.05  # BH-adjusted p-value cutoff per collection, scope and coefficient sign.
+    fdr: 0.05  # BH-adjusted p-value cutoff per collection, scope and coefficient group.
   mapman_enrichment:
     enabled: false
+    coefficient_groups: [positive, negative]  # choices: positive, negative, all
     annotation_dir: null  # Directory produced by phenoradar_prep annotate_mapman.py.
     bin_depth: 2
     fdr: 0.05
   cell_type_expression:
     enabled: false
+    coefficient_groups: [positive, negative]  # choices: positive, negative, all
     atlas: null  # Atlas inputs; see docs/configuration.md.
     cell_types: null  # null uses the atlas order and omits blank and unknown labels.
 

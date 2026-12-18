@@ -11,6 +11,11 @@ from matplotlib.colors import LinearSegmentedColormap
 BINARY_TRAIT_COLORS: Final[Mapping[int, str]] = MappingProxyType(
     {0: "#293449", 1: "#00865F"}
 )
+COEFFICIENT_GROUP_COLORS: Final[Mapping[str, str]] = MappingProxyType({
+    "positive": BINARY_TRAIT_COLORS[1],
+    "negative": BINARY_TRAIT_COLORS[0],
+    "all": "#11678D",
+})
 MISSING_TRAIT_COLOR: Final = "#CBD0D6"
 MISSING_TRAIT_EDGE_COLOR: Final = "#737D89"
 

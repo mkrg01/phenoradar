@@ -82,6 +82,37 @@ def test_cell_type_report_switch_requires_atlas_only_when_enabled(tmp_path: Path
     assert config.report.cell_type_expression.atlas.counts_layer is None
 
 
+@pytest.mark.parametrize("section", [
+    "cell_type_expression", "go_enrichment", "kegg_enrichment", "mapman_enrichment",
+])
+def test_enrichment_coefficient_groups_config(section: str, tmp_path: Path) -> None:
+    path = tmp_path / "config.yml"
+    for groups in (["all"], ["negative", "all", "positive"]):
+        path.write_text(yaml.safe_dump({"report": {section: {"coefficient_groups": groups}}}))
+        config = load_and_resolve_config([path])
+        assert getattr(config.report, section).coefficient_groups == groups
+        assert yaml.safe_load(serialize_resolved_config(config))["report"][section][
+            "coefficient_groups"
+        ] == groups
+    for groups in ([], ["all", "all"], ["unknown"]):
+        path.write_text(yaml.safe_dump({"report": {section: {"coefficient_groups": groups}}}))
+        with pytest.raises(ConfigError, match="coefficient_groups"):
+            load_and_resolve_config([path])
+
+
+def test_amino_acid_cell_type_coefficient_groups_default_to_all() -> None:
+    raw = {
+        "feature_mode": "amino_acid",
+        "dataset": {"amino_acid": {"alignment_dir": "alignments"}},
+        "preprocess": {"amino_acid": {"aggregation": "best_covered"}},
+    }
+    assert AppConfig.model_validate(raw).report.cell_type_expression.coefficient_groups == ["all"]
+    raw["report"] = {"cell_type_expression": {"coefficient_groups": ["positive", "negative"]}}
+    config = AppConfig.model_validate(raw)
+    assert config.report.cell_type_expression.coefficient_groups == ["positive", "negative"]
+    assert AppConfig.model_validate(config.model_dump(mode="python")) == config
+
+
 @pytest.mark.parametrize(
     "spec",
     [

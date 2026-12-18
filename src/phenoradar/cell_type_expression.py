@@ -270,5 +270,6 @@ def write_cell_type_expression_figures(
             candidate_cpm = cpm[[indices[og] for og in candidate_ogs]]
             warnings.extend(write_cell_type_enrichment(
                 run_dir, enrichment_candidates, cell_types, candidate_cpm, seed=config.runtime.seed,
+                coefficient_groups=options.coefficient_groups,
             ))
     return warnings

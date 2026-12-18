@@ -91,7 +91,8 @@ def test_go_adjustment_includes_terms_without_selected_hits() -> None:
     [
         (False, "", ["BP", "MF", "CC"], 1.0),
         (True, "", ["BP", "MF", "CC"], 1.0),
-        (True, "report: {go_enrichment: {aspects: [BP]}}\n", ["BP"], 0.75),
+        (True, "report: {go_enrichment: {aspects: [BP], "
+               "coefficient_groups: [positive, negative, all]}}\n", ["BP"], 0.75),
         (False, "report: {go_enrichment: {aspects: [MF, CC]}}\n", ["MF", "CC"], 1.0),
     ],
 )
@@ -177,3 +178,14 @@ def test_go_report_uses_annotated_og_background_per_scope(
     metadata = json.loads((out / "metadata.json").read_text())
     assert metadata["unresolved_go_ids"] == ["GO:1234567"]
     assert metadata["aspects"] == aspects
+    groups = ["positive", "negative"]
+    if "coefficient_groups" in aspect_config:
+        groups.append("all")
+        assert _rows(out / "cv/fold_1/all.tsv") == []  # All annotated OGs were selected.
+        assert {row["n_selected"] for row in _rows(out / "cv/fold_2/all.tsv")} == {"1"}
+        all_coverage = [row for row in coverage if row["sign"] == "all"]
+        assert all_coverage[0]["n_selected_total"] == "3"
+        assert all_coverage[0]["n_selected_annotated"] == "2"
+        assert (cv_figures / "summary_all.pdf").is_file()
+        assert (run / "model/figures/go_enrichment/all.pdf").is_file()
+    assert metadata["coefficient_groups"] == groups

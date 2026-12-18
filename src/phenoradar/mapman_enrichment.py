@@ -98,6 +98,7 @@ def write_mapman_enrichment(
         run_dir, out, scopes, annotations, names,
         id_column="bin_id", term_kind="MapMan bins", fdr=settings.fdr,
         formats=config.report.figures.formats,
+        coefficient_groups=settings.coefficient_groups,
     )
     metadata = {
         "annotation_sources": identities,
@@ -107,9 +108,10 @@ def write_mapman_enrichment(
         "plaza_panel": source["panel"],
         "bin_depth": settings.bin_depth,
         "background": "retained model-input OGs with a MapMan assignment at the selected depth",
-        "foreground": "sign of the saved mean coefficient over fitted models in each scope",
+        "foreground": "nonzero saved mean coefficients, grouped by sign when requested",
+        "coefficient_groups": settings.coefficient_groups,
         "test": "one-sided hypergeometric over-representation",
-        "adjustment": "Benjamini-Hochberg across eligible bins per scope and sign",
+        "adjustment": "Benjamini-Hochberg across eligible bins per scope and coefficient group",
         "fdr_cutoff": settings.fdr,
         "cv_fold_count": len(scopes.cv),
         "final_refit": scopes.final_refit is not None,

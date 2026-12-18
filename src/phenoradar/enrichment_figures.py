@@ -14,8 +14,8 @@ from matplotlib.layout_engine import ConstrainedLayoutEngine
 from matplotlib.lines import Line2D
 from matplotlib.ticker import MaxNLocator
 
-from phenoradar.colors import BINARY_TRAIT_COLORS
-from phenoradar.config.schema import FigureFormat
+from phenoradar.colors import COEFFICIENT_GROUP_COLORS
+from phenoradar.config.schema import CoefficientGroup, FigureFormat
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -26,7 +26,6 @@ _MAX_DISPLAY_TERMS = 12
 _FIGURE_WIDTH = 180 / 25.4
 _AXIS_COLOR = "#29343C"
 _SIGNIFICANT_TERM_COLOR = "#A5293A"
-_SIGN_COLORS = {"positive": BINARY_TRAIT_COLORS[1], "negative": BINARY_TRAIT_COLORS[0]}
 _P_VALUE_CMAP = LinearSegmentedColormap.from_list(
     "adjusted_p_blue",
     ["#C4DCEB", "#73A8CB", "#3676A3", "#163F62"],
@@ -228,7 +227,7 @@ def plot_scopes(
 
 def plot_fold_summary(
     destination: Path,
-    sign: str,
+    group: CoefficientGroup,
     summary: list[tuple[str, int, int, float]],
     terms: dict[str, str],
     n_folds: int,
@@ -246,7 +245,9 @@ def plot_fold_summary(
         fig = _figure(max(1.5, height + 0.44))
         ax = fig.subplots()
         _set_term_axis(ax, labels, centers, height)
-        ax.barh(centers, [row[1] for row in shown], color=_SIGN_COLORS[sign], height=0.13)
+        ax.barh(
+            centers, [row[1] for row in shown], color=COEFFICIENT_GROUP_COLORS[group], height=0.13,
+        )
         ax.grid(axis="x")
         for position, (_, significant, tested, _) in zip(centers, shown, strict=True):
             ax.annotate(

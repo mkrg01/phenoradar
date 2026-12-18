@@ -219,24 +219,26 @@ The `go_enrichment/` report uses the retained model-input OGs in each scope,
 including OGs with zero coefficients. Both the background and selected sets
 are restricted to OGs with a resolved GO annotation. Each OG is counted once
 per term after propagation through `is_a` and `part_of`. The sign of the saved
-mean coefficient defines the two selected sets. One-sided hypergeometric
-p-values are BH-adjusted separately for each scope and sign.
+mean coefficient defines the positive and negative sets; `all` contains their
+union. One-sided hypergeometric p-values are BH-adjusted separately for each
+scope and configured coefficient group.
 
 | Path under `go_enrichment/` | Content |
 | --- | --- |
 | `coverage.tsv` | Model-input and selected OG counts before and after GO mapping, with tested and significant term counts |
-| `cv/fold_<id>/{positive,negative}.tsv` | Per-term counts, fold enrichment, p-values, and matching selected OG IDs |
-| `cv/summary_{positive,negative}.tsv` | Per-term significant and tested fold counts and median fold enrichment |
-| `final_refit/{positive,negative}.tsv` | Per-term results for the model fit on all training data in a `full_run` |
+| `cv/fold_<id>/<group>.tsv` | Per-term counts, fold enrichment, p-values, and matching selected OG IDs |
+| `cv/summary_<group>.tsv` | Per-term significant and tested fold counts and median fold enrichment |
+| `final_refit/<group>.tsv` | Per-term results for the model fit on all training data in a `full_run` |
 | `metadata.json` | OrthoDB and GO versions and checksums, unresolved GO IDs, and test settings |
 
-In the paths below, replace `<format>` with the configured figure format.
+In these paths, replace `<group>` with a configured coefficient group (`positive`,
+`negative`, or `all`) and `<format>` with the configured figure format.
 
 | Figure path under the run directory | Content |
 | --- | --- |
-| `cv/figures/go_enrichment/fold_<id>/{positive,negative}.<format>` | Per-fold dot plots |
-| `cv/figures/go_enrichment/summary_{positive,negative}.<format>` | Significant folds out of tested folds |
-| `model/figures/go_enrichment/{positive,negative}.<format>` | Final-refit dot plots for a `full_run` |
+| `cv/figures/go_enrichment/fold_<id>/<group>.<format>` | Per-fold dot plots |
+| `cv/figures/go_enrichment/summary_<group>.<format>` | Significant folds out of tested folds |
+| `model/figures/go_enrichment/<group>.<format>` | Final-refit dot plots for a `full_run` |
 
 Dot area encodes the selected OG count, and fill color encodes the BH-adjusted
 p-value on a log scale. Both scales are shared across the report. Red labels
@@ -245,7 +247,7 @@ mark significant terms. Figure labels pair each GO term name with its ID.
 CV summary bars count folds with significant enrichment. The label beside each
 bar gives the number of significant folds out of the number tested for that
 term. Positive and negative coefficient summaries use the trait 1 and trait 0
-colors, respectively.
+colors, respectively; `all` uses blue.
 
 ### KEGG enrichment
 
@@ -254,7 +256,7 @@ phenoradar_prep. Every scope uses its model-input OGs with an accepted KO
 as the background for both collections, including OGs with no membership
 in a tested module or pathway. An OG counts once per term even when it has
 multiple contributing KOs. The one-sided hypergeometric p-values are
-BH-adjusted separately within each collection, scope, and coefficient sign.
+BH-adjusted separately within each collection, scope, and coefficient group.
 
 The `kegg_enrichment/{module,pathway}/` directories each contain coverage,
 per-fold tests, CV summary tables, and final-refit tests for a `full_run`.
@@ -262,13 +264,19 @@ The report's `metadata.json` records the annotation sources and their checksums.
 
 | Figure path under the run directory | Content |
 | --- | --- |
-| `cv/figures/kegg_enrichment/{module,pathway}/fold_<id>/{positive,negative}.<format>` | Per-fold dot plots |
-| `cv/figures/kegg_enrichment/{module,pathway}/summary_{positive,negative}.<format>` | Significant folds out of tested folds |
-| `model/figures/kegg_enrichment/{module,pathway}/{positive,negative}.<format>` | Final-refit dot plots for a `full_run` |
+| `cv/figures/kegg_enrichment/{module,pathway}/fold_<id>/<group>.<format>` | Per-fold dot plots |
+| `cv/figures/kegg_enrichment/{module,pathway}/summary_<group>.<format>` | Significant folds out of tested folds |
+| `model/figures/kegg_enrichment/{module,pathway}/<group>.<format>` | Final-refit dot plots for a `full_run` |
 
 Figure labels show term names and IDs when names are available. Module results
 describe over-representation of membership. KEGG's logical module-completeness
 evaluation is a separate analysis.
+
+### MapMan enrichment
+
+The `mapman_enrichment/` directory uses the same group-specific table and
+figure paths as GO enrichment, with MapMan BIN identifiers and names. Tests
+use retained OGs annotated at the configured BIN depth.
 
 ### Candidate selection diagnostics
 
@@ -354,22 +362,26 @@ divides by the sample standard deviation. Unmapped OGs and zero-count libraries
 are shown as NA. Rows with
 fewer than two observed cell types or no variation also have NA z-scores.
 
-In eligible full runs, `model/figures/cell_type_enrichment_null` shows the
+In eligible full runs, `model/figures/cell_type_enrichment_null_<group>` shows the
 observed mean OG expression share (%) against the simulated null for each cell
-type. The figure follows `report.figures.formats`. `model/tables/cell_type_enrichment.tsv`
-records the observed and expected shares, central 95% of the null distribution,
-and raw and Holm-adjusted one-sided p values.
+type and configured coefficient group (`positive`, `negative`, or `all`). The
+corresponding table is `model/tables/cell_type_enrichment_<group>.tsv`. Figures
+follow `report.figures.formats`. Tables record the observed and expected
+shares, central 95% of the null distribution, and raw and Holm-adjusted one-sided
+p values.
 
-A nonzero coefficient in any final model member selects an OG in expression
-mode or a site in amino-acid mode. In amino-acid mode, any selected site selects
-its OG. The background includes all retained OGs with positive atlas counts
-across the included cell types. For each of 50,000 draws, sample the observed
-number of OGs without replacement. Expression mode samples uniformly.
+Expression mode groups OGs by the sign of the mean coefficient across final
+model members. In amino-acid mode, any residue state with a coefficient of the
+requested sign in any member selects its OG, so sign groups can overlap. `all`
+is the union, counting every OG once. The common background includes all retained
+OGs with positive atlas counts across the included cell types. For each of 50,000
+draws, sample the observed number of OGs without replacement. Expression mode samples uniformly.
 Amino-acid mode weights each draw by the number of distinct retained alignment
 positions per OG. Each OG contributes equally when averaging its fractions of
 total CPM. Types with zero library counts are excluded, and Holm correction
-covers the tested cell types in the run. Testing requires at least two cell
-types and both selected and unselected OGs with atlas counts.
+covers the tested cell types separately within each coefficient group.
+Testing requires at least two cell types and both
+selected and unselected OGs with atlas counts.
 
 ### Expression and residue frequency
 

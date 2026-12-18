@@ -1,4 +1,4 @@
-"""GO over-representation of positive and negative expression-model coefficients."""
+"""GO over-representation of selected expression-model orthogroups."""
 
 from __future__ import annotations
 
@@ -50,8 +50,9 @@ def write_go_enrichment(
     if progress is not None:
         final_label = " and the final refit" if scopes.final_refit is not None else ""
         aspects = ", ".join(settings.aspects)
+        groups = ", ".join(settings.coefficient_groups)
         progress(
-            f"Test {aspects} for both coefficient signs in {len(scopes.cv)} CV folds{final_label}."
+            f"Test {aspects} for {groups} coefficients in {len(scopes.cv)} CV folds{final_label}."
         )
 
     out = run_dir / "go_enrichment"
@@ -67,6 +68,7 @@ def write_go_enrichment(
         term_kind="GO terms",
         fdr=settings.fdr,
         formats=config.report.figures.formats,
+        coefficient_groups=settings.coefficient_groups,
         namespaces={term: info.namespace for term, info in ontology.terms.items()},
     )
 
@@ -82,11 +84,12 @@ def write_go_enrichment(
         "go_parent_relations": ["is_a", "part_of"],
         "unresolved_go_ids": sorted(unresolved),
         "background": "retained model-input OGs with at least one resolved non-root GO term",
-        "foreground": "sign of the saved mean coefficient over fitted models in each scope",
+        "foreground": "nonzero saved mean coefficients, grouped by sign when requested",
+        "coefficient_groups": settings.coefficient_groups,
         "term_eligibility": "in a selected aspect and present in some annotated background OGs "
         "but absent from others",
         "test": "one-sided hypergeometric over-representation",
-        "adjustment": "Benjamini-Hochberg across eligible GO terms per scope and sign",
+        "adjustment": "Benjamini-Hochberg across eligible GO terms per scope and coefficient group",
         "fdr_cutoff": settings.fdr,
         "cv_fold_count": len(scopes.cv),
         "final_refit": scopes.final_refit is not None,

@@ -99,7 +99,8 @@ def write_kegg_enrichment(
             for og, kos in ko_by_og.items()
         }
         if progress is not None:
-            progress(f"Test KEGG {collection}s for both coefficient signs.")
+            groups = ", ".join(settings.coefficient_groups)
+            progress(f"Test KEGG {collection}s for {groups} coefficients.")
         write_enrichment_report(
             run_dir,
             out / collection,
@@ -110,6 +111,7 @@ def write_kegg_enrichment(
             term_kind=f"KEGG {collection}s",
             fdr=settings.fdr,
             formats=config.report.figures.formats,
+            coefficient_groups=settings.coefficient_groups,
         )
 
     reference_path = annotation_dir / "reference_qc.json"
@@ -127,10 +129,11 @@ def write_kegg_enrichment(
         "reference": reference,
         "orthodb_release": config.dataset.orthodb_release,
         "background": "retained model-input OGs with at least one accepted KO assignment",
-        "foreground": "sign of the saved mean coefficient over fitted models in each scope",
+        "foreground": "nonzero saved mean coefficients, grouped by sign when requested",
+        "coefficient_groups": settings.coefficient_groups,
         "term_eligibility": "present in some but not all annotated background OGs",
         "test": "one-sided hypergeometric over-representation",
-        "adjustment": "Benjamini-Hochberg across eligible terms per collection, scope and sign",
+        "adjustment": "Benjamini-Hochberg across eligible terms per collection, scope and group",
         "fdr_cutoff": settings.fdr,
         "cv_fold_count": len(scopes.cv),
         "final_refit": scopes.final_refit is not None,

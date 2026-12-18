@@ -1859,7 +1859,7 @@ def _run_single(
                             else final_refit_feature_importance
                         ),
                         enrichment_candidates=(
-                            expression_candidates(final_refit_artifacts.coefficients_by_model)
+                            expression_candidates(final_refit_artifacts.coefficients)
                             if final_refit_artifacts is not None else None
                         ),
                     ))

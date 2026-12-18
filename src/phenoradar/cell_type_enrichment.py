@@ -16,6 +16,8 @@ from matplotlib.patches import Patch
 from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
 
+from phenoradar.colors import COEFFICIENT_GROUP_COLORS
+from phenoradar.config.schema import CoefficientGroup
 from phenoradar.figures import _save_figure
 
 if TYPE_CHECKING:
@@ -26,21 +28,21 @@ N_DRAWS = 50_000
 
 
 def expression_candidates(coefficients: pl.DataFrame) -> pl.DataFrame:
-    """Union the final model axes and keep features active in any member."""
+    """Use the signed mean coefficient of each retained final-model OG."""
     return (
         coefficients.filter(pl.col("method") == "coef_signed")
-        .group_by(orthogroup=pl.col("feature"))
-        .agg((pl.col("coefficient") != 0).any().alias("selected"))
+        .select(orthogroup=pl.col("feature"), coefficient=pl.col("coef_mean"))
         .sort("orthogroup")
     )
 
 
 def amino_acid_candidates(members: list[AAMember]) -> pl.DataFrame:
-    """Count distinct retained sites and mark OGs with any selected site."""
+    """Count retained sites and record OGs with positive or negative residue coefficients."""
     from phenoradar.amino_acid_blocks import coefficient_blocks
 
     retained: dict[str, set[int]] = defaultdict(set)
-    selected: set[str] = set()
+    positive: set[str] = set()
+    negative: set[str] = set()
     for member in members:
         for block, beta, _ in coefficient_blocks(
             member.transform.sites, member.model.coef_, member.expression_width,
@@ -48,10 +50,14 @@ def amino_acid_candidates(members: list[AAMember]) -> pl.DataFrame:
             valid = block["active"].any(axis=1)
             for og, column in zip(block["orthogroup"][valid], block["column"][valid], strict=True):
                 retained[og].add(column)
-            selected.update(block["orthogroup"][np.any(beta != 0, axis=1)])
+            positive.update(block["orthogroup"][np.any(beta > 0, axis=1)])
+            negative.update(block["orthogroup"][np.any(beta < 0, axis=1)])
     return pl.DataFrame(
-        [(og, len(retained[og]), og in selected) for og in sorted(retained)],
-        schema={"orthogroup": pl.String, "candidate_sites": pl.UInt32, "selected": pl.Boolean},
+        [(og, len(retained[og]), og in positive, og in negative) for og in sorted(retained)],
+        schema={
+            "orthogroup": pl.String, "candidate_sites": pl.UInt32,
+            "positive": pl.Boolean, "negative": pl.Boolean,
+        },
         orient="row",
     )
 
@@ -106,7 +112,9 @@ def _statistics(
     }), null
 
 
-def _plot_null(null: NDArray[np.float64], table: pl.DataFrame, path: Path) -> None:
+def _plot_null(
+    null: NDArray[np.float64], table: pl.DataFrame, path: Path, *, group: CoefficientGroup,
+) -> None:
     observed = table["observed_pct"].to_numpy()
     low = np.floor(min(null.min(), observed.min()))
     high = np.ceil(max(null.max(), observed.max()))
@@ -119,7 +127,9 @@ def _plot_null(null: NDArray[np.float64], table: pl.DataFrame, path: Path) -> No
     n_cols = min(table.height, 3)
     n_rows = (table.height + n_cols - 1) // n_cols
     width, height = 2.55 * n_cols + 0.8, 1.68 * n_rows + 0.64
-    fill_color, observed_color = "#CFD6DC", "#11678D"
+    fill_color = "#CFD6DC"
+    observed_color = COEFFICIENT_GROUP_COLORS[group]
+    observed_label = "All selected OGs" if group == "all" else f"{group.capitalize()} coefficients"
     with matplotlib.rc_context({"font.size": 8.5, "axes.linewidth": 0.65}):
         fig, axes = plt.subplots(
             n_rows, n_cols, figsize=(width, height), sharex=True, sharey=True, squeeze=False,
@@ -132,7 +142,7 @@ def _plot_null(null: NDArray[np.float64], table: pl.DataFrame, path: Path) -> No
         fig.legend(
             handles=[
                 Patch(facecolor=fill_color, edgecolor="none", label="Null distribution"),
-                Line2D([], [], color=observed_color, lw=1.55, label="Observed"),
+                Line2D([], [], color=observed_color, lw=1.55, label=observed_label),
             ],
             loc="upper right", bbox_to_anchor=(right, 1 - 0.055 / height),
             frameon=False, ncols=2, fontsize=8.25,
@@ -164,7 +174,7 @@ def _plot_null(null: NDArray[np.float64], table: pl.DataFrame, path: Path) -> No
 
 def write_cell_type_enrichment(
     run_dir: Path, candidates: pl.DataFrame, cell_types: list[str],
-    cpm: NDArray[np.float64], *, seed: int,
+    cpm: NDArray[np.float64], *, seed: int, coefficient_groups: list[CoefficientGroup],
 ) -> list[str]:
     """Compare selected OGs with the retained OGs having atlas expression."""
     if candidates.is_empty():
@@ -175,22 +185,36 @@ def write_cell_type_enrichment(
     valid_cpm = cpm[:, valid_types]
     totals = valid_cpm.sum(axis=1)
     eligible = totals > 0
-    selected = candidates["selected"].to_numpy()
-    n_selected = int(selected[eligible].sum())
-    if not 0 < n_selected < eligible.sum():
-        return ["Cell-type enrichment: requires selected and unselected OGs with atlas expression."]
-    warnings = []
-    if n_selected < selected.sum():
-        warnings.append(f"Cell-type enrichment: {n_selected} of {selected.sum()} selected OGs "
-                        "have atlas expression.")
-
     shares = 100 * valid_cpm[eligible] / totals[eligible, None]
     weights = (
         candidates["candidate_sites"].to_numpy()[eligible].astype(float)
         if "candidate_sites" in candidates.columns else None
     )
     labels = [label for label, use in zip(cell_types, valid_types, strict=True) if use]
-    table, null = _statistics(shares, selected[eligible], labels, weights, seed, N_DRAWS)
-    table.write_csv(run_dir / "model/tables/cell_type_enrichment.tsv", separator="\t")
-    _plot_null(null, table, run_dir / "model/figures/cell_type_enrichment_null.svg")
+    if "coefficient" in candidates.columns:
+        coefficients = candidates["coefficient"].to_numpy()
+        positive, negative = coefficients > 0, coefficients < 0
+    else:
+        positive, negative = candidates["positive"].to_numpy(), candidates["negative"].to_numpy()
+    selections = {"positive": positive, "negative": negative, "all": positive | negative}
+
+    warnings = []
+    for group in coefficient_groups:
+        selected = selections[group]
+        report = f"Cell-type enrichment ({group} coefficients)"
+        n_selected = int(selected[eligible].sum())
+        if not 0 < n_selected < eligible.sum():
+            warnings.append(
+                f"{report}: requires selected and unselected OGs with atlas expression."
+            )
+            continue
+        if n_selected < selected.sum():
+            warnings.append(f"{report}: {n_selected} of {selected.sum()} selected OGs "
+                            "have atlas expression.")
+        table, null = _statistics(shares, selected[eligible], labels, weights, seed, N_DRAWS)
+        table.write_csv(run_dir / f"model/tables/cell_type_enrichment_{group}.tsv", separator="\t")
+        _plot_null(
+            null, table, run_dir / f"model/figures/cell_type_enrichment_null_{group}.svg",
+            group=group,
+        )
     return warnings

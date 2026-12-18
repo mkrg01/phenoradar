@@ -20,7 +20,8 @@ def test_mapman_uses_ancestors_at_a_single_depth(tmp_path: Path) -> None:
     run = tmp_path / "run"
     _write(
         run / "resolved_config.yml",
-        "dataset: {orthodb_release: v12.2}\nruntime: {execution_stage: full_run}\n",
+        "dataset: {orthodb_release: v12.2}\nruntime: {execution_stage: full_run}\n"
+        "report: {mapman_enrichment: {coefficient_groups: [positive, negative, all]}}\n",
     )
     features = ("A", "B", "C", "D", "E")
     _write(
@@ -66,6 +67,23 @@ def test_mapman_uses_ancestors_at_a_single_depth(tmp_path: Path) -> None:
     ]
     assert (run / "cv/figures/mapman_enrichment/summary_positive.pdf").is_file()
     assert (run / "model/figures/mapman_enrichment/positive.pdf").is_file()
+    with (run / "mapman_enrichment/final_refit/all.tsv").open() as handle:
+        all_rows = list(csv.DictReader(handle, delimiter="\t"))
+    assert {row["n_selected"] for row in all_rows} == {"2"}
+    assert {row["selected_ogs"] for row in all_rows} == {"A", "C"}
+    assert (run / "cv/figures/mapman_enrichment/summary_all.pdf").is_file()
+
+    config = run / "resolved_config.yml"
+    config.write_text(config.read_text().replace("[positive, negative, all]", "[all]"))
+    result = CliRunner().invoke(
+        app, ["mapman-enrichment", str(run), "--annotation-dir", str(annotation)]
+    )
+    assert result.exit_code == 0, result.output
+    assert not list((run / "mapman_enrichment").rglob("*positive.tsv"))
+    assert not list((run / "cv/figures/mapman_enrichment").rglob("*negative.pdf"))
+    assert (run / "model/figures/mapman_enrichment/all.pdf").is_file()
+    with (run / "mapman_enrichment/coverage.tsv").open() as handle:
+        assert {row["sign"] for row in csv.DictReader(handle, delimiter="\t")} == {"all"}
 
     data.write_text(data.read_text() + "F\t3.10\tassigned\n")
     result = CliRunner().invoke(

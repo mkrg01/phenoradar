@@ -469,6 +469,20 @@ Sequence and combined runs save nonzero model coefficients, feature membership,
 selected-site details, and global summaries. Classification uses a fixed
 probability threshold of 0.5.
 
+### Enrichment coefficient groups
+
+Set `coefficient_groups: [positive, negative]` in each of
+`report.go_enrichment`, `report.kegg_enrichment`, `report.mapman_enrichment`,
+and `report.cell_type_expression` to test positive and negative signed mean
+coefficients independently in expression mode. Use `[all]` for their union
+or `[positive, negative, all]` to run all three analyses. The background stays
+the same across groups. Multiple-testing correction is applied separately to
+each group within each analysis scope and collection.
+
+For amino-acid cell-type enrichment, the default is `[all]`. An OG belongs to
+a sign group when a retained residue state has a coefficient of that sign in
+any final model member. An OG may belong to both groups. In `all` it is counted once.
+
 ### GO enrichment
 
 Set `report.go_enrichment.enabled: true` to include a GO report in future
@@ -499,8 +513,7 @@ Set `report.mapman_enrichment.enabled: true` and point `annotation_dir` to the
 phenoradar_prep MapMan annotation directory. Set `bin_depth` to the hierarchy
 depth to test (default 2) and `fdr` to the BH-adjusted p-value cutoff
 (default 0.05). Each scope uses its retained OGs with an assignment resolved to
-at least that depth. One-sided enrichment tests run separately for each
-coefficient sign.
+at least that depth. One-sided enrichment tests run for the configured coefficient groups.
 
 ### Structure annotation
 
@@ -518,6 +531,7 @@ report in the run YAML:
 report:
   cell_type_expression:
     enabled: true
+    coefficient_groups: [positive, negative]
     atlas:
       h5ad_path: atlas.h5ad
       gene_to_orthogroup_path: gene_to_orthogroup.tsv.gz
@@ -538,8 +552,8 @@ labels. An explicit list sets both the subset and the order. Set `enabled: false
 to skip the report while keeping the input paths in the YAML.
 
 With an atlas, full runs in expression mode with signed coefficients or in
-amino-acid mode also test cell-type enrichment using all selected final-model
-OGs. The test uses `runtime.seed` for reproducible background draws.
+amino-acid mode also test cell-type enrichment for the configured groups of
+selected final-model OGs. The test uses `runtime.seed` for reproducible background draws.
 
 See [cell-type expression outputs](output-artifacts.md#cell-type-expression)
 for the ranking, scaling, and file names.

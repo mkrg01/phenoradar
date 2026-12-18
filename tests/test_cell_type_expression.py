@@ -7,11 +7,18 @@ import polars as pl
 import pytest
 import yaml
 from scipy import sparse
-from test_amino_acid import fixture_config
+from test_amino_acid import fixture_config, settings
 from test_combined import combined_config
 from typer.testing import CliRunner
 
-from phenoradar.cell_type_enrichment import _null_means
+from phenoradar.amino_acid import AASite, AATransform
+from phenoradar.amino_acid_run import AAMember
+from phenoradar.cell_type_enrichment import (
+    _null_means,
+    amino_acid_candidates,
+    expression_candidates,
+    write_cell_type_enrichment,
+)
 from phenoradar.cell_type_expression import (
     _read_cpm,
     rank_site_orthogroups,
@@ -21,7 +28,10 @@ from phenoradar.cell_type_expression import (
 from phenoradar.cli import app
 from phenoradar.config import AppConfig
 from phenoradar.config.schema import CellTypeAtlasConfig
+from phenoradar.figure_runtime import use_figure_formats
 from phenoradar.figures import FigureError
+from phenoradar.glmnet import GlmnetLogisticRegression
+from phenoradar.model_selection import Candidate
 
 
 @pytest.mark.parametrize("representation", ["dense", "sparse", "layer"])
@@ -109,6 +119,57 @@ def test_site_weighted_null_draws_distinct_ogs_with_successive_weights() -> None
                              1 / 8 * 5 / 7 + 5 / 8 * 1 / 3,
                              1 / 8 * 2 / 7 + 2 / 8 * 1 / 6])
     np.testing.assert_allclose(2 * draws.mean(axis=0), expected, atol=0.012, rtol=0)
+
+
+def test_signed_enrichment_uses_shared_retained_background(tmp_path: Path) -> None:
+    candidates = expression_candidates(pl.DataFrame({
+        "feature": ["OG1", "OG2", "OG3", "OG4", "OG5"],
+        "coef_mean": [2., -1., 0., -2., 1.],
+        "method": ["coef_signed"] * 5,
+    }))
+    cpm = np.array([[90., 10.], [10., 90.], [50., 50.], [np.nan, np.nan], [70., 30.]])
+    for name in ("model/tables", "model/figures"):
+        (tmp_path / name).mkdir(parents=True)
+    with use_figure_formats(["svg"]):
+        warnings = write_cell_type_enrichment(
+            tmp_path, candidates, ["A", "B"], cpm, seed=42,
+            coefficient_groups=["positive", "negative", "all"],
+        )
+    assert warnings == [
+        "Cell-type enrichment (negative coefficients): 1 of 2 selected OGs have atlas expression.",
+        "Cell-type enrichment (all coefficients): 3 of 4 selected OGs have atlas expression.",
+    ]
+    for sign, count, observed in (
+        ("positive", 2, [80., 20.]),
+        ("negative", 1, [10., 90.]),
+        ("all", 3, [170 / 3, 130 / 3]),
+    ):
+        table = pl.read_csv(
+            tmp_path / f"model/tables/cell_type_enrichment_{sign}.tsv", separator="\t",
+        )
+        assert table["n_selected_analyzed"].to_list() == [count] * 2
+        assert table["n_eligible_analyzed"].to_list() == [4, 4]
+        np.testing.assert_allclose(table["observed_pct"], observed)
+        np.testing.assert_allclose(table["expected_pct"], [55., 45.])
+        assert table["p_holm"].min() == pytest.approx(min(1, 2 * table["p_enrichment"].min()))
+        figure = tmp_path / f"model/figures/cell_type_enrichment_null_{sign}.svg"
+        label = "All selected OGs" if sign == "all" else f"{sign.capitalize()} coefficients"
+        assert label in list(ET.parse(figure).getroot().itertext())
+
+
+def test_amino_acid_coefficient_groups_can_overlap() -> None:
+    active = np.arange(20) < 2
+    sites = [AASite(og, 0, 1., 0, 0, 0., known=active, active=active)
+             for og in ("OG1", "OG2", "OG3")]
+    transform = AATransform(settings(), sites, [])
+    members = []
+    for index, beta in enumerate(([2., 0., 0., -1., 0., 0.], [0., -3., 0., 0., 0., 0.])):
+        model = GlmnetLogisticRegression()
+        model.coef_ = np.array(beta)
+        members.append(AAMember(transform, model, "final_refit", index, Candidate(0, {})))
+    assert amino_acid_candidates(members).rows() == [
+        ("OG1", 1, True, True), ("OG2", 1, False, True), ("OG3", 1, False, False),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -202,10 +263,11 @@ def test_run_writes_atlas_figures(
             assert labels.index("Type b") < labels.index("Type a")
             assert ("Sequence group (OG1)" in labels) == (mode == "amino_acid")
             assert ("Expression group (EXPR)" in labels) == (mode != "amino_acid")
-    enrichment = run / "model/tables/cell_type_enrichment.tsv"
+    suffix = "_positive" if mode == "expression" else "_all"
+    enrichment = run / f"model/tables/cell_type_enrichment{suffix}.tsv"
     assert enrichment.is_file() == expect_enrichment
     assert set(run.glob("*/figures/cell_type_enrichment*")) == (
-        {figure_dir / f"cell_type_enrichment_null.{extension}" for extension in selected}
+        {figure_dir / f"cell_type_enrichment_null{suffix}.{extension}" for extension in selected}
         if expect_enrichment else set()
     )
     if expect_enrichment:
@@ -223,13 +285,15 @@ def test_run_writes_atlas_figures(
             assert table["observed_pct"][0] == pytest.approx(100 / 3)
             assert table["expected_pct"][0] == pytest.approx(0.4 * 100 / 3 + 0.6 * 25, abs=0.1)
         if "svg" in selected:
-            root = ET.parse(figure_dir / "cell_type_enrichment_null.svg").getroot()
+            root = ET.parse(figure_dir / f"cell_type_enrichment_null{suffix}.svg").getroot()
             labels = list(root.itertext())
             assert "Null distribution" in labels and "Mean share of OG expression (%)" in labels
             assert "Type b" in labels and "Type a" in labels
             assert not any("selected OGs analyzed" in text or " mode" in text for text in labels)
         if "pdf" in selected:
-            assert (figure_dir / "cell_type_enrichment_null.pdf").read_bytes().startswith(b"%PDF-")
+            assert (figure_dir / f"cell_type_enrichment_null{suffix}.pdf").read_bytes().startswith(
+                b"%PDF-",
+            )
     if formats is not None:
         cv_figures = run / "cv/figures"
         expected = ["cv_confusion_matrix", "og_expression_group_trait_heatmap"]

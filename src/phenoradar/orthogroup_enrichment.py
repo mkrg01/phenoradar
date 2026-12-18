@@ -12,9 +12,8 @@ from statistics import median
 
 from scipy.stats import false_discovery_control, hypergeom
 
-from phenoradar.config.schema import AppConfig, FigureFormat
+from phenoradar.config.schema import COEFFICIENT_GROUPS, AppConfig, CoefficientGroup, FigureFormat
 
-_SIGNS = ("positive", "negative")
 _RETAINED = Path("model/tables/retained_features.tsv")
 _CV_COEFFICIENTS = Path("cv/tables/coefficients_by_fold.tsv")
 _FINAL_COEFFICIENTS = Path("model/tables/final_refit_coefficients.tsv")
@@ -38,8 +37,10 @@ class EnrichmentScope:
     background: set[str]
     coefficients: dict[str, float]
 
-    def selected(self, sign: str) -> set[str]:
-        direction = 1 if sign == "positive" else -1
+    def selected(self, group: CoefficientGroup) -> set[str]:
+        if group == "all":
+            return {og for og, value in self.coefficients.items() if value != 0}
+        direction = 1 if group == "positive" else -1
         return {og for og, value in self.coefficients.items() if value * direction > 0}
 
 
@@ -157,9 +158,10 @@ def write_enrichment_report(
     term_kind: str,
     fdr: float,
     formats: list[FigureFormat],
+    coefficient_groups: list[CoefficientGroup],
     namespaces: dict[str, str] | None = None,
 ) -> None:
-    """Test each scope and sign and count significant folds by term.
+    """Test each scope and coefficient group and count significant folds by term.
 
     An OG key defines background eligibility even if its term set is empty.
     """
@@ -170,8 +172,8 @@ def write_enrichment_report(
     model_figures = run_dir / "model/figures" / report_path
     coverage: list[list[object]] = []
     scope_plots: list[tuple[Path, list[EnrichmentTest]]] = []
-    cv_results: dict[str, dict[str, list[EnrichmentTest]]] = {
-        sign: defaultdict(list) for sign in _SIGNS
+    cv_results: dict[CoefficientGroup, dict[str, list[EnrichmentTest]]] = {
+        group: defaultdict(list) for group in coefficient_groups
     }
     ordered_scopes = sorted(
         scopes.cv.items(),
@@ -196,8 +198,8 @@ def write_enrichment_report(
     for fold_id, tables, figures, scope in jobs:
         annotated_background = scope.background & annotations.keys()
         background_counts = Counter(term for og in annotated_background for term in annotations[og])
-        for sign in _SIGNS:
-            selected = scope.selected(sign)
+        for group in coefficient_groups:
+            selected = scope.selected(group)
             annotated_selected = selected & annotated_background
             hits: dict[str, list[str]] = defaultdict(list)
             for og in sorted(annotated_selected):
@@ -215,7 +217,7 @@ def write_enrichment_report(
                 [
                     "outer_fold" if fold_id else "final_refit",
                     fold_id,
-                    sign,
+                    group,
                     len(scope.background),
                     len(annotated_background),
                     len(selected),
@@ -225,7 +227,7 @@ def write_enrichment_report(
                 ]
             )
             _write_tsv(
-                tables / f"{sign}.tsv",
+                tables / f"{group}.tsv",
                 ["name", *namespace_columns, id_column, *test_fields[1:]],
                 [
                     [
@@ -235,10 +237,10 @@ def write_enrichment_report(
                     for test in tests
                 ],
             )
-            scope_plots.append((figures / sign, tests))
+            scope_plots.append((figures / group, tests))
             if fold_id:
                 for test in tests:
-                    cv_results[sign][test.term_id].append(test)
+                    cv_results[group][test.term_id].append(test)
 
     plot_scopes(scope_plots, term_names, fdr, formats, term_kind=term_kind)
 
@@ -257,7 +259,7 @@ def write_enrichment_report(
         ],
         coverage,
     )
-    for sign, results in cv_results.items():
+    for group, results in cv_results.items():
         summary = []
         for term, tests in results.items():
             n_significant = sum(test.adjusted_p_value < fdr for test in tests)
@@ -266,7 +268,7 @@ def write_enrichment_report(
             )
         summary.sort(key=lambda row: (-row[1], -row[2], row[0]))
         _write_tsv(
-            out / "cv" / f"summary_{sign}.tsv",
+            out / "cv" / f"summary_{group}.tsv",
             [
                 id_column,
                 "name",
@@ -287,11 +289,23 @@ def write_enrichment_report(
             ],
         )
         plot_fold_summary(
-            cv_figures / f"summary_{sign}",
-            sign,
+            cv_figures / f"summary_{group}",
+            group,
             summary,
             term_names,
             len(scopes.cv),
             formats,
             term_kind=term_kind,
         )
+
+    # Standalone reports can be rerun with a smaller set of coefficient groups.
+    for group in COEFFICIENT_GROUPS:
+        if group in coefficient_groups:
+            continue
+        for _, tables, figures, _ in jobs:
+            (tables / f"{group}.tsv").unlink(missing_ok=True)
+            for extension in ("pdf", "svg"):
+                (figures / f"{group}.{extension}").unlink(missing_ok=True)
+        (out / "cv" / f"summary_{group}.tsv").unlink(missing_ok=True)
+        for extension in ("pdf", "svg"):
+            (cv_figures / f"summary_{group}.{extension}").unlink(missing_ok=True)

@@ -31,6 +31,7 @@ SamplingStrategy = Literal["all_samples", "group_balanced"]
 WeightingMode = Literal["none", "group_label_inverse"]
 ModelName = Literal["logistic_elasticnet", "linear_svm", "random_forest"]
 CoefficientConstraint = Literal["none", "nonnegative", "nonpositive"]
+CoefficientGroup = Literal["positive", "negative", "all"]
 ProbabilityAggregation = Literal["mean", "median"]
 SearchStrategy = Literal["grid", "random", "tpe"]
 CandidateSourcePolicy = Literal["per_sample_set", "reuse_first_sample_set"]
@@ -49,6 +50,8 @@ SparseFeatureWeighting = Literal["species", "block_equal"]
 
 DEFAULT_TOP_FEATURES = 20
 DEFAULT_FIGURE_FORMATS: tuple[FigureFormat, ...] = ("pdf",)
+COEFFICIENT_GROUPS: tuple[CoefficientGroup, ...] = ("positive", "negative", "all")
+_DEFAULT_COEFFICIENT_GROUPS: tuple[CoefficientGroup, ...] = ("positive", "negative")
 _PHYLOGENETIC_BLOCK_COL = "phylogenetic_block_id"
 
 
@@ -616,7 +619,20 @@ class StructureReportConfig(StrictModel):
     top_orthogroups: PositiveInt = DEFAULT_TOP_FEATURES
 
 
-class CellTypeExpressionConfig(StrictModel):
+class CoefficientGroupConfig(StrictModel):
+    coefficient_groups: list[CoefficientGroup] = Field(
+        default_factory=lambda: list(_DEFAULT_COEFFICIENT_GROUPS), min_length=1,
+    )
+
+    @field_validator("coefficient_groups")
+    @classmethod
+    def distinct_coefficient_groups(cls, values: list[CoefficientGroup]) -> list[CoefficientGroup]:
+        if len(values) != len(set(values)):
+            raise ValueError("coefficient_groups must not contain duplicates")
+        return values
+
+
+class CellTypeExpressionConfig(CoefficientGroupConfig):
     """Controls for cell-type expression reports."""
 
     enabled: bool = False
@@ -707,7 +723,7 @@ GOAspect = Literal["BP", "MF", "CC"]
 _DEFAULT_GO_ASPECTS: tuple[GOAspect, ...] = ("BP", "MF", "CC")
 
 
-class GOEnrichmentConfig(StrictModel):
+class GOEnrichmentConfig(CoefficientGroupConfig):
     """Optional over-representation analysis of signed expression coefficients."""
 
     enabled: bool = False
@@ -731,7 +747,7 @@ class GOEnrichmentConfig(StrictModel):
         return value
 
 
-class KEGGEnrichmentConfig(StrictModel):
+class KEGGEnrichmentConfig(CoefficientGroupConfig):
     """Optional pathway and module enrichment from prepared OG-to-KO annotations."""
 
     enabled: bool = False
@@ -739,7 +755,7 @@ class KEGGEnrichmentConfig(StrictModel):
     fdr: float = Field(default=0.05, gt=0, lt=1)
 
 
-class MapManEnrichmentConfig(StrictModel):
+class MapManEnrichmentConfig(CoefficientGroupConfig):
     """Optional enrichment from projected OG-to-MapMan annotations."""
 
     enabled: bool = False
@@ -827,6 +843,13 @@ class AppConfig(StrictModel):
                 "feature_mode=expression and model.name=logistic_elasticnet"
             )
         cell_type_expression = self.report.cell_type_expression
+        if self.feature_mode == "amino_acid" and (
+            "coefficient_groups" not in cell_type_expression.model_fields_set
+        ):
+            cell_type_expression = cell_type_expression.model_copy(
+                update={"coefficient_groups": ["all"]},
+            )
+            self.report.cell_type_expression = cell_type_expression
         if cell_type_expression.enabled and cell_type_expression.atlas is None:
             raise ValueError(
                 "report.cell_type_expression.enabled requires report.cell_type_expression.atlas"

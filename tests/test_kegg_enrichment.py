@@ -45,7 +45,11 @@ def test_kegg_enrichment_uses_one_og_per_term_and_separate_bh_families(
 
     run = tmp_path / "run"
     stage = "full_run" if full_run else "cv_only"
-    _write(run / "resolved_config.yml", f"runtime: {{execution_stage: {stage}}}\n")
+    _write(
+        run / "resolved_config.yml", f"runtime: {{execution_stage: {stage}}}\n"
+        + ("report: {kegg_enrichment: {coefficient_groups: [positive, negative, all]}}\n"
+           if full_run else ""),
+    )
     features = ["A", "B", "D", *other]
     retained = "".join(f"outer_fold\t{fold}\t0\t{og}\n" for fold in (1, 2) for og in features)
     if full_run:
@@ -102,9 +106,18 @@ def test_kegg_enrichment_uses_one_og_per_term_and_separate_bh_families(
         assert (cv_figures / "fold_1/negative.pdf").is_file()
         assert (model_figures / "negative.pdf").is_file() is full_run
         assert (directory / "final_refit").exists() is full_run
+        if full_run:
+            rows = _rows(directory / "final_refit/all.tsv")
+            assert {row["n_selected"] for row in rows} == {"2"}
+            assert {row["n_background"] for row in rows} == {"50"}
+            assert {row["selected_ogs"] for row in rows} == {"A", "B"}
+            assert (cv_figures / "summary_all.pdf").is_file()
+            assert (model_figures / "all.pdf").is_file()
 
     assert not list(root.rglob("*.pdf"))
     metadata = json.loads((root / "metadata.json").read_text())
     assert metadata["collections"] == ["module", "pathway"]
     assert metadata["cv_fold_count"] == 2
     assert metadata["final_refit"] is full_run
+    assert metadata["coefficient_groups"] == (["positive", "negative", "all"] if full_run
+                                              else ["positive", "negative"])
