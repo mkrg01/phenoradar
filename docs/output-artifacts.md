@@ -108,9 +108,11 @@ Loss diagnostics average sampled-set ensemble losses when multiple sampled sets
 exist. Use the training/validation gap to inspect overfitting. The evaluation metrics
 use the final aggregated predictions.
 
-`cv_metrics_overview` shows each fold’s six metric values, with macro and pooled
-reference lines. `cv_external_metric_comparison` compares the macro and pooled
-CV metrics with external-test metrics, using a separate scale for each metric.
+`cv_metrics_overview` aligns the six metric values by held-out fold and includes
+numerically labeled macro and pooled summary rows. `cv_external_metric_comparison`
+uses the same compact layout for the two CV summaries and external-test metrics.
+Each metric has its own labeled scale; tightly clustered ROC AUC and AP values
+can use a restricted horizontal range to make small differences visible.
 The macro ROC curve averages true-positive rates at common false-positive rates.
 The macro PR curve averages stepwise precision at common recall values, with the
 mean positive prevalence of eligible folds as its baseline. Each curve weights

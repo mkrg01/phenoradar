@@ -762,11 +762,59 @@ def _place_x_axis_at_zero(ax: Any) -> None:
     ax.xaxis.set_label_position("bottom")
 
 
-def _metric_plot_limits(metric: str, values: Sequence[float]) -> tuple[float, float]:
+def _performance_axis(ax: Any, metric: str, values: Sequence[float]) -> None:
     finite = [value for value in values if np.isfinite(value)]
     if metric in ("brier", "log_loss"):
-        return 0.0, max(max(finite, default=0.0) * 1.12, 0.001)
-    return (-1.05 if metric == "mcc" and min(finite, default=0.0) < 0 else 0.0), 1.05
+        maximum = max(max(finite, default=0.0), 0.001)
+        scale = MaxNLocator(nbins=3, steps=[1, 2, 4, 5, 6, 8, 10])
+        lower, upper = 0.0, float(scale.tick_values(0, maximum)[-1])
+        ticks = np.linspace(lower, upper, 3)
+    else:
+        lower, upper = 0.0, 1.0
+        minimum = min(finite, default=0.0)
+        if metric == "mcc" and minimum < 0:
+            lower = -1.0
+        elif metric in ("roc_auc", "pr_auc") and minimum >= 0.9:
+            # Dot plots can use a labeled local range to resolve high scores.
+            span = next(value for value in (0.01, 0.02, 0.05, 0.1, 1.0)
+                        if minimum >= 1.0 - value)
+            lower = 1.0 - span
+        ticks = np.linspace(lower, upper, 3)
+    padding = (upper - lower) * 0.055
+    ax.set_xlim(lower - padding, upper + padding)
+    ax.set_xticks(ticks, [f"{tick:.4g}" for tick in ticks], fontsize=_TICK_FONTSIZE)
+    ax.spines["left"].set_visible(False)
+    ax.spines["bottom"].set_bounds(lower, upper)
+    ax.tick_params(axis="x", length=2.4, pad=3)
+    ax.tick_params(axis="y", length=0, pad=4)
+    ax.grid(axis="x", color="#e4e4e4", linewidth=0.45)
+    ax.grid(axis="y", color="#eeeeee", linewidth=0.35)
+    ax.set_axisbelow(True)
+
+
+def _performance_value_marker(
+    ax: Any, value: float | None, position: float, marker: str, *, filled: bool,
+) -> None:
+    if value is None or not np.isfinite(value):
+        ax.text(0.5, position, "NA", transform=ax.get_yaxis_transform(),
+                ha="center", va="center", fontsize=_ANNOTATION_FONTSIZE,
+                color=_MUTED_TEXT_COLOR)
+        return
+    ax.scatter(value, position, marker=marker, s=16,
+               facecolor=_AXIS_COLOR if filled else "white", edgecolor=_AXIS_COLOR,
+               linewidth=0.7, zorder=3)
+    lower, upper = ax.get_xlim()
+    right_side = value < lower + (upper - lower) * 0.52
+    value_label = f"{value:.2g}" if 0 < abs(value) < 0.00005 else f"{value:.4f}"
+    ax.annotate(value_label, (value, position),
+                xytext=(4 if right_side else -4, 0), textcoords="offset points",
+                ha="left" if right_side else "right", va="center",
+                fontsize=_ANNOTATION_FONTSIZE)
+
+
+def _performance_panel_title(label: str) -> str:
+    return {"Balanced accuracy": "Balanced\naccuracy",
+            "Average precision": "Average\nprecision"}.get(label, label)
 
 
 def _cv_metrics_overview(
@@ -790,55 +838,47 @@ def _cv_metrics_overview(
     )
     fold_labels = _fold_labels(fold_ids, fold_groups)
     positions = np.arange(len(fold_ids))
-    ncols = min(3, len(metrics))
-    nrows = (len(metrics) + ncols - 1) // ncols
-    panel_height = min(680, max(200, 14 * len(fold_ids) + 80))
+    summary_positions = [len(fold_ids) + 0.4, len(fold_ids) + 1.7]
+    panel_height = min(680, max(175, 11 * len(fold_ids) + 105))
     fig, axes = plt.subplots(
-        nrows, ncols, squeeze=False,
-        figsize=_figure_size_inches(_NATURE_DOUBLE_COLUMN_WIDTH_PX, nrows * panel_height + 40),
+        1, len(metrics), squeeze=False, sharey=True,
+        figsize=_figure_size_inches(_NATURE_DOUBLE_COLUMN_WIDTH_PX, panel_height),
         dpi=_FIG_DPI,
     )
     fig.patch.set_facecolor("white")
-    references = (("macro", "Macro mean", _COLOR_BLUE, "-"),
-                  ("micro", "Pooled", _COLOR_ORANGE, "--"))
-    for ax, (metric, label) in zip(axes.flat, metrics, strict=False):
+    for index, (ax, (metric, label)) in enumerate(zip(axes.flat, metrics, strict=True)):
         metric_folds = per_fold.filter(pl.col("metric") == metric)
         fold_lookup = dict(metric_folds.select("fold_id", "metric_value").iter_rows())
         values = np.asarray([fold_lookup.get(fold) for fold in fold_ids], dtype=float)
         finite = np.isfinite(values)
-        ax.scatter(values[finite], positions[finite], s=12, color=_AXIS_COLOR, zorder=3)
+        ax.scatter(values[finite], positions[finite], s=10, color=_AXIS_COLOR, zorder=3)
         for pos in positions[~finite]:
-            ax.text(0.02, pos, "NA", transform=ax.get_yaxis_transform(),
-                    va="center", fontsize=_ANNOTATION_FONTSIZE, color=_MUTED_TEXT_COLOR)
+            ax.text(0.5, pos, "NA", transform=ax.get_yaxis_transform(),
+                    ha="center", va="center", fontsize=_ANNOTATION_FONTSIZE,
+                    color=_MUTED_TEXT_COLOR)
         aggregate_lookup = dict(aggregate.filter(pl.col("metric") == metric).select(
             "aggregate_scope", "metric_value"
         ).iter_rows())
-        limits = values[finite].tolist()
-        for scope, _name, color, linestyle in references:
-            value = aggregate_lookup.get(scope)
-            if value is not None and np.isfinite(value):
-                ax.axvline(value, color=color, linestyle=linestyle, linewidth=1.0, zorder=2)
-                limits.append(value)
-        ax.set_xlim(*_metric_plot_limits(metric, limits))
-        ax.set_ylim(max(len(fold_ids) - 0.5, 0.5), -0.5)
+        summary = [aggregate_lookup.get(scope) for scope in ("macro", "micro")]
+        limits = values[finite].tolist() + [value for value in summary if value is not None]
+        _performance_axis(ax, metric, limits)
+        if fold_ids:
+            ax.axhline(len(fold_ids) - 0.35, color="#aaaaaa", linewidth=0.6)
+        for value, position, marker, filled in zip(
+            summary, summary_positions, ("D", "s"), (True, False), strict=True,
+        ):
+            _performance_value_marker(ax, value, position, marker, filled=filled)
+        ax.set_ylim(summary_positions[-1] + 0.65, -0.5)
         tick_step = max(1, (len(fold_ids) + 39) // 40)
-        ax.set_yticks(positions[::tick_step], fold_labels[::tick_step], fontsize=_TICK_FONTSIZE)
-        ax.set_title(label, fontsize=_LABEL_FONTSIZE)
-        if metric in ("brier", "log_loss"):
-            ax.xaxis.set_major_locator(MaxNLocator(4))
-        else:
-            ax.set_xticks(np.linspace(-1, 1, 5) if ax.get_xlim()[0] < 0
-                          else np.linspace(0, 1, 5))
-        ax.grid(axis="x", color=_GRID_COLOR, linewidth=0.5)
-        ax.set_axisbelow(True)
-    for ax in list(axes.flat)[len(metrics):]:
-        ax.set_visible(False)
-    handles = [Line2D([], [], marker="o", linestyle="none", color=_AXIS_COLOR,
-                      markersize=3, label="Held-out fold")]
-    handles.extend(Line2D([], [], color=color, linestyle=linestyle, label=name)
-                   for _, name, color, linestyle in references)
-    fig.legend(handles=handles, loc="upper center", ncol=3, frameon=False)
-    fig.tight_layout(rect=(0.01, 0.01, 0.99, 0.94), w_pad=1.1, h_pad=1.5)
+        ax.set_yticks([*positions[::tick_step], *summary_positions],
+                      [*fold_labels[::tick_step], "Macro mean", "Pooled"],
+                      fontsize=_TICK_FONTSIZE)
+        ax.tick_params(axis="y", labelleft=index == 0)
+        ax.set_title(_performance_panel_title(label), fontsize=_LABEL_FONTSIZE, pad=7)
+        if index == 0 and fold_ids:
+            ax.annotate("Group" if fold_groups else "Fold", (0, 1), xycoords="axes fraction",
+                        xytext=(-5, 6), textcoords="offset points", ha="right", va="bottom",
+                        fontsize=_LABEL_FONTSIZE)
     _save_figure(fig, out_path)
 
 
@@ -2805,67 +2845,60 @@ def _binary_prediction_curve_inputs(
     return y_true, prob
 
 
+def _performance_curve_axes(
+    *, is_pr: bool, baseline: float | None, macro: bool = False,
+) -> tuple[Figure, Any]:
+    fig, ax = plt.subplots(
+        figsize=_figure_size_inches(_CURVE_PANEL_SIZE_PX, _CURVE_PANEL_SIZE_PX), dpi=_FIG_DPI,
+    )
+    fig.patch.set_facecolor("white")
+    if is_pr:
+        assert baseline is not None
+        prevalence_label = "Mean positive prevalence" if macro else "Positive prevalence"
+        ax.axhline(baseline, color="#878787", linewidth=0.7, linestyle=(0, (3, 3)),
+                   label=f"{prevalence_label} = {baseline:.3g}", zorder=1)
+        ax.set_xlabel("Recall", fontsize=_LABEL_FONTSIZE)
+        ax.set_ylabel("Precision", fontsize=_LABEL_FONTSIZE)
+    else:
+        ax.plot([0, 1], [0, 1], color="#878787", linewidth=0.7, linestyle=(0, (3, 3)),
+                label="Chance", zorder=1)
+        ax.set_xlabel("False positive rate", fontsize=_LABEL_FONTSIZE)
+        ax.set_ylabel("True positive rate", fontsize=_LABEL_FONTSIZE)
+    ax.set(xlim=(-0.012, 1.012), ylim=(-0.012, 1.012), aspect="equal")
+    ticks = np.linspace(0, 1, 6)
+    ax.set_xticks(ticks)
+    ax.set_yticks(ticks)
+    return fig, ax
+
+
+def _finish_performance_curve(fig: Figure, ax: Any, path: Path) -> None:
+    handles, labels = ax.get_legend_handles_labels()
+    # The fitted curve is the final artist. Keep it first in the legend.
+    order = [len(handles) - 1, *range(len(handles) - 1)]
+    ax.legend([handles[i] for i in order], [labels[i] for i in order],
+              loc="lower left", bbox_to_anchor=(0.0, 1.02), ncol=1,
+              frameon=False, borderaxespad=0.0, handlelength=2.0,
+              labelspacing=0.35)
+    _save_figure(fig, path)
+
+
 def _roc_curve_cv(y_true: np.ndarray, prob: np.ndarray, out_path: Path) -> None:
     fpr, tpr, _ = roc_curve(y_true, prob)
     roc_auc = float(roc_auc_score(y_true, prob))
-
-    fig, ax = plt.subplots(
-        figsize=_figure_size_inches(_CURVE_PANEL_SIZE_PX, _CURVE_PANEL_SIZE_PX),
-        dpi=_FIG_DPI,
-    )
-    fig.patch.set_facecolor("white")
-
-    ax.plot(
-        [0.0, 1.0], [0.0, 1.0], color="#999999", linewidth=0.7,
-        linestyle=(0, (4, 4)), label="Chance",
-    )
-    ax.plot(fpr, tpr, color=_COLOR_BLUE, linewidth=1.0, label=f"ROC AUC = {roc_auc:.3f}")
-    ax.set_xlim(0.0, 1.0)
-    ax.set_ylim(0.0, 1.0)
-    ax.set_aspect("equal", adjustable="box")
-    ax.set_xlabel("False positive rate", fontsize=_LABEL_FONTSIZE)
-    ax.set_ylabel("True positive rate", fontsize=_LABEL_FONTSIZE)
-    _legend_above(ax, ncol=1)
-
-    fig.subplots_adjust(left=0.16, right=0.98, top=0.92, bottom=0.14)
-    _save_figure(fig, out_path)
+    fig, ax = _performance_curve_axes(is_pr=False, baseline=None)
+    ax.plot(fpr, tpr, color=_AXIS_COLOR, linewidth=1.15,
+            label=f"ROC AUC = {roc_auc:.4f}", zorder=3)
+    _finish_performance_curve(fig, ax, out_path)
 
 
 def _pr_curve_cv(y_true: np.ndarray, prob: np.ndarray, out_path: Path) -> None:
     precision, recall, _ = precision_recall_curve(y_true, prob)
     # Keep sklearn's threshold order; sorting recall can reorder tied-recall steps.
-    recall_plot = np.asarray(recall, dtype=float)
-    precision_plot = np.asarray(precision, dtype=float)
     average_precision = float(average_precision_score(y_true, prob))
-    prevalence = float(np.mean(y_true))
-
-    fig, ax = plt.subplots(
-        figsize=_figure_size_inches(_CURVE_PANEL_SIZE_PX, _CURVE_PANEL_SIZE_PX),
-        dpi=_FIG_DPI,
-    )
-    fig.patch.set_facecolor("white")
-
-    ax.axhline(
-        prevalence, color="#999999", linewidth=0.7, linestyle=(0, (4, 4)),
-        label="Positive prevalence",
-    )
-    ax.plot(
-        recall_plot,
-        precision_plot,
-        color=_COLOR_ORANGE,
-        linewidth=1.0,
-        drawstyle="steps-post",
-        label=f"Average precision = {average_precision:.3f}",
-    )
-    ax.set_xlim(0.0, 1.0)
-    ax.set_ylim(0.0, 1.0)
-    ax.set_aspect("equal", adjustable="box")
-    ax.set_xlabel("Recall", fontsize=_LABEL_FONTSIZE)
-    ax.set_ylabel("Precision", fontsize=_LABEL_FONTSIZE)
-    _legend_above(ax, ncol=1)
-
-    fig.subplots_adjust(left=0.16, right=0.98, top=0.92, bottom=0.14)
-    _save_figure(fig, out_path)
+    fig, ax = _performance_curve_axes(is_pr=True, baseline=float(np.mean(y_true)))
+    ax.plot(recall, precision, color=_AXIS_COLOR, linewidth=1.15, drawstyle="steps-post",
+            label=f"AP = {average_precision:.4f}", zorder=3)
+    _finish_performance_curve(fig, ax, out_path)
 
 
 @_prediction_population_figures("oof_predictions", require_two_labels=True)
@@ -2941,92 +2974,19 @@ def _macro_roc_pr_curves_cv(
         (False, roc_curves, _mean_roc_points, roc_out_path),
         (True, pr_curves, _mean_pr_points, pr_out_path),
     ):
-        fig, ax = plt.subplots(
-            figsize=_figure_size_inches(_CURVE_PANEL_SIZE_PX, _CURVE_PANEL_SIZE_PX), dpi=_FIG_DPI,
+        fig, ax = _performance_curve_axes(
+            is_pr=is_pr, baseline=float(np.mean(prevalences)) if is_pr else None, macro=True,
         )
-        fig.patch.set_facecolor("white")
         for index, (x, y) in enumerate(curves):
-            ax.plot(x, y, color="#aaaaaa", linewidth=0.6, alpha=0.45,
+            ax.plot(x, y, color="#a7a7a7", linewidth=0.65, alpha=0.42,
                     drawstyle="steps-post" if is_pr else "default",
-                    label="Held-out folds" if index == 0 else None)
+                    label=f"Held-out folds (n = {count})" if index == 0 else None, zorder=2)
         x, y = points(curves)
-        if is_pr:
-            ax.axhline(float(np.mean(prevalences)), color="#777777", linewidth=0.7,
-                        linestyle="--", label="Mean positive prevalence")
-            ax.plot(x, y, color=_COLOR_ORANGE, linewidth=1.2, drawstyle="steps-pre",
-                    label=f"Mean AP = {np.mean(ap_scores):.3f} (n = {count})")
-            ax.set_xlabel("Recall", fontsize=_LABEL_FONTSIZE)
-            ax.set_ylabel("Precision", fontsize=_LABEL_FONTSIZE)
-        else:
-            ax.plot([0, 1], [0, 1], color="#777777", linewidth=0.7, linestyle="--",
-                    label="Chance")
-            ax.plot(x, y, color=_COLOR_BLUE, linewidth=1.2,
-                    label=f"Mean ROC AUC = {np.mean(auc_scores):.3f} (n = {count})")
-            ax.set_xlabel("False positive rate", fontsize=_LABEL_FONTSIZE)
-            ax.set_ylabel("True positive rate", fontsize=_LABEL_FONTSIZE)
-        ax.set(xlim=(0, 1), ylim=(0, 1), aspect="equal")
-        _legend_above(ax, ncol=1)
-        fig.subplots_adjust(left=0.16, right=0.98, top=0.86, bottom=0.14)
-        _save_figure(fig, path)
-
-def _roc_curve_external(y_true: np.ndarray, prob: np.ndarray, out_path: Path) -> None:
-    fpr, tpr, _ = roc_curve(y_true, prob)
-    roc_auc = float(roc_auc_score(y_true, prob))
-
-    fig, ax = plt.subplots(
-        figsize=_figure_size_inches(_CURVE_PANEL_SIZE_PX, _CURVE_PANEL_SIZE_PX),
-        dpi=_FIG_DPI,
-    )
-    fig.patch.set_facecolor("white")
-
-    ax.plot(
-        [0.0, 1.0], [0.0, 1.0], color="#999999", linewidth=0.7,
-        linestyle=(0, (4, 4)), label="Chance",
-    )
-    ax.plot(fpr, tpr, color=_COLOR_BLUE, linewidth=1.15, label=f"ROC AUC = {roc_auc:.3f}")
-    ax.set_xlim(0.0, 1.0)
-    ax.set_ylim(0.0, 1.0)
-    ax.set_aspect("equal", adjustable="box")
-    ax.set_xlabel("False positive rate", fontsize=_LABEL_FONTSIZE)
-    ax.set_ylabel("True positive rate", fontsize=_LABEL_FONTSIZE)
-    _legend_above(ax, ncol=1)
-
-    fig.subplots_adjust(left=0.13, right=0.98, top=0.98, bottom=0.14)
-    _save_figure(fig, out_path)
-
-
-def _pr_curve_external(y_true: np.ndarray, prob: np.ndarray, out_path: Path) -> None:
-    precision, recall, _ = precision_recall_curve(y_true, prob)
-    average_precision = float(average_precision_score(y_true, prob))
-    prevalence = float(np.mean(y_true))
-
-    fig, ax = plt.subplots(
-        figsize=_figure_size_inches(_CURVE_PANEL_SIZE_PX, _CURVE_PANEL_SIZE_PX),
-        dpi=_FIG_DPI,
-    )
-    fig.patch.set_facecolor("white")
-
-    ax.axhline(
-        prevalence, color="#999999", linewidth=0.7, linestyle=(0, (4, 4)),
-        label="Positive prevalence",
-    )
-    ax.plot(
-        np.asarray(recall, dtype=float),
-        np.asarray(precision, dtype=float),
-        color=_COLOR_ORANGE,
-        linewidth=1.15,
-        drawstyle="steps-post",
-        label=f"Average precision = {average_precision:.3f}",
-    )
-    ax.set_xlim(0.0, 1.0)
-    ax.set_ylim(0.0, 1.0)
-    ax.set_aspect("equal", adjustable="box")
-    ax.set_xlabel("Recall", fontsize=_LABEL_FONTSIZE)
-    ax.set_ylabel("Precision", fontsize=_LABEL_FONTSIZE)
-    _legend_above(ax, ncol=1)
-
-    fig.subplots_adjust(left=0.13, right=0.98, top=0.98, bottom=0.14)
-    _save_figure(fig, out_path)
+        label = (f"Mean AP = {np.mean(ap_scores):.4f}" if is_pr
+                 else f"Mean ROC AUC = {np.mean(auc_scores):.4f}")
+        ax.plot(x, y, color=_AXIS_COLOR, linewidth=1.25,
+                drawstyle="steps-pre" if is_pr else "default", label=label, zorder=3)
+        _finish_performance_curve(fig, ax, path)
 
 
 @_prediction_population_figures("pred_external_test", require_two_labels=True)
@@ -3048,8 +3008,8 @@ def _external_roc_pr_curves(
             "External ROC/PR curve figures could not be drawn (external_test requires both labels)"
         ),
     )
-    _roc_curve_external(y_true, prob, roc_out_path)
-    _pr_curve_external(y_true, prob, pr_out_path)
+    _roc_curve_cv(y_true, prob, roc_out_path)
+    _pr_curve_cv(y_true, prob, pr_out_path)
 
 
 @_prediction_population_figures("predictions")
@@ -3153,41 +3113,26 @@ def _cv_external_comparison_by_population(
         threshold=FIXED_PROBABILITY_THRESHOLD_VALUE,
     )
     fig, axes = plt.subplots(
-        2, 3, figsize=_figure_size_inches(_NATURE_DOUBLE_COLUMN_WIDTH_PX, 330), dpi=_FIG_DPI,
+        1, len(_PERFORMANCE_METRICS), squeeze=False, sharey=True,
+        figsize=_figure_size_inches(_NATURE_DOUBLE_COLUMN_WIDTH_PX, 160), dpi=_FIG_DPI,
     )
     fig.patch.set_facecolor("white")
-    colors = (_COLOR_BLUE, _COLOR_ORANGE, _AXIS_COLOR)
-    labels = ("Validation (macro)", "Validation OOF (pooled)", "External test")
-    for ax, (metric, title) in zip(axes.flat, _PERFORMANCE_METRICS, strict=True):
+    positions = [0.0, 1.0, 2.3]
+    labels = ["CV (macro)", "CV (pooled)", "Test set"]
+    metric_axes = zip(axes.flat, _PERFORMANCE_METRICS, strict=True)
+    for index, (ax, (metric, title)) in enumerate(metric_axes):
         values = [cv_scores[("macro", metric)], cv_scores[("micro", metric)], external[metric]]
-        lower, upper = _metric_plot_limits(metric, values)
-        for index, (value, color) in enumerate(zip(values, colors, strict=True)):
-            if np.isfinite(value):
-                ax.scatter(value, index, s=18, color=color, zorder=3)
-                right_side = value < lower + (upper - lower) * 0.6
-                ax.annotate(f"{value:.4g}", (value, index),
-                            xytext=(5 if right_side else -5, 0), textcoords="offset points",
-                            ha="left" if right_side else "right", va="center",
-                            fontsize=_ANNOTATION_FONTSIZE)
-            else:
-                ax.text(0.02, index, "NA", transform=ax.get_yaxis_transform(),
-                        va="center", fontsize=_ANNOTATION_FONTSIZE)
-        ax.set_xlim(lower, upper)
-        ax.set_ylim(2.5, -0.5)
-        ax.set_yticks([])
-        ax.set_title(title, fontsize=_LABEL_FONTSIZE)
-        if metric in ("brier", "log_loss"):
-            ax.xaxis.set_major_locator(MaxNLocator(4))
-        else:
-            ax.set_xticks(np.linspace(-1, 1, 5) if ax.get_xlim()[0] < 0
-                          else np.linspace(0, 1, 5))
-        ax.grid(axis="x", color=_GRID_COLOR, linewidth=0.5)
-        ax.set_axisbelow(True)
-    fig.legend(handles=[Line2D([], [], marker="o", linestyle="none", color=color,
-                              label=label, markersize=4)
-                        for color, label in zip(colors, labels, strict=True)],
-               loc="upper center", ncol=3, frameon=False)
-    fig.tight_layout(rect=(0.01, 0.01, 0.99, 0.88), w_pad=1.3, h_pad=1.4)
+        limits = [row["metric_value"] for row in cv_rows if row["metric"] == metric]
+        _performance_axis(ax, metric, [*limits, external[metric]])
+        ax.axhline(1.65, color="#aaaaaa", linewidth=0.6)
+        for value, position, marker, filled in zip(
+            values, positions, ("D", "s", "o"), (True, False, True), strict=True,
+        ):
+            _performance_value_marker(ax, value, position, marker, filled=filled)
+        ax.set_ylim(2.9, -0.6)
+        ax.set_yticks(positions, labels, fontsize=_TICK_FONTSIZE)
+        ax.tick_params(axis="y", labelleft=index == 0)
+        ax.set_title(_performance_panel_title(title), fontsize=_LABEL_FONTSIZE, pad=7)
     _save_figure(fig, out_path)
 
 

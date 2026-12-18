@@ -767,10 +767,10 @@ def test_write_run_figures_writes_external_trait_probability_when_available(tmp_
     comparison_path = external_figures_dir / "cv_external_metric_comparison.svg"
     assert comparison_path.exists()
     comparison_svg = comparison_path.read_text(encoding="utf-8")
-    assert "Validation OOF" in comparison_svg
-    assert "Validation (macro)" in comparison_svg
+    assert "CV (pooled)" in comparison_svg
+    assert "CV (macro)" in comparison_svg
     assert "Log loss" in comparison_svg
-    assert "External test" in comparison_svg
+    assert "Test set" in comparison_svg
     assert "MCC" in comparison_svg
     assert (inference_figures_dir / "inference_probability_distribution.svg").exists()
     cv_inference_path = inference_figures_dir / "species_probability_cv_and_inference.svg"
@@ -2030,7 +2030,7 @@ def test_roc_pr_curves_preserves_pr_curve_threshold_order(
         original_plot = ax.plot
 
         def plot_spy(x, y, *plot_args, **plot_kwargs):
-            if plot_kwargs.get("color") == figures_mod._COLOR_ORANGE:
+            if plot_kwargs.get("drawstyle") == "steps-post":
                 captured["recall"] = np.asarray(x, dtype=float)
                 captured["precision"] = np.asarray(y, dtype=float)
                 captured["drawstyle"] = plot_kwargs.get("drawstyle")
