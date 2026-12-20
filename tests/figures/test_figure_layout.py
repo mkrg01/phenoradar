@@ -136,16 +136,24 @@ def test_long_feature_labels_and_colorbar_fit_on_page(
     assert fig.get_figwidth() <= 7.2
 
 
-def test_metric_legend_is_outside_data_panel(tmp_path: Path, rendered: list[Figure]) -> None:
+def test_metric_row_labels_are_outside_data_panels(tmp_path: Path, rendered: list[Figure]) -> None:
     metrics = pl.DataFrame([
-        {"aggregate_scope": scope, "fold_id": "NA", "metric": metric, "metric_value": 1.0}
-        for scope in ["macro", "micro"] for metric in ["mcc", "balanced_accuracy", "roc_auc"]
+        {"aggregate_scope": scope, "fold_id": fold, "metric": metric, "metric_value": 1.0}
+        for scope, fold in [("NA", "1"), ("NA", "2"), ("macro", "NA"), ("micro", "NA")]
+        for metric in ["mcc", "balanced_accuracy", "roc_auc", "pr_auc", "brier", "log_loss"]
     ])
     figures._cv_metrics_overview(metrics, tmp_path / "metrics.svg")
     fig = rendered[-1]
     assert_text_inside_canvas(fig)
-    ax = fig.axes[0]
-    assert not ax.bbox.overlaps(ax.get_legend().get_window_extent(fig.canvas.get_renderer()))
+    renderer = fig.canvas.get_renderer()
+    labels = fig.axes[0].get_yticklabels()
+    assert [label.get_text() for label in labels] == ["1", "2", "Macro mean", "Pooled"]
+    assert len(fig.axes) == 6
+    for label in labels:
+        box = label.get_window_extent(renderer)
+        assert all(not ax.bbox.overlaps(box) for ax in fig.axes)
+    for ax in fig.axes[1:]:
+        assert not ax.get_yticklabels()
 
 
 def test_crowded_phylogenetic_labels_have_separate_callouts(

@@ -1,9 +1,9 @@
+from math import log
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
 import polars as pl
 import pytest
-from matplotlib.container import BarContainer
 from matplotlib.figure import Figure
 
 from phenoradar import figures
@@ -50,18 +50,28 @@ def test_confusion_and_comparison_evaluate_the_same_population(
     )
     figures._cv_external_comparison_by_population(cv, external, tmp_path / "comparison.svg")
     assert external.equals(original)
-    for subdir, matrix, precision in (
-        ("", [[1, 1], [1, 1]], 0.5),
-        ("accepted_only", [[1, 0], [0, 1]], 1.0),
-    ):
+    expected = {
+        "": ([[1, 1], [1, 1]], [0.5, 0.0, 0.75, 5 / 6, 0.325, -(log(0.9) + log(0.2)) / 2]),
+        "accepted_only": ([[1, 0], [0, 1]], [1.0, 1.0, 1.0, 1.0, 0.01, -log(0.9)]),
+    }
+    metric_titles = [
+        "Balanced accuracy", "MCC", "ROC AUC", "Average precision", "Brier score", "Log loss",
+    ]
+    for subdir, (matrix, scores) in expected.items():
         confusion = tmp_path / subdir / "confusion.svg"
         comparison = tmp_path / subdir / "comparison.svg"
         assert rendered[confusion].axes[0].images[0].get_array().tolist() == matrix
-        bars = next(
-            container for container in rendered[comparison].axes[0].containers
-            if isinstance(container, BarContainer) and container.get_label() == "External test"
-        )
-        assert bars.patches[1].get_height() == precision
+        axes = rendered[comparison].axes
+        assert [label.get_text() for label in axes[0].get_yticklabels()] == [
+            "CV (macro)", "CV (pooled)", "Test set",
+        ]
+        assert [ax.get_title().replace("\n", " ") for ax in axes] == metric_titles
+        # The one CV fold and the external test contain identical predictions.
+        for ax, score in zip(axes, scores, strict=True):
+            points = {float(y): float(x) for collection in ax.collections
+                      for x, y in collection.get_offsets()}
+            assert set(points) == set(ax.get_yticks())
+            assert list(points.values()) == pytest.approx([score] * 3)
         assert not any("abstained" in value for value in text(confusion) | text(comparison))
 
 
