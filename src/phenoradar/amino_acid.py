@@ -571,11 +571,11 @@ class AlignmentStore:
 
     def frequency_candidates(
         self, og: AlignmentOG, species: list[str], columns: np.ndarray, *,
-        weighted: bool, min_states: int,
+        weighted: bool, min_states: int, group_selection: GroupSelection | None = None,
     ) -> np.ndarray:
         cache, compute, block = self._frequency_cache(og, weighted)
         return cache.eligible_columns(species, columns, compute, block_size=block,
-                                      min_states=min_states)
+                                      min_states=min_states, group_selection=group_selection)
 
     def _compute_frequencies(
         self,
@@ -1042,6 +1042,7 @@ def fit_amino_acid(
                 candidates = store.frequency_candidates(
                     og, species, selected, weighted=weighted,
                     min_states=quality.min_residue_states,
+                    group_selection=_group_selection,
                 )
                 selected = selected[candidates]
                 if not len(selected):
@@ -1050,7 +1051,7 @@ def fit_amino_acid(
 
                 statistics = encode_cached_block(
                     store, og, selected, species, groups, quality, _encoding,
-                    weighted=weighted, audit=audit,
+                    weighted=weighted, audit=audit, group_selection=_group_selection,
                 )
                 if statistics is None:
                     values, _, observed, state_sites, residues = store.compact_frequencies(

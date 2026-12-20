@@ -206,6 +206,95 @@ fail:
     release(b, 7); return NULL;
 }
 
+/* Encode shifted dense features without first allocating a full CSC matrix. */
+static PyObject *pack_dense_columns(PyObject *self, PyObject *args) {
+    PyObject *o[7]; Py_buffer b[7] = {{0}};
+    Py_ssize_t n, k;
+    if (!PyArg_ParseTuple(args, "OOOOOOOnn", &o[0], &o[1], &o[2], &o[3],
+                          &o[4], &o[5], &o[6], &n, &k)) return NULL;
+    GET(0, 8, 0); GET(1, 8, 0); GET(2, 8, 0); GET(3, 4, 1);
+    GET(4, 8, 1); GET(5, 8, 1); GET(6, 4, 1);
+    Py_ssize_t m = b[2].len / 8, words = (m + 63) / 64;
+    REQUIRE(n >= 0 && k >= 0 && m <= INT32_MAX && k <= INT32_MAX);
+    REQUIRE(shape(&b[0], n, k, 8) && shape(&b[1], k, 1, 8));
+    REQUIRE(shape(&b[3], k, 1, 4) && shape(&b[4], k, 3, 8));
+    REQUIRE(shape(&b[5], k, 2 * words, 8) && shape(&b[6], k, 1, 4));
+    REQUIRE(m == 0 || k <= INT32_MAX / m);
+    const double *values = b[0].buf, *shift = b[1].buf;
+    const int64_t *rows = b[2].buf;
+    int32_t *mapping = b[3].buf, *counts = b[6].buf;
+    double *palettes = b[4].buf; uint64_t *planes = b[5].buf;
+    for (Py_ssize_t i = 0; i < m; ++i) REQUIRE(rows[i] >= 0 && rows[i] < n);
+    int32_t packed = 0, fallback = 0;
+    Py_BEGIN_ALLOW_THREADS
+    for (Py_ssize_t col = 0; col < k; ++col) {
+        double palette[3] = {0., 0., 0.}; uint64_t pattern[3];
+        int count = 0; int32_t nnz = 0;
+        uint64_t *low = planes + (int64_t)packed * 2 * words, *high = low + words;
+        memset(low, 0, (size_t)(2 * words) * sizeof(*low));
+        for (Py_ssize_t row = 0; row < m; ++row) {
+            double value = values[rows[row] * k + col] + shift[col];
+            if (value == 0.) continue;
+            ++nnz;
+            if (count > 3) continue;
+            uint64_t value_bits = bits(value);
+            int code = 0;
+            while (code < count && pattern[code] != value_bits) ++code;
+            if (code == 3) { count = 4; continue; }
+            if (code == count) { palette[count] = value; pattern[count++] = value_bits; }
+            uint64_t bit = UINT64_C(1) << (row % 64);
+            if ((code + 1) & 1) low[row / 64] |= bit;
+            if ((code + 1) & 2) high[row / 64] |= bit;
+        }
+        counts[col] = nnz;
+        if (count <= 3 && 12 * (int64_t)nnz > 16 * (int64_t)words + 24) {
+            memcpy(palettes + 3 * (int64_t)packed, palette, sizeof(palette));
+            mapping[col] = packed++;
+        } else mapping[col] = -1 - fallback++;
+    }
+    Py_END_ALLOW_THREADS
+    release(b, 7); return PyLong_FromLong(packed);
+fail:
+    release(b, 7); return NULL;
+}
+
+static PyObject *dense_fallback_columns(PyObject *self, PyObject *args) {
+    PyObject *o[7]; Py_buffer b[7] = {{0}};
+    Py_ssize_t n, k;
+    if (!PyArg_ParseTuple(args, "OOOOOOOnn", &o[0], &o[1], &o[2], &o[3],
+                          &o[4], &o[5], &o[6], &n, &k)) return NULL;
+    GET(0, 8, 0); GET(1, 8, 0); GET(2, 8, 0); GET(3, 8, 0);
+    GET(4, 4, 0); GET(5, 8, 1); GET(6, 4, 1);
+    Py_ssize_t m = b[2].len / 8, width = b[3].len / 8, nnz = b[5].len / 8;
+    REQUIRE(shape(&b[0], n, k, 8) && shape(&b[1], k, 1, 8));
+    REQUIRE(shape(&b[4], width + 1, 1, 4) && shape(&b[6], nnz, 1, 4));
+    REQUIRE(m <= INT32_MAX && csc_offsets(b[4].buf, width, nnz));
+    const double *values = b[0].buf, *shift = b[1].buf;
+    const int64_t *rows = b[2].buf, *columns = b[3].buf;
+    const int32_t *ptr = b[4].buf;
+    double *data = b[5].buf; int32_t *indices = b[6].buf;
+    for (Py_ssize_t i = 0; i < m; ++i) REQUIRE(rows[i] >= 0 && rows[i] < n);
+    for (Py_ssize_t i = 0; i < width; ++i) REQUIRE(columns[i] >= 0 && columns[i] < k);
+    int valid = 1;
+    Py_BEGIN_ALLOW_THREADS
+    for (Py_ssize_t j = 0; j < width && valid; ++j) {
+        Py_ssize_t col = columns[j], pos = ptr[j];
+        for (Py_ssize_t row = 0; row < m; ++row) {
+            double value = values[rows[row] * k + col] + shift[col];
+            if (value != 0.) {
+                if (pos >= ptr[j + 1]) { valid = 0; break; }
+                data[pos] = value; indices[pos++] = (int32_t)row;
+            }
+        }
+        if (pos != ptr[j + 1]) valid = 0;
+    }
+    Py_END_ALLOW_THREADS
+    REQUIRE(valid);
+    release(b, 7); Py_RETURN_NONE;
+fail:
+    release(b, 7); return NULL;
+}
+
 static int valid_mapping(int32_t index, Py_ssize_t packed, Py_ssize_t fallback) {
     return index >= 0 ? index < packed : -1 - index < fallback;
 }

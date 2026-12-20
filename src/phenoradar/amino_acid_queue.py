@@ -293,6 +293,12 @@ def grid_scopes(config: AppConfig, store: AlignmentStore, expression: Expression
         )
         del pilot
         store.flush_frequency_caches()
+        from phenoradar.amino_acid_group_states import prepare_frequency_caches
+
+        weighted = config.preprocess.amino_acid.aggregation == "tpm_weighted_frequency"
+        preparation_jobs = min(4, _runtime_n_jobs(config))
+        if isinstance(store, AlignmentStore):
+            prepare_frequency_caches(store, weighted, preparation_jobs)
         child = config.model_copy(deep=True)
         child.runtime.n_jobs = 1
         preprocessing_jobs = preprocessing_threads(config, workers, refits)
@@ -301,7 +307,9 @@ def grid_scopes(config: AppConfig, store: AlignmentStore, expression: Expression
                      f"{refits} short-lived refit workers; "
                      f"matrix buffer {buffer / 1024**3:.2f} GiB/scoring worker; "
                      f"{preprocessing_jobs} OG preprocessing threads/scoring worker.")
-        payload = compact_alignment_metadata(snapshot(store, expression))
+        payload = compact_alignment_metadata(snapshot(
+            store, expression, shared_frequencies=True, n_jobs=preparation_jobs,
+        ))
         with _worker_threads(1), ProcessPoolExecutor(
             max_workers=workers, mp_context=multiprocessing.get_context("spawn"),
             initializer=initialize, initargs=(payload, 1, buffer),

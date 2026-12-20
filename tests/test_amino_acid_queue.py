@@ -136,7 +136,7 @@ def test_queue_refits_before_later_scores_finish_and_keeps_output_order(
     monkeypatch.setattr(queue, "memory_budget", lambda: 16 * 1024**3)
     monkeypatch.setattr(queue, "_refit_bytes", lambda *args: 2 * 1024**3)
     monkeypatch.setattr(queue, "queue_workers", lambda *args: (2, 1, 1024))
-    monkeypatch.setattr(queue, "snapshot", lambda *args: payload)
+    monkeypatch.setattr(queue, "snapshot", lambda *args, **kwargs: payload)
     monkeypatch.setattr(queue, "_task", task)
     monkeypatch.setattr(queue, "_score", lambda *args: [(1.0, [])])
     monkeypatch.setattr(queue, "_selections", lambda *args: {})
