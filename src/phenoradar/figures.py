@@ -4710,6 +4710,8 @@ _CANDIDATE_MANIFEST_SCHEMA = {
     "family": pl.String,
     "prob": pl.Float64,
     "probability_bin": pl.String,
+    "phylo_group": pl.String,
+    "phylo_prob": pl.Float64,
     "n_cross_fold_predictions": pl.Int64,
     "cross_fold_prob_min": pl.Float64,
     "cross_fold_prob_q1": pl.Float64,
@@ -5244,10 +5246,24 @@ def write_candidate_evidence_figures(
     for candidate in ordered_candidates.iter_rows(named=True):
         species = str(candidate["species"])
         probability = float(candidate["prob"])
-        directory = (
-            _species_evidence_directory(candidate)
-            if external else _candidate_probability_bin(probability)
-        )
+        probability_bin = None
+        phylo_group = None
+        phylo_probability = None
+        if external:
+            directory = _species_evidence_directory(candidate)
+        else:
+            probability_bin = _candidate_probability_bin(probability)
+            phylo_group = "all"
+            if "phylo_prob" in candidates.columns:
+                raw_probability = candidate["phylo_prob"]
+                if raw_probability is not None and np.isfinite(raw_probability) and (
+                    0.0 <= raw_probability <= 1.0
+                ):
+                    phylo_probability = float(raw_probability)
+                    phylo_group = "phylo_1" if phylo_probability >= 0.5 else "phylo_0"
+                else:
+                    phylo_group = "phylo_unclassified"
+            directory = f"{phylo_group}/{probability_bin}"
         used_names = used_names_by_directory.setdefault(directory, set())
         filename = _candidate_filename(species, used_names=used_names)
         relative_path = Path(directory) / filename
@@ -5299,7 +5315,9 @@ def write_candidate_evidence_figures(
                 "species": species,
                 "family": str(candidate["family"]),
                 "prob": probability,
-                "probability_bin": None if external else directory,
+                "probability_bin": probability_bin,
+                "phylo_group": phylo_group,
+                "phylo_prob": phylo_probability,
                 "n_cross_fold_predictions": int(fold_values.size),
                 "cross_fold_prob_min": fold_min,
                 "cross_fold_prob_q1": fold_q1,
@@ -5328,7 +5346,7 @@ def write_candidate_evidence_figures(
             if name.startswith("cross_fold_")
         }).rename({"n_cross_fold_predictions": model_count})
     if external:
-        manifest = manifest.drop("probability_bin").join(
+        manifest = manifest.drop("probability_bin", "phylo_group", "phylo_prob").join(
             candidates.select(
                 "species", "true_label", "pred_label", "confusion_group",
                 "log_loss", "decision_status",

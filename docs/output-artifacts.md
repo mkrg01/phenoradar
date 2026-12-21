@@ -421,7 +421,14 @@ Linear models can produce:
 | `cv/figures/species_evidence/abstained/` | The same OOF error diagnostics for withheld decisions |
 | `external_test/figures/species_evidence/{false_positive,false_negative}/` | Fixed-0.5 final-refit errors; predictions from all outer-CV members on each external species |
 | `external_test/figures/species_evidence/abstained/` | The same error diagnostics for withheld external decisions |
-| `inference/figures/candidate_evidence/<probability_bin>/` | Accepted positive candidates; final models or loaded bundle members |
+| `inference/figures/candidate_evidence/<phylo_group>/<probability_bin>/` | Accepted positive candidates; final models or loaded bundle members |
+
+Inference candidates are grouped by phylogenetically imputed probability of
+trait state 1: `phylo_0` for probabilities below 0.5, `phylo_1` for probabilities
+at least 0.5, and `phylo_unclassified` when an imputed probability is unavailable.
+With no phylogenetic imputation results, all candidates are under `all`.
+Each group retains the existing model probability bins. The candidate manifest
+records `phylo_group`, `phylo_prob`, and the relative PDF path.
 
 Thin horizontal bars use the saved fold or model IDs. A dotted line marks 0.5.
 On external-test figures, a solid red line marks the final-refit probability.

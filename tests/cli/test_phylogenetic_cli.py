@@ -90,6 +90,12 @@ def test_full_run_and_predict_phylogeny_leave_model_predictions_unchanged(
         enabled / "inference/tables/candidate_evidence_candidates.tsv", separator="\t"
     )
     assert candidate["phylo_prob"].to_list() == pytest.approx(comparison["phylo_prob"].to_list())
+    group = "phylo_1" if comparison["phylo_prob"][0] >= 0.5 else "phylo_0"
+    evidence_dir = enabled / "inference/figures/candidate_evidence"
+    manifest = pl.read_csv(evidence_dir / "candidate_manifest.tsv", separator="\t")
+    assert manifest["phylo_group"].to_list() == [group]
+    assert (evidence_dir / manifest["figure_path"][0]).is_file()
+    assert manifest["figure_path"][0].startswith(f"{group}/")
     assert (enabled / "inference/figures/tree_phylogenetic_imputation.pdf").exists()
     timing = pl.read_csv(enabled / "runtime/tables/timing.tsv", separator="\t")
     background = timing.filter(pl.col("stage") == "phylogenetic_background_fit")
@@ -121,6 +127,11 @@ def test_full_run_and_predict_phylogeny_leave_model_predictions_unchanged(
     )
     assert restored["phylo_prob"].to_list() == pytest.approx(comparison["phylo_prob"].to_list())
     assert restored["prob"].to_list() == pytest.approx(comparison["prob"].to_list())
+    predict_evidence_dir = predicted / "inference/figures/candidate_evidence"
+    predict_manifest = pl.read_csv(predict_evidence_dir / "candidate_manifest.tsv", separator="\t")
+    assert predict_manifest["phylo_group"].to_list() == [group]
+    assert (predict_evidence_dir / predict_manifest["figure_path"][0]).is_file()
+    assert predict_manifest["figure_path"][0].startswith(f"{group}/")
     assert (predicted / "inference/figures/tree_phylogenetic_imputation.pdf").exists()
     for name in ["asr.tsv", "model.tsv", "annotated_tree.nhx"]:
         artifact = f"inference/phylogenetic_imputation/{name}"

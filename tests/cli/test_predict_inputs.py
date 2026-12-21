@@ -155,7 +155,7 @@ def test_predict_generates_species_evidence_from_portable_bundle(
     assert result.exit_code == 0, result.output
     run = next((tmp_path / "runs").glob("*_predict_*"))
     figures = run / "inference/figures/candidate_evidence"
-    assert len(list(figures.glob("*/*.pdf"))) == 1
+    assert len(list(figures.glob("all/*/*.pdf"))) == 1
     manifest = pl.read_csv(figures / "candidate_manifest.tsv", separator="\t")
     assert manifest["species"].to_list() == ["new_species"]
     assert manifest["n_bundle_models"].to_list() == [1]
@@ -203,7 +203,7 @@ def test_full_run_writes_external_and_inference_model_input_evidence(
     save = figures._save_pdf_figure
 
     def record(fig, path, *, title):
-        if path.parent.parent.name in {"candidate_evidence", "species_evidence"}:
+        if "candidate_evidence" in path.parts or path.parent.parent.name == "species_evidence":
             saved_axes[path.name] = [ax.get_xlabel() for ax in fig.axes]
             if legend := fig.axes[1].get_legend():
                 saved_equations[path.name], = [label.get_text() for label in legend.get_texts()]
@@ -223,7 +223,7 @@ def test_full_run_writes_external_and_inference_model_input_evidence(
     for stage, subdir, name, reference_species in [
         ("external_test", "species_evidence/false_positive", "external_fp", "sp4"),
         ("external_test", "species_evidence/false_negative", "external_fn", "sp1"),
-        ("inference", "candidate_evidence/*", "unknown", "sp4"),
+        ("inference", "candidate_evidence/all/*", "unknown", "sp4"),
     ]:
         pdfs = list((run / stage / "figures").glob(f"{subdir}/{name}.pdf"))
         assert len(pdfs) == 1 and pdfs[0].read_bytes().startswith(b"%PDF")

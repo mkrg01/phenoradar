@@ -456,6 +456,9 @@ def test_write_candidate_evidence_figures_writes_probability_bin_pdf_and_manifes
         assert (root / "species_manifest.tsv").exists()
     else:
         assert row["probability_bin"] == "p_095_100"
+        assert row["phylo_group"] == "all"
+        assert row["phylo_prob"] is None
+        assert row["figure_path"] == "all/p_095_100/Candidate_species.pdf"
         assert row["n_cross_fold_predictions"] == 3
         root = tmp_path / "inference" / "figures" / "candidate_evidence"
         assert (root / "candidate_manifest.tsv").exists()
@@ -495,6 +498,48 @@ def test_candidate_pdf_releases_shared_pool_under_memory_limit(
             old_pool.submit(int)
         assert shared_workers.executor() is not old_pool
     assert manifest.height == 4
+
+
+@pytest.mark.parametrize("context", ["candidate", "predict"])
+def test_candidate_evidence_groups_by_phylogenetic_probability(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, context: str,
+) -> None:
+    species = ["below", "boundary", "above", "missing", "nan"]
+    candidates = pl.DataFrame({
+        "species": species, "family": ["Family"] * 5, "prob": [0.97] * 5,
+        "phylo_prob": [0.49, 0.5, 0.9, None, float("nan")],
+    })
+    features = pl.DataFrame({
+        "species": species, "feature": ["OG1"] * 5, "local_rank": [1] * 5,
+    })
+
+    def write_pdf(*, out_path: Path, **kwargs: object) -> None:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(b"%PDF")
+
+    monkeypatch.setattr(figures, "_candidate_evidence_figure", write_pdf)
+    manifest, warnings = write_candidate_evidence_figures(
+        run_dir=tmp_path, candidates=candidates, features=features,
+        reference_expression=pl.DataFrame({"feature": ["OG1"]}),
+        cross_fold_predictions=pl.DataFrame({"species": species, "prob": [0.97] * 5}),
+        trait_name="C4", evidence_context=context,
+    )
+    assert not warnings
+    root = tmp_path / "inference/figures/candidate_evidence"
+    expected = {
+        "below": "phylo_0", "boundary": "phylo_1", "above": "phylo_1",
+        "missing": "phylo_unclassified", "nan": "phylo_unclassified",
+    }
+    assert dict(manifest.select("species", "phylo_group").iter_rows()) == expected
+    assert manifest["probability_bin"].to_list() == ["p_095_100"] * 5
+    for row in manifest.iter_rows(named=True):
+        path = f"{expected[row['species']]}/p_095_100/{row['species']}.pdf"
+        assert row["figure_path"] == path
+        assert (root / path).is_file()
+    assert manifest.filter(pl.col("phylo_group") == "phylo_unclassified")[
+        "phylo_prob"
+    ].null_count() == 2
+    assert len(list(root.rglob("*.pdf"))) == len(species)
 
 
 @pytest.mark.parametrize("ensemble", [False, True])
