@@ -232,10 +232,15 @@ jobs:
           name: dist
           path: dist
       - name: Upload dist assets to GitHub release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ needs.build.outputs.tag }}
-          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
-          files: dist/*
-          fail_on_unmatched_files: true
-          overwrite_files: false
+        env:
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+          GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          existing_assets=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          for file in dist/*; do
+            test -f "$file"
+            if ! grep -Fxq -- "${file##*/}" <<< "$existing_assets"; then
+              gh release upload "$RELEASE_TAG" "$file" --repo "$GITHUB_REPOSITORY"
+            fi
+          done
