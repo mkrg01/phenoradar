@@ -472,7 +472,9 @@ def test_write_run_figures_writes_required_artifacts(tmp_path: Path) -> None:
     assert (cv_figures_dir / "roc_curve_cv.svg").exists()
     assert (cv_figures_dir / "pr_curve_cv.svg").exists()
     assert (cv_figures_dir / "roc_curve_cv_macro.svg").exists()
-    assert (cv_figures_dir / "pr_curve_cv_macro.svg").exists()
+    assert "Mean average precision = " in (
+        cv_figures_dir / "pr_curve_cv_macro.svg"
+    ).read_text()
     assert not (external_figures_dir / "final_refit_loss_by_split.svg").exists()
     assert not (external_figures_dir / "external_species_probability_by_trait.svg").exists()
     assert not (inference_figures_dir / "inference_probability_distribution.svg").exists()
@@ -756,7 +758,7 @@ def test_write_run_figures_writes_external_trait_probability_when_available(tmp_
     assert (external_figures_dir / "external_species_probability_by_trait.svg").exists()
     assert (external_figures_dir / "external_confusion_matrix.svg").exists()
     assert (external_figures_dir / "external_roc_curve.svg").exists()
-    assert (external_figures_dir / "external_pr_curve.svg").exists()
+    assert "Average precision = " in (external_figures_dir / "external_pr_curve.svg").read_text()
     assert (external_figures_dir / "top_feature_expression_by_confusion.svg").exists()
     model_figures_dir = tmp_path / "run" / "model" / "figures"
     final_importance_path = model_figures_dir / "final_refit_feature_importance_top.svg"
@@ -2086,6 +2088,7 @@ def test_roc_pr_curves_cv_use_square_publication_panels(tmp_path: Path) -> None:
 
     assert _svg_viewbox_size(tmp_path / "roc_curve_cv.svg") == pytest.approx((252.0, 252.0))
     assert _svg_viewbox_size(tmp_path / "pr_curve_cv.svg") == pytest.approx((252.0, 252.0))
+    assert "Average precision = 1.0000" in (tmp_path / "pr_curve_cv.svg").read_text()
 
 
 def test_predict_probability_distribution_handles_nan_only_probabilities(tmp_path: Path) -> None:

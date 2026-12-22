@@ -2879,7 +2879,7 @@ def _pr_curve_cv(y_true: np.ndarray, prob: np.ndarray, out_path: Path) -> None:
     average_precision = float(average_precision_score(y_true, prob))
     fig, ax = _performance_curve_axes(is_pr=True, baseline=float(np.mean(y_true)))
     ax.plot(recall, precision, color=_AXIS_COLOR, linewidth=1.15, drawstyle="steps-post",
-            label=f"AP = {average_precision:.4f}", zorder=3)
+            label=f"Average precision = {average_precision:.4f}", zorder=3)
     _finish_performance_curve(fig, ax, out_path)
 
 
@@ -2964,7 +2964,7 @@ def _macro_roc_pr_curves_cv(
                     drawstyle="steps-post" if is_pr else "default",
                     label=f"Held-out folds (n = {count})" if index == 0 else None, zorder=2)
         x, y = points(curves)
-        label = (f"Mean AP = {np.mean(ap_scores):.4f}" if is_pr
+        label = (f"Mean average precision = {np.mean(ap_scores):.4f}" if is_pr
                  else f"Mean ROC AUC = {np.mean(auc_scores):.4f}")
         ax.plot(x, y, color=_AXIS_COLOR, linewidth=1.25,
                 drawstyle="steps-pre" if is_pr else "default", label=label, zorder=3)
