@@ -44,7 +44,8 @@ def test_process_outer_folds_match_serial_and_render_common_figures(
         ">" + record for record in records if record.split("_", 1)[0] in {"s0", "s1", "s2"}
     ))
     # Keep this integration test small; the complete output tables are compared.
-    config.figures.top_features = 3
+    config.report.figures.top_features = 3
+    config.report.figures.formats = ["svg"]
     first = run_amino_acid(config, tmp_path / "serial")
     validation = pl.read_csv(first / "split/tables/split_manifest.tsv", separator="\t").filter(
         pl.col("pool") == "validation"
@@ -90,9 +91,9 @@ def test_process_outer_folds_match_serial_and_render_common_figures(
                 frames = [frame.drop("model_id") for frame in frames]
             columns = frames[0].columns
             assert_frame_equal(frames[0].sort(columns), frames[1].sort(columns), abs_tol=1e-14)
-    for name in ["roc_curve_cv", "pr_curve_cv",
-                 "feature_importance_top", "coefficients_signed_top",
-                 "feature_importance_by_fold_heatmap", "model_selection",
+    for name in ["roc_curve_pooled", "pr_curve_pooled",
+                 "feature_importance_top", "feature_coefficients_signed_top",
+                 "feature_importance_by_fold_heatmap", "model_selection_curve",
                  "amino_acid_site_pss_top",
                  "amino_acid_frequency_by_confusion", "amino_acid_site_filter_funnel"]:
         assert (second / "cv/figures" / f"{name}.svg").exists(), name
@@ -100,7 +101,7 @@ def test_process_outer_folds_match_serial_and_render_common_figures(
         losses = pl.read_csv(root / "cv/tables/loss_by_split_cv.tsv", separator="\t")
         assert set(losses["split"]) == {"train", "validation"}
         assert losses.height == 2 * validation["fold_id"].n_unique()
-        text = (root / "cv/figures/cv_loss_by_split.svg").read_text()
+        text = (root / "cv/figures/log_loss_by_split.svg").read_text()
         assert ">train<" in text and ">validation<" in text
         assert not (root / "cv/figures/feature_stability_top.svg").exists()
         assert (root / "cv/tables/feature_stability_by_feature.tsv").exists()

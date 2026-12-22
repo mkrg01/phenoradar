@@ -56,11 +56,10 @@ def write_prediction_interpretation(
         species_col=config.dataset.metadata.species_col, group_col=config.split.group_col,
         trait_col=config.dataset.metadata.trait_col,
     ).with_columns(pl.col("true_label").alias("label"))
-    limit = config.figures.top_features
+    limit = config.report.figures.top_features
     sites = final_model_sites(members, limit)
     importance, coefficients = _final_features(members)
-    annotation_path = (Path(config.dataset.orthogroup_annotation_path)
-                       if config.dataset.orthogroup_annotation_path else None)
+    annotation_path = config.dataset.resolve_annotation_path()
     annotations = load_orthogroup_annotations(
         annotation_path if annotation_path is not None and annotation_path.is_file() else None,
         feature_names=sorted({site.orthogroup for member in prediction_members(members)
@@ -116,7 +115,7 @@ def write_prediction_interpretation(
                 figures._top_feature_expression_by_confusion(
                     oof_predictions=context, top_feature_expression=raw, feature_importance=top,
                     coefficients=coefficients, out_path=run_dir / stage / "figures" /
-                    "top_feature_expression_by_confusion.svg", top_features=limit,
+                    "feature_expression_by_confusion.svg", top_features=limit,
                     orthogroup_annotations=annotations,
                 )
             warnings.extend(write_expression_tree_heatmaps(

@@ -65,7 +65,7 @@ def test_queued_sample_ensembles_match_serial_all_public_tables(
     config.model_selection.candidate_source_policy = policy
     config.model_selection.selection_rule = selection_rule
     config.preprocess.amino_acid.ranked_site_filter.method = "none"
-    config.figures.top_features = 3
+    config.report.figures.top_features = 3
     serial = run_amino_acid(config, tmp_path / "serial")
     config.runtime.n_jobs = 4
     events = []
@@ -83,8 +83,8 @@ def test_queued_sample_ensembles_match_serial_all_public_tables(
                             infer_schema_length=None)
         assert_frame_equal(left.sort(left.columns), right.sort(right.columns),
                            check_exact=False, abs_tol=1e-14, rel_tol=1e-14)
-    assert sorted(p.relative_to(serial) for p in serial.rglob("*.svg")) == sorted(
-        p.relative_to(queued) for p in queued.rglob("*.svg")
+    assert sorted(p.relative_to(serial) for p in serial.rglob("*.pdf")) == sorted(
+        p.relative_to(queued) for p in queued.rglob("*.pdf")
     )
 
 
@@ -136,7 +136,7 @@ def test_queue_refits_before_later_scores_finish_and_keeps_output_order(
     monkeypatch.setattr(queue, "memory_budget", lambda: 16 * 1024**3)
     monkeypatch.setattr(queue, "_refit_bytes", lambda *args: 2 * 1024**3)
     monkeypatch.setattr(queue, "queue_workers", lambda *args: (2, 1, 1024))
-    monkeypatch.setattr(queue, "snapshot", lambda *args: payload)
+    monkeypatch.setattr(queue, "snapshot", lambda *args, **kwargs: payload)
     monkeypatch.setattr(queue, "_task", task)
     monkeypatch.setattr(queue, "_score", lambda *args: [(1.0, [])])
     monkeypatch.setattr(queue, "_selections", lambda *args: {})

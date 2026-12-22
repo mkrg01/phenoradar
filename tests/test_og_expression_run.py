@@ -16,6 +16,7 @@ def test_cli_writes_raw_og_expression_for_cv_species_in_every_mode(
     path = fixture_config(tmp_path, "aa_frequency", full=False)
     config = yaml.safe_load(path.read_text())
     config["feature_mode"] = mode
+    config["report"]["figures"] = {"formats": ["svg"]}
     if mode == "combined":
         config.setdefault("preprocess", {})["expression"] = {
             "absent_feature_fill": "nan",
@@ -38,8 +39,11 @@ def test_cli_writes_raw_og_expression_for_cv_species_in_every_mode(
     assert summary["n_zero"].sum() == 4
     assert points["tpm"].max() == 100
     assert set(points["group_id"]) == {"g0", "g1", "g2", "g3"}
-    svg = (run / "cv/figures/og_expression_by_group_trait/01_OG1.svg").read_text()
+    og_dir = run / "cv/figures/og_expression_by_group_trait"
+    svg = (og_dir / "01_OG1.svg").read_text()
     assert ">C4: 0<" in svg and ">C4: 1<" in svg
-    assert not list((run / "cv/figures").glob("og_expression_by_group_trait_*.svg"))
-    heatmap = (run / "cv/figures/og_expression_group_trait_heatmap.svg").read_text()
+    assert not list(og_dir.glob("*.pdf"))
+    assert not list((run / "cv/figures").glob("og_expression_by_group_trait_[0-9]*.svg"))
+    heatmap = (run / "cv/figures/og_expression_by_group_trait_heatmap.svg").read_text()
     assert ">C4<" in heatmap
+    assert not list((run / "cv/figures").glob("og_expression*.pdf"))

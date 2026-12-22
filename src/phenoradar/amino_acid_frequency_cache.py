@@ -8,11 +8,16 @@ from copy import copy
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from phenoradar.amino_acid_presence import any_presence
 from phenoradar.packed_float import encode, take
+
+if TYPE_CHECKING:
+    from phenoradar.amino_acid_group_presence import GroupSelection
+    from phenoradar.amino_acid_group_states import GroupStateCounts
 
 _MAX_OPEN_MAPS = 64
 _MAPS: OrderedDict[tuple[Path, tuple[int, int, int]], np.ndarray] = OrderedDict()
@@ -63,6 +68,7 @@ class AminoAcidFrequencyCache:
         self.states = np.empty(0, dtype=np.uint32)
         self._chunks: list[_Chunk] = []
         self._binary_eligibility: dict[tuple[Path, int], np.ndarray] = {}
+        self._group_state_counts: dict[int, GroupStateCounts] = {}
         self._chunk_ids = np.empty(0, dtype=np.int32)
         self._rows = np.empty(0, dtype=np.int64)
         self._file_lengths: dict[Path, int] = {}
@@ -162,13 +168,12 @@ class AminoAcidFrequencyCache:
     def eligible_columns(
         self, species: list[str], columns: np.ndarray,
         compute: Callable[[list[str], np.ndarray], tuple[np.ndarray, np.ndarray]],
-        *, block_size: int, min_states: int,
+        *, block_size: int, min_states: int, group_selection: GroupSelection | None = None,
     ) -> np.ndarray:
         self._ensure(columns, compute, block_size)
         indices = np.searchsorted(self.columns, columns)
         chunks = self._chunk_ids[indices]
-        rows = np.array([self.species_rows[s] for s in species if s in self.species_rows],
-                        dtype=np.int64)
+        rows = None
         eligible = np.zeros(len(columns), dtype=bool)
         for chunk_id in np.unique(chunks):
             chunk = self._chunks[int(chunk_id)]
@@ -176,7 +181,15 @@ class AminoAcidFrequencyCache:
             source = self._rows[indices[selected]]
             # Prefix counts use the packed support directly; the 20-state schema
             # and its feature indices are expanded only for surviving columns.
-            counts = np.r_[0, np.cumsum(any_presence(chunk.positive, rows))]
+            group_counts = self._group_state_counts.get(int(chunk_id))
+            if group_counts is not None and group_selection is not None:
+                present = group_counts.present(group_selection)
+            else:
+                if rows is None:
+                    rows = np.array([self.species_rows[s] for s in species
+                                     if s in self.species_rows], dtype=np.int64)
+                present = any_presence(chunk.positive, rows)
+            counts = np.r_[0, np.cumsum(present)]
             eligible[selected] = (counts[chunk.offsets[source + 1]]
                                   - counts[chunk.offsets[source]]) >= min_states
         return eligible

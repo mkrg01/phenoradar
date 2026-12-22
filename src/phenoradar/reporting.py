@@ -15,7 +15,7 @@ from phenoradar.figures import FigureError, write_report_figures
 from phenoradar.metrics import metric_contract, metric_direction, metric_sort_value
 from phenoradar.provenance import phenoradar_build_snapshot
 
-PrimaryMetric = Literal["mcc", "balanced_accuracy", "roc_auc", "pr_auc", "brier"]
+PrimaryMetric = Literal["mcc", "balanced_accuracy", "roc_auc", "pr_auc", "brier", "log_loss"]
 AggregateScope = Literal["macro", "micro"]
 IncludeStage = Literal["cv_only", "full_run", "predict", "all"]
 OutputFormat = Literal["tsv", "md", "html", "json"]

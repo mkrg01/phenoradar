@@ -2,6 +2,7 @@ from pathlib import Path
 
 import numpy as np
 import polars as pl
+import pytest
 from test_amino_acid import settings
 from test_amino_acid_streaming import model
 
@@ -11,6 +12,8 @@ from phenoradar.amino_acid_run import AAMember
 from phenoradar.amino_acid_stage_figures import final_model_sites
 from phenoradar.cv_display import with_prediction_context
 from phenoradar.model_selection import Candidate
+
+pytestmark = pytest.mark.usefixtures("svg_figures")
 
 
 def test_final_sites_average_pss_before_ranking_without_coefficient_cancellation() -> None:
@@ -51,7 +54,7 @@ def test_external_group_trait_composition_has_final_prediction_labels(tmp_path: 
     table = pl.read_csv(tmp_path / "external_test/tables/amino_acid_group_trait_composition.tsv",
                         separator="\t")
     assert "mean_probability" in table.columns and "mean_oof_probability" not in table.columns
-    svg = (tmp_path / "external_test/figures/amino_acid_group_trait_composition.svg").read_text()
+    svg = (tmp_path / "external_test/figures/amino_acid_composition_by_group_trait.svg").read_text()
     assert "Mean p" in svg and "OOF" not in svg and ">C4<" in svg
 
 
@@ -69,7 +72,7 @@ def test_external_composition_without_groups_uses_all_observed_species(tmp_path:
     assert rows["group_id"].to_list() == ["All", "All"]
     assert rows["n_species"].to_list() == [3, 2]
     assert table["grouping"].unique().to_list() == ["all_species"]
-    svg = (tmp_path / "external_test/figures/amino_acid_group_trait_composition.svg").read_text()
+    svg = (tmp_path / "external_test/figures/amino_acid_composition_by_group_trait.svg").read_text()
     assert "Population" in svg and ">Trait<" in svg
 
 
@@ -99,5 +102,7 @@ def test_inference_composition_labels_predictions_and_preserves_input(tmp_path: 
     assert accepted.filter(pl.col("predicted_class") == 0)["n_species"].unique().to_list() == [2]
     np.testing.assert_allclose(accepted.filter((pl.col("predicted_class") == 0) &
         (pl.col("alignment_pos_1based") == 1))["A"][0], .9)
-    svg = (tmp_path / "inference/figures" / f"{stem}.svg").read_text()
+    svg = (
+        tmp_path / "inference/figures/amino_acid_composition_by_group_prediction.svg"
+    ).read_text()
     assert "Predicted" in svg and "Population" in svg and ">Trait<" not in svg

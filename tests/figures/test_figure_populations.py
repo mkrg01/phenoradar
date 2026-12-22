@@ -1,13 +1,15 @@
+from math import log
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
 import polars as pl
 import pytest
-from matplotlib.container import BarContainer
 from matplotlib.figure import Figure
 
 from phenoradar import figures
 from phenoradar.tree_prediction import _write_tree_prediction_svg
+
+pytestmark = pytest.mark.usefixtures("svg_figures")
 
 
 def predictions() -> pl.DataFrame:
@@ -48,18 +50,28 @@ def test_confusion_and_comparison_evaluate_the_same_population(
     )
     figures._cv_external_comparison_by_population(cv, external, tmp_path / "comparison.svg")
     assert external.equals(original)
-    for subdir, matrix, precision in (
-        ("", [[1, 1], [1, 1]], 0.5),
-        ("accepted_only", [[1, 0], [0, 1]], 1.0),
-    ):
+    expected = {
+        "": ([[50, 50], [50, 50]], [0.5, 0.0, 0.75, 5 / 6, 0.325, -(log(0.9) + log(0.2)) / 2]),
+        "accepted_only": ([[100, 0], [0, 100]], [1.0, 1.0, 1.0, 1.0, 0.01, -log(0.9)]),
+    }
+    metric_titles = [
+        "Balanced accuracy", "MCC", "ROC AUC", "Average precision", "Brier score", "Log loss",
+    ]
+    for subdir, (matrix, scores) in expected.items():
         confusion = tmp_path / subdir / "confusion.svg"
         comparison = tmp_path / subdir / "comparison.svg"
         assert rendered[confusion].axes[0].images[0].get_array().tolist() == matrix
-        bars = next(
-            container for container in rendered[comparison].axes[0].containers
-            if isinstance(container, BarContainer) and container.get_label() == "External test"
-        )
-        assert bars.patches[1].get_height() == precision
+        axes = rendered[comparison].axes
+        assert [label.get_text() for label in axes[0].get_yticklabels()] == [
+            "CV (macro)", "CV (pooled)", "Test set",
+        ]
+        assert [ax.get_title().replace("\n", " ") for ax in axes] == metric_titles
+        # The one CV fold and the external test contain identical predictions.
+        for ax, score in zip(axes, scores, strict=True):
+            points = {float(y): float(x) for collection in ax.collections
+                      for x, y in collection.get_offsets()}
+            assert set(points) == set(ax.get_yticks())
+            assert list(points.values()) == pytest.approx([score] * 3)
         assert not any("abstained" in value for value in text(confusion) | text(comparison))
 
 
@@ -184,3 +196,25 @@ def test_regeneration_removes_legacy_flat_duplicate_only_after_success(tmp_path:
     assert (tmp_path / "accepted_only/hist.svg").exists()
     assert not legacy.exists()
     assert (tmp_path / "hist.svg").exists()
+
+
+def test_renamed_figures_remove_obsolete_names_in_matching_populations(tmp_path: Path) -> None:
+    full = tmp_path / "cv/figures"
+    accepted = full / "accepted_only"
+    accepted.mkdir(parents=True)
+    stale = [
+        full / "cv_confusion_matrix.svg", full / "cv_confusion_matrix.pdf",
+        accepted / "cv_confusion_matrix.svg", accepted / "cv_confusion_matrix.pdf",
+        full / "cv_confusion_matrix_accepted_only.svg",
+        full / "cv_confusion_matrix_accepted_only.pdf",
+    ]
+    unrelated = full / "unrelated.pdf"
+    for path in [*stale, unrelated]:
+        path.write_text("old")
+    figures._prediction_confusion_matrix(
+        predictions(), full / "confusion_matrix.svg", label_col="true_label",
+    )
+    assert (full / "confusion_matrix.svg").exists()
+    assert (accepted / "confusion_matrix.svg").exists()
+    assert all(not path.exists() for path in stale)
+    assert unrelated.read_text() == "old"

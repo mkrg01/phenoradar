@@ -365,9 +365,8 @@ def fixture_config(tmp_path: Path, aggregation: str, *, full: bool = True) -> Pa
         "runtime": {
             "execution_stage": "full_run" if full else "cv_only",
             "n_jobs": 1,
-            "sequence_tpm_cache_dir": str(tmp_path / "tpm_cache"),
         },
-        "evaluation": {"group_bootstrap": {"enabled": True, "n_resamples": 10}},
+        "report": {"group_bootstrap": {"enabled": True, "n_resamples": 10}},
     }
     if aggregation == "tpm_weighted_frequency":
         tpm = tmp_path / "sequence_tpm.tsv.gz"
@@ -484,7 +483,7 @@ def test_cli_run_and_predict_need_no_tpm(tmp_path: Path, monkeypatch) -> None:
     )
     assert result.exit_code == 0, result.output + repr(result.exception)
     predict_config = yaml.safe_load(config.read_text())
-    predict_config["figures"] = {"formats": ["pdf"]}
+    predict_config["report"]["figures"] = {"formats": ["svg"]}
     config.write_text(yaml.safe_dump(predict_config))
     result = runner.invoke(
         app,
@@ -493,7 +492,7 @@ def test_cli_run_and_predict_need_no_tpm(tmp_path: Path, monkeypatch) -> None:
     assert result.exit_code == 0, result.output + repr(result.exception)
     for extension in ("svg", "pdf"):
         assert len(list((tmp_path / "runs").glob(
-            f"*_predict_*/predict/figures/predict_probability_distribution.{extension}",
+            f"*_predict_*/predict/figures/probability_distribution.{extension}",
         ))) == 1
     metadata = json.loads((runs[0] / "run_metadata.json").read_text())
     assert metadata["feature_mode"] == "amino_acid"
@@ -685,9 +684,6 @@ def test_weighted_bundle_override_and_checksums(tmp_path: Path, monkeypatch) -> 
 
 def test_tpm_cache_is_automatic_without_a_config_key(tmp_path: Path, monkeypatch) -> None:
     config_path = fixture_config(tmp_path, "tpm_weighted_frequency")
-    payload = yaml.safe_load(config_path.read_text())
-    payload["runtime"].pop("sequence_tpm_cache_dir")
-    config_path.write_text(yaml.safe_dump(payload))
     monkeypatch.chdir(tmp_path)
     config = load_and_resolve_config([config_path])
     first = run_amino_acid(config, tmp_path / "first")

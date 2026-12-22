@@ -10,7 +10,6 @@ import polars as pl
 
 from phenoradar.metrics import (
     FIXED_PROBABILITY_THRESHOLD_VALUE,
-    binary_log_loss,
     binary_probability_metrics,
 )
 
@@ -57,7 +56,6 @@ def _metric_values(y_true: np.ndarray, probability: np.ndarray) -> dict[str, flo
         probability,
         threshold=FIXED_PROBABILITY_THRESHOLD_VALUE,
     )
-    metrics["log_loss"] = binary_log_loss(y_true, probability)
     return metrics
 
 

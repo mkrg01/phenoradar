@@ -197,7 +197,6 @@ def write_frequency_by_confusion(
             value_label="Residue frequency",
             value_limits=(-0.05, 1.05),
             orthogroup_annotations=annotations,
-            context="OOF" if stage == "cv" else "Final-model predictions",
         )
 
 

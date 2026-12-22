@@ -10,15 +10,13 @@ from pydantic import Field, PositiveInt, ValidationError
 
 from .io import ConfigError, _deep_merge_dicts, _load_yaml_mapping
 from .schema import (
-    DEFAULT_SEQUENCE_TPM_CACHE_DIR,
     AminoAcidInputsConfig,
     AppConfig,
-    FiguresConfig,
     MetadataColumns,
+    OrthogroupAnnotationConfig,
     OrthogroupTPMConfig,
-    PhylogeneticImputationConfig,
+    PredictReportConfig,
     StrictModel,
-    SummaryConfig,
 )
 
 
@@ -30,17 +28,15 @@ class PredictOrthogroupTPMConfig(OrthogroupTPMConfig):
     path: str = ""
 
 
-class PredictDatasetConfig(StrictModel):
+class PredictDatasetConfig(OrthogroupAnnotationConfig):
     metadata: PredictMetadataConfig = Field(default_factory=PredictMetadataConfig)
     orthogroup_tpm: PredictOrthogroupTPMConfig = Field(default_factory=PredictOrthogroupTPMConfig)
     amino_acid: AminoAcidInputsConfig = Field(default_factory=AminoAcidInputsConfig)
     tree_path: str | None = None
-    orthogroup_annotation_path: str | None = None
 
 
 class PredictRuntimeConfig(StrictModel):
     n_jobs: PositiveInt = 1
-    sequence_tpm_cache_dir: str | None = DEFAULT_SEQUENCE_TPM_CACHE_DIR
 
 
 class PredictConfig(StrictModel):
@@ -48,11 +44,7 @@ class PredictConfig(StrictModel):
 
     dataset: PredictDatasetConfig = Field(default_factory=PredictDatasetConfig)
     runtime: PredictRuntimeConfig = Field(default_factory=PredictRuntimeConfig)
-    summary: SummaryConfig = Field(default_factory=SummaryConfig)
-    figures: FiguresConfig = Field(default_factory=FiguresConfig)
-    phylogenetic_imputation: PhylogeneticImputationConfig = Field(
-        default_factory=PhylogeneticImputationConfig
-    )
+    report: PredictReportConfig = Field(default_factory=PredictReportConfig)
 
 
 def _check_config_keys(

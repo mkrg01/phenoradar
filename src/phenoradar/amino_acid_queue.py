@@ -1,7 +1,9 @@
 """One bounded grid-CV queue, with short-lived refit/audit processes."""
 from __future__ import annotations
 
+import json
 import multiprocessing
+import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
 from dataclasses import dataclass, field, replace
@@ -14,7 +16,7 @@ import numpy as np
 import polars as pl
 
 from phenoradar.amino_acid import AlignmentStore
-from phenoradar.amino_acid_inner import Score, _score, _task
+from phenoradar.amino_acid_inner import Score, _score, _task, _task_shared
 from phenoradar.amino_acid_parallel import _worker_threads, initialize, run_fold, snapshot
 from phenoradar.amino_acid_resources import MAX_MATRIX_BUFFER, SparseUsage, worker_bytes
 from phenoradar.amino_acid_worker_metadata import compact_alignment_metadata
@@ -55,6 +57,53 @@ class _Scope:
     sources: dict[int, _Source]
     directory: Path
     model_base: int
+
+
+def _training_key(source: _Source, split: tuple[np.ndarray, np.ndarray, str]) -> tuple[Any, ...]:
+    train, _, _ = split
+    # Ordered rows, labels, group weights, contrast groups and the complete
+    # candidate path all affect the fitted model. Validation data are independent.
+    return (tuple(source.species[i] for i in train), tuple(source.y[train]),
+            tuple(source.groups[train]), tuple(source.pairs[train]),
+            tuple((c.candidate_index, json.dumps(c.params, sort_keys=True))
+                  for c in source.candidates))
+
+
+def _prepare_group_presence(config: AppConfig, store: AlignmentStore, plans: list[_Scope],
+                            manifest: pl.DataFrame, progress: Callable[[str], None] | None) -> None:
+    if (not isinstance(store, AlignmentStore) or config.sampling.strategy != "all_samples"
+            or config.runtime.amino_acid_matrix != "packed"):
+        return
+    from phenoradar.amino_acid_group_presence import GroupPresenceCache
+
+    pool = manifest.filter(pl.col("pool").is_in(["train", "validation"]))
+    membership = pool.select("species", "group_id").unique()
+    if membership["species"].n_unique() != len(membership):
+        return
+    groups = tuple(frozenset(membership.filter(pl.col("group_id") == group)["species"].to_list())
+                   for group in sorted(membership["group_id"].unique().to_list()))
+    training = [plan.rows["species"].to_list() for plan in plans]
+    training.extend([source.species[i] for i in train]
+                    for plan in plans for source in plan.sources.values()
+                    for train, _, _ in source.splits)
+    settings = config.preprocess.amino_acid
+    started = time.monotonic()
+    if progress:
+        progress(f"AA group coverage: preparing integer counts for {len(groups)} groups.")
+    cache = GroupPresenceCache.build(
+        store, Path(store._temp.name) / "group_presence.bin", groups,
+        settings.aggregation == "tpm_weighted_frequency", settings.site_filter.min_sample_fraction,
+        training, min(4, _runtime_n_jobs(config)),
+    )
+    if cache is None:
+        if progress:
+            progress("AA group coverage: use the existing per-fold presence masks.")
+        return
+    store._group_presence = cache
+    if progress:
+        progress(f"AA group coverage: {len(cache.entries):,} OGs; "
+                 f"{cache.path.stat().st_size / 1024**3:.2f} GiB; "
+                 f"{time.monotonic() - started:.1f}s.")
 
 
 def enabled(config: AppConfig) -> bool:
@@ -216,6 +265,7 @@ def grid_scopes(config: AppConfig, store: AlignmentStore, expression: Expression
             rows = manifest.filter(pl.col("pool").is_in(["train", "validation"]))
             plans.append(_plan(config, rows.unique(subset="species").sort("species"),
                                "final_refit", root / "final", len(folds) * 1_000_000))
+        _prepare_group_presence(config, store, plans, manifest, progress)
         first = plans[0]
         source_id, source = next(iter(first.sources.items()))
         if progress:
@@ -243,6 +293,12 @@ def grid_scopes(config: AppConfig, store: AlignmentStore, expression: Expression
         )
         del pilot
         store.flush_frequency_caches()
+        from phenoradar.amino_acid_group_states import prepare_frequency_caches
+
+        weighted = config.preprocess.amino_acid.aggregation == "tpm_weighted_frequency"
+        preparation_jobs = min(4, _runtime_n_jobs(config))
+        if isinstance(store, AlignmentStore):
+            prepare_frequency_caches(store, weighted, preparation_jobs)
         child = config.model_copy(deep=True)
         child.runtime.n_jobs = 1
         preprocessing_jobs = preprocessing_threads(config, workers, refits)
@@ -251,7 +307,9 @@ def grid_scopes(config: AppConfig, store: AlignmentStore, expression: Expression
                      f"{refits} short-lived refit workers; "
                      f"matrix buffer {buffer / 1024**3:.2f} GiB/scoring worker; "
                      f"{preprocessing_jobs} OG preprocessing threads/scoring worker.")
-        payload = compact_alignment_metadata(snapshot(store, expression))
+        payload = compact_alignment_metadata(snapshot(
+            store, expression, shared_frequencies=True, n_jobs=preparation_jobs,
+        ))
         with _worker_threads(1), ProcessPoolExecutor(
             max_workers=workers, mp_context=multiprocessing.get_context("spawn"),
             initializer=initialize, initargs=(payload, 1, buffer),
@@ -266,16 +324,40 @@ def grid_scopes(config: AppConfig, store: AlignmentStore, expression: Expression
             # preprocessing or model selection, and outputs still merge last.
             order = ([0, len(plans) - 1, *range(1, len(plans) - 1)]
                      if plans[-1].name == "final_refit" else list(range(len(plans))))
+            share = (expression is None and config.feature_mode == "amino_acid"
+                     and config.runtime.amino_acid_matrix == "packed")
+            task_groups: dict[tuple[Any, ...], list[tuple[int, int, int]]] = {}
             for index in order:
                 plan = plans[index]
                 for sid, src in plan.sources.items():
                     for fold_index, split in enumerate(src.splits):
                         if fold_index in src.results:
                             continue
-                        future = scoring.submit(_task, child, plan.name, sid, src.candidates,
-                                                src.species, src.y, src.groups, src.pairs, split,
-                                                preprocessing_jobs)
-                        pending[future] = index, sid, fold_index
+                        task_location = index, sid, fold_index
+                        key = _training_key(src, split) if share else task_location
+                        task_groups.setdefault(key, []).append(task_location)
+            shared_targets: dict[Future[Any], list[tuple[int, int, int]]] = {}
+            if progress and share:
+                progress(f"AA shared inner training: {sum(map(len, task_groups.values())) + 1} "
+                         f"evaluations; {len(task_groups) + 1} training tasks including pilot.")
+            for targets in task_groups.values():
+                index, sid, fold_index = targets[0]
+                plan = plans[index]
+                src = plan.sources[sid]
+                args = (child, plan.name, sid, src.candidates, src.species, src.y, src.groups,
+                        src.pairs, src.splits[fold_index], preprocessing_jobs)
+                if len(targets) == 1:
+                    future = scoring.submit(_task, *args)
+                else:
+                    alternatives = []
+                    for plan_index, source_id, other_fold in targets[1:]:
+                        other = plans[plan_index].sources[source_id]
+                        _, valid, label = other.splits[other_fold]
+                        alternatives.append((label, [other.species[i] for i in valid],
+                                             other.y[valid]))
+                    future = scoring.submit(_task_shared, *args, alternatives)
+                    shared_targets[future] = targets
+                pending[future] = index, sid, fold_index
             submitted: set[int] = set()
             prepared: dict[int, dict[int, Selection]] = {}
             ready: dict[int, Path] = {}
@@ -326,11 +408,20 @@ def grid_scopes(config: AppConfig, store: AlignmentStore, expression: Expression
                                 progress(f"{plan.name}: queued refit completed.")
                         else:
                             assert split_index is not None
-                            plan.sources[source_key].results[split_index] = future.result()
-                            if progress:
-                                label = plan.sources[source_key].splits[split_index][2]
-                                progress(f"{plan.name}: inner fold "
-                                         f"{label} scored.")
+                            completed_targets = shared_targets.pop(future, None)
+                            values = future.result()
+                            if completed_targets is None:
+                                completed_targets = [(index, source_key, split_index)]
+                                values = [values]
+                            for (target_index, target_source, target_fold), result in zip(
+                                completed_targets, values, strict=True,
+                            ):
+                                target_plan = plans[target_index]
+                                completed_source = target_plan.sources[target_source]
+                                completed_source.results[target_fold] = result
+                                if progress:
+                                    label = completed_source.splits[target_fold][2]
+                                    progress(f"{target_plan.name}: inner fold {label} scored.")
                     while next_output in ready:
                         plan = plans[next_output]
                         yield plan.name.removeprefix("outer_fold_"), ready.pop(next_output)

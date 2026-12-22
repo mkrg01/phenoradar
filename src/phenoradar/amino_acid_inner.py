@@ -63,6 +63,40 @@ def _task(config: AppConfig, scope: str, sample_set: int, candidates: list[Candi
     return _score(preparation, scope, sample_set, candidates, fold), warnings
 
 
+def _task_shared(config: AppConfig, scope: str, sample_set: int, candidates: list[Candidate],
+                 species: list[str], y: np.ndarray, groups: np.ndarray, pairs: np.ndarray,
+                 split: tuple[np.ndarray, np.ndarray, str], preprocessing_jobs: int,
+                 alternatives: list[tuple[str, list[str], np.ndarray]],
+                 ) -> list[tuple[Score, list[str]]]:
+    from phenoradar import amino_acid_parallel
+    from phenoradar.amino_acid_run import _prepare_inner_fold_views
+
+    assert amino_acid_parallel._WORKER is not None
+    store, expression = amino_acid_parallel._WORKER
+    if preprocessing_jobs < 1:
+        raise ValueError("AA preprocessing threads must be positive")
+    preparation = config.model_copy(deep=True)
+    preparation.runtime.n_jobs = preprocessing_jobs
+    warnings: list[str] = []
+    primary, *validations = _prepare_inner_fold_views(
+        preparation, store, expression, species, y, groups, pairs, split, warnings, alternatives,
+    )
+    results = _score_glmnet_paths(
+        config=preparation, training_scope_id=scope, source_sample_set_id=sample_set,
+        candidates=candidates, preprocessed_folds=[primary], progress_callback=None,
+        timing_recorder=None, consume_training_matrix=True, max_path_workers=1,
+        additional_validations=validations,
+    )
+    scored = []
+    for index, view in enumerate([primary, *validations]):
+        scores = [(rows[index]["metric_value"], [rows[index]]) for _, rows in results]
+        messages = [message.replace(f"Inner fold {primary.inner_fold_id}:",
+                                    f"Inner fold {view.inner_fold_id}:", 1)
+                    for message in warnings]
+        scored.append((scores, messages))
+    return scored
+
+
 def score_parallel(config: AppConfig, store: AlignmentStore, expression: ExpressionInput | None,
                    scope: str, sample_set: int, candidates: list[Candidate],
                    species: list[str], y: np.ndarray, groups: np.ndarray, pairs: np.ndarray,

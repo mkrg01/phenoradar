@@ -551,7 +551,7 @@ def background_phylogenetic_fit(
     if (
         config.runtime.execution_stage != "full_run"
         or config.runtime.n_jobs < 2
-        or not config.phylogenetic_imputation.enabled
+        or not config.report.phylogenetic_imputation.enabled
         or config.dataset.tree_path is None
     ):
         yield None
@@ -571,7 +571,7 @@ def background_phylogenetic_fit(
                 trait_col=config.dataset.metadata.trait_col, exclude_col=config.split.exclude_col,
             )
             prepared = _prepare_phylogenetic_fit(
-                settings=config.phylogenetic_imputation, target_species=targets,
+                settings=config.report.phylogenetic_imputation, target_species=targets,
                 reference=reference, tree_path=config.dataset.tree_path,
                 directory=Path(scratch) / "phylogenetic_imputation",
                 trait_name=config.dataset.metadata.trait_col,
@@ -589,7 +589,7 @@ def background_phylogenetic_fit(
         def fit() -> _PreparedPhylogeneticFit:
             with timing_recorder.measure(scope="inference", stage="phylogenetic_background_fit"):
                 return _execute_phylogenetic_fit(
-                    prepared, config.phylogenetic_imputation,
+                    prepared, config.report.phylogenetic_imputation,
                     run_root / ".phenoradar_cache" / "asr", cancel,
                 )
 
@@ -610,9 +610,10 @@ def interpret_unknown_predictions(
     bundled_traits: pl.DataFrame | None = None,
     trait_name: str | None = None,
     background_fit: Future[_PreparedPhylogeneticFit] | None = None,
+    fold_predictions: pl.DataFrame | None = None,
 ) -> PhylogeneticImputationArtifacts:
     """Shared inference-stage entry point, deliberately absent from CV and testing."""
-    if not config.phylogenetic_imputation.enabled or predictions.height == 0:
+    if not config.report.phylogenetic_imputation.enabled or predictions.height == 0:
         return PhylogeneticImputationArtifacts()
     if config.dataset.tree_path is None:
         return PhylogeneticImputationArtifacts(
@@ -638,7 +639,7 @@ def interpret_unknown_predictions(
     )
     try:
         artifacts = write_phylogenetic_imputation(
-            settings=config.phylogenetic_imputation,
+            settings=config.report.phylogenetic_imputation,
             predictions=predictions,
             observed_traits=reference,
             tree_path=config.dataset.tree_path,
@@ -650,10 +651,13 @@ def interpret_unknown_predictions(
         return PhylogeneticImputationArtifacts(
             warnings=[f"Skipped phylogenetic imputation: {exc}"]
         )
-    with use_figure_formats(config.figures.formats):
+    with use_figure_formats(config.report.figures.formats):
         write_phylogenetic_figures(
             artifacts,
             run_dir=run_dir,
-            branch_length_mode=config.phylogenetic_imputation.branch_length_mode,
+            branch_length_mode=config.report.phylogenetic_imputation.branch_length_mode,
+            metadata_path=config.dataset.metadata.path,
+            species_col=config.dataset.metadata.species_col,
+            fold_predictions=fold_predictions,
         )
     return artifacts

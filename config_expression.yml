@@ -1,4 +1,4 @@
-feature_mode: expression  # choices: expression, amino_acid, combined
+feature_mode: expression
 
 dataset:
   metadata:
@@ -12,10 +12,8 @@ dataset:
     orthogroup_col: orthogroup
     value_col: tpm
   tree_path: c4_dataset/phylogeny/all/dating/species_tree.dated.nwk
-  orthogroup_annotation_path: null  # Optional annotation file from the matching OrthoDB release.
-  amino_acid:
-    alignment_dir: c4_dataset/orthogroups/alignments
-    sequence_tpm_path: c4_dataset/expression/sequence_tpm.tsv.gz
+  orthodb_release: v12.2  # Exact OrthoDB release used to assign the input orthogroup IDs.
+  orthogroup_annotation_path: null  # Optional local table to use instead of downloading.
 
 split:
   group_col: phylogenetic_block_id  # Use the same all-tree metadata column as above.
@@ -30,20 +28,21 @@ sampling:
   sampled_set_count: 1
   training_group_count: null  # type: integer or null
   group_subsample_repeats: 1
-  weighting: group_label_inverse  # choices: none, group_label_inverse
 
 preprocess:
   expression:
-    absent_feature_fill: nan  # choices: 0, nan; nan supports random_forest or neutral LR
+    absent_feature_fill: 0  # choices: 0, nan; nan supports random_forest or neutral LR
     missing_expression:
-      method: neutral  # choices: none, neutral; neutral requires logistic_elasticnet/log1p/standard
-      zero_as_missing: true  # choices: true, false; explicit TPM=0 is unknown; raw TPM is retained in evidence
+      method: none  # choices: none, neutral; neutral requires logistic_elasticnet/log1p/standard
+      zero_as_missing: false  # choices: true, false; true treats explicit TPM=0 as unknown
     expression_transform:
       method: log1p  # choices: none, log1p, sample_rank, sample_percentile_rank
+      pseudocount: auto  # Positive TPM scale or auto (training median of 1e6 / mapped OG count).
     sparse_feature_filter:
       enabled: true  # choices: true, false
-      min_nonzero_fraction: 0.9  # type: number or null
-      scope: all_samples  # choices: all_samples, any_trait, trait_0, trait_1
+      min_nonzero_fraction: 0.8  # type: number or null
+      scope: any_trait  # choices: all_samples, any_trait, trait_0, trait_1
+      weighting: block_equal  # choices: species, block_equal
     low_variance_filter:
       enabled: false  # choices: true, false
       min_variance: null  # type: number or null
@@ -58,18 +57,13 @@ preprocess:
       max_abs_correlation: null  # type: number or null
     feature_scaling:
       method: standard  # choices: none, standard
-  amino_acid:
-    aggregation: tpm_weighted_frequency  # choices: best_covered, aa_frequency, tpm_weighted_frequency
-    site_filter:
-      min_sample_fraction: 0.8
-      min_residue_states: 2
-    ranked_site_filter:
-      method: none  # choices: none, pair_aware, unpaired
-      max_sites: 2000  # Used only for pair_aware or unpaired ranking
-      min_contrast_groups: 2
+      clip_to_training_range: true  # Clamp each OG to its fitted training minimum and maximum.
 
 model:
   name: logistic_elasticnet  # choices: logistic_elasticnet, linear_svm, random_forest
+  coefficient_constraint: none  # choices: none, nonnegative, nonpositive
+  weighting: group_label_inverse  # choices: none, group_label_inverse
+  probability_aggregation: mean  # choices: mean, median
 
 model_selection:
   selected_candidate_count: 1  # type: integer or null
@@ -86,7 +80,6 @@ model_selection:
       step_exp: 0.5
       inclusive_end: true  # choices: true, false
     alpha: [1]
-    amino_acid_penalty_ratio: [0.1, 0.3, 1, 3, 10]  # Combined mode only; omitted means 1 (ordinary joint LASSO)
     maxit: [2000000]
     thresh: [1.0e-7]
   inner_cv_strategy: stratified_group_kfold  # choices: logo, group_kfold, stratified_group_kfold, null
@@ -95,43 +88,48 @@ model_selection:
   selection_rule: best  # choices: best, one_se; one_se prefers simpler models within best-score SE
 
 abstention:
-  enabled: true  # choices: true, false
+  enabled: false  # choices: true, false
   threshold: 0.8  # fixed observed coefficient fraction; not a probability threshold
 
-ensemble:
-  probability_aggregation: mean  # choices: mean, median
-
-evaluation:
+report:
+  summary:
+    group_col: family
+  figures:
+    top_features: 20  # 1 to 100
+    formats: [pdf]  # choices: [pdf], [svg], [pdf, svg]
+  phylogenetic_imputation:
+    enabled: true  # choices: true, false; expression inference only
+    branch_length_mode: input  # Use the dated tree's branch lengths.
+    model: ER  # choices: ER, ARD
+    root_prior: equal  # choices: equal, empirical
   group_bootstrap:
     enabled: false  # choices: true, false
     n_resamples: 2000
     confidence_level: 0.95
-
-figures:
-  top_features: 20
-  formats: null  # defaults by figure. Choices: [svg], [pdf], [svg, pdf]
-
-phylogenetic_imputation:
-  enabled: true  # choices: true, false; expression inference only
-  branch_length_mode: input  # Use the dated tree's branch lengths.
-  model: ER  # choices: ER, ARD
-  root_prior: equal  # choices: equal, empirical
-
-summary:
-  group_col: family
-
-report:
-  structure:
-    enabled: false  # amino_acid and combined runs only
-    top_orthogroups: 20
-    cache_dir: runs/.phenoradar_cache/site_resources
+  go_enrichment:
+    enabled: false
+    coefficient_groups: [positive, negative]  # choices: positive, negative, all
+    ontology_release: "2026-12-14"  # GO releases at https://github.com/geneontology/go-ontology/releases/
+    aspects: [BP, MF, CC]  # Use [BP] to test biological processes only.
+    fdr: 0.05  # BH-adjusted p-value cutoff per scope and coefficient group.
+  kegg_enrichment:
+    enabled: false
+    coefficient_groups: [positive, negative]  # choices: positive, negative, all
+    annotation_dir: null  # phenoradar_prep directory containing og_kos.tsv and KO sets.
+    fdr: 0.05  # BH-adjusted p-value cutoff per collection, scope and coefficient group.
+  mapman_enrichment:
+    enabled: false
+    coefficient_groups: [positive, negative]  # choices: positive, negative, all
+    annotation_dir: null  # Directory produced by phenoradar_prep annotate_mapman.py.
+    bin_depth: 2
+    fdr: 0.05
   cell_type_expression:
     enabled: false
+    coefficient_groups: [positive, negative]  # choices: positive, negative, all
     atlas: null  # Atlas inputs; see docs/configuration.md.
     cell_types: null  # null uses the atlas order and omits blank and unknown labels.
 
 runtime:
   seed: 42
-  n_jobs: 32
+  n_jobs: 8
   execution_stage: cv_only  # choices: cv_only, full_run
-  amino_acid_matrix: csc  # packed requires amino_acid or combined mode with unranked sites.

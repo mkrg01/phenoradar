@@ -55,6 +55,34 @@ class PackedColumns:
         return cls(matrix.indptr, mapping, palette[:count].copy(), planes[:count].copy(), fallback)
 
     @classmethod
+    def from_dense_shifted(cls, values: np.ndarray, shift: np.ndarray,
+                           rows: np.ndarray) -> PackedColumns:
+        values = np.ascontiguousarray(values, dtype=np.float64)
+        shift = np.ascontiguousarray(shift, dtype=np.float64)
+        rows = np.ascontiguousarray(rows, dtype=np.int64)
+        height, width = len(rows), values.shape[1]
+        words = (height + 63) // 64
+        counts = np.empty(width, dtype=np.int32)
+        mapping = np.empty(width, dtype=np.int32)
+        palette = np.empty((width, 3), dtype=np.float64)
+        planes = np.empty((width, 2, words), dtype=np.uint64)
+        packed = native.pack_dense_columns(values, shift, rows, mapping, palette, planes,
+                                           counts, *values.shape)
+        skip = np.flatnonzero(mapping < 0).astype(np.int64, copy=False)
+        ptr = _pointers(counts)
+        fallback_ptr = _pointers(counts[skip])
+        data = np.empty(int(fallback_ptr[-1]), dtype=np.float64)
+        indices = np.empty(len(data), dtype=np.int32)
+        if len(skip):
+            native.dense_fallback_columns(values, shift, rows, skip, fallback_ptr,
+                                          data, indices, *values.shape)
+        fallback = sparse.csc_matrix((data, indices, fallback_ptr), shape=(height, len(skip)))
+        if packed != width:
+            palette = palette[:packed].copy()
+            planes = planes[:packed].copy()
+        return cls(ptr, mapping, palette, planes, fallback)
+
+    @classmethod
     def from_masks(
         cls, ones: np.ndarray, mass: np.ndarray, sites: np.ndarray,
         sources: np.ndarray, categories: np.ndarray, species_count: int,

@@ -11,7 +11,12 @@ from phenoradar.config import (
     has_condition_dimensions,
     load_config_conditions,
 )
-from phenoradar.cv import CVError, _preprocess_train_and_target, _select_feature_indices
+from phenoradar.cv import (
+    CVError,
+    _preprocess_train_and_target,
+    _select_feature_indices,
+    underlying_scaler,
+)
 
 
 def _config(**settings: object) -> AppConfig:
@@ -104,7 +109,8 @@ def test_all_samples_filters_before_neutralization_without_using_target_values()
     )
     assert names == ["kept"]
     assert scaled[-1, 0] == predicted[0, 0] == 0
-    np.testing.assert_allclose(scaler.mean_, [np.log1p([1, 2, 3]).mean()])
+    assert predicted[1, 0] == pytest.approx(scaled[2, 0])
+    np.testing.assert_allclose(underlying_scaler(scaler).mean_, [np.log1p([1, 2, 3]).mean()])
     assert train[3, 0] == 0 and np.isnan(train[3, 1])
 
 

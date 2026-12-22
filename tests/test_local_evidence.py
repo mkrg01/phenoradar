@@ -56,8 +56,9 @@ def test_blocked_contributions_match_cube(
             top_features=13,
         )
     )
-    assert [row for row, _ in actual] == list(range(len(rows)))
-    for row, contributions in actual:
+    assert [row for row, _, _ in actual] == list(range(len(rows)))
+    for row, contributions, feature_sum in actual:
+        assert feature_sum == pytest.approx(means[row].sum())
         expected = sorted(range(len(names)), key=lambda i: (-magnitudes[row, i], names[i]))
         expected = [i for i in expected if magnitudes[row, i] > 1e-12][:13]
         assert [item.feature for item in contributions] == [names[i] for i in expected]

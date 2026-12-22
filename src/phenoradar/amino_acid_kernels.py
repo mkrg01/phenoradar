@@ -74,6 +74,16 @@ def append(encoding: Any, values: np.ndarray) -> None:
         return
     shift = modal_shift(encoding._selected(values, encoding.training))
     encoding.shifts.append(shift)
+    if (callable(getattr(native, "pack_dense_columns", None))
+            and callable(getattr(native, "dense_fallback_columns", None))):
+        from phenoradar.amino_acid_packed import PackedColumns
+        from phenoradar.amino_acid_packed_encoding import PackedFoldEncoding
+
+        if isinstance(encoding, PackedFoldEncoding):
+            for i, rows in enumerate(encoding.rows):
+                encoding._retain(i, PackedColumns.from_dense_shifted(values, shift, rows))
+            encoding.width += values.shape[1]
+            return
     for i, rows in enumerate(encoding.rows):
         capacity = len(rows) * values.shape[1]
         data = np.empty(capacity)

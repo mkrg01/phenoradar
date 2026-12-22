@@ -10,7 +10,7 @@ from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, mkdtemp
 from typing import Any
 
 import joblib
@@ -27,6 +27,7 @@ from phenoradar.amino_acid_resources import (
     process_peak_rss,
     worker_bytes,
 )
+from phenoradar.amino_acid_shared_cache import SharedFrequencySnapshot
 from phenoradar.combined import ExpressionInput
 from phenoradar.config import AppConfig
 from phenoradar.cv import SelectedCandidate, _runtime_n_jobs
@@ -56,7 +57,8 @@ def fold_workers(config: AppConfig, n_species: int, n_features: int, n_folds: in
     return max(1, min(_runtime_n_jobs(config), n_folds, int(memory_budget() * .7) // per_worker))
 
 
-def snapshot(store: AlignmentStore, expression: ExpressionInput | None) -> dict[str, Any]:
+def snapshot(store: AlignmentStore, expression: ExpressionInput | None, *,
+             shared_frequencies: bool = False, n_jobs: int = 1) -> dict[str, Any]:
     from phenoradar.amino_acid_frequency_arena import prepare_snapshot
 
     prepare_snapshot(store)
@@ -64,6 +66,23 @@ def snapshot(store: AlignmentStore, expression: ExpressionInput | None) -> dict[
              ["ogs", "species", "retained_species", "cache_frequencies",
               "_frequency_caches", "tpm_identity", "_frequency_directory"]}
     state["_site_presence"] = store._site_presence.entries
+    state["_group_presence"] = store._group_presence
+    if shared_frequencies and store._frequency_caches:
+        from phenoradar.amino_acid_group_states import prepare_group_states
+
+        prepare_group_states(store, n_jobs)
+        directory = None
+        try:
+            directory = Path(mkdtemp(prefix="frequency-metadata-", dir=store._temp.name))
+            shared = SharedFrequencySnapshot.create(store._frequency_caches, directory)
+        except OSError:
+            # Optional scratch must never prevent an otherwise valid fit.
+            if directory is not None:
+                shutil.rmtree(directory, ignore_errors=True)
+            for cache in store._frequency_caches.values():
+                cache._group_state_counts.clear()
+        else:
+            state["_frequency_caches"] = shared
     return {
         "store": state,
         "expression": None if expression is None else expression.worker_snapshot(),
@@ -92,7 +111,7 @@ def run_fold(config: AppConfig, store: AlignmentStore, expression: ExpressionInp
     with AAReportWriter(tables, model_base=model_base) as report:
         report.add(members)
         report.export(directory / "reports")
-    compact = prediction_members(members, padding_sites=config.figures.top_features)
+    compact = prediction_members(members, padding_sites=config.report.figures.top_features)
     prediction = predict_members(config, store, valid["species"].to_list(), compact,
                                  tables=tables, expression=expression)
     prediction = prediction.join(valid.select("species", "label", "group_id"), on="species")
@@ -146,6 +165,8 @@ def initialize(payload: dict[str, Any], n_jobs: int,
     store._site_presence = SpeciesPresenceCache(
         Path(store._temp.name) / "species_presence.bin", payload["store"]["_site_presence"],
     )
+    if isinstance(store._frequency_caches, SharedFrequencySnapshot):
+        store._frequency_caches = store._frequency_caches.load()
     caches = {}
     for index, (key, original) in enumerate(store._frequency_caches.items()):
         # Existing extents remain immutable in their original files. Each worker

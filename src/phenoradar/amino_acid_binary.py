@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from phenoradar.amino_acid import AlignmentOG, AlignmentStore
     from phenoradar.amino_acid_encoding import FoldEncoding
     from phenoradar.amino_acid_frequency_cache import AminoAcidFrequencyCache, _Chunk
+    from phenoradar.amino_acid_group_presence import GroupSelection
     from phenoradar.config.schema import AminoAcidSiteFilter
 
 
@@ -27,6 +28,7 @@ class _Binary:
     ones: np.ndarray
     observed: np.ndarray
     species_rows: dict[str, int]
+    group_counts: tuple[np.ndarray, np.ndarray] | None = None
 
     def rows(self, species: list[str]) -> np.ndarray:
         return np.array([self.species_rows[s] for s in species if s in self.species_rows],
@@ -49,21 +51,14 @@ def _planes(cache: AminoAcidFrequencyCache, chunk: _Chunk) -> np.ndarray:
     return data[:nrows * 3 * nbytes].reshape(nrows, 3, nbytes)
 
 
-def _binary_columns(cache: AminoAcidFrequencyCache, columns: np.ndarray) -> np.ndarray:
-    """Reuse the encoding classification of immutable chunks across training folds."""
-    indices = np.searchsorted(cache.columns, columns)
-    chunk_ids = cache._chunk_ids[indices]
-    eligible = np.zeros(len(columns), dtype=bool)
-    for chunk_id in np.unique(chunk_ids):
-        chunk = cache._chunks[int(chunk_id)]
-        if not chunk.packed:
-            continue
-        key = chunk.path, chunk.start
-        valid = cache._binary_eligibility.get(key)
-        if valid is None:
+def _chunk_binary_eligible(cache: AminoAcidFrequencyCache, chunk: _Chunk) -> np.ndarray:
+    key = chunk.path, chunk.start
+    valid = cache._binary_eligibility.get(key)
+    if valid is None:
+        valid = np.zeros(chunk.columns, dtype=bool)
+        if chunk.packed:
             counts = np.diff(chunk.offsets)
             populated = counts > 0
-            valid = np.zeros(chunk.columns, dtype=bool)
             if populated.any():
                 planes = _planes(cache, chunk)
                 states = planes[chunk.columns:]
@@ -76,33 +71,69 @@ def _binary_columns(cache: AminoAcidFrequencyCache, columns: np.ndarray) -> np.n
                 positives = np.add.reduceat(_COUNTS[ones].sum(axis=1), starts)
                 valid[populated] = (~np.logical_or.reduceat(invalid, starts)
                                     & (positives == _COUNTS[mass].sum(axis=1)))
-            cache._binary_eligibility[key] = valid
+        cache._binary_eligibility[key] = valid
+    return valid
+
+
+def _binary_columns(cache: AminoAcidFrequencyCache, columns: np.ndarray) -> np.ndarray:
+    """Reuse the encoding classification of immutable chunks across training folds."""
+    indices = np.searchsorted(cache.columns, columns)
+    chunk_ids = cache._chunk_ids[indices]
+    eligible = np.zeros(len(columns), dtype=bool)
+    for chunk_id in np.unique(chunk_ids):
+        chunk = cache._chunks[int(chunk_id)]
+        valid = _chunk_binary_eligible(cache, chunk)
         selected = chunk_ids == chunk_id
         eligible[selected] = valid[cache._rows[indices[selected]]]
     return eligible
 
 
-def _read(cache: AminoAcidFrequencyCache, columns: np.ndarray) -> _Binary:
+def _read(cache: AminoAcidFrequencyCache, columns: np.ndarray, *,
+          species: list[str] | None = None, selection: GroupSelection | None = None) -> _Binary:
     sites, residues, parts = cache._parts(columns)
     nbytes = (len(cache.species) + 7) // 8
     ones = np.empty((len(sites), nbytes), dtype=np.uint8)
     observed = np.empty((len(columns), nbytes), dtype=np.uint8)
+    counts = positives = None
+    rows = None
+    if selection is not None and species is not None and cache._group_state_counts:
+        counts = np.empty(len(columns), dtype=np.int32)
+        positives = np.empty(len(sites), dtype=np.int32)
+    chunk_indices = ({id(chunk): i for i, chunk in enumerate(cache._chunks)}
+                     if counts is not None else {})
     for chunk, selected, source_rows, features, source_states in parts:
         planes = _planes(cache, chunk)
         ones[features] = planes[chunk.columns + source_states, 0]
         observed[selected] = ~planes[source_rows, 1]
+        if counts is not None and positives is not None:
+            stats = cache._group_state_counts.get(chunk_indices[id(chunk)])
+            if stats is not None and stats.observed is not None:
+                assert selection is not None
+                counts[selected] = stats.counts(stats.observed, selection, source_rows)
+                positives[features] = stats.counts(stats.positives, selection, source_states)
+            else:
+                if rows is None:
+                    assert species is not None
+                    rows = np.asarray([cache.species_rows[s] for s in species
+                                       if s in cache.species_rows], dtype=np.int64)
+                counts[selected] = count_presence(observed[selected], rows)
+                positives[features] = count_presence(ones[features], rows)
     padding = len(cache.species) % 8
     if padding:
         observed[:, -1] &= np.uint8((1 << padding) - 1)
-    return _Binary(sites, residues, ones, observed, cache.species_rows)
+    group_counts = (counts, positives) if counts is not None and positives is not None else None
+    return _Binary(sites, residues, ones, observed, cache.species_rows, group_counts)
 
 
 def _statistics(binary: _Binary, species: list[str], groups: np.ndarray,
                 quality: AminoAcidSiteFilter, *, audit: bool) -> tuple[Any, ...]:
-    rows = binary.rows(species)
     n = len(binary.observed)
-    counts = count_presence(binary.observed, rows)
-    positives = count_presence(binary.ones, rows)
+    if binary.group_counts is None:
+        rows = binary.rows(species)
+        counts = count_presence(binary.observed, rows)
+        positives = count_presence(binary.ones, rows)
+    else:
+        counts, positives = binary.group_counts
     known = np.zeros((n, 20), dtype=bool)
     known[binary.sites, binary.residues] = positives > 0
     eligible = known.sum(axis=1) >= quality.min_residue_states
@@ -115,6 +146,7 @@ def _statistics(binary: _Binary, species: list[str], groups: np.ndarray,
     minor = np.zeros(n, dtype=int)
     minor_groups = np.zeros(n, dtype=int)
     if audit:
+        rows = binary.rows(species)
         state_counts = np.zeros((n, 20), dtype=np.int32)
         state_counts[binary.sites, binary.residues] = positives
         major = state_counts.argmax(axis=1)
@@ -135,9 +167,17 @@ def _encode(binary: _Binary, training: list[str], targets: list[list[str]],
     ones = binary.ones[selected]
     keep = known[binary.sites, binary.residues]
     mass = _site_or(binary.ones[keep], binary.sites[keep], len(binary.observed))
-    rows = binary.rows(training)
-    positive = count_presence(ones, rows)
-    mass_count = count_presence(mass, rows)[sites]
+    if binary.group_counts is None:
+        rows = binary.rows(training)
+        positive = count_presence(ones, rows)
+        mass_count = count_presence(mass, rows)[sites]
+    else:
+        positive = binary.group_counts[1][selected]
+        # Binary state masks at each site are disjoint. All states with a
+        # nonzero training count are known, so their sum equals training mass.
+        mass_counts = np.zeros(len(binary.observed), dtype=np.int32)
+        np.add.at(mass_counts, binary.sites, binary.group_counts[1])
+        mass_count = mass_counts[sites]
     mu = mean[sites, aa]
     category_values = np.stack((-mu, np.zeros(len(mu)), 1.0 - mu))
     category_counts = np.stack((mass_count - positive, len(training) - mass_count, positive))
@@ -232,7 +272,8 @@ def _interleave_csc(bit_matrix: sparse.csc_matrix, float_matrix: sparse.csc_matr
 def encode_cached_block(store: AlignmentStore, og: AlignmentOG, columns: np.ndarray,
                         species: list[str], groups: np.ndarray, quality: AminoAcidSiteFilter,
                         encoding: FoldEncoding, *, weighted: bool,
-                        audit: bool) -> tuple[Any, ...] | None:
+                        audit: bool, group_selection: GroupSelection | None = None,
+                        ) -> tuple[Any, ...] | None:
     from phenoradar.amino_acid_packed_encoding import PackedFoldEncoding
     from phenoradar.amino_acid_sparse import SparseFoldEncoding
 
@@ -243,7 +284,7 @@ def encode_cached_block(store: AlignmentStore, og: AlignmentOG, columns: np.ndar
     mask = _binary_columns(cache, columns)
     if not mask.any():
         return None
-    binary = _read(cache, columns[mask])
+    binary = _read(cache, columns[mask], species=species, selection=group_selection)
     binary_stats = _statistics(binary, species, groups, quality, audit=audit)
     binary_block = _encode(binary, species, encoding.groups, *binary_stats[4:], packed=packed)
     if mask.all():

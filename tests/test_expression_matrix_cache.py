@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from errno import ENOSPC
 from pathlib import Path
 
 import numpy as np
@@ -7,6 +8,7 @@ import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
 
+import phenoradar.expression_matrix_cache as matrix_cache_mod
 from phenoradar.abstention import annotate_abstention
 from phenoradar.config import AppConfig
 from phenoradar.cv import CVError, RunExpressionCache
@@ -40,6 +42,33 @@ def test_raw_cache_is_bounded_and_does_not_invent_full_schemas() -> None:
     assert cache.nbytes <= 48
     cache.clear()
     assert cache.nbytes == 0
+
+
+def test_training_cache_maps_large_matrices_from_temporary_storage() -> None:
+    cache = RawExpressionMatrixCache(16, spill_training=True)
+    stored = np.asfortranarray([[1.0, np.nan], [3.0, 4.0]])
+    cached = cache.put(["a", "b"], ["x", "y"], stored, complete_schema=True, training=True)
+    assert isinstance(cached, np.memmap)
+    assert cached.flags.f_contiguous and not cached.flags.writeable
+    np.testing.assert_array_equal(cached, stored)
+    hit = cache.get(["a", "b"], None)
+    assert hit is not None and hit[0] is cached
+    cache.clear()
+    assert cache.get(["a", "b"], None) is None
+
+
+def test_training_cache_can_continue_when_scratch_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def no_space(*_args: object, **_kwargs: object) -> None:
+        raise OSError(ENOSPC, "scratch is full")
+
+    monkeypatch.setattr(matrix_cache_mod, "TemporaryFile", no_space)
+    cache = RawExpressionMatrixCache(16, spill_training=True)
+    stored = np.ones((2, 2))
+    returned = cache.put(["a", "b"], ["x", "y"], stored, complete_schema=True, training=True)
+    assert returned is stored
+    assert cache.get(["a", "b"], None) is None
 
 
 def test_overlap_returns_only_complete_rows_in_requested_order() -> None:

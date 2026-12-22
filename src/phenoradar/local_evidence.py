@@ -44,8 +44,8 @@ def iter_top_contributions(
     coefficients: Sequence[np.ndarray],
     scaling_method: str,
     top_features: int,
-) -> Iterator[tuple[int, list[LocalContribution]]]:
-    """Yield top features for each requested row, including absent-model zeros.
+) -> Iterator[tuple[int, list[LocalContribution], float]]:
+    """Yield top contributions and the sum over all features for each requested row.
 
     Only one row block and one model's contributions are held at a time. The
     fitted scalers still see their complete, ordered feature schema. A single
@@ -62,7 +62,7 @@ def iter_top_contributions(
     union_index = {name: i for i, name in enumerate(union)}
     if not union:
         for row in range(len(rows)):
-            yield row, []
+            yield row, [], 0.0
         return
     source_columns = []
     target_columns = []
@@ -96,6 +96,7 @@ def iter_top_contributions(
             magnitudes += contribution
         totals /= count
         magnitudes /= count
+        feature_sums = totals.sum(axis=1)
         for local_row in range(len(selected_rows)):
             indices = _top_indices(magnitudes[local_row], feature_rank, top_features)
             yield (
@@ -110,4 +111,5 @@ def iter_top_contributions(
                     )
                     for i in indices
                 ],
+                float(feature_sums[local_row]),
             )

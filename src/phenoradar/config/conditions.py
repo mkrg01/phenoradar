@@ -52,9 +52,6 @@ _FORBIDDEN_DIMENSION_PREFIXES = (
     ("feature_mode",),
     ("split",),
     ("runtime",),
-    ("evaluation",),
-    ("figures",),
-    ("summary",),
     ("report",),
     ("model_selection", "inner_cv_strategy"),
     ("model_selection", "inner_cv_n_splits"),
@@ -266,8 +263,22 @@ def _differs_only_by_inactive_fields(
 
 
 def _config_sha256(config: AppConfig) -> str:
+    payload = config.model_dump(mode="json")
+    # Preserve condition IDs for studies created before automatic annotation downloads.
+    if config.dataset.orthodb_release is None:
+        payload["dataset"].pop("orthodb_release")
+    # Match the original hashes for either value of the former boolean setting.
+    if config.model.coefficient_constraint != "nonpositive":
+        model = payload["model"]
+        model["nonnegative_coefficients"] = model.pop("coefficient_constraint") == "nonnegative"
+    expression_transform = payload["preprocess"]["expression"]["expression_transform"]
+    if expression_transform["pseudocount"] == 1.0:
+        expression_transform.pop("pseudocount")
+    sparse_filter = payload["preprocess"]["expression"]["sparse_feature_filter"]
+    if sparse_filter["weighting"] == "species":
+        sparse_filter.pop("weighting")
     canonical = json.dumps(
-        config.model_dump(mode="json"),
+        payload,
         ensure_ascii=True,
         sort_keys=True,
         separators=(",", ":"),

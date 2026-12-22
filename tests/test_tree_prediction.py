@@ -22,6 +22,8 @@ from phenoradar.tree_prediction import (
     write_run_tree_prediction_artifacts,
 )
 
+pytestmark = pytest.mark.usefixtures("svg_figures")
+
 
 def _svg_text_absolute_y(svg_text: str, text: str) -> float:
     root = ET.fromstring(svg_text)
@@ -54,12 +56,12 @@ def _metadata() -> pl.DataFrame:
     )
 
 
-def test_tree_heatmap_keeps_tip_order_when_pruning_contracts_an_edge(tmp_path: Path) -> None:
+def test_tree_heatmap_rotates_groups_and_keeps_order_when_pruning(tmp_path: Path) -> None:
     tree = tmp_path / "ordered.nwk"
     tree.write_text("(((A:1,excluded:1):1,B:2):1,(C:1,D:1):2);\n")
     annotation = pl.DataFrame({
         "species": ["B", "A", "C", "D"],
-        "group_id": ["2", "2", "1", "1"],
+        "group_id": ["2", "2", "10", "10"],
         "decision_status": ["accepted", "accepted", "abstained", "accepted"],
         "prob": [.2, .3, .4, .6],
         "true_label": [0, 0, 1, 1],
@@ -73,8 +75,8 @@ def test_tree_heatmap_keeps_tip_order_when_pruning_contracts_an_edge(tmp_path: P
         tree_path=tree, annotation=annotation, value_col="log2_tpm_plus_1",
         out_path=out, title="", cmap_name="viridis",
     )
-    for path, tips in [(out, ["D", "C", "B", "A"]),
-                       (out.parent / "accepted_only" / out.name, ["D", "B", "A"])]:
+    for path, tips in [(out, ["B", "A", "D", "C"]),
+                       (out.parent / "accepted_only" / out.name, ["B", "A", "D"])]:
         svg = path.read_text()
         y_positions = [_svg_text_absolute_y(svg, tip) for tip in tips]
         assert y_positions == sorted(y_positions)
@@ -616,7 +618,7 @@ def test_write_run_tree_prediction_artifacts_writes_annotation_without_tree_extr
         assert ">OG1<" in svg_text
         assert ">OG2<" in svg_text
         assert "linearGradient" in svg_text
-        assert ">log2(TPM + 1)<" in svg_text
+        assert ">log2(TPM + 1)<" not in svg_text
         assert ">0.00<" in svg_text
         assert ">4.00<" in svg_text
         assert "Missing value" in svg_text
@@ -624,6 +626,13 @@ def test_write_run_tree_prediction_artifacts_writes_annotation_without_tree_extr
         assert "Classification outcome" not in svg_text
         assert "OOF confusion group" not in svg_text
         svg_root = ET.fromstring(svg_text)
+        for parent in svg_root.iter():
+            labels = [element for element in parent if element.tag.endswith("text")]
+            if [element.text for element in labels] == ["log", "2", "(TPM + 1)"]:
+                assert float(labels[1].get("y", "0")) > float(labels[0].get("y", "0"))
+                break
+        else:
+            pytest.fail("Heatmap legend does not typeset the base of the logarithm as a subscript")
         text_styles = {
             element.text: element.get("style", "")
             for element in svg_root.iter()

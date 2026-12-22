@@ -7,10 +7,16 @@ import polars as pl
 import pytest
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
+from matplotlib.offsetbox import AnnotationBbox
 from matplotlib.text import Text
 
 from phenoradar import figures
-from phenoradar.phylogenetic_figures import _comparison_scatter
+from phenoradar.figure_runtime import use_figure_formats
+from phenoradar.phylogenetic_figures import (
+    _candidate_scatter,
+    _comparison_scatter,
+    write_phylogenetic_figures,
+)
 from phenoradar.phylogenetic_imputation import PhylogeneticImputationArtifacts
 
 
@@ -19,8 +25,8 @@ def rendered(monkeypatch: pytest.MonkeyPatch) -> list[Figure]:
     result: list[Figure] = []
     save = figures._save_figure
 
-    def capture(fig: Figure, path: Path) -> None:
-        save(fig, path)
+    def capture(fig: Figure, path: Path, *, layout: bool = True) -> None:
+        save(fig, path, layout=layout)
         result.append(fig)
 
     monkeypatch.setattr(figures, "_save_figure", capture)
@@ -62,7 +68,7 @@ def test_model_selection_panels_have_separate_label_space(
         for fold in range(5) for candidate in range(4)
     ])
     figures._model_selection_curve(
-        summary, None, tmp_path / "model_selection.svg", max_sample_sets_per_fold=1,
+        summary, None, tmp_path / "model_selection_curve.svg", max_sample_sets_per_fold=1,
         selection_rule=selection_rule,
     )
     fig = rendered[-1]
@@ -72,10 +78,17 @@ def test_model_selection_panels_have_separate_label_space(
     for first, second in combinations(boxes, 2):
         assert not first.overlaps(second)
     assert fig.get_figwidth() <= 7.2
+    assert any(text.get_text() == "Best mean" for text in fig.legends[0].get_texts()) == (
+        selection_rule == "one_se"
+    )
+    assert all(ax.get_xlabel() == r"$\log_{10}(C)$" for ax in fig.axes if ax.axison)
     # Rule-specific artists, not just their legend text, must be absent for best.
     for ax in fig.axes:
         if ax.axison:
             assert any(line.get_label() == "one-SE threshold" for line in ax.lines) == (
+                selection_rule == "one_se"
+            )
+            assert any(mark.get_label() == "Best mean" for mark in ax.collections) == (
                 selection_rule == "one_se"
             )
             assert any(mark.get_label() == "Within one-SE" for mark in ax.collections) == (
@@ -100,11 +113,11 @@ def test_selection_curve_uses_candidate_coordinates_for_mixed_parameter_axes(
         "params_json": parameter_rows,
     })
     figures._model_selection_curve(
-        summary, None, tmp_path / "model_selection.svg", max_sample_sets_per_fold=1,
+        summary, None, tmp_path / "model_selection_curve.svg", max_sample_sets_per_fold=1,
     )
     for ax in rendered[-1].axes:
         if ax.axison:
-            assert ax.get_xlabel() == "candidate_index"
+            assert ax.get_xlabel() == "Candidate index"
             assert ax.lines[0].get_xdata().tolist() == [2.0, 4.0]
 
 
@@ -136,30 +149,133 @@ def test_long_feature_labels_and_colorbar_fit_on_page(
     assert fig.get_figwidth() <= 7.2
 
 
-def test_metric_legend_is_outside_data_panel(tmp_path: Path, rendered: list[Figure]) -> None:
+def test_metric_row_labels_are_outside_data_panels(tmp_path: Path, rendered: list[Figure]) -> None:
     metrics = pl.DataFrame([
-        {"aggregate_scope": scope, "fold_id": "NA", "metric": metric, "metric_value": 1.0}
-        for scope in ["macro", "micro"] for metric in ["mcc", "balanced_accuracy", "roc_auc"]
+        {"aggregate_scope": scope, "fold_id": fold, "metric": metric, "metric_value": 1.0}
+        for scope, fold in [("NA", "1"), ("NA", "2"), ("macro", "NA"), ("micro", "NA")]
+        for metric in ["mcc", "balanced_accuracy", "roc_auc", "pr_auc", "brier", "log_loss"]
     ])
     figures._cv_metrics_overview(metrics, tmp_path / "metrics.svg")
     fig = rendered[-1]
     assert_text_inside_canvas(fig)
-    ax = fig.axes[0]
-    assert not ax.bbox.overlaps(ax.get_legend().get_window_extent(fig.canvas.get_renderer()))
+    renderer = fig.canvas.get_renderer()
+    labels = fig.axes[0].get_yticklabels()
+    assert [label.get_text() for label in labels] == ["1", "2", "Macro mean", "Pooled"]
+    assert len(fig.axes) == 6
+    for label in labels:
+        box = label.get_window_extent(renderer)
+        assert all(not ax.bbox.overlaps(box) for ax in fig.axes)
+    for ax in fig.axes[1:]:
+        assert not ax.get_yticklabels()
 
 
-def test_crowded_phylogenetic_labels_have_separate_callouts(
-    tmp_path: Path, rendered: list[Figure],
+@pytest.mark.parametrize("with_abstention", [False, True])
+def test_phylogenetic_probability_comparison_shows_points_and_marginals(
+    tmp_path: Path, rendered: list[Figure], with_abstention: bool,
 ) -> None:
-    artifacts = PhylogeneticImputationArtifacts(comparison=pl.DataFrame([
+    rows = [
         {"species": f"Long_species_name_with_subspecies_{i}", "phylo_prob": 0.02,
-         "prob": 0.98, "prob_difference": 0.96, "decision_status": "accepted"}
+         "prob": 0.98, "prob_difference": 0.96}
         for i in range(10)
-    ]))
+    ]
+    if with_abstention:
+        for i, row in enumerate(rows):
+            row["decision_status"] = "abstained" if i == 0 else "accepted"
+    rows.append({"species": "missing", "phylo_prob": None, "prob": 0.2,
+                 "prob_difference": None})
+    artifacts = PhylogeneticImputationArtifacts(comparison=pl.DataFrame(rows))
     _comparison_scatter(artifacts, tmp_path / "phylogeny.svg")
     fig = rendered[-1]
     assert_text_inside_canvas(fig)
-    renderer = fig.canvas.get_renderer()
-    boxes = [Text.get_window_extent(label, renderer) for label in fig.axes[1].texts]
-    for first, second in combinations(boxes, 2):
-        assert not first.overlaps(second)
+    ax, top, right, *legend = fig.axes
+    assert len(ax.lines) == 0
+    assert not ax.texts
+    assert ax.get_xlabel() == "Probability from phylogeny"
+    assert ax.get_ylabel() == "Probability from gene expression"
+    assert sum(len(points.get_offsets()) for points in ax.collections) == 10
+    assert sum(patch.get_height() for patch in top.patches) == 10
+    assert sum(patch.get_width() for patch in right.patches) == 10
+    assert top.get_yscale() == right.get_xscale() == "log"
+    assert bool(legend) == with_abstention
+    if with_abstention:
+        assert [text.get_text() for text in legend[0].get_legend().get_texts()] == [
+            "Accepted", "Abstained",
+        ]
+
+
+def test_positive_candidate_labels_stay_near_right_of_points(
+    tmp_path: Path, rendered: list[Figure],
+) -> None:
+    data = [
+        ("Flaveria_anomala_SRR1001", 0.22, 0.986),
+        ("Flaveria_brownii_SRR1002", 0.22, 0.980),
+        ("Helanthium_bolivianum_SRR1003", 0.003, 0.96),
+        ("Phyllospadix_iwatensis_DRR1004", 0.02, 0.952),
+        ("Cistanthe_longiscapa_ERR1005", 0.031, 0.940),
+        ("Triticum_turgidum-subsp-dicoccum_SRR1006", 0.019, 0.778),
+        ("Flaveria_ramosissima_SRR1007", 0.49, 0.894),
+        ("arbitrary_id", 0.07, 0.70),
+        ("at_phylogenetic_threshold", 0.5, 0.99),
+        ("at_model_threshold", 0.1, 0.5),
+        ("negative", 0.12, 0.49),
+        ("missing", None, 0.9),
+        ("nonfinite", float("nan"), 0.95),
+    ]
+    artifacts = PhylogeneticImputationArtifacts(comparison=pl.DataFrame(
+        data, schema=["species", "phylo_prob", "prob"], orient="row",
+    ))
+    metadata_path = tmp_path / "metadata.tsv"
+    metadata_path.write_text("sample\tscientific_name\narbitrary_id\tExample species\n")
+    path = tmp_path / "inference/figures/phylogenetic_positive_candidates.svg"
+    path.parent.mkdir(parents=True)
+    for extension in ("pdf", "svg"):
+        path.with_name(f"phylogenetic_comparison.{extension}").write_text("obsolete")
+    with use_figure_formats(("svg", "pdf")):
+        write_phylogenetic_figures(
+            artifacts, run_dir=tmp_path, branch_length_mode="unit",
+            metadata_path=str(metadata_path), species_col="sample",
+        )
+    assert path.with_name("model_vs_phylogenetic_probability.pdf").exists()
+    assert not list(path.parent.glob("phylogenetic_comparison.*"))
+    fig = rendered[-1]
+    canvas = FigureCanvasAgg(fig)
+    canvas.draw()
+    renderer = canvas.get_renderer()
+    ax = fig.axes[0]
+    points = ax.collections[0].get_offsets()
+    expected = {(x, y) for _, x, y in data if x is not None and x < 0.5 <= y}
+    assert set(map(tuple, points)) == expected
+    labels = [artist for artist in ax.artists if isinstance(artist, AnnotationBbox)]
+    assert len(labels) == len(expected)
+    boxes = [label.get_window_extent(renderer) for label in labels]
+    for box in boxes:
+        assert fig.bbox.contains(box.x0, box.y0) and fig.bbox.contains(box.x1, box.y1)
+    assert all(not a.overlaps(b) for a, b in combinations(boxes, 2))
+    assert all(any(0 < box.x0 - px < 60 * fig.dpi / 72
+                   and abs((box.y0 + box.y1) / 2 - py) < 60 * fig.dpi / 72
+                   for px, py in ax.transData.transform(points)) for box in boxes)
+    text_parts = [[child.get_children()[0] for child in label.offsetbox.get_children()]
+                  for label in labels]
+    assert any([part.get_text() for part in parts] == ["Example species"] for parts in text_parts)
+    trinomial = next(parts for parts in text_parts if len(parts) == 3)
+    assert [part.get_text() for part in trinomial] == ["Triticum turgidum ", "subsp. ", "dicoccum"]
+    assert [part.get_fontstyle() for part in trinomial] == ["italic", "normal", "italic"]
+    assert all("SRR" not in part.get_text() for parts in text_parts for part in parts)
+    assert path.exists() and path.with_suffix(".pdf").exists()
+
+
+def test_candidate_plot_crowded_and_empty(tmp_path: Path, rendered: list[Figure]) -> None:
+    rows = [{"species": f"Genus_species{i}", "phylo_prob": 0.03, "prob": 0.95,
+             "decision_status": "abstained" if i == 0 else "accepted"} for i in range(80)]
+    artifacts = PhylogeneticImputationArtifacts(comparison=pl.DataFrame(rows))
+    path = tmp_path / "candidates.svg"
+    _candidate_scatter(artifacts, path)
+    fig = rendered[-1]
+    assert sum(len(points.get_offsets()) for points in fig.axes[0].collections) == 80
+    assert len(fig.axes[0].artists) <= 40
+    assert any("of 80 candidates" in text.get_text() for text in fig.texts)
+    assert [text.get_text() for text in fig.legends[0].get_texts()] == ["Accepted", "Abstained"]
+    _candidate_scatter(PhylogeneticImputationArtifacts(comparison=pl.DataFrame([
+        {"species": "other", "phylo_prob": 0.9, "prob": 0.8},
+    ])), tmp_path / "empty.svg")
+    assert not (tmp_path / "empty.svg").exists()

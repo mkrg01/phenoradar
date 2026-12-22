@@ -19,6 +19,7 @@ from phenoradar.cv import (
     run_final_refit,
     run_outer_cv,
 )
+from phenoradar.expression_input_cache import identify_source
 from phenoradar.split import build_split_artifacts
 from phenoradar.timing import TimingRecorder
 
@@ -84,18 +85,69 @@ def _config(tmp_path: Path) -> AppConfig:
 
 
 def _assert_tables_equal(
-    expected: CVArtifacts | FinalRefitArtifacts, actual: CVArtifacts | FinalRefitArtifacts
+    expected: CVArtifacts | FinalRefitArtifacts, actual: CVArtifacts | FinalRefitArtifacts,
+    *, exact: bool = False,
 ) -> None:
     for field in fields(expected):
         if field.name == "timing":
             continue
         a, b = getattr(expected, field.name), getattr(actual, field.name)
         if isinstance(a, pl.DataFrame):
-            assert_frame_equal(a, b, check_exact=False, rel_tol=1e-12, abs_tol=1e-14)
+            assert_frame_equal(a, b, check_exact=exact, rel_tol=1e-12, abs_tol=1e-14)
         elif a is None:
             assert b is None, field.name
     # Fold completion order is intentionally unconstrained under parallelism.
     assert sorted(actual.warnings) == sorted(expected.warnings)
+
+
+def test_training_matrix_reuse_across_conditions_preserves_results_exactly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = _config(tmp_path)
+    config.preprocess.expression.expression_transform.pseudocount = "auto"
+    split = build_split_artifacts(config).split_manifest
+    cache_dir = tmp_path / "cache"
+    source = identify_source(Path(config.dataset.orthogroup_tpm.path))
+    train = set(split.filter(pl.col("pool") == "train")["species"])
+    training_builds: list[str] = []
+    build = cv_mod.ExpressionMatrixBuilder._build_matrix_uncached
+
+    def count_training_builds(
+        self: cv_mod.ExpressionMatrixBuilder, species: list[str], features: list[str] | None,
+    ) -> tuple[np.ndarray, list[str]]:
+        if features is None and set(species) == train:
+            training_builds.append(self._timing_scope)
+        return build(self, species, features)
+
+    monkeypatch.setattr(
+        cv_mod.ExpressionMatrixBuilder, "_build_matrix_uncached", count_training_builds,
+    )
+    with RunExpressionCache(
+        cache_directory=cache_dir, matrix_cache_bytes=64, reuse_across_conditions=True,
+    ) as shared:
+        for fraction in (0.25, 0.9):
+            config.preprocess.expression.sparse_feature_filter.min_nonzero_fraction = fraction
+            with RunExpressionCache(
+                cache_directory=cache_dir, cache_source=source, matrix_cache_bytes=0,
+            ) as independent:
+                independent.prepare(config, split)
+                expected_cv = run_outer_cv(config, split, expression_cache=independent)
+                expected_final = run_final_refit(config, split, expression_cache=independent)
+            shared.use_source(source)
+            shared.prepare(config, split)
+            actual_cv = run_outer_cv(config, split, expression_cache=shared)
+            actual_final = run_final_refit(config, split, expression_cache=shared)
+            if fraction == 0.25:
+                assert "input_training_matrix_spill" in actual_cv.timing["stage"]
+            _assert_tables_equal(expected_cv, actual_cv, exact=True)
+            _assert_tables_equal(expected_final, actual_final, exact=True)
+            for expected, actual in zip(
+                expected_final.model_entries, actual_final.model_entries, strict=True,
+            ):
+                assert actual.feature_names == expected.feature_names
+                np.testing.assert_array_equal(actual.model.coef_, expected.model.coef_)
+                np.testing.assert_array_equal(actual.model.intercept_, expected.model.intercept_)
+    assert training_builds == ["outer_cv", "final_refit", "outer_cv", "outer_cv", "final_refit"]
 
 
 @pytest.mark.parametrize("max_pivot_cells", [8, 50_000_000])
@@ -389,7 +441,7 @@ def test_deferred_inference_matches_eager_full_matrix(
 ) -> None:
     config = _config(tmp_path)
     config.runtime.n_jobs = n_jobs
-    config.ensemble.probability_aggregation = aggregation
+    config.model.probability_aggregation = aggregation
     config.preprocess.expression.ranked_feature_filter.method = "variance"
     config.preprocess.expression.ranked_feature_filter.max_features = 1
     monkeypatch.setattr(cv_mod, "MAX_PIVOT_CELLS", 8)
@@ -536,8 +588,8 @@ def test_prediction_matrix_projection_and_reuse_match_full_schema(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, intercept_only: bool, aggregation: str,
 ) -> None:
     config = _config(tmp_path)
-    config.figures.top_features = 1
-    config.ensemble.probability_aggregation = aggregation
+    config.report.figures.top_features = 1
+    config.model.probability_aggregation = aggregation
     config.preprocess.expression.absent_feature_fill = "nan"
     config.preprocess.expression.missing_expression.method = "neutral"
     config.preprocess.expression.missing_expression.zero_as_missing = True

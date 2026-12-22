@@ -1,11 +1,11 @@
 # Configuration
 
-Use one YAML file for all feature modes. Generate a commented config or validate
-an existing one before a long run:
+All feature modes use the same YAML schema. Generate a commented config or
+validate the repository's expression config before a long run:
 
 ```bash
 phenoradar config --out defaults.yml
-phenoradar config -c config.yml --out resolved.yml
+phenoradar config -c config_expression.yml --out resolved.yml
 ```
 
 The run YAML requires `split.group_col`. Other omitted keys use built-in defaults,
@@ -13,9 +13,11 @@ and unknown keys are rejected. Generated configs list all user-facing settings,
 including inactive and nullable fields. Each run saves its effective settings in
 `resolved_config.yml`.
 
-The repository's working `config.yml` uses
+The repository's `config_expression.yml` uses
 [PhenoRadar Prep analysis outputs](https://github.com/mkrg01/phenoradar_prep/blob/v0.8.19/docs/phenoradar_inputs.md),
-neutral missing-expression handling, abstention, and model selection.
+zero filling for absent expression values, an automatic pseudocount, and model
+selection. Its sparse feature filter uses `block_equal` weighting and `any_trait`
+scope with a threshold of `0.8`. It uses a parallelism budget of eight CPUs.
 The defaults below describe `phenoradar config` without `-c`.
 
 Use these sections to find settings:
@@ -23,7 +25,7 @@ Use these sections to find settings:
 - [Dataset](#dataset), [feature mode](#feature_mode), [splits](#split), and [sampling](#sampling)
 - [Expression preprocessing](#preprocess) and [missing expression](#missing-expression-and-abstention)
 - [Models](#model) and [model selection](#model_selection)
-- [Output and runtime settings](#output-and-runtime-settings)
+- [Report](#report) and [runtime](#runtime) settings
 - [Prediction settings](#prediction-settings) and [condition comparisons](#ordered-multi-condition-runs)
 
 ## `feature_mode`
@@ -45,7 +47,8 @@ Keys in each table are relative to the section heading.
 | `orthogroup_tpm.orthogroup_col` | `orthogroup` | Orthogroup ID column in the expression table |
 | `orthogroup_tpm.value_col` | `tpm` | Expression value column |
 | `tree_path` | `null` | Optional Newick tree for annotations and figures |
-| `orthogroup_annotation_path` | `null` | Optional headerless annotation TSV/TSV.GZ |
+| `orthodb_release` | `null` | Optional exact OrthoDB release, such as `v12.2`. Downloads the orthogroup annotation table on first use and caches it. |
+| `orthogroup_annotation_path` | `null` | Optional local headerless annotation TSV/TSV.GZ. Takes precedence over automatic download. |
 | `amino_acid.alignment_dir` | `null` | Required for sequence and combined modes |
 | `amino_acid.sequence_tpm_path` | `null` | Gene-level TPM TSV/TSV.GZ for weighted sequence frequencies |
 
@@ -89,27 +92,15 @@ one label; metrics requiring both labels are then `NA`.
 
 | Key | Default | Purpose / accepted values |
 | --- | --- | --- |
-| `strategy` | `group_balanced` | Balanced subsets per group, or `all_samples` |
-| `max_samples_per_label_per_group` | `1` | Positive per-label cap for balanced sampling; `null` for no cap |
-| `sampled_set_count` | `10` | Positive number of sampled training sets |
+| `strategy` | `all_samples` | Use all eligible training samples, or choose `group_balanced` |
+| `max_samples_per_label_per_group` | `null` | Positive per-label cap for balanced sampling. Use `null` for no cap. |
+| `sampled_set_count` | `1` | Positive number of sampled training sets |
 | `training_group_count` | `null` | Exact positive number of training groups; `null` keeps all |
 | `group_subsample_repeats` | `1` | Positive number of independent group-subset conditions |
-| `weighting` | `none` | `none` or `group_label_inverse` |
 
-For `all_samples`, set both related fields explicitly:
-
-```yaml
-sampling:
-  strategy: all_samples
-  max_samples_per_label_per_group: null
-  sampled_set_count: 1
-```
-
-`group_balanced` requires both labels in every training group.
-`group_label_inverse` assigns each species weight proportional to `1 / N(g,y)`,
-then normalizes weights to mean 1 within each fitted subset. Every observed
-group-label combination has equal total weight; a single-label group therefore
-has half the total weight of a two-label group.
+`all_samples` uses one training set and requires a `null` per-label cap.
+When you select `group_balanced`, the per-label cap defaults to 1 and the
+number of sampled sets defaults to 10. Each training group must contain both labels.
 
 `training_group_count` changes only the training side of each outer fold and is
 also applied during final refit. It fails if any scope has too few groups.
@@ -135,7 +126,7 @@ Expression processing runs in this order:
 3. Low-variance filter
 4. Ranked feature filter
 5. Correlation filter
-6. Feature scaling
+6. Clipping to the training range and feature scaling
 
 Each model learns filters and scaling from its sampled training rows, including
 within inner CV. Validation and prediction rows never fit preprocessing.
@@ -145,15 +136,41 @@ Expression preprocessing is inactive in sequence-only mode.
 | --- | --- | --- |
 | `absent_feature_fill` | `0` | `0` or `nan`; `nan` requires random forest or neutral logistic regression |
 | `expression_transform.method` | `log1p` | `none`, `log1p`, `sample_rank`, `sample_percentile_rank` |
+| `expression_transform.pseudocount` | `1.0` | Positive, finite TPM scale or `auto` for `log1p` |
 | `feature_scaling.method` | `standard` | `standard` or `none` |
+| `feature_scaling.clip_to_training_range` | `true` | Clip transformed values to each OG's training minimum and maximum |
 
-`log1p` is the natural logarithm of `1 + TPM`. Rank transforms rank positive
+`log1p` computes `log(1 + TPM / pseudocount)`. Larger pseudocounts reduce
+differences among low TPM values while observed zeros still transform to zero.
+The missing-expression policy is applied before transformation. For logistic
+regression with `missing_expression.method: none`, use
+`zero_as_missing: false` and `absent_feature_fill: 0`. The configured scale is
+saved in model bundles and reused at inference. Rank transforms rank positive
 features within each species and keep zeros at zero. Percentile ranks divide by
 the number of positive features, so the largest positive feature is 1. Ranking
 uses the full transform schema before feature filtering.
 
+For `pseudocount: auto`, each training split takes the median of
+`1,000,000 / OG count` across its training species. The count is the number of
+distinct OGs in the input TPM table for the species, including explicit zeros
+and before model feature filtering. Use the complete OG TPM table for this mode.
+Inner CV estimates the scale from each inner training split. Expression-only
+ensembles share a scale estimated from the union of their sampled training
+species within each outer fold or final refit. Validation and prediction reuse
+the corresponding fitted scale. Expression runs record outer and final-refit
+scales in `run_metadata.json` and inner scales in the saved model-selection
+trials when those trials are enabled.
+
 `standard` fits training means and standard deviations, then reuses them for
 validation and prediction. The absent-feature policy is also saved in bundles.
+Training-range clipping fits separate bounds for each retained OG in each
+model's training rows. It applies both bounds before scaling, including with
+`method: none`. Bounds use observed values, and missing values keep their
+configured handling. For `none` and `log1p` expression transforms, this is
+equivalent to clipping the input TPM to its observed training range. For rank
+transforms, the bounds apply to the ranks. Raw TPM in evidence tables keeps
+the measured value. New model bundles save the fitted bounds. Earlier bundles
+continue to use their original fitted preprocessing.
 
 ### Sparse feature filter
 
@@ -162,11 +179,18 @@ validation and prediction. The absent-feature policy is also saved in bundles.
 | `enabled` | `true` | Enable prevalence filtering |
 | `min_nonzero_fraction` | `0.8` | Required fraction in `[0, 1]` when enabled |
 | `scope` | `any_trait` | `all_samples`, `any_trait`, `trait_0`, or `trait_1` |
+| `weighting` | `species` | `species` gives equal weight to each training species. `block_equal` gives equal weight to each training split group. |
 
 `all_samples` uses all sampled training species. `any_trait` keeps a feature if
 at least one label class meets the threshold; `trait_0` and `trait_1` use only
 that class. Zeros and missing values count in the denominator, never the
 numerator. Model sample weights do not change these fractions.
+
+With `weighting: block_equal`, calculate the nonzero fraction within each
+training group defined by `split.group_col`, then average the group fractions.
+For trait-specific fractions, average only groups containing the corresponding
+trait. `any_trait` applies the threshold to the larger of the two trait averages.
+Each inner fold, outer fold, and final refit uses its own training rows.
 
 For example, a feature observed in all five trait-1 species and one of five
 trait-0 species has prevalence 0.6 overall and 1.0 in trait 1. At a 0.8 threshold,
@@ -286,6 +310,21 @@ The bundle freezes preprocessing, coverage policy, and threshold. See
 Scaling is controlled by `preprocess`. `linear_svm` and `random_forest` use
 scikit-learn. Sequence and combined modes require logistic regression.
 
+| Key | Default | Purpose / accepted values |
+| --- | --- | --- |
+| `coefficient_constraint` | `none` | Coefficient sign in expression-mode logistic regression (`none`, `nonnegative`, or `nonpositive`) |
+| `weighting` | `none` | Training sample weights, either `none` or `group_label_inverse` |
+| `probability_aggregation` | `mean` | `mean` or `median` of ensemble member probabilities |
+
+`nonnegative` constrains every feature coefficient to ≥ 0. `nonpositive`
+constrains every feature coefficient to ≤ 0. The constraint applies during
+model selection and refitting, with an unconstrained intercept. Existing
+`nonnegative_coefficients: true` and `false` map to `nonnegative` and `none`.
+
+`group_label_inverse` weights each species by the inverse size of its group
+and trait combination. Weights are normalized to mean 1 within each fit.
+Every observed group–trait combination contributes the same total weight.
+
 Hyperparameters belong in `model_selection.search_space`:
 
 | Model | Parameters and defaults |
@@ -389,20 +428,17 @@ For a finer grid with a lower minimum lambda, use `start_exp: -6` and
 `step_exp: 0.25` (21 candidates through `0.1`). Check whether selected values
 reach either endpoint when deciding whether to expand the range.
 
-## Output and runtime settings
+## `report`
 
 | Key | Default | Purpose / accepted values |
 | --- | --- | --- |
-| `ensemble.probability_aggregation` | `mean` | `mean` or `median` of member probabilities |
-| `evaluation.group_bootstrap.enabled` | `false` | Group-resampled percentile intervals for pooled OOF metrics |
-| `evaluation.group_bootstrap.n_resamples` | `2000` | Positive replicate count |
-| `evaluation.group_bootstrap.confidence_level` | `0.95` | Value strictly between 0 and 1 |
-| `summary.group_col` | `family` | Metadata column for grouped summaries and display labels |
-| `figures.top_features` | `20` | Number of displayed global or species-local features, from 1 to 100 |
-| `figures.formats` | `null` | Use each figure's default, or select `[svg]`, `[pdf]`, or `[svg, pdf]` |
-| `runtime.seed` | `42` | Reproducible splitting, sampling, and model fitting |
-| `runtime.n_jobs` | `1` | Positive CPU upper bound for parallel work |
-| `runtime.execution_stage` | `cv_only` | `cv_only` or `full_run`; CLI `--execution-stage` overrides it |
+| `report.group_bootstrap.enabled` | `false` | Group-resampled percentile intervals for pooled OOF metrics |
+| `report.group_bootstrap.n_resamples` | `2000` | Positive replicate count |
+| `report.group_bootstrap.confidence_level` | `0.95` | Value strictly between 0 and 1 |
+| `report.summary.group_col` | `family` | Metadata column for grouped summaries and display labels |
+| `report.figures.top_features` | `20` | Number of displayed global or species-local features, from 1 to 100 |
+| `report.figures.formats` | `[pdf]` | Select `[pdf]`, `[svg]`, or `[pdf, svg]` |
+| `report.phylogenetic_imputation` | Enabled for expression inference | [Dated-tree trait inference and comparison](phylogenetic-imputation.md) |
 
 The group bootstrap resamples `split.group_col` from pooled out-of-fold (OOF)
 predictions without refitting. Its seed derives from `runtime.seed`.
@@ -410,33 +446,78 @@ predictions without refitting. Its seed derives from `runtime.seed`.
 Select output formats for figures from `run` (including studies) and `predict`:
 
 ```yaml
-figures:
-  formats: [svg, pdf]
+report:
+  figures:
+    formats: [pdf, svg]
 ```
 
-Each format uses the same output directory and basename. Existing multi-page
-plots keep their pagination in PDF. Standalone evidence and structure reports
-use their dedicated PDF output.
+Figures use the same layout and basename in both formats. OG expression
+distributions are saved one file per OG and format under
+`cv/figures/og_expression_by_group_trait/`. Candidate evidence and structure
+reports use dedicated PDFs.
 
 Candidate-evidence PDF rendering uses up to `runtime.n_jobs` workers, bounded by
 the number of PDFs and 80% of the available memory budget at an estimated 1.5 GiB
 per worker. When the budget is tight, rendering runs in the main process.
 
-Training parallelism shares the `n_jobs` budget across folds, candidates, and
-supported model threads. Sequence grid CV uses a shared inner-fold queue and
-separate refit processes within the available memory budget.
-The CLI initializes Polars threads from this value unless `POLARS_MAX_THREADS`
-is already set. Native BLAS/OpenMP threads are limited during execution. Direct
-Python invocations must set Polars limits before import when a strict cap matters.
-
-`phylogenetic_imputation` defaults to `enabled: true` for expression inference.
+`report.phylogenetic_imputation` defaults to `enabled: true` for expression inference.
 The other defaults are `branch_length_mode: input`, `model: ER`, and
-`root_prior: equal`. The example `config.yml` uses the input lengths of the
+`root_prior: equal`. The example `config_expression.yml` uses the input lengths of the
 dated all-sample tree. See the
 [phylogenetic guide](phylogenetic-imputation.md) for options and requirements.
 Sequence and combined runs save nonzero model coefficients, feature membership,
 selected-site details, and global summaries. Classification uses a fixed
 probability threshold of 0.5.
+
+### Enrichment coefficient groups
+
+Set `coefficient_groups: [positive, negative]` in each of
+`report.go_enrichment`, `report.kegg_enrichment`, `report.mapman_enrichment`,
+and `report.cell_type_expression` to test positive and negative signed mean
+coefficients independently in expression mode. Use `[all]` for their union
+or `[positive, negative, all]` to run all three analyses. The background stays
+the same across groups. Multiple-testing correction is applied separately to
+each group within each analysis scope and collection.
+
+For amino-acid cell-type enrichment, the default is `[all]`. An OG belongs to
+a sign group when a retained residue state has a coefficient of that sign in
+any final model member. An OG may belong to both groups. In `all` it is counted once.
+
+### GO enrichment
+
+Set `report.go_enrichment.enabled: true` to include a GO report in future
+signed linear expression runs. Set `dataset.orthodb_release` to the exact
+release used for the input OGs. The default `ontology_release: "2026-12-14"`
+pins the GO ontology snapshot, and `fdr: 0.05` sets the BH-adjusted p-value
+cutoff. Set `aspects` to any combination of `BP` (biological process), `MF`
+(molecular function), and `CC` (cellular component). The default is
+`[BP, MF, CC]`. Only terms from the selected aspects enter the tests and the
+BH correction. The background and selected OGs are still defined using
+annotations from all aspects.
+
+The first analysis downloads the OrthoDB OG cross-references and GO ontology.
+Both are reused from `${XDG_CACHE_HOME:-~/.cache}/phenoradar/`.
+
+### KEGG enrichment
+
+Set `report.kegg_enrichment.enabled: true` for signed linear expression runs.
+Point `annotation_dir` to the dataset's phenoradar_prep KEGG output containing
+`og_kos.tsv`, `ko_modules.tsv`, and `ko_pathways.tsv`. Set `fdr` to the desired
+BH-adjusted p-value cutoff (default `0.05`). Optional `module_names.tsv` and
+`pathway_names.tsv` are headerless KEGG REST name lists from `/list/module` and
+`/list/pathway`. The report uses identifiers as labels when names are unavailable.
+
+### MapMan enrichment
+
+Set `report.mapman_enrichment.enabled: true` and point `annotation_dir` to the
+phenoradar_prep Mercator annotation directory. Set `bin_depth` to the hierarchy
+depth to test (default 2) and `fdr` to the BH-adjusted p-value cutoff
+(default 0.05). Each scope uses its retained OGs with an assignment resolved to
+at least that depth. An OG can belong to several distinct bins at the chosen depth,
+and contributes once to each bin. One-sided enrichment tests run for the configured
+coefficient groups.
+
+### Structure annotation
 
 Set `report.structure.enabled: true` to map sites after amino-acid or combined
 runs. See [structure annotation](site-structure-annotation.md) for options and
@@ -452,6 +533,7 @@ report in the run YAML:
 report:
   cell_type_expression:
     enabled: true
+    coefficient_groups: [positive, negative]
     atlas:
       h5ad_path: atlas.h5ad
       gene_to_orthogroup_path: gene_to_orthogroup.tsv.gz
@@ -472,11 +554,27 @@ labels. An explicit list sets both the subset and the order. Set `enabled: false
 to skip the report while keeping the input paths in the YAML.
 
 With an atlas, full runs in expression mode with signed coefficients or in
-amino-acid mode also test cell-type enrichment using all selected final-model
-OGs. The test uses `runtime.seed` for reproducible background draws.
+amino-acid mode also test cell-type enrichment for the configured groups of
+selected final-model OGs. The test uses `runtime.seed` for reproducible background draws.
 
 See [cell-type expression outputs](output-artifacts.md#cell-type-expression)
 for the ranking, scaling, and file names.
+
+## `runtime`
+
+| Key | Default | Purpose / accepted values |
+| --- | --- | --- |
+| `seed` | `42` | Reproducible splitting, sampling, and model fitting |
+| `n_jobs` | `1` | Positive CPU upper bound for parallel work |
+| `execution_stage` | `cv_only` | `cv_only` or `full_run`, with a CLI override |
+| `amino_acid_matrix` | `auto` | Use `packed` for unranked sites in amino-acid and combined runs when compatible native kernels are available, otherwise use `csc`. Set `csc` to enable disk-backed matrices. |
+
+Training parallelism shares the `n_jobs` budget across folds, candidates, and
+supported model threads. Sequence grid CV uses a shared inner-fold queue and
+separate refit processes within the available memory budget.
+The CLI initializes Polars threads from this value unless `POLARS_MAX_THREADS`
+is already set. Native BLAS/OpenMP threads are limited during execution. Direct
+Python invocations must set Polars limits before import when a strict cap matters.
 
 ## Prediction settings
 
@@ -490,12 +588,13 @@ metadata are optional. CLI input paths and `--n-jobs` override config values.
 | `dataset.metadata.path` | `null`; predict all TPM species, or select metadata species |
 | `dataset.metadata.species_col` and `dataset.orthogroup_tpm.species_col` | `species` in each table |
 | `dataset.orthogroup_tpm.orthogroup_col`, `dataset.orthogroup_tpm.value_col` | `orthogroup`, `tpm` |
-| `dataset.tree_path`, `dataset.orthogroup_annotation_path` | `null`; optional tree and labels |
+| `dataset.tree_path`, `dataset.orthodb_release`, `dataset.orthogroup_annotation_path` | `null`; optional tree and labels |
 | `dataset.metadata.trait_col`, `dataset.metadata.contrast_group_col` | `C4`, `contrast_pair_id`; optional annotations |
 | `runtime.n_jobs` | `1`; also overrides inherited `POLARS_MAX_THREADS` for expression prediction |
-| `summary.group_col` | `family`; summaries require metadata with this column |
-| `figures.top_features` | Saved training value if `figures` is omitted. If `figures` is supplied, defaults to 20. |
-| `phylogenetic_imputation` | Enabled for expression inference; same options as training |
+| `report.summary.group_col` | `family`; summaries require metadata with this column |
+| `report.figures.top_features` | Saved training value if `report.figures` is omitted. If supplied, defaults to 20. |
+| `report.figures.formats` | `[pdf]` |
+| `report.phylogenetic_imputation` | Enabled for expression inference, with the same options as training |
 
 For example:
 
@@ -568,7 +667,7 @@ Use separate studies to compare datasets or generalization regimes.
 Resume an interrupted study with the same source config:
 
 ```bash
-phenoradar run -c config.yml --resume runs/STUDY_ID
+phenoradar run -c study.yml --resume runs/STUDY_ID
 ```
 
 See [study outputs](output-artifacts.md#studies) for tables and figures.

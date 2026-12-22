@@ -38,6 +38,7 @@ from phenoradar.sequence_tpm_cache import SequenceTPMCacheError, read_sequence_t
 
 if TYPE_CHECKING:
     from phenoradar.amino_acid_encoding import FoldEncoding
+    from phenoradar.amino_acid_group_presence import GroupPresenceCache, GroupSelection
 
 ALPHABET = "ACDEFGHIKLMNPQRSTVWY"
 SITE_BLOCK_SIZE = 512
@@ -99,6 +100,7 @@ class AlignmentStore:
     _inner_parallel_disabled: bool = False
     _sparse_usage: SparseUsage
     _matrix_buffer_bytes: int
+    _group_presence: GroupPresenceCache | None = None
 
     def __init__(
         self,
@@ -456,8 +458,13 @@ class AlignmentStore:
         return packed
 
     def call_counts(
-        self, og: AlignmentOG, species: list[str], *, weighted: bool = False
+        self, og: AlignmentOG, species: list[str], *, weighted: bool = False,
+        group_selection: GroupSelection | None = None,
     ) -> np.ndarray:
+        if group_selection is not None and self._group_presence is not None:
+            result = self._group_presence.counts(og, group_selection, weighted)
+            if result is not None:
+                return result
         counts = np.zeros(og.width, dtype=np.int32)
         cache = og.tpm_mask_cache if weighted else og.mask_cache
         if cache is None:
@@ -564,11 +571,11 @@ class AlignmentStore:
 
     def frequency_candidates(
         self, og: AlignmentOG, species: list[str], columns: np.ndarray, *,
-        weighted: bool, min_states: int,
+        weighted: bool, min_states: int, group_selection: GroupSelection | None = None,
     ) -> np.ndarray:
         cache, compute, block = self._frequency_cache(og, weighted)
         return cache.eligible_columns(species, columns, compute, block_size=block,
-                                      min_states=min_states)
+                                      min_states=min_states, group_selection=group_selection)
 
     def _compute_frequencies(
         self,
@@ -942,10 +949,13 @@ def fit_amino_acid(
     n_jobs: int = 1,
     _encoding: FoldEncoding | None = None,
     _allow_empty: bool = False,
+    _group_selection: GroupSelection | None = None,
 ) -> AATransform:
     """Every reduction and decision below uses exactly these training species."""
     if len(species) != len(y) or len(groups) != len(y) or not species:
         raise AlignmentError("Invalid AA training sample schema")
+    if _group_selection is None and store._group_presence is not None:
+        _group_selection = store._group_presence.selection(species)
     representative = settings.aggregation == "best_covered"
     if n_jobs > 1 and len(store.ogs) > 1 and settings.ranked_site_filter.method == "none":
         weighted = settings.aggregation == "tpm_weighted_frequency"
@@ -961,7 +971,8 @@ def fit_amino_acid(
             from phenoradar.amino_acid_og_parallel import fit_orthogroups
 
             return fit_orthogroups(store, species, settings, n_jobs=n_jobs, encoding=_encoding,
-                                   y=y, groups=groups, contrast_groups=contrast_groups, audit=audit)
+                                   y=y, groups=groups, contrast_groups=contrast_groups, audit=audit,
+                                   _group_selection=_group_selection)
     quality = settings.site_filter
     ranked = settings.ranked_site_filter
     required = int(np.ceil(quality.min_sample_fraction * len(species)))
@@ -984,7 +995,7 @@ def fit_amino_acid(
         if sum(s in og.species_rows for s in species) < required:
             continue
         weighted = settings.aggregation == "tpm_weighted_frequency"
-        calls = store.call_counts(og, species, weighted=weighted)
+        calls = store.call_counts(og, species, weighted=weighted, group_selection=_group_selection)
         columns = np.flatnonzero(calls >= required)
         chosen_rows = None
         if representative:
@@ -1031,6 +1042,7 @@ def fit_amino_acid(
                 candidates = store.frequency_candidates(
                     og, species, selected, weighted=weighted,
                     min_states=quality.min_residue_states,
+                    group_selection=_group_selection,
                 )
                 selected = selected[candidates]
                 if not len(selected):
@@ -1039,7 +1051,7 @@ def fit_amino_acid(
 
                 statistics = encode_cached_block(
                     store, og, selected, species, groups, quality, _encoding,
-                    weighted=weighted, audit=audit,
+                    weighted=weighted, audit=audit, group_selection=_group_selection,
                 )
                 if statistics is None:
                     values, _, observed, state_sites, residues = store.compact_frequencies(

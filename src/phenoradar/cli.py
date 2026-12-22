@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from dataclasses import replace
 from datetime import UTC, datetime
-from math import sqrt
+from math import isfinite
 from pathlib import Path
 from typing import Annotated, Any, Literal
 from uuid import uuid4
@@ -45,7 +45,14 @@ from phenoradar.config import (
     load_predict_config,
     write_resolved_config,
 )
-from phenoradar.cv import CVError, RunExpressionCache, run_final_refit, run_outer_cv
+from phenoradar.config.schema import DEFAULT_FIGURE_FORMATS, FigureFormat
+from phenoradar.cv import (
+    CVError,
+    RunExpressionCache,
+    external_test_metrics,
+    run_final_refit,
+    run_outer_cv,
+)
 from phenoradar.cv_display import fold_group_labels
 from phenoradar.expression_input_cache import (
     ExpressionCacheError,
@@ -72,9 +79,11 @@ from phenoradar.group_summary_outputs import (
 )
 from phenoradar.metrics import (
     FIXED_PROBABILITY_THRESHOLD_NAME,
+    binary_probability_metrics,
     evaluation_metric_contract,
     evaluation_metric_contract_rows,
 )
+from phenoradar.orthodb import OrthoDBDownloadError
 from phenoradar.orthogroup_annotation import (
     OrthogroupAnnotationError,
     load_orthogroup_annotations,
@@ -195,14 +204,14 @@ def _prepare_run_inputs(
     """Hash run inputs while independently constructing split artifacts."""
 
     tree_path = config.dataset.tree_path
-    orthogroup_annotation_path = config.dataset.orthogroup_annotation_path
+    annotation_path = config.dataset.resolve_annotation_path()
     tpm_path = Path(config.dataset.orthogroup_tpm.path).resolve()
     provenance_paths = [
         *config_paths,
         Path(config.dataset.metadata.path),
         tpm_path,
         *([] if tree_path is None else [Path(tree_path)]),
-        *([] if orthogroup_annotation_path is None else [Path(orthogroup_annotation_path)]),
+        *([] if annotation_path is None else [annotation_path]),
     ]
 
     def _collect_provenance() -> tuple[list[dict[str, Any]], ExpressionSource | None]:
@@ -522,7 +531,7 @@ def _emit_run_metric_summary(
     start_time: datetime,
     log_verbosity: LogVerbosity,
 ) -> None:
-    metric_names = ("mcc", "balanced_accuracy", "roc_auc", "pr_auc", "brier")
+    metric_names = ("mcc", "balanced_accuracy", "roc_auc", "pr_auc", "brier", "log_loss")
     parts: list[str] = []
     for metric_name in metric_names:
         metric_value = _extract_macro_metric(metrics_cv, metric_name)
@@ -728,8 +737,9 @@ def _append_classification_summary_rows(
         f1: float | None = None
         if precision is not None and recall is not None and (precision + recall) > 0.0:
             f1 = float(2.0 * precision * recall / (precision + recall))
-        mcc_denom = sqrt(float((tp + fp) * (tp + fn) * (tn + fp) * (tn + fn)))
-        mcc = float((tp * tn - fp * fn) / mcc_denom) if mcc_denom > 0.0 else 0.0
+        performance = binary_probability_metrics(
+            labels.to_numpy(), probs.to_numpy(), threshold=threshold_value,
+        )
         rows.append(
             {
                 "pool": pool,
@@ -745,7 +755,8 @@ def _append_classification_summary_rows(
                 "precision": precision,
                 "recall": recall,
                 "f1": f1,
-                "mcc": mcc,
+                **{name: value if isfinite(value) else None
+                   for name, value in performance.items()},
             }
         )
 
@@ -834,6 +845,11 @@ def _classification_summary(
                 "recall": pl.Float64,
                 "f1": pl.Float64,
                 "mcc": pl.Float64,
+                "balanced_accuracy": pl.Float64,
+                "roc_auc": pl.Float64,
+                "pr_auc": pl.Float64,
+                "brier": pl.Float64,
+                "log_loss": pl.Float64,
             }
         )
 
@@ -850,6 +866,7 @@ def _run_single(
     split_artifacts_override: SplitArtifacts | None = None,
     run_dir_override: Path | None = None,
     study_context: dict[str, Any] | None = None,
+    study_expression_cache: RunExpressionCache | None = None,
 ) -> Path:
     """Run training/evaluation pipeline."""
     start_time = datetime.now(UTC)
@@ -910,13 +927,18 @@ def _run_single(
                 resolved, destination, split_override=split_artifacts_override,
                 study_context=study_context, progress=_log,
             )
-        except (AlignmentError, CVError, FigureError, SplitError, OSError) as exc:
+        except (
+            AlignmentError, CVError, FigureError, OrthoDBDownloadError, SplitError, OSError,
+        ) as exc:
             raise typer.BadParameter(str(exc)) from exc
         typer.echo(f"Wrote {resolved.feature_mode} run artifacts at {result}")
         return result
 
     tree_path = resolved.dataset.tree_path
-    orthogroup_annotation_path = resolved.dataset.orthogroup_annotation_path
+    try:
+        annotation_path = resolved.dataset.resolve_annotation_path(progress=_log)
+    except OrthoDBDownloadError as exc:
+        raise typer.BadParameter(str(exc)) from exc
     _log("Collect input file identities and build split artifacts.")
     try:
         input_files, split_artifacts, expression_source = _prepare_run_inputs(
@@ -925,7 +947,9 @@ def _run_single(
             timing_recorder=timing_recorder,
             split_artifacts_override=split_artifacts_override,
         )
-    except (ExpressionCacheError, OSError, ProvenanceError, SplitError) as exc:
+    except (
+        ExpressionCacheError, OrthoDBDownloadError, OSError, ProvenanceError, SplitError,
+    ) as exc:
         raise typer.BadParameter(str(exc)) from exc
     fold_count = getattr(split_artifacts, "fold_count", "unknown")
     excluded_rows = getattr(split_artifacts, "expression_rows_excluded", "unknown")
@@ -960,14 +984,15 @@ def _run_single(
     )
 
     candidate_evidence_artifacts: CandidateEvidenceArtifacts | None = None
+    external_species_evidence: CandidateEvidenceArtifacts | None = None
     phylogenetic_artifacts = None
-    with (
-        RunExpressionCache(
-            cache_directory=Path("runs/.phenoradar_cache/expression"),
-            cache_source=expression_source,
-        ) as expression_cache,
-        ExitStack() as background,
-    ):
+    with ExitStack() as background:
+        expression_cache = study_expression_cache
+        if expression_cache is None:
+            expression_cache = background.enter_context(
+                RunExpressionCache(cache_directory=Path("runs/.phenoradar_cache/expression"))
+            )
+        expression_cache.use_source(expression_source)
         if resolved.runtime.execution_stage == "full_run":
             _log("Prepare shared expression input for CV and final refit.")
             input_started = timing_recorder.start()
@@ -1024,7 +1049,7 @@ def _run_single(
 
         warnings = list(cv_artifacts.warnings)
         group_bootstrap_artifacts: GroupBootstrapArtifacts | None = None
-        group_bootstrap_config = resolved.evaluation.group_bootstrap
+        group_bootstrap_config = resolved.report.group_bootstrap
         if group_bootstrap_config.enabled:
             _log(
                 "Run OOF group bootstrap "
@@ -1055,7 +1080,7 @@ def _run_single(
                 f"seed={group_bootstrap_artifacts.seed})."
             )
         else:
-            _log("Skip OOF group bootstrap (evaluation.group_bootstrap.enabled=false).")
+            _log("Skip OOF group bootstrap (report.group_bootstrap.enabled=false).")
 
         status = "cv_completed"
         final_refit_artifacts = None
@@ -1095,10 +1120,21 @@ def _run_single(
                             if isinstance(inference_predictions_by_fold, pl.DataFrame)
                             else None
                         ),
-                        top_features=resolved.figures.top_features,
+                        top_features=resolved.report.figures.top_features,
                         include_model_reference=True,
                         expression_builder=expression_cache.prepared_builder,
                     )
+                    if not final_refit_artifacts.pred_external_test.is_empty():
+                        external_species_evidence = build_candidate_evidence_artifacts(
+                            config=training_config,
+                            split_manifest=split_artifacts.split_manifest,
+                            final_refit=final_refit_artifacts,
+                            cross_fold_predictions=None,
+                            top_features=resolved.report.figures.top_features,
+                            expression_builder=expression_cache.prepared_builder,
+                            stage="external_test",
+                            external_predictors=getattr(cv_artifacts, "external_predictors", None),
+                        )
             except (ValueError, OSError, pl.exceptions.PolarsError) as exc:
                 raise typer.BadParameter(str(exc)) from exc
         else:
@@ -1117,6 +1153,7 @@ def _run_single(
                     phylogenetic_artifacts = interpret_unknown_predictions(
                         resolved, predictions=final_refit_artifacts.pred_inference, run_dir=run_dir,
                         background_fit=phylogenetic_fit,
+                        fold_predictions=inference_predictions_by_fold,
                     )
             except (ValueError, OSError, pl.exceptions.PolarsError) as exc:
                 raise typer.BadParameter(str(exc)) from exc
@@ -1273,6 +1310,10 @@ def _run_single(
             float_precision=8,
             null_value="NA",
         )
+        external_test_metrics(final_refit_artifacts.pred_external_test).write_csv(
+            external_test_tables_dir / "metrics_external_test.tsv",
+            separator="\t", float_precision=8, null_value="NA",
+        )
         final_refit_artifacts.pred_inference.write_csv(
             inference_tables_dir / "prediction_inference.tsv",
             separator="\t",
@@ -1292,6 +1333,7 @@ def _run_single(
                 with timing_recorder.measure(scope="inference", stage="phylogenetic_imputation"):
                     phylogenetic_artifacts = interpret_unknown_predictions(
                         resolved, predictions=final_refit_artifacts.pred_inference, run_dir=run_dir,
+                        fold_predictions=inference_predictions_by_fold,
                     )
             except (ValueError, OSError, pl.exceptions.PolarsError) as exc:
                 raise typer.BadParameter(str(exc)) from exc
@@ -1302,27 +1344,34 @@ def _run_single(
                 candidate_evidence_artifacts.candidates, phylogenetic_artifacts,
             ),
         )
-        warnings.extend(candidate_evidence_artifacts.warnings)
-        if candidate_evidence_artifacts.features.height > 0:
-            candidate_evidence_artifacts.candidates.write_csv(
-                inference_tables_dir / "candidate_evidence_candidates.tsv",
-                separator="\t",
-                float_precision=8,
-                null_value="NA",
-            )
-            candidate_evidence_artifacts.features.write_csv(
-                inference_tables_dir / "candidate_feature_evidence.tsv",
-                separator="\t",
-                float_precision=8,
-                null_value="NA",
-            )
-        if candidate_evidence_artifacts.reference_expression.height > 0:
-            candidate_evidence_artifacts.reference_expression.write_csv(
-                inference_tables_dir / "candidate_reference_expression.tsv",
-                separator="\t",
-                float_precision=8,
-                null_value="NA",
-            )
+        for evidence_artifacts, tables_dir in [
+            (candidate_evidence_artifacts, inference_tables_dir),
+            (external_species_evidence, external_test_tables_dir),
+        ]:
+            if evidence_artifacts is None:
+                continue
+            warnings.extend(evidence_artifacts.warnings)
+            if evidence_artifacts is external_species_evidence:
+                evidence_tables = [
+                    (evidence_artifacts.candidates, "species_evidence.tsv"),
+                    (evidence_artifacts.features, "species_feature_evidence.tsv"),
+                    (evidence_artifacts.reference_expression, "species_reference_expression.tsv"),
+                    (evidence_artifacts.cross_fold_predictions, "species_model_probabilities.tsv"),
+                ]
+            else:
+                evidence_tables = [
+                    (evidence_artifacts.candidates, "candidate_evidence_candidates.tsv"),
+                    (evidence_artifacts.features, "candidate_feature_evidence.tsv"),
+                    (
+                        evidence_artifacts.reference_expression,
+                        "candidate_reference_expression.tsv",
+                    ),
+                ]
+            for evidence_table, name in evidence_tables:
+                if not evidence_table.is_empty():
+                    evidence_table.write_csv(
+                        tables_dir / name, separator="\t", float_precision=8, null_value="NA",
+                    )
         final_refit_artifacts.loss_by_split_final_refit.write_csv(
             external_test_tables_dir / "loss_by_split_final_refit.tsv",
             separator="\t",
@@ -1355,8 +1404,7 @@ def _run_single(
         try:
             annotation_started = timing_recorder.start()
             bundle_annotations = load_orthogroup_annotations(
-                None if orthogroup_annotation_path is None
-                else Path(orthogroup_annotation_path),
+                annotation_path,
                 feature_names=candidate_evidence_artifacts.reference_expression["feature"],
             )
             timing_recorder.record_since(
@@ -1661,7 +1709,7 @@ def _run_single(
 
     figure_generation_started = timing_recorder.start()
     with (
-        use_figure_formats(resolved.figures.formats),
+        use_figure_formats(resolved.report.figures.formats),
         FigureWorkers(_artifact_parallel_workers(resolved)) as figure_workers,
     ):
         figure_warnings: list[str] = []
@@ -1670,7 +1718,7 @@ def _run_single(
                 annotation_features = figure_annotation_features(
                     feature_importance=cv_artifacts.feature_importance,
                     coefficients=cv_artifacts.coefficients,
-                    top_features=resolved.figures.top_features,
+                    top_features=resolved.report.figures.top_features,
                 )
                 final_refit_feature_importance = (
                     None
@@ -1691,25 +1739,17 @@ def _run_single(
                             *figure_annotation_features(
                                 feature_importance=final_refit_feature_importance,
                                 coefficients=final_refit_coefficients,
-                                top_features=resolved.figures.top_features,
+                                top_features=resolved.report.figures.top_features,
                             ),
                         }
                     )
-                if (
-                    candidate_evidence_artifacts is not None
-                    and candidate_evidence_artifacts.features.height > 0
+                for evidence_artifacts in (
+                    candidate_evidence_artifacts, external_species_evidence,
                 ):
-                    annotation_features = sorted(
-                        {
-                            *annotation_features,
-                            *[
-                                str(value)
-                                for value in candidate_evidence_artifacts.features.get_column(
-                                    "feature"
-                                ).unique()
-                            ],
-                        }
-                    )
+                    if evidence_artifacts is not None and evidence_artifacts.features.height > 0:
+                        annotation_features = sorted({
+                            *annotation_features, *evidence_artifacts.features["feature"].unique(),
+                        })
                 if (
                     isinstance(cv_species_feature_evidence, pl.DataFrame)
                     and cv_species_feature_evidence.height > 0
@@ -1726,9 +1766,7 @@ def _run_single(
                         }
                     )
                 orthogroup_annotations = load_orthogroup_annotations(
-                    None
-                    if orthogroup_annotation_path is None
-                    else Path(orthogroup_annotation_path),
+                    annotation_path,
                     feature_names=annotation_features,
                 )
             except OrthogroupAnnotationError as exc:
@@ -1803,7 +1841,7 @@ def _run_single(
                         if final_refit_artifacts is None
                         else getattr(final_refit_artifacts, "top_feature_expression_external", None)
                     ),
-                    top_features=resolved.figures.top_features,
+                    top_features=resolved.report.figures.top_features,
                     orthogroup_annotations=orthogroup_annotations,
                     parallel_workers=_artifact_parallel_workers(resolved),
                     timing_recorder=timing_recorder,
@@ -1825,7 +1863,7 @@ def _run_single(
             figure_warnings.extend(write_group_trait_expression(
                 run_dir, resolved, cv_artifacts.oof_predictions,
                 expression_orthogroups(
-                    cv_artifacts.feature_importance, resolved.figures.top_features),
+                    cv_artifacts.feature_importance, resolved.report.figures.top_features),
                 annotations=orthogroup_annotations,
             ))
         if atlas_enabled:
@@ -1841,7 +1879,7 @@ def _run_single(
                             else final_refit_feature_importance
                         ),
                         enrichment_candidates=(
-                            expression_candidates(final_refit_artifacts.coefficients_by_model)
+                            expression_candidates(final_refit_artifacts.coefficients)
                             if final_refit_artifacts is not None else None
                         ),
                     ))
@@ -1864,6 +1902,9 @@ def _run_single(
                             ensemble_model_probs=cv_artifacts.ensemble_model_probs,
                             trait_name=resolved.dataset.metadata.trait_col,
                             orthogroup_annotations=orthogroup_annotations,
+                            model_input_standardized=(
+                                resolved.preprocess.expression.feature_scaling.method == "standard"
+                            ),
                             parallel_workers=_artifact_parallel_workers(resolved),
                             timing_recorder=timing_recorder,
                             workers=figure_workers,
@@ -1873,28 +1914,28 @@ def _run_single(
                     raise typer.BadParameter(str(exc)) from exc
                 figure_warnings.extend(cv_species_figure_warnings)
         with timing_recorder.measure(scope="figures", stage="candidate_evidence"):
-            if (
-                candidate_evidence_artifacts is not None
-                and candidate_evidence_artifacts.features.height > 0
-            ):
+            for evidence_artifacts, evidence_context in [
+                (candidate_evidence_artifacts, "candidate"),
+                (external_species_evidence, "external_test"),
+            ]:
+                if evidence_artifacts is None or evidence_artifacts.candidates.is_empty():
+                    continue
                 try:
-                    _candidate_manifest, candidate_figure_warnings = (
-                        write_candidate_evidence_figures(
-                            run_dir=run_dir,
-                            candidates=candidate_evidence_artifacts.candidates,
-                            features=candidate_evidence_artifacts.features,
-                            reference_expression=(
-                                candidate_evidence_artifacts.reference_expression
-                            ),
-                            cross_fold_predictions=(
-                                candidate_evidence_artifacts.cross_fold_predictions
-                            ),
-                            trait_name=resolved.dataset.metadata.trait_col,
-                            orthogroup_annotations=orthogroup_annotations,
-                            parallel_workers=resolved.runtime.n_jobs,
-                            timing_recorder=timing_recorder,
-                            workers=figure_workers,
-                        )
+                    _, candidate_figure_warnings = write_candidate_evidence_figures(
+                        run_dir=run_dir,
+                        candidates=evidence_artifacts.candidates,
+                        features=evidence_artifacts.features,
+                        reference_expression=evidence_artifacts.reference_expression,
+                        cross_fold_predictions=evidence_artifacts.cross_fold_predictions,
+                        trait_name=resolved.dataset.metadata.trait_col,
+                        orthogroup_annotations=orthogroup_annotations,
+                        parallel_workers=resolved.runtime.n_jobs,
+                        timing_recorder=timing_recorder,
+                        workers=figure_workers,
+                        evidence_context=evidence_context,
+                        model_input_standardized=(
+                            resolved.preprocess.expression.feature_scaling.method == "standard"
+                        ),
                     )
                 except FigureError as exc:
                     raise typer.BadParameter(str(exc)) from exc
@@ -1934,7 +1975,7 @@ def _run_single(
                         top_feature_expression=getattr(
                             cv_artifacts, "top_feature_expression", None
                         ),
-                        feature_limit=resolved.figures.top_features,
+                        feature_limit=resolved.report.figures.top_features,
                         orthogroup_annotations=orthogroup_annotations,
                         parallel_workers=_artifact_parallel_workers(resolved),
                         timing_recorder=timing_recorder,
@@ -1950,6 +1991,45 @@ def _run_single(
         stage="figure_generation",
     )
     _log(f"Run figures generated (figure_warnings={len(figure_warnings)}).")
+
+    if resolved.report.go_enrichment.enabled:
+        from phenoradar.go_enrichment import write_go_enrichment
+
+        enrichment_started = timing_recorder.start()
+        try:
+            enrichment_dir = write_go_enrichment(run_dir, resolved, progress=_log)
+            _log(f"GO enrichment written: {enrichment_dir}.")
+        except (OSError, ValueError, EOFError) as exc:
+            warning = f"GO enrichment failed: {exc}"
+            warnings.append(warning)
+            _warning_log("run", warning, start_time=start_time)
+        timing_recorder.record_since(enrichment_started, scope="run", stage="go_enrichment")
+
+    if resolved.report.kegg_enrichment.enabled:
+        from phenoradar.kegg_enrichment import write_kegg_enrichment
+
+        enrichment_started = timing_recorder.start()
+        try:
+            enrichment_dir = write_kegg_enrichment(run_dir, resolved, progress=_log)
+            _log(f"KEGG enrichment written: {enrichment_dir}.")
+        except (OSError, ValueError, EOFError) as exc:
+            warning = f"KEGG enrichment failed: {exc}"
+            warnings.append(warning)
+            _warning_log("run", warning, start_time=start_time)
+        timing_recorder.record_since(enrichment_started, scope="run", stage="kegg_enrichment")
+
+    if resolved.report.mapman_enrichment.enabled:
+        from phenoradar.mapman_enrichment import write_mapman_enrichment
+
+        enrichment_started = timing_recorder.start()
+        try:
+            enrichment_dir = write_mapman_enrichment(run_dir, resolved, progress=_log)
+            _log(f"MapMan enrichment written: {enrichment_dir}.")
+        except (OSError, ValueError, EOFError) as exc:
+            warning = f"MapMan enrichment failed: {exc}"
+            warnings.append(warning)
+            _warning_log("run", warning, start_time=start_time)
+        timing_recorder.record_since(enrichment_started, scope="run", stage="mapman_enrichment")
 
     _log("Collect runtime provenance metadata.")
     runtime_provenance_started = timing_recorder.start()
@@ -2005,6 +2085,13 @@ def _run_single(
         metadata_payload["study"] = study_context
     if final_refit_artifacts is not None:
         metadata_payload["final_refit_ensemble_size"] = final_refit_artifacts.ensemble_size
+    fitted_pseudocounts = getattr(cv_artifacts, "fitted_pseudocounts", {})
+    if fitted_pseudocounts:
+        metadata_payload["expression_pseudocount"] = {
+            "mode": "auto",
+            "outer_folds": fitted_pseudocounts,
+            "final_refit": getattr(final_refit_artifacts, "fitted_pseudocount", None),
+        }
     if bundle_export_result is not None:
         metadata_payload["model_bundle_dir"] = str(bundle_export_result.bundle_dir)
         metadata_payload["model_bundle_manifest_sha256"] = bundle_export_result.manifest_sha256
@@ -2167,68 +2254,75 @@ def _run_condition_study(
         start_time=session_start,
         log_verbosity=log_verbosity,
     )
-    for row in manifest_rows:
-        condition_id = str(row["condition_id"])
-        condition = condition_by_id[condition_id]
-        if condition_run_is_complete(row):
-            row["status"] = "completed"
+    with RunExpressionCache(
+        cache_directory=Path("runs/.phenoradar_cache/expression"),
+        reuse_across_conditions=True,
+    ) as expression_cache:
+        for row in manifest_rows:
+            condition_id = str(row["condition_id"])
+            condition = condition_by_id[condition_id]
+            if condition_run_is_complete(row):
+                row["status"] = "completed"
+                write_condition_manifest(study_dir, manifest_rows)
+                _progress_log(
+                    "run",
+                    f"Skip completed condition {condition.index}/{len(manifest_rows)} "
+                    f"({condition_id}).",
+                    start_time=session_start,
+                    log_verbosity=log_verbosity,
+                )
+                continue
+
+            run_dir = prepare_condition_attempt(row, study_dir=study_dir)
+            row["status"] = "running"
+            row["started_at"] = datetime.now(UTC).isoformat()
+            row["ended_at"] = None
+            row["error"] = None
             write_condition_manifest(study_dir, manifest_rows)
             _progress_log(
                 "run",
-                f"Skip completed condition {condition.index}/{len(manifest_rows)} "
-                f"({condition_id}).",
+                f"Start condition {condition.index}/{len(manifest_rows)}: {condition.label}.",
                 start_time=session_start,
                 log_verbosity=log_verbosity,
             )
-            continue
-
-        run_dir = prepare_condition_attempt(row, study_dir=study_dir)
-        row["status"] = "running"
-        row["started_at"] = datetime.now(UTC).isoformat()
-        row["ended_at"] = None
-        row["error"] = None
-        write_condition_manifest(study_dir, manifest_rows)
-        _progress_log(
-            "run",
-            f"Start condition {condition.index}/{len(manifest_rows)}: {condition.label}.",
-            start_time=session_start,
-            log_verbosity=log_verbosity,
-        )
-        try:
-            completed_dir = _run_single(
-                config_paths,
-                execution_stage=execution_stage,
-                verbose=verbose,
-                quiet=quiet,
-                resolved_override=condition.config,
-                split_artifacts_override=split_artifacts,
-                run_dir_override=run_dir,
-                study_context={
-                    "study_dir": str(study_dir),
-                    "condition_index": condition.index,
-                    "condition_id": condition.condition_id,
-                    "condition_label": condition.label,
-                },
-            )
-            metadata = json.loads((completed_dir / "run_metadata.json").read_text(encoding="utf-8"))
-            if metadata.get("split_fingerprint") != split_sha256:
-                raise StudyError(f"Condition {condition_id} did not use the shared study split")
-        except Exception as exc:
-            row["status"] = "failed"
+            try:
+                completed_dir = _run_single(
+                    config_paths,
+                    execution_stage=execution_stage,
+                    verbose=verbose,
+                    quiet=quiet,
+                    resolved_override=condition.config,
+                    split_artifacts_override=split_artifacts,
+                    run_dir_override=run_dir,
+                    study_expression_cache=expression_cache,
+                    study_context={
+                        "study_dir": str(study_dir),
+                        "condition_index": condition.index,
+                        "condition_id": condition.condition_id,
+                        "condition_label": condition.label,
+                    },
+                )
+                metadata = json.loads(
+                    (completed_dir / "run_metadata.json").read_text(encoding="utf-8")
+                )
+                if metadata.get("split_fingerprint") != split_sha256:
+                    raise StudyError(f"Condition {condition_id} did not use the shared study split")
+            except Exception as exc:
+                row["status"] = "failed"
+                row["ended_at"] = datetime.now(UTC).isoformat()
+                row["error"] = str(exc)
+                write_condition_manifest(study_dir, manifest_rows)
+                study_metadata["status"] = "failed"
+                study_metadata["end_time"] = datetime.now(UTC).isoformat()
+                study_metadata["failed_condition_id"] = condition_id
+                _write_study_metadata(study_dir, study_metadata)
+                raise
+            row["status"] = "completed"
             row["ended_at"] = datetime.now(UTC).isoformat()
-            row["error"] = str(exc)
             write_condition_manifest(study_dir, manifest_rows)
-            study_metadata["status"] = "failed"
-            study_metadata["end_time"] = datetime.now(UTC).isoformat()
-            study_metadata["failed_condition_id"] = condition_id
-            _write_study_metadata(study_dir, study_metadata)
-            raise
-        row["status"] = "completed"
-        row["ended_at"] = datetime.now(UTC).isoformat()
-        write_condition_manifest(study_dir, manifest_rows)
 
     try:
-        with use_figure_formats(condition_set.conditions[0].config.figures.formats):
+        with use_figure_formats(condition_set.conditions[0].config.report.figures.formats):
             report_artifacts = generate_study_report(study_dir, manifest_rows)
     except Exception as exc:
         study_metadata["status"] = "report_failed"
@@ -2327,6 +2421,72 @@ def run(
         quiet=quiet,
         resume_dir=resume,
     )
+
+
+@app.command("go-enrichment")
+def go_enrichment_command(
+    run_dir: Annotated[Path, typer.Argument(exists=True, file_okay=False, resolve_path=True)],
+) -> None:
+    """Run signed GO enrichment on an existing expression run without retraining."""
+    from phenoradar.go_enrichment import write_go_enrichment
+
+    try:
+        resolved = load_and_resolve_config([run_dir / "resolved_config.yml"])
+        output = write_go_enrichment(run_dir, resolved, progress=typer.echo)
+    except (OSError, ValueError, EOFError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo(f"Wrote GO enrichment report at {output}.")
+
+
+@app.command("kegg-enrichment")
+def kegg_enrichment_command(
+    run_dir: Annotated[Path, typer.Argument(exists=True, file_okay=False, resolve_path=True)],
+    annotation_dir: Annotated[
+        Path | None,
+        typer.Option(
+            "--annotation-dir", file_okay=False, exists=True, resolve_path=True,
+            help="phenoradar_prep KEGG annotation directory.",
+        ),
+    ] = None,
+) -> None:
+    """Run signed KEGG module and pathway enrichment on an existing expression run."""
+    from phenoradar.kegg_enrichment import write_kegg_enrichment
+
+    try:
+        resolved = load_and_resolve_config([run_dir / "resolved_config.yml"])
+        output = write_kegg_enrichment(
+            run_dir, resolved, annotation_dir=annotation_dir, progress=typer.echo,
+        )
+    except (OSError, ValueError, EOFError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo(f"Wrote KEGG enrichment report at {output}.")
+
+
+@app.command("mapman-enrichment")
+def mapman_enrichment_command(
+    run_dir: Annotated[Path, typer.Argument(exists=True, file_okay=False, resolve_path=True)],
+    annotation_dir: Annotated[
+        Path | None,
+        typer.Option(
+            "--annotation-dir", file_okay=False, exists=True, resolve_path=True,
+            help="phenoradar_prep MapMan annotation directory.",
+        ),
+    ] = None,
+    bin_depth: Annotated[int | None, typer.Option(min=1, help="MapMan hierarchy depth.")] = None,
+) -> None:
+    """Test MapMan bins for signed OG coefficients in a completed expression run."""
+    from phenoradar.mapman_enrichment import write_mapman_enrichment
+
+    try:
+        resolved = load_and_resolve_config([run_dir / "resolved_config.yml"])
+        if bin_depth is not None:
+            resolved.report.mapman_enrichment.bin_depth = bin_depth
+        output = write_mapman_enrichment(
+            run_dir, resolved, annotation_dir=annotation_dir, progress=typer.echo,
+        )
+    except (OSError, ValueError, EOFError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo(f"Wrote MapMan enrichment report at {output}.")
 
 
 @app.command("config")
@@ -2555,19 +2715,17 @@ def predict(
                     )
                     else sequence_tpm_path
                 ),
-                sequence_tpm_cache_dir=(
-                    Path(sequence_inputs.runtime.sequence_tpm_cache_dir)
-                    if sequence_inputs.runtime.sequence_tpm_cache_dir else None
-                ),
                 n_jobs=sequence_inputs.runtime.n_jobs,
-                summary_group_col=(sequence_inputs.summary.group_col
-                                   if "summary" in sequence_inputs.model_fields_set else None),
+                summary_group_col=(
+                    sequence_inputs.report.summary.group_col
+                    if "summary" in sequence_inputs.report.model_fields_set else None
+                ),
                 warning_messages=sequence_warnings,
                 tree_path=(Path(sequence_inputs.dataset.tree_path)
                            if sequence_inputs.dataset.tree_path else None),
                 tpm_path=(Path(sequence_inputs.dataset.orthogroup_tpm.path)
                           if combined and sequence_inputs.dataset.orthogroup_tpm.path else None),
-                figure_formats=sequence_inputs.figures.formats,
+                figure_formats=sequence_inputs.report.figures.formats,
                 prediction_dataset=sequence_inputs.dataset,
             )
         except (AlignmentError, CVError, OSError, ValueError) as exc:
@@ -2600,8 +2758,8 @@ def predict(
     with timing_recorder.measure(scope="predict", stage="prediction"):
         try:
             bundle = load_model_bundle(model_bundle)
-            if "figures" not in resolved.model_fields_set:
-                resolved.figures.top_features = bundle.abstention_top_features
+            if "figures" not in resolved.report.model_fields_set:
+                resolved.report.figures.top_features = bundle.abstention_top_features
             pred_predict, predict_warnings = predict_with_bundle(
                 resolved, bundle, context=prediction_context
             )
@@ -2685,7 +2843,7 @@ def predict(
     tree_path = resolved.dataset.tree_path
     figures_started = timing_recorder.start()
     try:
-        with use_figure_formats(resolved.figures.formats):
+        with use_figure_formats(resolved.report.figures.formats):
             write_predict_figures(
                 run_dir=run_dir,
                 pred_predict=pred_predict,
@@ -2703,6 +2861,7 @@ def predict(
                 parallel_workers=resolved.runtime.n_jobs,
                 timing_recorder=timing_recorder, evidence_context="predict",
                 probability_threshold=bundle.threshold_fixed,
+                model_input_standardized=bundle.feature_scaling == "standard",
             )
         except FigureError as exc:
             raise typer.BadParameter(str(exc)) from exc
@@ -2718,7 +2877,7 @@ def predict(
                 for entry, model in zip(bundle_preprocess_entries(bundle), bundle.models,
                                         strict=True)
             ])
-            with use_figure_formats(resolved.figures.formats):
+            with use_figure_formats(resolved.report.figures.formats):
                 tree_warnings = write_predict_tree_prediction_artifacts(
                     run_dir=run_dir,
                     tree_path=Path(tree_path),
@@ -2737,7 +2896,7 @@ def predict(
                     value_col=resolved.dataset.orthogroup_tpm.value_col,
                     feature_importance=interpretation.feature_importance,
                     coefficients=interpretation.coefficients,
-                    feature_limit=resolved.figures.top_features,
+                    feature_limit=resolved.report.figures.top_features,
                     orthogroup_annotations=bundle.orthogroup_annotations,
                     preserve_missing=bundle.missing_expression_method == "neutral",
                     zero_as_missing=bundle.zero_as_missing,
@@ -2869,6 +3028,10 @@ def report(
             help="Report output format.",
         ),
     ] = "tsv",
+    figure_format: Annotated[
+        Literal["pdf", "svg", "both"],
+        typer.Option("--figure-format", help="Figure format."),
+    ] = DEFAULT_FIGURE_FORMATS[0],
     strict: Annotated[
         bool,
         typer.Option(
@@ -2913,23 +3076,27 @@ def report(
             start_time=start_time,
             log_verbosity=log_verbosity,
         )
-        generate_report(
-            run_dirs=run_dir_values,
-            runs_root=runs_root,
-            run_glob=glob_pattern,
-            latest=latest,
-            options=ReportOptions(
-                primary_metric=primary_metric,
-                aggregate_scope=aggregate_scope,
-                include_stage=include_stage,
-                output_format=output_format,
-                strict=strict,
+        formats: tuple[FigureFormat, ...] = (
+            ("pdf", "svg") if figure_format == "both" else (figure_format,)
+        )
+        with use_figure_formats(formats):
+            generate_report(
+                run_dirs=run_dir_values,
+                runs_root=runs_root,
                 run_glob=glob_pattern,
                 latest=latest,
-                allow_mixed_experiments=allow_mixed_experiments,
-            ),
-            output_dir=output_dir,
-        )
+                options=ReportOptions(
+                    primary_metric=primary_metric,
+                    aggregate_scope=aggregate_scope,
+                    include_stage=include_stage,
+                    output_format=output_format,
+                    strict=strict,
+                    run_glob=glob_pattern,
+                    latest=latest,
+                    allow_mixed_experiments=allow_mixed_experiments,
+                ),
+                output_dir=output_dir,
+            )
     except ReportError as exc:
         raise typer.BadParameter(str(exc)) from exc
     _emit_report_summary(output_dir=output_dir, start_time=start_time, log_verbosity=log_verbosity)

@@ -10,11 +10,12 @@ import matplotlib
 import numpy as np
 import polars as pl
 from matplotlib import pyplot as plt
-from matplotlib.colors import FuncNorm, Normalize
+from matplotlib.colors import FuncNorm, LinearSegmentedColormap, Normalize
 from numpy.typing import NDArray
 from scipy import sparse
 
 from phenoradar.cell_type_enrichment import write_cell_type_enrichment
+from phenoradar.colors import MISSING_TRAIT_COLOR
 from phenoradar.config import AppConfig
 from phenoradar.config.schema import CellTypeAtlasConfig
 from phenoradar.figure_runtime import use_figure_formats
@@ -181,8 +182,11 @@ def _plot(
         fig, (ax, scale) = plt.subplots(
             ncols=2, figsize=(width, height), width_ratios=[width - 3.4, 0.14],
         )
+        palette = (LinearSegmentedColormap.from_list(
+            "cell_type_zscore", ["#3565A5", "#F7F7F7", "#C06727"],
+        ) if zscore else matplotlib.colormaps["viridis"])
         mesh = ax.pcolormesh(
-            values, cmap=matplotlib.colormaps["viridis"].with_extremes(bad="#e8e8e8"),
+            values, cmap=palette.with_extremes(bad=MISSING_TRAIT_COLOR),
             norm=norm, edgecolors="white", linewidth=0.4,
         )
         ax.invert_yaxis()
@@ -217,7 +221,7 @@ def write_cell_type_expression_figures(
     atlas = config.report.cell_type_expression.atlas
     assert atlas is not None
     stage = "model" if config.runtime.execution_stage == "full_run" else "cv"
-    limit = config.figures.top_features
+    limit = config.report.figures.top_features
     orthogroups = []
     warnings: list[str] = []
     if expression_importance is not None and {"feature", "importance_mean"}.issubset(
@@ -250,11 +254,10 @@ def write_cell_type_expression_figures(
         raise FigureError(f"Could not read cell-type expression inputs: {exc}") from exc
 
     out = run_dir / stage / "figures"
-    with use_figure_formats(config.figures.formats):
+    with use_figure_formats(config.report.figures.formats):
         if orthogroups:
-            annotation_path = config.dataset.orthogroup_annotation_path
             annotations = load_orthogroup_annotations(
-                Path(annotation_path) if annotation_path is not None else None,
+                config.dataset.resolve_annotation_path(),
                 feature_names=orthogroups,
             )
             labels = _feature_axis_labels(orthogroups, annotations)
@@ -271,5 +274,6 @@ def write_cell_type_expression_figures(
             candidate_cpm = cpm[[indices[og] for og in candidate_ogs]]
             warnings.extend(write_cell_type_enrichment(
                 run_dir, enrichment_candidates, cell_types, candidate_cpm, seed=config.runtime.seed,
+                coefficient_groups=options.coefficient_groups,
             ))
     return warnings
