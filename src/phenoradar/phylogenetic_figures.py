@@ -2,16 +2,23 @@
 
 from __future__ import annotations
 
-import textwrap
+import re
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import matplotlib.pyplot as plt
 import numpy as np
+import polars as pl
+from matplotlib.artist import Artist
+from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.cm import ScalarMappable
 from matplotlib.collections import LineCollection
 from matplotlib.colors import ListedColormap, Normalize
+from matplotlib.offsetbox import AnnotationBbox, HPacker, OffsetBox, TextArea
 from matplotlib.patches import Patch
+from matplotlib.path import Path as MplPath
+from matplotlib.ticker import FuncFormatter, NullLocator
+from matplotlib.transforms import Bbox
 
 from phenoradar.colors import (
     BINARY_TRAIT_COLORS,
@@ -19,69 +26,228 @@ from phenoradar.colors import (
     MISSING_TRAIT_EDGE_COLOR,
     trait_probability_colormap,
 )
-from phenoradar.figures import _legend_above, _save_figure
+from phenoradar.figures import _save_figure
 from phenoradar.phylogenetic_imputation import PhylogeneticImputationArtifacts
 
 
-def _comparison_scatter(artifacts: PhylogeneticImputationArtifacts, path: Path) -> None:
-    fig, (ax, labels_ax) = plt.subplots(
-        1, 2, figsize=(7.2, 4.8), gridspec_kw={"width_ratios": [1.3, 1]},
-    )
-    labels_ax.set_axis_off()
-    rows = [
-        row
-        for row in artifacts.comparison.iter_rows(named=True)
+def _comparable_rows(artifacts: PhylogeneticImputationArtifacts) -> list[dict[str, Any]]:
+    return [
+        row for row in artifacts.comparison.iter_rows(named=True)
         if row["phylo_prob"] is not None and row["prob"] is not None
+        and np.isfinite([row["phylo_prob"], row["prob"]]).all()
+        and 0 <= row["phylo_prob"] <= 1 and 0 <= row["prob"] <= 1
     ]
-    ax.plot([0, 1], [0, 1], color="#aaaaaa", linewidth=0.8, zorder=0)
-    for abstained, marker, label in [(False, "o", "Accepted"), (True, "x", "Abstained")]:
-        selected = [row for row in rows if (row.get("decision_status") == "abstained") == abstained]
-        if selected:
-            ax.scatter(
-                [row["phylo_prob"] for row in selected],
-                [row["prob"] for row in selected],
-                c=[row["prob_difference"] for row in selected],
-                vmin=-1,
-                vmax=1,
-                cmap="RdBu_r",
-                marker=marker,
-                s=30,
-                label=label,
-                zorder=2,
-            )
-    labelled = sorted(rows, key=lambda row: abs(row["prob_difference"]), reverse=True)[:10]
-    labelled.sort(key=lambda row: (-row["prob"], row["phylo_prob"], row["species"]))
-    for label_y, row in zip(np.linspace(0.95, 0.05, len(labelled)), labelled, strict=True):
-        labels_ax.text(
-            0.05, label_y, textwrap.fill(row["species"], width=32),
-            transform=labels_ax.transAxes, ha="left", va="center", fontsize=7,
+
+
+def _comparison_scatter(artifacts: PhylogeneticImputationArtifacts, path: Path) -> None:
+    rows = _comparable_rows(artifacts)
+    if rows:
+        fig = plt.figure(figsize=(4.45, 4.45), layout="constrained")
+        grid = fig.add_gridspec(2, 2, width_ratios=(4, 1), height_ratios=(1, 4))
+        ax = fig.add_subplot(grid[1, 0])
+        top = fig.add_subplot(grid[0, 0], sharex=ax)
+        right = fig.add_subplot(grid[1, 1], sharey=ax)
+        x = np.array([row["phylo_prob"] for row in rows], dtype=float)
+        y = np.array([row["prob"] for row in rows], dtype=float)
+        abstained = np.array([row.get("decision_status") == "abstained" for row in rows])
+        if (~abstained).any():
+            ax.scatter(x[~abstained], y[~abstained], s=3.6, color="#222222",
+                       alpha=0.38, linewidths=0, label="Accepted")
+        if abstained.any():
+            ax.scatter(x[abstained], y[abstained], s=8, color="#222222",
+                       marker="x", alpha=0.65, linewidths=0.65, label="Abstained")
+            legend_ax = fig.add_subplot(grid[0, 1])
+            legend_ax.set_axis_off()
+            handles, labels = ax.get_legend_handles_labels()
+            legend_ax.legend(handles, labels, loc="center", frameon=False,
+                             handlelength=1, fontsize=6)
+
+        # Log-count marginal histograms expose the dense probability tails while
+        # the scatter retains individual predictions at their original positions.
+        bins = np.linspace(0, 1, 51).tolist()
+        x_counts = top.hist(x, bins=bins, color="#777777", linewidth=0, log=True)[0]
+        y_counts = right.hist(y, bins=bins, color="#777777", linewidth=0,
+                              orientation="horizontal", log=True)[0]
+        top.tick_params(axis="x", bottom=False, labelbottom=False)
+        right.tick_params(axis="y", left=False, labelleft=False)
+        top.spines["bottom"].set_visible(False)
+        right.spines["left"].set_visible(False)
+        upper = 1.25 * max(
+            float(np.asarray(x_counts).max()), float(np.asarray(y_counts).max()), 2.0,
         )
-        connector = ax.annotate(
-            "",
-            (row["phylo_prob"], row["prob"]),
-            xytext=(0.05, label_y), textcoords=labels_ax.transAxes,
-            ha="left", va="center", fontsize=7, annotation_clip=False,
-            arrowprops={"arrowstyle": "-", "color": "#999999", "lw": 0.5},
-        )
-        connector.set_in_layout(False)
-    if not rows:
-        ax.text(0.5, 0.5, "No comparable phylogenetic estimates", ha="center", va="center")
+        powers = 10.0 ** np.arange(int(np.floor(np.log10(upper))) + 1)
+        count_ticks = powers[::2]
+        if powers[-1] != count_ticks[-1]:
+            count_ticks = np.append(count_ticks, powers[-1])
+        top.set_yticks(count_ticks)
+        right.set_xticks(count_ticks)
+        top.set_ylim(0.8, upper)
+        right.set_xlim(0.8, upper)
+        top.yaxis.set_minor_locator(NullLocator())
+        right.xaxis.set_minor_locator(NullLocator())
+        top.set_ylabel("Count")
+        right.set_xlabel("Count")
     else:
-        _legend_above(ax, ncol=2)
+        fig, ax = plt.subplots(figsize=(3.5, 3.5), layout="constrained")
+        ax.text(0.5, 0.5, "No comparable phylogenetic estimates", ha="center", va="center")
+
     ax.set(
-        xlim=(-0.03, 1.03),
-        ylim=(-0.03, 1.03),
-        xlabel="Phylogenetic P(trait = 1)",
-        ylabel="Expression P(trait = 1)",
+        xlim=(-0.025, 1.025), ylim=(-0.025, 1.025),
+        xlabel="Probability from phylogeny", ylabel="Probability from gene expression",
     )
-    fig.colorbar(
-        ScalarMappable(norm=Normalize(-1, 1), cmap="RdBu_r"),
-        ax=ax,
-        label="Expression minus phylogenetic probability",
-        location="bottom", use_gridspec=False, shrink=0.9,
-    )
+    ax.set_aspect("equal", adjustable="box")
+    ticks = np.linspace(0, 1, 6)
+    ax.set_xticks(ticks)
+    ax.set_yticks(ticks)
+    ax.xaxis.set_major_formatter(FuncFormatter(lambda value, _: f"{value:g}"))
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda value, _: f"{value:g}"))
+    ax.spines["bottom"].set_bounds(0, 1)
+    ax.spines["left"].set_bounds(0, 1)
     _save_figure(fig, path)
 
+
+
+def _species_display_names(metadata_path: str | None, species_col: str) -> dict[str, str]:
+    if metadata_path is None:
+        return {}
+    metadata = pl.read_csv(metadata_path, separator="\t", infer_schema=False)
+    name_col = next(
+        (col for col in ("scientific_name", "species_id") if col in metadata.columns), None,
+    )
+    if name_col is None:
+        return {}
+    return dict(metadata.select(
+        pl.col(species_col).str.strip_chars().alias("species"),
+        pl.col(name_col).str.strip_chars().alias("name"),
+    ).drop_nulls().iter_rows())
+
+
+def _species_label(species: str, names: dict[str, str]) -> OffsetBox:
+    name = names.get(species) or re.sub(r"[_ ](?:SRR|ERR|DRR)\d+$", "", species)
+    name = name.replace("_", " ")
+    name = re.sub(r"[- ](subsp|var|f)\.?[- ]", r" \1. ", name)
+    parts = re.split(r"(\b(?:subsp|var|f)\. )", name)
+    labels: list[Artist] = [
+        TextArea(part, textprops={
+            "fontsize": 8, "fontstyle": "normal" if i % 2 else "italic", "color": "#222222",
+        }) for i, part in enumerate(parts) if part
+    ]
+    return HPacker(children=labels, align="baseline", pad=0, sep=0)
+
+
+def _candidate_scatter(
+    artifacts: PhylogeneticImputationArtifacts, path: Path,
+    names: dict[str, str] | None = None,
+) -> None:
+    """Show the discordant positive quadrant, placing names to the right of their points."""
+    rows = sorted(
+        [row for row in _comparable_rows(artifacts)
+         if row["phylo_prob"] < 0.5 <= row["prob"]],
+        key=lambda row: (row["phylo_prob"] - row["prob"], row["species"]),
+    )
+    if not rows:
+        return
+    xy = np.array([(row["phylo_prob"], row["prob"]) for row in rows], dtype=float)
+    fig, ax = plt.subplots(figsize=(5.65, 5.2), dpi=180)
+    fig.subplots_adjust(left=0.11, right=0.90, bottom=0.12, top=0.965)
+    ax.set(xlim=(-0.0125, 0.5125), ylim=(0.4875, 1.0125),
+           xlabel="Probability from phylogeny", ylabel="Probability from gene expression")
+    ax.xaxis.label.set_fontsize(9)
+    ax.yaxis.label.set_fontsize(9)
+    ax.set_aspect("equal", adjustable="box")
+    ax.set_xticks(np.linspace(0, 0.5, 6))
+    ax.set_yticks(np.linspace(0.5, 1, 6))
+    ax.xaxis.set_major_formatter(FuncFormatter(lambda value, _: f"{value:g}"))
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda value, _: f"{value:g}"))
+    ax.spines["bottom"].set_bounds(0, 0.5)
+    ax.spines["left"].set_bounds(0.5, 1)
+    ax.tick_params(length=3, width=0.65, pad=3, labelsize=8)
+    abstained = np.array([row.get("decision_status") == "abstained" for row in rows])
+    if (~abstained).any():
+        ax.scatter(xy[~abstained, 0], xy[~abstained, 1], s=11, color="#222222", linewidths=0,
+                   zorder=3, label="Accepted")
+    if abstained.any():
+        ax.scatter(xy[abstained, 0], xy[abstained, 1], s=12, color="#222222", marker="x",
+                   linewidths=0.65, zorder=3, label="Abstained")
+        fig.legend(loc="lower left", bbox_to_anchor=(0.10, 0.005), ncol=2, frameon=False)
+
+    # Cap the number of annotations on very crowded datasets. All quadrant points remain visible.
+    # Prioritize the largest positive probability differences, then place rightmost labels first.
+    labels = [_species_label(row["species"], names or {}) for row in rows[:40]]
+    canvas = cast(Any, FigureCanvasAgg(fig))
+    canvas.draw()
+    renderer = canvas.get_renderer()
+    scale = fig.dpi / 72
+    points = ax.transData.transform(xy)
+    for label in labels:
+        label.set_figure(fig)
+    sizes = [(label.get_bbox(renderer).width, label.get_bbox(renderer).height) for label in labels]
+    # Reserve enough right margin for the names without changing the plotted probability range.
+    required_width = max(points[i, 0] + width + 20 * scale for i, (width, _) in enumerate(sizes))
+    if required_width > fig.bbox.width:
+        left, right = ax.bbox.x0, ax.bbox.x1
+        fig.set_size_inches(required_width / fig.dpi, fig.get_figheight())
+        fig.subplots_adjust(left=left / required_width, right=right / required_width)
+        canvas.draw()
+        points = ax.transData.transform(xy)
+    bounds = Bbox.from_extents(ax.bbox.x0 + 2.5 * scale, ax.bbox.y0 + 2.5 * scale,
+                              fig.bbox.x1 - 8 * scale, ax.bbox.y1 - 2.5 * scale)
+    placed: list[tuple[Bbox, np.ndarray[Any, Any], int]] = []
+    order = sorted(range(len(labels)), key=lambda j: (-points[j, 0], -points[j, 1]))
+    for i in order:
+        px, py = points[i]
+        width, height = sizes[i]
+        options = []
+        for dx in (5, 8, 12, 17, 24, 32, 45, 60, 80):
+            for dy in (0, 3, -3, 6, -6, 9, -9, 12, -12, 16, -16, 21, -21, 27, -27,
+                       34, -34, 42, -42, 52, -52):
+                box = Bbox.from_bounds(px + dx * scale, py + dy * scale - height / 2,
+                                       width, height)
+                if not (bounds.contains(box.x0, box.y0) and bounds.contains(box.x1, box.y1)):
+                    continue
+                point_margin = box.padded(3.6 * scale)
+                # Vectorized checks also account for unlabelled points in large datasets.
+                if np.any((points[:, 0] >= point_margin.x0)
+                          & (points[:, 0] <= point_margin.x1)
+                          & (points[:, 1] >= point_margin.y0)
+                          & (points[:, 1] <= point_margin.y1)):
+                    continue
+                expanded = box.padded(1.8 * scale)
+                if any(expanded.overlaps(other) for other, _, _ in placed):
+                    continue
+                anchor = np.array([box.x0, np.clip(py, box.y0, box.y1)])
+                line = MplPath([points[i], anchor])
+                if any(line.intersects_bbox(other, filled=False)
+                       or MplPath([points[j], endpoint]).intersects_bbox(expanded, filled=False)
+                       for other, endpoint, j in placed):
+                    continue
+                # Penalize leaders passing through nearby points, including unlabelled ones.
+                delta = anchor - points[i]
+                fraction = np.clip((points - points[i]) @ delta / (delta @ delta), 0, 1)
+                distances = np.linalg.norm(points - points[i] - fraction[:, None] * delta, axis=1)
+                crossings = np.count_nonzero(distances < 2.7 * scale) - 1
+                penalty = np.linalg.norm(delta) / scale + 0.75 * abs(dy) + 20 * crossings
+                options.append((penalty, box, anchor))
+        if not options:
+            continue
+        _, box, anchor = min(options, key=lambda item: item[0])
+        placed.append((box, anchor, i))
+        position = tuple(ax.transData.inverted().transform([box.x0, (box.y0 + box.y1) / 2]))
+        annotation = AnnotationBbox(labels[i], position, xybox=position, box_alignment=(0, 0.5),
+                                    frameon=False, pad=0, annotation_clip=False, zorder=4)
+        ax.add_artist(annotation)
+        delta = anchor - points[i]
+        distance = np.linalg.norm(delta)
+        if distance > 5 * scale:
+            end = anchor - delta / distance * 1.6 * scale
+            start, finish = ax.transData.inverted().transform([points[i], end])
+            ax.plot([start[0], finish[0]], [start[1], finish[1]], color="#999999",
+                    linewidth=0.55, zorder=2, solid_capstyle="round")
+    if len(placed) < len(rows):
+        fig.text(0.98, 0.015, f"Labels shown: {len(placed)} of {len(rows)} candidates",
+                 ha="right", va="bottom", fontsize=7)
+    # Retain the measured label positions and explicit right margin during export.
+    _save_figure(fig, path, layout=False)
 
 def _tree_coordinates(tree: Any) -> tuple[list[Any], dict[Any, float], dict[Any, float]]:
     tips = list(tree.leaves())
@@ -238,12 +404,18 @@ def write_phylogenetic_figures(
     *,
     run_dir: Path,
     branch_length_mode: str,
+    metadata_path: str | None = None,
+    species_col: str = "species",
 ) -> None:
     if artifacts.comparison.height == 0:
         return
     directory = run_dir / "inference" / "figures"
     directory.mkdir(parents=True, exist_ok=True)
-    _comparison_scatter(artifacts, directory / "phylogenetic_comparison.svg")
+    _comparison_scatter(artifacts, directory / "model_vs_phylogenetic_probability.svg")
+    _candidate_scatter(
+        artifacts, directory / "phylogenetic_positive_candidates.svg",
+        _species_display_names(metadata_path, species_col),
+    )
     if artifacts.tree is not None:
         _tree_comparison(
             artifacts, directory / "tree_phylogenetic_imputation.svg", branch_length_mode

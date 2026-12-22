@@ -308,7 +308,7 @@ def test_real_figures_retain_references(tmp_path: Path, real_nwkit: str) -> None
     assert "Observed" in svg and "Phylogenetic" in svg and "abstained" in svg
     assert "Observed 0" in svg and "#293449" in svg
     assert "Observed 1" in svg and "#00865f" in svg
-    assert (tmp_path / "inference/figures/phylogenetic_comparison.svg").exists()
+    assert (tmp_path / "inference/figures/model_vs_phylogenetic_probability.svg").exists()
 
 
 def test_real_root_polytomy_zero_edge_and_length_precision(

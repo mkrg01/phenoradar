@@ -655,5 +655,7 @@ def interpret_unknown_predictions(
             artifacts,
             run_dir=run_dir,
             branch_length_mode=config.report.phylogenetic_imputation.branch_length_mode,
+            metadata_path=config.dataset.metadata.path,
+            species_col=config.dataset.metadata.species_col,
         )
     return artifacts

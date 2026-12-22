@@ -83,7 +83,8 @@ All paths are under `inference/`:
 | `tables/phylogenetic_comparison.tsv` | Unknown targets ordered by absolute probability difference |
 | `tables/phylogenetic_positive_candidates.tsv` | Accepted positive unknowns with `phylo_prob < 0.5` and positive signed difference |
 | `figures/tree_phylogenetic_imputation.pdf` | Tree, ancestral probabilities, traits, predictions, differences, and statuses |
-| `figures/phylogenetic_comparison.pdf` | Probability comparison with the largest disagreements labeled |
+| `figures/model_vs_phylogenetic_probability.pdf` | Monochrome probability scatter with log-count marginal distributions |
+| `figures/phylogenetic_positive_candidates.pdf` | Upper-left quadrant (`phylo_prob < 0.5`, `prob ≥ 0.5`) with nearby species labels |
 | `phylogenetic_imputation/{reference_traits,traits}.tsv` | All supplied references and the tree-matched nwkit input |
 | `phylogenetic_imputation/{tree.nwk,annotated_tree.nhx}` | Analysis tree and nwkit annotations |
 | `phylogenetic_imputation/{asr,model}.tsv` | Node probabilities and fitted-model diagnostics |
@@ -106,6 +107,13 @@ phylogenetic probabilities unavailable. Fit-dependent files may be absent.
 | `prob` | Original expression probability |
 | `prob_difference` | Expression minus phylogenetic probability, for imputed unknown targets |
 | `abs_prob_difference` | Absolute difference |
+
+The labelled quadrant is drawn when comparable positive-quadrant predictions exist.
+It shows all points in that quadrant, distinguishing abstained predictions when present.
+Scientific names use metadata where available; conventional SRA run suffixes are
+removed from fallback labels. Up to 40 names are prioritized by positive probability
+difference, with the number shown indicated if space limits annotation.
+Both figures respect the configured figure formats.
 
 Comparison tables retain abstained species. Positive candidates require an
 accepted positive decision and phylogenetic probability strictly below 0.5;
