@@ -401,6 +401,7 @@ def test_write_candidate_evidence_figures_writes_probability_bin_pdf_and_manifes
         assert contribution.get_position().x1 < expression.get_position().x0
         assert probability.get_xlim()[0] == 0
         assert contribution.get_xlabel() == "Contribution to C4 log-odds"
+        assert expression.get_xlabel() == r"Expression ($\log_2(\mathrm{TPM}+1)$)"
         assert contribution.get_ylim() == expression.get_ylim() == model_input.get_ylim()
         equation, = contribution.get_legend().get_texts()
         assert equation.get_text() == (

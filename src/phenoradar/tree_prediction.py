@@ -1871,7 +1871,7 @@ def _oof_confusion_group(true_label: object, probability: object) -> str | None:
 
 def _heatmap_legend_label(value_col: str) -> str:
     return {
-        "log2_tpm_plus1": "log2(TPM + 1)",
+        "log2_tpm_plus1": "log<sub>2</sub>(TPM + 1)",
         "z_score_log2_tpm": "within-feature z-score",
     }.get(value_col, value_col)
 

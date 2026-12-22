@@ -32,6 +32,7 @@ from phenoradar.figure_population import (
     write_population_message,
 )
 from phenoradar.figures import (
+    _LOG2_TPM_LABEL,
     _feature_address,
     _orthogroup_annotation_lookup,
     _save_figure,
@@ -192,7 +193,7 @@ def _distribution_figure(
     ax.set_xticks(range(len(groups)), groups, fontproperties=tick_font)
     ax.tick_params(axis="x", length=0, pad=3, colors="#303030")
     ax.tick_params(axis="y", labelsize=7, length=2.5, width=.55, colors="#303030")
-    ax.set_ylabel(r"$\log_2(\mathrm{TPM}+1)$", fontsize=8, labelpad=5)
+    ax.set_ylabel(_LOG2_TPM_LABEL, fontsize=8, labelpad=5)
     for spine in ("top", "right"):
         ax.spines[spine].set_visible(False)
     for spine in ("bottom", "left"):
@@ -311,7 +312,7 @@ def _heatmap_figure(summary: pl.DataFrame, *, trait_name: str = "Trait") -> Figu
     cax = fig.add_axes((.30, .40/height, .55, .12/height))
     cbar = fig.colorbar(image, cax=cax, orientation="horizontal")
     cbar.ax.tick_params(labelsize=7, length=2, pad=2)
-    cbar.set_label("Median log2(TPM + 1)", fontsize=8, labelpad=3)
+    cbar.set_label(f"Median {_LOG2_TPM_LABEL}", fontsize=8, labelpad=3)
     fig.text(.03, .33/height, "Gray: no observed TPM", fontsize=7)
     return fig
 

@@ -501,7 +501,7 @@ def test_write_run_figures_writes_top_feature_expression_by_confusion(
     svg_text = figure_path.read_text(encoding="utf-8")
     assert "Top-feature expression by OOF confusion group" not in svg_text
     assert "Features ordered by mean CV importance" not in svg_text
-    assert "log2(TPM + 1)" in svg_text
+    assert r"$\log_2(\mathrm{TPM}+1)$" in svg_text
     assert "beta carbonic anhydrase" in svg_text
     assert "photosynthetic annotation" in svg_text
     assert "OG1" in svg_text

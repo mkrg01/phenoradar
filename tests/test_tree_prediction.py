@@ -618,7 +618,7 @@ def test_write_run_tree_prediction_artifacts_writes_annotation_without_tree_extr
         assert ">OG1<" in svg_text
         assert ">OG2<" in svg_text
         assert "linearGradient" in svg_text
-        assert ">log2(TPM + 1)<" in svg_text
+        assert ">log2(TPM + 1)<" not in svg_text
         assert ">0.00<" in svg_text
         assert ">4.00<" in svg_text
         assert "Missing value" in svg_text
@@ -626,6 +626,13 @@ def test_write_run_tree_prediction_artifacts_writes_annotation_without_tree_extr
         assert "Classification outcome" not in svg_text
         assert "OOF confusion group" not in svg_text
         svg_root = ET.fromstring(svg_text)
+        for parent in svg_root.iter():
+            labels = [element for element in parent if element.tag.endswith("text")]
+            if [element.text for element in labels] == ["log", "2", "(TPM + 1)"]:
+                assert float(labels[1].get("y", "0")) > float(labels[0].get("y", "0"))
+                break
+        else:
+            pytest.fail("Heatmap legend does not typeset the base of the logarithm as a subscript")
         text_styles = {
             element.text: element.get("style", "")
             for element in svg_root.iter()

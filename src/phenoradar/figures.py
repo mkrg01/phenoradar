@@ -104,6 +104,7 @@ _CURVE_PANEL_SIZE_PX = _NATURE_SINGLE_COLUMN_WIDTH_PX
 _TITLE_FONTSIZE = 7
 _SUBTITLE_FONTSIZE = 6
 _LABEL_FONTSIZE = 7
+_LOG2_TPM_LABEL = r"$\log_2(\mathrm{TPM}+1)$"
 _TICK_FONTSIZE = 6
 _ANNOTATION_FONTSIZE = 6
 _MONO_FONTSIZE = 6
@@ -1963,7 +1964,7 @@ def _top_feature_expression_by_confusion(
         predictions=oof_predictions,
         features=features,
         out_path=out_path,
-        value_label="log2(TPM + 1)",
+        value_label=_LOG2_TPM_LABEL,
         orthogroup_annotations=orthogroup_annotations,
         label_col=label_col,
     )
@@ -4935,7 +4936,7 @@ def _draw_evidence_expression(
         )
         expression_max = max(float(values.max()), 1.0) if values.size else 1.0
         ax.set_xlim(-0.02 * expression_max, 1.04 * expression_max)
-        ax.set_xlabel("Expression (log2(TPM + 1))")
+        ax.set_xlabel(f"Expression ({_LOG2_TPM_LABEL})")
     else:
         low = float(values.min(initial=0.0))
         high = float(values.max(initial=0.0))
