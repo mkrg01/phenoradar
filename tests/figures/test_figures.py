@@ -1568,8 +1568,8 @@ def test_cv_fold_trait_probability_writes_svg(tmp_path: Path) -> None:
     assert ">C4: 0<" in svg_text and ">C4: 1<" in svg_text
     assert "C4=0" not in svg_text
     assert "C4=1" not in svg_text
-    assert "#f7f7f7" in svg_text
-    assert "#d9d9d9" in svg_text
+    assert ">Mean<" in svg_text
+    assert "#f7f7f7" not in svg_text
 
 
 def test_non_zero_feature_count_by_fold_rejects_invalid_schema(tmp_path: Path) -> None:

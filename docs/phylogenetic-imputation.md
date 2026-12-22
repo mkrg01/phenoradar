@@ -84,6 +84,7 @@ All paths are under `inference/`:
 | `tables/phylogenetic_positive_candidates.tsv` | Accepted positive unknowns with `phylo_prob < 0.5` and positive signed difference |
 | `figures/phylogenetic_imputation_tree.pdf` | Tree, ancestral probabilities, traits, predictions, differences, and statuses |
 | `figures/model_vs_phylogenetic_probability.pdf` | Monochrome probability scatter with log-count marginal distributions |
+| `figures/phylogenetic_candidate_stability.pdf` | Positive discordant candidates with final-model, outer-fold and phylogenetic probabilities when outer-fold predictions are available |
 | `figures/phylogenetic_positive_candidates.pdf` | Upper-left quadrant (`phylo_prob < 0.5`, `prob ≥ 0.5`) with nearby species labels |
 | `phylogenetic_imputation/{reference_traits,traits}.tsv` | All supplied references and the tree-matched nwkit input |
 | `phylogenetic_imputation/{tree.nwk,annotated_tree.nhx}` | Analysis tree and nwkit annotations |

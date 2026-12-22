@@ -14,6 +14,7 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.cm import ScalarMappable
 from matplotlib.collections import LineCollection
 from matplotlib.colors import ListedColormap, Normalize
+from matplotlib.lines import Line2D
 from matplotlib.offsetbox import AnnotationBbox, HPacker, OffsetBox, TextArea
 from matplotlib.patches import Patch
 from matplotlib.path import Path as MplPath
@@ -26,7 +27,7 @@ from phenoradar.colors import (
     MISSING_TRAIT_EDGE_COLOR,
     trait_probability_colormap,
 )
-from phenoradar.figures import _save_figure
+from phenoradar.figures import _deterministic_offsets, _save_figure
 from phenoradar.phylogenetic_imputation import PhylogeneticImputationArtifacts
 
 
@@ -399,6 +400,61 @@ def _tree_comparison(
     _save_figure(fig, path)
 
 
+def _candidate_prediction_stability(
+    artifacts: PhylogeneticImputationArtifacts, fold_predictions: pl.DataFrame,
+    path: Path, names: dict[str, str],
+) -> None:
+    """Compare final, phylogenetic and individual outer-fold probabilities."""
+    rows = sorted((row for row in _comparable_rows(artifacts)
+                   if row["phylo_prob"] < 0.5 <= row["prob"]),
+                  key=lambda row: (row["phylo_prob"] - row["prob"], row["species"]))
+    if not rows or fold_predictions.is_empty():
+        return
+    fig, ax = plt.subplots(figsize=(7.1, max(2.6, .24 * len(rows) + 1.1)))
+    # Reserve space for the longest scientific name using the actual rendered labels.
+    canvas = cast(Any, FigureCanvasAgg(fig))
+    renderer = canvas.get_renderer()
+    labels = [_species_label(row["species"], names) for row in rows]
+    for label in labels:
+        label.set_figure(fig)
+    label_width = max(label.get_bbox(renderer).width for label in labels) / fig.dpi
+    fig.set_figwidth(max(7.1, label_width + 3.7))
+    fig.subplots_adjust(left=(label_width + .24) / fig.get_figwidth(), right=.98,
+                        bottom=.52 / fig.get_figheight(), top=1 - .65 / fig.get_figheight())
+    for y, (row, label) in enumerate(zip(rows, labels, strict=True)):
+        values = fold_predictions.filter(pl.col("species") == row["species"])["prob"].to_numpy()
+        values = values[np.isfinite(values) & (values >= 0) & (values <= 1)]
+        if values.size:
+            ax.plot([values.min(), values.max()], [y, y], color="#d4d4d4", linewidth=.8)
+            q1, q3 = np.percentile(values, [25, 75])
+            ax.plot([q1, q3], [y, y], color="#b9bfc5", lw=3, solid_capstyle="round")
+            ax.scatter(values, y + _deterministic_offsets(values.size, .17), s=9,
+                       color="#8c9299", alpha=.65, linewidths=0)
+        ax.scatter(row["phylo_prob"], y, s=28, facecolors="white", edgecolors="#222222", zorder=4)
+        ax.scatter(row["prob"], y, s=29, marker="D", color="#222222", edgecolors="white",
+                   linewidths=.35, zorder=4)
+        ax.add_artist(AnnotationBbox(label, (0, y), xycoords=("axes fraction", "data"),
+                      xybox=(-5, 0), boxcoords="offset points", box_alignment=(1, .5),
+                      frameon=False, pad=0, annotation_clip=False))
+    ax.set(xlim=(-.018, 1.018), ylim=(len(rows) - .5, -.5), xlabel="Predicted probability")
+    ax.set_xticks(np.linspace(0, 1, 6))
+    ax.set_yticks([])
+    ax.spines["left"].set_visible(False)
+    ax.axvline(.5, color="#888888", lw=.7, ls="--")
+    ax.grid(axis="x", color="#e6e6e6", lw=.55)
+    ax.set_axisbelow(True)
+    fig.legend(handles=[
+        Line2D([], [], marker="o", ls="none", color="#8c9299", markersize=3,
+               label="Outer-fold models"),
+        Line2D([], [], color="#d4d4d4", lw=.9, label="Min–max"),
+        Line2D([], [], color="#b9bfc5", lw=3, label="Interquartile range"),
+        Line2D([], [], marker="D", color="#222222", ls="none", markersize=4, label="Final model"),
+        Line2D([], [], marker="o", ls="none", markerfacecolor="white", markeredgecolor="#222222",
+               markersize=4, label="Phylogenetic imputation"),
+    ], loc="upper right", bbox_to_anchor=(.98, .99), frameon=False, ncols=3)
+    _save_figure(fig, path, layout=False)
+
+
 def write_phylogenetic_figures(
     artifacts: PhylogeneticImputationArtifacts,
     *,
@@ -406,16 +462,19 @@ def write_phylogenetic_figures(
     branch_length_mode: str,
     metadata_path: str | None = None,
     species_col: str = "species",
+    fold_predictions: pl.DataFrame | None = None,
 ) -> None:
     if artifacts.comparison.height == 0:
         return
     directory = run_dir / "inference" / "figures"
     directory.mkdir(parents=True, exist_ok=True)
     _comparison_scatter(artifacts, directory / "model_vs_phylogenetic_probability.svg")
-    _candidate_scatter(
-        artifacts, directory / "phylogenetic_positive_candidates.svg",
-        _species_display_names(metadata_path, species_col),
-    )
+    names = _species_display_names(metadata_path, species_col)
+    _candidate_scatter(artifacts, directory / "phylogenetic_positive_candidates.svg", names)
+    if fold_predictions is not None:
+        _candidate_prediction_stability(
+            artifacts, fold_predictions, directory / "phylogenetic_candidate_stability.svg", names,
+        )
     if artifacts.tree is not None:
         _tree_comparison(
             artifacts, directory / "phylogenetic_imputation_tree.svg", branch_length_mode

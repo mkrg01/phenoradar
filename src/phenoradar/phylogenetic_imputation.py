@@ -610,6 +610,7 @@ def interpret_unknown_predictions(
     bundled_traits: pl.DataFrame | None = None,
     trait_name: str | None = None,
     background_fit: Future[_PreparedPhylogeneticFit] | None = None,
+    fold_predictions: pl.DataFrame | None = None,
 ) -> PhylogeneticImputationArtifacts:
     """Shared inference-stage entry point, deliberately absent from CV and testing."""
     if not config.report.phylogenetic_imputation.enabled or predictions.height == 0:
@@ -657,5 +658,6 @@ def interpret_unknown_predictions(
             branch_length_mode=config.report.phylogenetic_imputation.branch_length_mode,
             metadata_path=config.dataset.metadata.path,
             species_col=config.dataset.metadata.species_col,
+            fold_predictions=fold_predictions,
         )
     return artifacts

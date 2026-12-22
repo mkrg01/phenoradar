@@ -12,7 +12,7 @@ import numpy as np
 import polars as pl
 from matplotlib import pyplot as plt
 from matplotlib.backends.backend_agg import FigureCanvasAgg
-from matplotlib.colors import to_rgba
+from matplotlib.colors import TwoSlopeNorm, to_rgba
 from matplotlib.figure import Figure
 from matplotlib.font_manager import FontProperties
 from matplotlib.lines import Line2D
@@ -21,7 +21,7 @@ from matplotlib.textpath import TextToPath
 from matplotlib.ticker import MaxNLocator
 from matplotlib.transforms import offset_copy
 
-from phenoradar.colors import BINARY_TRAIT_COLORS
+from phenoradar.colors import BINARY_TRAIT_COLORS, trait_probability_colormap
 from phenoradar.config import AppConfig
 from phenoradar.config.schema import FigureFormat
 from phenoradar.cv import CVError, ExpressionMatrixBuilder
@@ -42,6 +42,7 @@ from phenoradar.tree_prediction import _cell_text_color
 
 _DISTRIBUTION = "og_expression_by_group_trait"
 _HEATMAP = "og_expression_by_group_trait_heatmap"
+_CONTRAST_HEATMAP = "og_expression_by_group_trait_contrast_heatmap"
 
 
 def expression_orthogroups(importance: pl.DataFrame, limit: int) -> list[str]:
@@ -317,6 +318,50 @@ def _heatmap_figure(summary: pl.DataFrame, *, trait_name: str = "Trait") -> Figu
     return fig
 
 
+def _contrast_heatmap(summary: pl.DataFrame, *, trait_name: str) -> Figure:
+    ogs = summary.unique("og_rank", maintain_order=True).sort("og_rank")
+    context = summary.select("group_index", "group_id", "trait", "n_total").unique().sort(
+        "group_index", "trait",
+    )
+    groups = context.unique("group_index", maintain_order=True)["group_id"].to_list()
+    matrix = summary.sort("og_rank", "group_index", "trait")[
+        "median_log2_tpm_plus1"
+    ].to_numpy().reshape(ogs.height, len(groups), 2)
+    difference = matrix[:, :, 1] - matrix[:, :, 0]
+    limit = max(2, math.ceil(np.abs(difference[np.isfinite(difference)]).max(initial=0)))
+    labels = [textwrap.fill(f"{row['orthogroup_annotation']} ({row['orthogroup']})", 42)
+              if row["orthogroup_annotation"] else row["orthogroup"]
+              for row in ogs.iter_rows(named=True)]
+    height = max(2.8, 1.2 + sum(0.22 + .11 * label.count("\n") for label in labels))
+    fig = plt.figure(figsize=(max(7.2, 3.3 + .20 * len(groups)), height), layout="constrained")
+    grid = fig.add_gridspec(2, 2, height_ratios=[.45, height - 1.2], width_ratios=[1, .035])
+    meta = fig.add_subplot(grid[0, 0])
+    ax = fig.add_subplot(grid[1, 0], sharex=meta)
+    cax = fig.add_subplot(grid[1, 1])
+    image = ax.pcolormesh(difference, cmap=trait_probability_colormap(),
+                          norm=TwoSlopeNorm(vcenter=0, vmin=-limit, vmax=limit),
+                          edgecolors="white", linewidth=.4)
+    ax.set(xlim=(0, len(groups)), ylim=(ogs.height, 0))
+    ax.set_xticks(np.arange(len(groups)) + .5, groups)
+    ax.set_yticks(np.arange(ogs.height) + .5, labels, fontsize=7)
+    ax.set_xlabel("Group")
+    ax.tick_params(length=0)
+    for row, col in np.argwhere(~np.isfinite(difference)):
+        ax.text(col + .5, row + .5, "NA", ha="center", va="center", fontsize=5.5)
+    meta.set_ylim(2, 0)
+    meta.set_yticks([.5, 1.5], [f"{trait_name} = 0 (n)", f"{trait_name} = 1 (n)"])
+    meta.tick_params(length=0, labelbottom=False)
+    for row in context.iter_rows(named=True):
+        meta.text(row["group_index"] + .5, row["trait"] + .5, str(row["n_total"]),
+                  ha="center", va="center", fontsize=7, color=BINARY_TRAIT_COLORS[row["trait"]])
+    for pane in (ax, meta):
+        for spine in pane.spines.values():
+            spine.set_visible(False)
+    bar = fig.colorbar(image, cax=cax)
+    bar.set_label(f"Difference in median {_LOG2_TPM_LABEL} (1 − 0)")
+    return fig
+
+
 def write_group_trait_expression(
     run_dir: Path, config: AppConfig, predictions: pl.DataFrame, orthogroups: list[str],
     *, annotations: pl.DataFrame | None = None,
@@ -347,7 +392,8 @@ def write_group_trait_expression(
         for path in [*figure_dir.glob(f"{_DISTRIBUTION}_[0-9]*.svg"),
                      *og_dir.glob("*.svg"), *og_dir.glob("*.pdf"),
                      figure_dir / f"{_DISTRIBUTION}.pdf",
-                     figure_dir / f"{_HEATMAP}.svg", figure_dir / f"{_HEATMAP}.pdf"]:
+                     *(figure_dir / f"{stem}.{ext}" for stem in (_HEATMAP, _CONTRAST_HEATMAP)
+                       for ext in ("svg", "pdf"))]:
             path.unlink(missing_ok=True)
         if population["cv"].is_empty():
             write_population_message(
@@ -379,4 +425,7 @@ def write_group_trait_expression(
                 )
             fig = _heatmap_figure(summary, trait_name=config.dataset.metadata.trait_col)
             _save_figure(fig, figure_dir / f"{_HEATMAP}.svg", formats=formats, layout=False)
+            fig = _contrast_heatmap(summary, trait_name=config.dataset.metadata.trait_col)
+            _save_figure(fig, figure_dir / f"{_CONTRAST_HEATMAP}.svg",
+                         formats=formats, layout=False)
     return []

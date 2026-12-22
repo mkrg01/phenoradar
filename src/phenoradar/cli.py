@@ -1153,6 +1153,7 @@ def _run_single(
                     phylogenetic_artifacts = interpret_unknown_predictions(
                         resolved, predictions=final_refit_artifacts.pred_inference, run_dir=run_dir,
                         background_fit=phylogenetic_fit,
+                        fold_predictions=inference_predictions_by_fold,
                     )
             except (ValueError, OSError, pl.exceptions.PolarsError) as exc:
                 raise typer.BadParameter(str(exc)) from exc
@@ -1332,6 +1333,7 @@ def _run_single(
                 with timing_recorder.measure(scope="inference", stage="phylogenetic_imputation"):
                     phylogenetic_artifacts = interpret_unknown_predictions(
                         resolved, predictions=final_refit_artifacts.pred_inference, run_dir=run_dir,
+                        fold_predictions=inference_predictions_by_fold,
                     )
             except (ValueError, OSError, pl.exceptions.PolarsError) as exc:
                 raise typer.BadParameter(str(exc)) from exc

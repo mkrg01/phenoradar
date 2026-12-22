@@ -1331,6 +1331,65 @@ def _feature_importance_top(
     _save_figure(fig, out_path)
 
 
+def _feature_importance_and_coefficients(
+    importance: pl.DataFrame, coefficients: pl.DataFrame,
+    importance_by_fold: pl.DataFrame, coefficients_by_fold: pl.DataFrame,
+    out_path: Path, *, top_features: int,
+    orthogroup_annotations: pl.DataFrame | None = None,
+) -> None:
+    """Compare fold distributions for the same importance-ranked features."""
+    signed = coefficients.filter(pl.col("method") == "coef_signed")
+    if signed.is_empty():
+        return
+    signed_features = set(signed["feature"].to_list())
+    features = [feature for feature in _top_feature_importance_features(
+        importance, top_features=top_features,
+    ) if feature in signed_features]
+    if not features:
+        return
+    labels = _feature_axis_labels(features, orthogroup_annotations)
+    height = max(2.5, 1.0 + sum(0.24 + 0.12 * label.count("\n") for label in labels))
+    fig, axes = plt.subplots(1, 2, figsize=(7.2, height), sharey=True)
+    for ax, means, folds, column, xlabel in (
+        (axes[0], importance, importance_by_fold, "importance_mean", "Feature importance"),
+        (axes[1], signed, coefficients_by_fold.filter(pl.col("method") == "coef_signed"),
+         "coef_mean", "Signed coefficient"),
+    ):
+        mean_lookup = dict(means.select("feature", column).iter_rows())
+        for y, feature in enumerate(features):
+            values = folds.filter(pl.col("feature") == feature)[column].drop_nulls().to_numpy()
+            values = values[np.isfinite(values)]
+            if values.size:
+                q1, q3 = np.percentile(values, [25, 75])
+                ax.plot([q1, q3], [y, y], color="#b9b9b9", lw=3, solid_capstyle="round")
+                ax.scatter(values, y + _deterministic_offsets(values.size, 0.17), s=9,
+                           facecolors="none", edgecolors="#777777", linewidths=0.55, alpha=0.7)
+            mean = mean_lookup.get(feature)
+            if mean is not None and np.isfinite(mean):
+                ax.scatter(mean, y, marker="D", s=23, color=_AXIS_COLOR,
+                           edgecolor="white", linewidth=0.35, zorder=4)
+        ax.set_xlabel(xlabel)
+        ax.grid(axis="x", color=_GRID_COLOR, linewidth=0.55)
+        ax.set_axisbelow(True)
+        ax.tick_params(axis="y", length=0)
+        ax.set_ylim(len(features) - 0.5, -0.5)
+    axes[0].set_xlim(left=0)
+    axes[0].set_yticks(range(len(features)), labels)
+    axes[1].tick_params(axis="y", labelleft=False)
+    axes[1].spines["left"].set_visible(False)
+    axes[1].axvline(0, color="#999999", linewidth=0.65)
+    limit = max(abs(x) for x in axes[1].get_xlim())
+    axes[1].set_xlim(-limit, limit)
+    fig.legend(handles=[
+        Line2D([], [], marker="o", linestyle="none", markerfacecolor="none",
+               markeredgecolor="#777777", markersize=4, label="Outer-fold model"),
+        Line2D([], [], color="#b9b9b9", lw=3, label="Interquartile range"),
+        Line2D([], [], marker="D", color=_AXIS_COLOR, linestyle="none", markersize=4,
+               label="Mean across folds"),
+    ], loc="upper right", bbox_to_anchor=(0.985, 0.995), frameon=False, ncols=3)
+    _save_figure(fig, out_path)
+
+
 def _feature_importance_by_fold_heatmap(
     feature_importance: pl.DataFrame,
     feature_importance_by_fold: pl.DataFrame,
@@ -2685,13 +2744,6 @@ def _cv_fold_trait_probability(
     fig, ax = plt.subplots(figsize=_figure_size_inches(width_px, 390), dpi=_FIG_DPI)
     fig.patch.set_facecolor("white")
 
-    for fold_idx, center in enumerate(fold_centers):
-        if fold_idx % 2 == 0:
-            ax.axvspan(center - 0.48, center + 0.48, color="#f7f7f7", zorder=0)
-
-    for boundary in np.arange(1.5, len(fold_ids), 1.0):
-        ax.axvline(boundary, color="#d9d9d9", linewidth=0.5, zorder=1)
-
     for trait_idx, trait in enumerate(traits):
         values_for_box: list[list[float]] = []
         positions_for_box: list[float] = []
@@ -2701,18 +2753,20 @@ def _cv_fold_trait_probability(
             if probs.size == 0:
                 continue
             x_position = fold_centers[fold_idx] + trait_offsets[trait_idx]
-            values_for_box.append(probs.tolist())
-            positions_for_box.append(float(x_position))
+            if probs.size >= 3:
+                values_for_box.append(probs.tolist())
+                positions_for_box.append(float(x_position))
+            ax.scatter(x_position, probs.mean(), marker="D", s=14, color=trait_to_color[trait],
+                       edgecolors="white", linewidths=0.3, zorder=4)
 
             offsets = _deterministic_offsets(probs.size, min(0.08, box_width * 0.42))
             ax.scatter(
                 np.full(probs.shape[0], x_position, dtype=float) + offsets,
                 probs,
-                s=14,
+                s=8,
                 color=trait_to_color[trait],
-                edgecolors="white",
-                linewidths=0.4,
-                alpha=0.75,
+                linewidths=0,
+                alpha=0.55,
                 zorder=3,
             )
 
@@ -2724,7 +2778,7 @@ def _cv_fold_trait_probability(
             positions=positions_for_box,
             widths=box_width,
             patch_artist=True,
-            showmeans=True,
+            showmeans=False,
             showfliers=False,
             manage_ticks=False,
             meanprops={
@@ -2749,6 +2803,7 @@ def _cv_fold_trait_probability(
     ax.set_xticklabels(_fold_labels(fold_ids, fold_groups), fontsize=_TICK_FONTSIZE)
     ax.set_xlabel("Group" if fold_groups else "CV fold", fontsize=_LABEL_FONTSIZE)
     ax.set_ylabel("Predicted probability", fontsize=_LABEL_FONTSIZE)
+    ax.axhline(0.5, color=_PROBABILITY_THRESHOLD_COLOR, linewidth=0.65, linestyle="--")
     ax.grid(axis="y", color=_GRID_COLOR, linewidth=0.5)
     ax.set_axisbelow(True)
     legend_handles = [
@@ -2760,13 +2815,15 @@ def _cv_fold_trait_probability(
         )
         for trait in traits
     ]
+    legend_handles_with_mean = [*legend_handles, Line2D([], [], marker="D", linestyle="none",
+                               color=_AXIS_COLOR, markersize=4, label="Mean")]
     ax.legend(
-        handles=legend_handles,
+        handles=legend_handles_with_mean,
         loc="lower center",
         bbox_to_anchor=(0.5, 1.005),
         borderaxespad=0.0,
         ncol=min(len(legend_handles), 4),
-        frameon=True,
+        frameon=False,
         framealpha=0.95,
         facecolor="white",
         edgecolor="#dddddd",
@@ -3040,20 +3097,25 @@ def _prediction_confusion_matrix(
     matrix = np.zeros((2, 2), dtype=int)
     for true_label, pred_label in zip(true_labels, pred_labels, strict=True):
         matrix[true_label, pred_label] += 1
-    max_count = max(int(matrix.max()), 1)
+    row_totals = matrix.sum(axis=1)
+    percentages = np.divide(100.0 * matrix, row_totals[:, None],
+                            out=np.full((2, 2), np.nan), where=row_totals[:, None] > 0)
     fig, ax = plt.subplots(
         figsize=_figure_size_inches(_NATURE_SINGLE_COLUMN_WIDTH_PX, 330),
         dpi=_FIG_DPI,
     )
     fig.patch.set_facecolor("white")
 
-    image = ax.imshow(matrix, cmap=_CONFUSION_MATRIX_CMAP, vmin=0, vmax=max_count)
+    image = ax.imshow(
+        percentages, cmap=_CONFUSION_MATRIX_CMAP.with_extremes(bad=MISSING_TRAIT_COLOR),
+        vmin=0, vmax=100,
+    )
     ax.set_xticks([0, 1])
     ax.set_xticklabels(["0", "1"], fontsize=_TICK_FONTSIZE)
     ax.set_yticks([0, 1])
     ax.set_yticklabels(["0", "1"], fontsize=_TICK_FONTSIZE)
-    ax.set_xlabel("Predicted label", fontsize=_LABEL_FONTSIZE)
-    ax.set_ylabel("True label", fontsize=_LABEL_FONTSIZE)
+    ax.set_xlabel("Predicted trait", fontsize=_LABEL_FONTSIZE)
+    ax.set_ylabel("Observed trait", fontsize=_LABEL_FONTSIZE)
     ax.set_xticks(np.arange(-0.5, 2.0, 1.0), minor=True)
     ax.set_yticks(np.arange(-0.5, 2.0, 1.0), minor=True)
     ax.grid(which="minor", color="#ffffff", linewidth=0.9)
@@ -3061,7 +3123,6 @@ def _prediction_confusion_matrix(
     for spine in ax.spines.values():
         spine.set_visible(False)
 
-    row_totals = matrix.sum(axis=1)
     for row_idx in range(2):
         for col_idx in range(2):
             count = int(matrix[row_idx, col_idx])
@@ -3070,7 +3131,7 @@ def _prediction_confusion_matrix(
             text = f"{count}"
             if percent is not None:
                 text = f"{text}\n{percent:.1%}"
-            text_color = "#ffffff" if count > max_count * 0.55 else _AXIS_COLOR
+            text_color = "#ffffff" if percent is not None and percent >= 0.55 else _AXIS_COLOR
             ax.text(
                 col_idx,
                 row_idx,
@@ -3078,12 +3139,12 @@ def _prediction_confusion_matrix(
                 ha="center",
                 va="center",
                 fontsize=_LABEL_FONTSIZE,
-                fontfamily="monospace",
                 color=text_color,
             )
 
     colorbar = fig.colorbar(image, ax=ax, use_gridspec=False, fraction=0.045, pad=0.04)
-    colorbar.set_label("Count", rotation=90, fontsize=_LABEL_FONTSIZE)
+    colorbar.set_label("Within-class percentage", rotation=90, fontsize=_LABEL_FONTSIZE)
+    colorbar.set_ticks([0, 25, 50, 75, 100])
     colorbar.ax.tick_params(labelsize=_TICK_FONTSIZE)
 
     fig.subplots_adjust(left=0.12, right=0.98, top=0.96, bottom=0.16)
@@ -4413,6 +4474,13 @@ def write_run_figures(
             "orthogroup_annotations": feature_label_annotations,
         },
     )
+    if feature_importance_by_fold is not None and coefficients_by_fold is not None:
+        add_job(
+            "feature_importance_and_coefficients", _feature_importance_and_coefficients,
+            (feature_importance, coefficients, feature_importance_by_fold, coefficients_by_fold,
+             cv_dir / "feature_importance_and_coefficients.svg"),
+            {"top_features": top_features, "orthogroup_annotations": feature_label_annotations},
+        )
     if final_refit_feature_importance is not None:
         final_importance_replicates: pl.DataFrame | None = None
         if final_refit_feature_importance_by_model is not None:

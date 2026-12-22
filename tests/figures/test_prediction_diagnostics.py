@@ -38,8 +38,8 @@ def test_cv_and_external_diagnostics_share_populations_and_counts(
     ]:
         figures._prediction_confusion_matrix(data, tmp_path / f"{name}_matrix.svg", label_col=label)
         for subdir, expected in [
-            ("", [[1, 1], [1, 1]]),
-            ("accepted_only", [[1, 0], [0, 1]]),
+            ("", [[50, 50], [50, 50]]),
+            ("accepted_only", [[100, 0], [0, 100]]),
         ]:
             matrix = rendered[tmp_path / subdir / f"{name}_matrix.svg"].axes[0].images[0]
             np.testing.assert_array_equal(matrix.get_array(), expected)

@@ -85,6 +85,7 @@ def test_mapman_uses_ancestors_at_a_single_depth(tmp_path: Path, schema: int) ->
         assert metadata["mercator_version"] == "v9.0"
     assert (run / "cv/figures/mapman_enrichment/summary_positive.pdf").is_file()
     assert (run / "model/figures/mapman_enrichment/positive.pdf").is_file()
+    assert (run / "model/figures/mapman_enrichment/enrichment_summary.pdf").is_file()
     with (run / "mapman_enrichment/final_refit/all.tsv").open() as handle:
         all_rows = list(csv.DictReader(handle, delimiter="\t"))
     assert {row["n_selected"] for row in all_rows} == {"2"}
@@ -124,3 +125,22 @@ def test_mapman_uses_ancestors_at_a_single_depth(tmp_path: Path, schema: int) ->
         )
         assert result.exit_code != 0
         assert "missing 1 model-input OGs" in result.output
+
+
+def test_summary_shows_selected_og_counts_and_tested_fold_fraction(tmp_path: Path) -> None:
+    from phenoradar.enrichment_figures import plot_enrichment_summary
+    from phenoradar.orthogroup_enrichment import EnrichmentTest
+
+    significant = EnrichmentTest("1", 100, 10, 10, 3, 3., .001, .01, "A,B,C")
+    not_significant = EnrichmentTest("1", 100, 10, 10, 1, 1., .5, .5, "A")
+    final_only = EnrichmentTest("2", 100, 10, 5, 2, 4., .001, .01, "D,E")
+    destination = tmp_path / "summary"
+    plot_enrichment_summary(
+        destination, {"positive": {"1": [significant, not_significant]}},
+        {"positive": [not_significant, final_only]}, {"positive": {"1": 1, "2": 2}},
+        {"1": "First bin", "2": "Second bin"}, .05, ["svg"],
+    )
+    svg = destination.with_suffix(".svg").read_text()
+    assert "1 OG" in svg and "2 OGs" in svg
+    assert "1/2" in svg and "NA" in svg
+    assert "First bin" in svg and "Second bin" in svg

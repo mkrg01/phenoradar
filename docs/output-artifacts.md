@@ -295,7 +295,10 @@ The `mapman_enrichment/` directory uses the same group-specific table and
 figure paths as GO enrichment, with MapMan BIN identifiers and names. Tests
 use retained OGs annotated at the configured BIN depth, counting an OG once
 per distinct bin. `metadata.json` records the annotation method and Mercator
-version.
+version. The combined `model/figures/mapman_enrichment/enrichment_summary.pdf`
+shows bins significant in the final model or at least one outer fold, the number
+of selected OGs in the final model, and the proportion of tested folds with
+significant enrichment.
 
 ### Candidate selection diagnostics
 
@@ -334,7 +337,7 @@ gray. In grouped probability plots, gray squares show abstained predictions.
 | Performance | `performance_metrics.pdf`, `confusion_matrix.pdf`, `roc_curve_pooled.pdf`, `pr_curve_pooled.pdf`, `roc_curve_macro.pdf`, `pr_curve_macro.pdf`, optional `performance_metrics_group_bootstrap.pdf` |
 | Training gap | `log_loss_by_split.pdf` |
 | Probability distributions | `species_probability_by_trait.pdf`, `species_probability_by_fold_and_trait.pdf`, `probability_by_<group>.pdf` |
-| Feature reliance | `feature_importance_top.pdf`, `feature_importance_by_fold_heatmap.pdf`, `feature_coefficients_signed_top.pdf` |
+| Feature reliance | `feature_importance_top.pdf`, `feature_importance_by_fold_heatmap.pdf`, `feature_coefficients_signed_top.pdf`, `feature_importance_and_coefficients.pdf` (signed models with fold-level results) |
 | Expression by TP/FN/TN/FP | `feature_expression_by_confusion.pdf` using `log2(TPM + 1)` |
 | Stability | `feature_selection_jaccard_heatmap.pdf` |
 | Filtering and sparsity | `feature_filter_funnel.pdf`, `nonzero_feature_count_by_fold.pdf` |
@@ -519,6 +522,9 @@ All feature modes also write CV OG-expression diagnostics when
 gets a plot per requested format under `cv/figures/og_expression_by_group_trait/`,
 such as `01_17392at3193.pdf` or `01_17392at3193.svg`. The shared heatmap
 `og_expression_by_group_trait_heatmap` is saved directly under `cv/figures/`.
+The additional `og_expression_by_group_trait_contrast_heatmap` shows the
+difference between trait 1 and trait 0 medians, with gray cells where either
+median is unavailable.
 Groups follow ascending ID order (numeric for numeric IDs) in all of these displays,
 regardless of tree order.
 Observed classes use the configured trait name in figure headings and legends,

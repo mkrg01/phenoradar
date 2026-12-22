@@ -165,7 +165,11 @@ def write_enrichment_report(
 
     An OG key defines background eligibility even if its term set is empty.
     """
-    from phenoradar.enrichment_figures import plot_fold_summary, plot_scopes
+    from phenoradar.enrichment_figures import (
+        plot_enrichment_summary,
+        plot_fold_summary,
+        plot_scopes,
+    )
 
     report_path = out.relative_to(run_dir)
     cv_figures = run_dir / "cv/figures" / report_path
@@ -175,6 +179,8 @@ def write_enrichment_report(
     cv_results: dict[CoefficientGroup, dict[str, list[EnrichmentTest]]] = {
         group: defaultdict(list) for group in coefficient_groups
     }
+    final_results: dict[CoefficientGroup, list[EnrichmentTest]] = {}
+    final_counts: dict[CoefficientGroup, dict[str, int]] = {}
     ordered_scopes = sorted(
         scopes.cv.items(),
         key=lambda item: (0, int(item[0])) if item[0].isdigit() else (1, item[0]),
@@ -241,6 +247,9 @@ def write_enrichment_report(
             if fold_id:
                 for test in tests:
                     cv_results[group][test.term_id].append(test)
+            else:
+                final_results[group] = tests
+                final_counts[group] = {term: len(ogs) for term, ogs in hits.items()}
 
     plot_scopes(scope_plots, term_names, fdr, formats, term_kind=term_kind)
 
@@ -297,6 +306,14 @@ def write_enrichment_report(
             formats,
             term_kind=term_kind,
         )
+
+    if id_column == "bin_id":
+        destination = model_figures / "enrichment_summary"
+        for extension in ("pdf", "svg"):
+            destination.with_suffix(f".{extension}").unlink(missing_ok=True)
+        if scopes.final_refit is not None:
+            plot_enrichment_summary(destination, cv_results, final_results, final_counts,
+                                    term_names, fdr, formats)
 
     # Standalone reports can be rerun with a smaller set of coefficient groups.
     for group in COEFFICIENT_GROUPS:

@@ -10,11 +10,12 @@ import matplotlib
 import numpy as np
 import polars as pl
 from matplotlib import pyplot as plt
-from matplotlib.colors import FuncNorm, Normalize
+from matplotlib.colors import FuncNorm, LinearSegmentedColormap, Normalize
 from numpy.typing import NDArray
 from scipy import sparse
 
 from phenoradar.cell_type_enrichment import write_cell_type_enrichment
+from phenoradar.colors import MISSING_TRAIT_COLOR
 from phenoradar.config import AppConfig
 from phenoradar.config.schema import CellTypeAtlasConfig
 from phenoradar.figure_runtime import use_figure_formats
@@ -181,8 +182,11 @@ def _plot(
         fig, (ax, scale) = plt.subplots(
             ncols=2, figsize=(width, height), width_ratios=[width - 3.4, 0.14],
         )
+        palette = (LinearSegmentedColormap.from_list(
+            "cell_type_zscore", ["#3565A5", "#F7F7F7", "#C06727"],
+        ) if zscore else matplotlib.colormaps["viridis"])
         mesh = ax.pcolormesh(
-            values, cmap=matplotlib.colormaps["viridis"].with_extremes(bad="#e8e8e8"),
+            values, cmap=palette.with_extremes(bad=MISSING_TRAIT_COLOR),
             norm=norm, edgecolors="white", linewidth=0.4,
         )
         ax.invert_yaxis()

@@ -51,8 +51,8 @@ def test_confusion_and_comparison_evaluate_the_same_population(
     figures._cv_external_comparison_by_population(cv, external, tmp_path / "comparison.svg")
     assert external.equals(original)
     expected = {
-        "": ([[1, 1], [1, 1]], [0.5, 0.0, 0.75, 5 / 6, 0.325, -(log(0.9) + log(0.2)) / 2]),
-        "accepted_only": ([[1, 0], [0, 1]], [1.0, 1.0, 1.0, 1.0, 0.01, -log(0.9)]),
+        "": ([[50, 50], [50, 50]], [0.5, 0.0, 0.75, 5 / 6, 0.325, -(log(0.9) + log(0.2)) / 2]),
+        "accepted_only": ([[100, 0], [0, 100]], [1.0, 1.0, 1.0, 1.0, 0.01, -log(0.9)]),
     }
     metric_titles = [
         "Balanced accuracy", "MCC", "ROC AUC", "Average precision", "Brier score", "Log loss",

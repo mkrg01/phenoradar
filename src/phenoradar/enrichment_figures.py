@@ -12,7 +12,7 @@ from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.figure import Figure
 from matplotlib.layout_engine import ConstrainedLayoutEngine
 from matplotlib.lines import Line2D
-from matplotlib.ticker import MaxNLocator
+from matplotlib.ticker import FuncFormatter, MaxNLocator, NullLocator
 
 from phenoradar.colors import COEFFICIENT_GROUP_COLORS
 from phenoradar.config.schema import CoefficientGroup, FigureFormat
@@ -264,4 +264,98 @@ def plot_fold_summary(
         ax.set_xlim(0, n_folds)
         ax.xaxis.set_major_locator(MaxNLocator(nbins=6, integer=True))
         ax.set_xlabel("CV folds with significant enrichment")
+        _save(fig, destination, formats)
+
+
+def plot_enrichment_summary(
+    destination: Path,
+    cv_results: dict[CoefficientGroup, dict[str, list[EnrichmentTest]]],
+    final_results: dict[CoefficientGroup, list[EnrichmentTest]],
+    final_counts: dict[CoefficientGroup, dict[str, int]],
+    terms: dict[str, str], fdr: float, formats: list[FigureFormat],
+) -> None:
+    """Show the union of significant bins in CV or the final model, with exact OG counts."""
+    with rc_context(_FIGURE_STYLE):
+        rows = []
+        for group, results in cv_results.items():
+            final = {test.term_id: test for test in final_results[group]}
+            significant = {term: sum(test.adjusted_p_value < fdr for test in tests)
+                           for term, tests in results.items()}
+            shown = {term for term, n in significant.items() if n} | {
+                term for term, test in final.items() if test.adjusted_p_value < fdr
+            }
+            for term in sorted(shown, key=lambda t: (-significant.get(t, 0),
+                    final[t].adjusted_p_value if t in final else 1., t)):
+                rows.append((group, term, final.get(term), significant.get(term, 0),
+                             len(results.get(term, [])), final_counts[group].get(term, 0)))
+        if not rows:
+            _empty_plot(destination, "No MapMan bins passed the FDR threshold.", formats)
+            return
+        labels, centers, height = _term_rows([row[1] for row in rows], terms)
+        fig = _figure(max(2.6, height + 1.2 + .25 * len({row[0] for row in rows})))
+        left, right = fig.subplots(1, 2, sharey=True, gridspec_kw={"width_ratios": [1.15, 1]})
+        # Add a small heading band at each coefficient-group boundary.
+        offset = 0.0
+        previous = None
+        ticks, tick_labels = [], []
+        for index, (row, label) in enumerate(zip(rows, labels, strict=True)):
+            if row[0] != previous:
+                ticks.append(centers[index] + offset)
+                tick_labels.append(f"{row[0].capitalize()} coefficients")
+                offset += .25
+                previous = row[0]
+            centers[index] += offset
+            ticks.append(centers[index])
+            tick_labels.append(label)
+        left.set_yticks(ticks, tick_labels)
+        for label in left.get_yticklabels():
+            if label.get_text().endswith(" coefficients"):
+                label.set_fontweight("bold")
+        left.set_ylim(height + offset, 0)
+        maximum = max((row[2].fold_enrichment for row in rows if row[2] is not None), default=1.)
+        minimum = min((row[2].fold_enrichment for row in rows
+                       if row[2] is not None and row[2].fold_enrichment > 0), default=1.)
+        floor = min(.5, minimum / 2)
+        if any(row[2] is not None and row[2].fold_enrichment == 0 for row in rows):
+            left.set_xscale("symlog", linthresh=floor)
+            left.set_xlim(0, max(2., maximum * 3))
+        else:
+            left.set_xscale("log")
+            left.set_xlim(min(.9, minimum * .8), max(2., maximum * 3))
+        left.xaxis.set_major_formatter(FuncFormatter(lambda value, _: f"{value:g}"))
+        left.xaxis.set_minor_locator(NullLocator())
+        left.axvline(1, color="#999999", ls="--", lw=.65)
+        for y, row in zip(centers, rows, strict=True):
+            group, _, test, significant_count, tested, count = row
+            color = COEFFICIENT_GROUP_COLORS[group]
+            if test is not None:
+                left.scatter(test.fold_enrichment, y, s=35, edgecolors=color,
+                             facecolors=color if test.adjusted_p_value < fdr else "white",
+                             linewidths=1.1, zorder=3)
+                left.annotate(f"{count} OG{'s' if count != 1 else ''}", (test.fold_enrichment, y),
+                              xytext=(5, 0), textcoords="offset points", va="center", fontsize=7)
+            else:
+                left.text(.02, y, f"NA ({count} OG{'s' if count != 1 else ''})",
+                          transform=left.get_yaxis_transform(), va="center", fontsize=7)
+            if tested:
+                percent = significant_count / tested * 100
+                right.barh(y, percent, height=.14, color=color)
+                right.text(percent + 2, y, f"{significant_count}/{tested}", va="center", fontsize=7)
+            else:
+                right.text(2, y, "NA", va="center", fontsize=7)
+        left.set(title="Final model", xlabel="Fold enrichment")
+        right.set(title="Cross-validation", xlabel="Significant CV folds (%)", xlim=(0, 120))
+        right.set_xticks([0, 25, 50, 75, 100])
+        right.tick_params(axis="y", labelleft=False)
+        for ax in (left, right):
+            ax.tick_params(axis="y", length=0)
+            ax.grid(axis="x")
+            ax.set_axisbelow(True)
+        # Titles above the axes leave a separate band for the significance legend.
+        fig.legend(handles=[
+            Line2D([], [], marker="o", color=_AXIS_COLOR, ls="none",
+                   label=f"BH-adjusted $P < {fdr:g}$"),
+            Line2D([], [], marker="o", markerfacecolor="white", markeredgecolor=_AXIS_COLOR,
+                   ls="none", label=rf"BH-adjusted $P \geq {fdr:g}$"),
+        ], loc="outside upper right", frameon=False, ncols=2)
         _save(fig, destination, formats)
