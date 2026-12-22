@@ -81,6 +81,7 @@ def test_model_selection_panels_have_separate_label_space(
     assert any(text.get_text() == "Best mean" for text in fig.legends[0].get_texts()) == (
         selection_rule == "one_se"
     )
+    assert all(ax.get_xlabel() == r"$\log_{10}(C)$" for ax in fig.axes if ax.axison)
     # Rule-specific artists, not just their legend text, must be absent for best.
     for ax in fig.axes:
         if ax.axison:
@@ -116,7 +117,7 @@ def test_selection_curve_uses_candidate_coordinates_for_mixed_parameter_axes(
     )
     for ax in rendered[-1].axes:
         if ax.axison:
-            assert ax.get_xlabel() == "candidate_index"
+            assert ax.get_xlabel() == "Candidate index"
             assert ax.lines[0].get_xdata().tolist() == [2.0, 4.0]
 
 

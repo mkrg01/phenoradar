@@ -3559,7 +3559,7 @@ def _model_selection_curve(
 
             rows = panel_data.to_dicts()
             x_values = np.array([int(row["__candidate_index"]) for row in rows], dtype=float)
-            x_label = "candidate_index"
+            x_label = "Candidate index"
             for param_name in ("lambda", "C"):
                 param_values = [
                     _numeric_param_from_json(
@@ -3586,7 +3586,8 @@ def _model_selection_curve(
                             [value for value in param_values if value is not None], dtype=float
                         )
                     )
-                    x_label = f"log10({param_name})"
+                    x_label = (r"$\log_{10}(\lambda)$" if param_name == "lambda"
+                               else r"$\log_{10}(C)$")
                     break
             means = np.array([float(row["__mean"]) for row in rows], dtype=float)
             ses = np.array([float(row["__se_plot"]) for row in rows], dtype=float)
@@ -3632,7 +3633,7 @@ def _model_selection_curve(
     if not panels:
         return
 
-    x_label = x_labels[0] if len(set(x_labels)) == 1 else "candidate_index"
+    x_label = x_labels[0] if len(set(x_labels)) == 1 else "Candidate index"
     if len(set(x_labels)) > 1:
         # A shared axis label must describe the coordinates in every panel.
         all_x = []
@@ -3767,7 +3768,7 @@ def _model_selection_curve(
         if col_index == 0:
             ax.set_ylabel(f"{metric_axis_label} mean", fontsize=_LABEL_FONTSIZE)
         ax.set_xlabel(x_label, fontsize=_LABEL_FONTSIZE)
-        if x_label == "candidate_index":
+        if x_label == "Candidate index":
             ax.xaxis.set_major_locator(MaxNLocator(integer=True))
 
     for panel_index in range(n_panels, n_rows * n_cols):

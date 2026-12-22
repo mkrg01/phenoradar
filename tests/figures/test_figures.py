@@ -942,7 +942,7 @@ def test_write_run_figures_writes_model_selection_curve_when_summary_provided(
     figures_dir = tmp_path / "run" / "cv" / "figures"
     svg_text = (figures_dir / "model_selection.svg").read_text(encoding="utf-8")
     assert (figures_dir / "model_selection.svg").exists()
-    assert "candidate_index" in svg_text
+    assert "Candidate index" in svg_text
     assert "one-SE" not in svg_text
     assert not (figures_dir / "model_selection_trials.svg").exists()
     assert warnings == []
@@ -1011,7 +1011,7 @@ def test_write_run_figures_hides_fixed_params_in_model_selection_labels(
 
     figures_dir = tmp_path / "run" / "cv" / "figures"
     svg_text = (figures_dir / "model_selection.svg").read_text(encoding="utf-8")
-    assert "log10(lambda)" in svg_text
+    assert r"$\log_{10}(\lambda)$" in svg_text
     assert "alpha" not in svg_text
     assert warnings == []
 
@@ -1143,7 +1143,7 @@ def test_write_run_figures_writes_model_selection_figure_for_recorded_rule(
         assert ("Best mean" in svg) == (rule == "one_se")
         assert "Selected candidate" in svg
         assert "Candidate mean ± SE" in svg
-        assert "log10(lambda)" in svg
+        assert r"$\log_{10}(\lambda)$" in svg
         assert "Log loss mean" in svg
         assert sorted(directory.glob(f"{prefix}model_selection*.svg")) == [figure]
     assert warnings == []
