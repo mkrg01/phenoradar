@@ -7521,7 +7521,7 @@ def _run_outer_cv_impl(
     fixed_threshold = FIXED_PROBABILITY_THRESHOLD_VALUE
     selection_active = _selection_is_active(config)
 
-    fold_metric_list: list[dict[str, float]] = []
+    fold_metrics_by_id: dict[str, dict[str, float]] = {}
     metric_rows: list[dict[str, float | int | str | None]] = []
     loss_rows: list[dict[str, float | str]] = []
     oof_rows: list[dict[str, float | int | str]] = []
@@ -7586,7 +7586,7 @@ def _run_outer_cv_impl(
     def _consume_fold_result(fold_id: str, fold_result: OuterFoldResult) -> None:
         nonlocal max_fold_ensemble_size
         warnings.extend(fold_result.warnings)
-        fold_metric_list.append(fold_result.fold_metrics)
+        fold_metrics_by_id[fold_id] = fold_result.fold_metrics
         metric_rows.extend(fold_result.metric_rows)
         loss_rows.extend(fold_result.loss_rows)
         oof_rows.extend(fold_result.oof_rows)
@@ -7704,7 +7704,11 @@ def _run_outer_cv_impl(
     macro_metrics: dict[str, float] = {}
     valid_fold_counts: dict[str, int] = {}
     for metric_name in micro_metrics:
-        fold_values = np.array([m[metric_name] for m in fold_metric_list], dtype=float)
+        # Parallel folds can finish in any order. Use the configured fold order
+        # to make floating-point aggregation independent of completion timing.
+        fold_values = np.array(
+            [fold_metrics_by_id[fold_id][metric_name] for fold_id in fold_ids], dtype=float
+        )
         valid_fold_counts[metric_name] = int(np.count_nonzero(~np.isnan(fold_values)))
         if np.all(np.isnan(fold_values)):
             macro_metrics[metric_name] = np.nan

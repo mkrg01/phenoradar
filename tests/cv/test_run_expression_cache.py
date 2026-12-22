@@ -150,6 +150,42 @@ def test_training_matrix_reuse_across_conditions_preserves_results_exactly(
     assert training_builds == ["outer_cv", "final_refit", "outer_cv", "outer_cv", "final_refit"]
 
 
+def test_macro_metrics_are_independent_of_fold_completion_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = _config(tmp_path)
+    split = build_split_artifacts(config).split_manifest
+    fold_ids = cv_mod._fold_ids(split)
+    # All values are valid Brier scores, but summing them in reverse order
+    # changes the last bit of the floating-point mean.
+    brier_by_fold = dict(zip(fold_ids, [1.0, 2.0**-53, 2.0**-53, 2.0**-53], strict=True))
+    original_fold = cv_mod._run_outer_fold
+    original_as_completed = cv_mod.as_completed
+    reverse = False
+
+    def run_fold_with_brier(**kwargs):
+        result = original_fold(**kwargs)
+        value = brier_by_fold[kwargs["fold_id"]]
+        result.fold_metrics["brier"] = value
+        for row in result.metric_rows:
+            if row["metric"] == "brier":
+                row["metric_value"] = value
+        return result
+
+    def ordered_outer_results(futures):
+        if all(isinstance(fold_id, str) for fold_id in futures.values()):
+            return iter(sorted(futures, key=lambda future: futures[future], reverse=reverse))
+        return original_as_completed(futures)
+
+    monkeypatch.setattr(cv_mod, "_run_outer_fold", run_fold_with_brier)
+    monkeypatch.setattr(cv_mod, "as_completed", ordered_outer_results)
+    first = run_outer_cv(config, split)
+    reverse = True
+    second = run_outer_cv(config, split)
+
+    assert_frame_equal(first.metrics_cv, second.metrics_cv, check_exact=True)
+
+
 @pytest.mark.parametrize("max_pivot_cells", [8, 50_000_000])
 @pytest.mark.parametrize(
     "transform,neutral",
