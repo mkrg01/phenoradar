@@ -1360,10 +1360,7 @@ def _feature_importance_and_coefficients(
             values = folds.filter(pl.col("feature") == feature)[column].drop_nulls().to_numpy()
             values = values[np.isfinite(values)]
             if values.size:
-                q1, q3 = np.percentile(values, [25, 75])
-                ax.plot([q1, q3], [y, y], color="#b9b9b9", lw=3, solid_capstyle="round")
-                ax.scatter(values, y + _deterministic_offsets(values.size, 0.17), s=9,
-                           facecolors="none", edgecolors="#777777", linewidths=0.55, alpha=0.7)
+                _fold_distribution_boxplot(ax, values, y)
             mean = mean_lookup.get(feature)
             if mean is not None and np.isfinite(mean):
                 ax.scatter(mean, y, marker="D", s=23, color=_AXIS_COLOR,
@@ -1381,9 +1378,10 @@ def _feature_importance_and_coefficients(
     limit = max(abs(x) for x in axes[1].get_xlim())
     axes[1].set_xlim(-limit, limit)
     fig.legend(handles=[
-        Line2D([], [], marker="o", linestyle="none", markerfacecolor="none",
-               markeredgecolor="#777777", markersize=4, label="Outer-fold model"),
-        Line2D([], [], color="#b9b9b9", lw=3, label="Interquartile range"),
+        Line2D([], [], marker="o", linestyle="none", color="#888888",
+               markersize=3, label="Outer-fold model"),
+        Patch(facecolor="#eeeeee", edgecolor=_MUTED_TEXT_COLOR, linewidth=0.8,
+              label="Boxplot (min–max whiskers)"),
         Line2D([], [], marker="D", color=_AXIS_COLOR, linestyle="none", markersize=4,
                label="Mean across folds"),
     ], loc="upper right", bbox_to_anchor=(0.985, 0.995), frameon=False, ncols=3)
@@ -2173,6 +2171,26 @@ def _deterministic_offsets(count: int, spread: float) -> np.ndarray:
     if count <= 1:
         return np.array([0.0], dtype=float)
     return np.linspace(-spread, spread, num=count, dtype=float)
+
+
+def _fold_distribution_boxplot(ax: Any, values: np.ndarray, y: int) -> None:
+    """Show quartiles, the median, and the full range of individual fold values."""
+    ax.boxplot(
+        values,
+        orientation="horizontal",
+        positions=[y],
+        widths=0.55,
+        whis=(0, 100),
+        manage_ticks=False,
+        patch_artist=True,
+        showfliers=False,
+        boxprops={"facecolor": "#eeeeee", "edgecolor": _MUTED_TEXT_COLOR, "linewidth": 0.8},
+        whiskerprops={"color": _MUTED_TEXT_COLOR, "linewidth": 0.8},
+        capprops={"color": _MUTED_TEXT_COLOR, "linewidth": 0.8},
+        medianprops={"color": _AXIS_COLOR, "linewidth": 1.0},
+    )
+    ax.scatter(values, y + _deterministic_offsets(values.size, 0.17), s=8,
+               color="#888888", alpha=0.65, linewidths=0, zorder=3)
 
 
 def _binary_trait_color_map(

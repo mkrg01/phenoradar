@@ -27,7 +27,7 @@ from phenoradar.colors import (
     MISSING_TRAIT_EDGE_COLOR,
     trait_probability_colormap,
 )
-from phenoradar.figures import _deterministic_offsets, _save_figure
+from phenoradar.figures import _fold_distribution_boxplot, _save_figure
 from phenoradar.phylogenetic_imputation import PhylogeneticImputationArtifacts
 
 
@@ -425,11 +425,7 @@ def _candidate_prediction_stability(
         values = fold_predictions.filter(pl.col("species") == row["species"])["prob"].to_numpy()
         values = values[np.isfinite(values) & (values >= 0) & (values <= 1)]
         if values.size:
-            ax.plot([values.min(), values.max()], [y, y], color="#d4d4d4", linewidth=.8)
-            q1, q3 = np.percentile(values, [25, 75])
-            ax.plot([q1, q3], [y, y], color="#b9bfc5", lw=3, solid_capstyle="round")
-            ax.scatter(values, y + _deterministic_offsets(values.size, .17), s=9,
-                       color="#8c9299", alpha=.65, linewidths=0)
+            _fold_distribution_boxplot(ax, values, y)
         ax.scatter(row["phylo_prob"], y, s=28, facecolors="white", edgecolors="#222222", zorder=4)
         ax.scatter(row["prob"], y, s=29, marker="D", color="#222222", edgecolors="white",
                    linewidths=.35, zorder=4)
@@ -444,10 +440,10 @@ def _candidate_prediction_stability(
     ax.grid(axis="x", color="#e6e6e6", lw=.55)
     ax.set_axisbelow(True)
     fig.legend(handles=[
-        Line2D([], [], marker="o", ls="none", color="#8c9299", markersize=3,
+        Line2D([], [], marker="o", ls="none", color="#888888", markersize=3,
                label="Outer-fold models"),
-        Line2D([], [], color="#d4d4d4", lw=.9, label="Min–max"),
-        Line2D([], [], color="#b9bfc5", lw=3, label="Interquartile range"),
+        Patch(facecolor="#eeeeee", edgecolor="#666666", linewidth=0.8,
+              label="Boxplot (min–max whiskers)"),
         Line2D([], [], marker="D", color="#222222", ls="none", markersize=4, label="Final model"),
         Line2D([], [], marker="o", ls="none", markerfacecolor="white", markeredgecolor="#222222",
                markersize=4, label="Phylogenetic imputation"),
