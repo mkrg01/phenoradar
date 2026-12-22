@@ -3726,7 +3726,7 @@ def _model_selection_curve(
             )
 
         best_candidate = int(panel["best_candidate"])
-        if best_candidate in candidate_indices:
+        if show_one_se and best_candidate in candidate_indices:
             best_offset = candidate_indices.index(best_candidate)
             ax.scatter(
                 [x_values[best_offset]],
@@ -3779,34 +3779,24 @@ def _model_selection_curve(
             [0], [0], marker="o", color=_COLOR_BLUE, linewidth=0.8,
             markerfacecolor=_COLOR_BLUE, label="Candidate mean ± SE",
         ),
-        Line2D(
-            [0],
-            [0],
-            marker="D",
-            color="none",
-            markerfacecolor=_COLOR_PURPLE,
-            label="Best mean",
-        ),
-        Line2D(
-            [0],
-            [0],
-            marker="*",
-            color="none",
-            markerfacecolor=_COLOR_ORANGE,
-            markeredgecolor=_AXIS_COLOR,
-            label="Selected candidate",
-        ),
     ]
-    if not any(panel["selected_candidate"] is not None for panel in panels):
-        legend_handles.pop()
     if show_one_se:
-        legend_handles[1:1] = [
+        legend_handles.extend([
             Line2D(
                 [0], [0], marker="o", color="none", markerfacecolor=_COLOR_GREEN,
                 label="Within one-SE",
             ),
             Line2D([0], [0], color=_COLOR_ORANGE, linestyle="--", label="one-SE threshold"),
-        ]
+            Line2D(
+                [0], [0], marker="D", color="none", markerfacecolor=_COLOR_PURPLE,
+                label="Best mean",
+            ),
+        ])
+    if any(panel["selected_candidate"] is not None for panel in panels):
+        legend_handles.append(Line2D(
+            [0], [0], marker="*", color="none", markerfacecolor=_COLOR_ORANGE,
+            markeredgecolor=_AXIS_COLOR, label="Selected candidate",
+        ))
     fig.legend(
         handles=legend_handles,
         loc="lower center",

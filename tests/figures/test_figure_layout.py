@@ -78,10 +78,16 @@ def test_model_selection_panels_have_separate_label_space(
     for first, second in combinations(boxes, 2):
         assert not first.overlaps(second)
     assert fig.get_figwidth() <= 7.2
+    assert any(text.get_text() == "Best mean" for text in fig.legends[0].get_texts()) == (
+        selection_rule == "one_se"
+    )
     # Rule-specific artists, not just their legend text, must be absent for best.
     for ax in fig.axes:
         if ax.axison:
             assert any(line.get_label() == "one-SE threshold" for line in ax.lines) == (
+                selection_rule == "one_se"
+            )
+            assert any(mark.get_label() == "Best mean" for mark in ax.collections) == (
                 selection_rule == "one_se"
             )
             assert any(mark.get_label() == "Within one-SE" for mark in ax.collections) == (

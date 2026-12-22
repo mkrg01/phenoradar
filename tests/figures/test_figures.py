@@ -1140,6 +1140,7 @@ def test_write_run_figures_writes_model_selection_figure_for_recorded_rule(
         svg = figure.read_text(encoding="utf-8")
         assert ("one-SE threshold" in svg) == (rule == "one_se")
         assert ("Within one-SE" in svg) == (rule == "one_se")
+        assert ("Best mean" in svg) == (rule == "one_se")
         assert "Selected candidate" in svg
         assert "Candidate mean ± SE" in svg
         assert "log10(lambda)" in svg
