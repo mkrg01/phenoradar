@@ -23,7 +23,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
       tag: ${{ steps.release.outputs.tag }}
@@ -108,10 +108,10 @@ jobs:
         if: steps.release.outputs.tag != ''
         run: |
           shopt -s nullglob
-          glibc_version=$(getconf GNU_LIBC_VERSION | cut -d ' ' -f 2 | tr . _)
           for wheel in dist/*-linux_x86_64.whl; do
-            uvx --with patchelf auditwheel repair \
-              --plat "manylinux_${glibc_version}_x86_64" -w dist "$wheel"
+            uvx --with patchelf auditwheel repair --plat auto -w dist "$wheel"
+            repaired=(dist/*-manylinux*.whl)
+            ((${#repaired[@]} > 0))
             rm -- "$wheel"
           done
       - name: Check distributions
