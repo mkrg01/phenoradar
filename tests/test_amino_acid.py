@@ -492,7 +492,7 @@ def test_cli_run_and_predict_need_no_tpm(tmp_path: Path, monkeypatch) -> None:
     assert result.exit_code == 0, result.output + repr(result.exception)
     for extension in ("svg", "pdf"):
         assert len(list((tmp_path / "runs").glob(
-            f"*_predict_*/predict/figures/predict_probability_distribution.{extension}",
+            f"*_predict_*/predict/figures/probability_distribution.{extension}",
         ))) == 1
     metadata = json.loads((runs[0] / "run_metadata.json").read_text())
     assert metadata["feature_mode"] == "amino_acid"

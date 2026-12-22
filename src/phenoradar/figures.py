@@ -48,7 +48,7 @@ from phenoradar.cv_display import fold_group_labels
 from phenoradar.figure_population import (
     population_figure_path,
     prediction_figure_populations,
-    remove_legacy_population_figure,
+    remove_legacy_figure,
 )
 from phenoradar.figure_runtime import (
     FigureWorkers,
@@ -362,7 +362,7 @@ def _save_figure(
                     "Creator": "PhenoRadar", "CreationDate": None, "ModDate": None,
                 },
             )
-            remove_legacy_population_figure(path)
+            remove_legacy_figure(path)
     finally:
         plt.close(fig)
 
@@ -802,7 +802,7 @@ def _cv_metrics_overview(
 ) -> None:
     required = {"aggregate_scope", "fold_id", "metric", "metric_value"}
     if not required.issubset(metrics_cv.columns):
-        raise FigureError("metrics_cv.tsv schema is invalid for cv_metrics_overview.svg")
+        raise FigureError("metrics_cv.tsv schema is invalid for performance_metrics.svg")
     aggregate = metrics_cv.filter(
         pl.col("aggregate_scope").is_in(["macro", "micro"]) & (pl.col("fold_id") == "NA")
     )
@@ -909,7 +909,8 @@ def _group_bootstrap_metrics_figure(
     }
     if not required_columns.issubset(group_bootstrap_metrics.columns):
         raise FigureError(
-            "group_bootstrap_metrics.tsv schema is invalid for group_bootstrap_metrics.svg"
+            "group_bootstrap_metrics.tsv schema is invalid for "
+            "performance_metrics_group_bootstrap.svg"
         )
     data = group_bootstrap_metrics.filter(
         pl.col("point_estimate").is_not_null()
@@ -978,7 +979,7 @@ def _cv_loss_by_split(
 ) -> None:
     required_columns = {"fold_id", "split", "metric", "metric_value"}
     if not required_columns.issubset(loss_by_split_cv.columns):
-        raise FigureError("loss_by_split_cv.tsv schema is invalid for cv_loss_by_split.svg")
+        raise FigureError("loss_by_split_cv.tsv schema is invalid for log_loss_by_split.svg")
 
     data = (
         loss_by_split_cv.select(
@@ -999,7 +1000,7 @@ def _cv_loss_by_split(
         .sort(["__fold_id", "__split"])
     )
     if data.height == 0:
-        raise FigureError("loss_by_split_cv.tsv is empty; cannot draw cv_loss_by_split.svg")
+        raise FigureError("loss_by_split_cv.tsv is empty; cannot draw log_loss_by_split.svg")
 
     fold_ids = [str(v) for v in data.select("__fold_id").unique().to_series().to_list()]
     fold_ids = sorted(
@@ -1010,7 +1011,7 @@ def _cv_loss_by_split(
     split_order = [value for value in ["train", "validation"] if value in split_values]
     split_order.extend(sorted(set(split_values) - set(split_order)))
     if not fold_ids or not split_order:
-        raise FigureError("loss_by_split_cv.tsv is empty; cannot draw cv_loss_by_split.svg")
+        raise FigureError("loss_by_split_cv.tsv is empty; cannot draw log_loss_by_split.svg")
 
     x_positions = np.arange(len(fold_ids), dtype=float)
     y_values: list[float] = []
@@ -1046,7 +1047,7 @@ def _cv_loss_by_split(
             y_values.extend(series[mask].tolist())
 
     if not y_values:
-        raise FigureError("loss_by_split_cv.tsv has no finite rows for cv_loss_by_split.svg")
+        raise FigureError("loss_by_split_cv.tsv has no finite rows for log_loss_by_split.svg")
 
     y_min, y_max = _padded_domain(y_values, include_zero=False, min_pad=0.01)
     ax.set_xlim(-0.4, len(fold_ids) - 0.6)
@@ -1067,7 +1068,7 @@ def _final_refit_loss_by_split(loss_by_split_final_refit: pl.DataFrame, out_path
     required_columns = {"split", "metric", "metric_value"}
     if not required_columns.issubset(loss_by_split_final_refit.columns):
         raise FigureError(
-            "loss_by_split_final_refit.tsv schema is invalid for final_refit_loss_by_split.svg"
+            "loss_by_split_final_refit.tsv schema is invalid for log_loss_by_split.svg"
         )
 
     data = (
@@ -1088,7 +1089,7 @@ def _final_refit_loss_by_split(loss_by_split_final_refit: pl.DataFrame, out_path
     )
     if data.height == 0:
         raise FigureError(
-            "loss_by_split_final_refit.tsv is empty; cannot draw final_refit_loss_by_split.svg"
+            "loss_by_split_final_refit.tsv is empty; cannot draw log_loss_by_split.svg"
         )
 
     split_values = [str(v) for v in data.select("__split").to_series().to_list()]
@@ -1106,7 +1107,7 @@ def _final_refit_loss_by_split(loss_by_split_final_refit: pl.DataFrame, out_path
 
     if not values:
         raise FigureError(
-            "loss_by_split_final_refit.tsv is empty; cannot draw final_refit_loss_by_split.svg"
+            "loss_by_split_final_refit.tsv is empty; cannot draw log_loss_by_split.svg"
         )
 
     _plot_horizontal_values(
@@ -1505,7 +1506,9 @@ def _coefficients_signed_top(
 ) -> None:
     required = {"feature", "coef_mean", "method"}
     if not required.issubset(coefficients.columns):
-        raise FigureError("coefficients.tsv schema is invalid for coefficients_signed_top.svg")
+        raise FigureError(
+            "coefficients.tsv schema is invalid for feature_coefficients_signed_top.svg"
+        )
     if top_features < 1:
         raise FigureError("figures.top_features must be >= 1")
 
@@ -1538,7 +1541,7 @@ def _coefficients_signed_top(
         fold_required = {"fold_id", "feature", "coef_mean", "method"}
         if not fold_required.issubset(coefficients_by_fold.columns):
             raise FigureError(
-                "coefficients_by_fold.tsv schema is invalid for coefficients_signed_top.svg"
+                "coefficients_by_fold.tsv schema is invalid for feature_coefficients_signed_top.svg"
             )
         fold_data = (
             coefficients_by_fold.filter(pl.col("method") == "coef_signed")
@@ -1905,7 +1908,7 @@ def _top_feature_expression_by_confusion(
     orthogroup_annotations: pl.DataFrame | None = None,
     label_col: str = "label",
     source_table_name: str = "prediction_cv.tsv",
-    figure_name: str = "top_feature_expression_by_confusion.svg",
+    figure_name: str = "feature_expression_by_confusion.svg",
 ) -> None:
     prediction_required = {"species", label_col, "prob"}
     expression_required = {"species", "feature", "tpm"}
@@ -1975,7 +1978,7 @@ def _predict_probability_distribution(
     pred_predict: pl.DataFrame,
     out_path: Path,
     *,
-    figure_name: str = "predict_probability_distribution.svg",
+    figure_name: str = "probability_distribution.svg",
 ) -> None:
     if "prob" not in pred_predict.columns:
         raise FigureError(f"prediction_inference.tsv schema is invalid for {figure_name}")
@@ -2037,7 +2040,7 @@ def _predict_uncertainty(pred_predict: pl.DataFrame, out_path: Path, *, required
         if required:
             raise FigureError(
                 "prediction_inference.tsv is missing required column uncertainty_std "
-                "for predict_uncertainty.svg"
+                "for prediction_uncertainty.svg"
             )
         return
 
@@ -2052,7 +2055,7 @@ def _predict_uncertainty(pred_predict: pl.DataFrame, out_path: Path, *, required
     if data.height == 0:
         if required:
             raise FigureError(
-                "prediction_inference.tsv is empty; cannot draw predict_uncertainty.svg"
+                "prediction_inference.tsv is empty; cannot draw prediction_uncertainty.svg"
             )
         return
 
@@ -2630,7 +2633,9 @@ def _cv_fold_trait_probability(
 ) -> None:
     required = {"fold_id", "label", "prob"}
     if not required.issubset(oof_predictions.columns):
-        raise FigureError("prediction_cv.tsv schema is invalid for cv_fold_trait_probability.svg")
+        raise FigureError(
+            "prediction_cv.tsv schema is invalid for species_probability_by_fold_and_trait.svg"
+        )
 
     data = (
         oof_predictions.select(
@@ -2648,7 +2653,9 @@ def _cv_fold_trait_probability(
         .sort(["__fold_id", "__trait", "__prob"])
     )
     if data.height == 0:
-        raise FigureError("prediction_cv.tsv is empty; cannot draw cv_fold_trait_probability.svg")
+        raise FigureError(
+            "prediction_cv.tsv is empty; cannot draw species_probability_by_fold_and_trait.svg"
+        )
 
     fold_ids = [str(v) for v in data.select("__fold_id").unique().to_series().to_list()]
     fold_ids = sorted(
@@ -2657,7 +2664,9 @@ def _cv_fold_trait_probability(
     )
     traits = [int(v) for v in data.select("__trait").unique().sort("__trait").to_series().to_list()]
     if not fold_ids or not traits:
-        raise FigureError("prediction_cv.tsv is empty; cannot draw cv_fold_trait_probability.svg")
+        raise FigureError(
+            "prediction_cv.tsv is empty; cannot draw species_probability_by_fold_and_trait.svg"
+        )
 
     fold_centers = np.arange(1, len(fold_ids) + 1, dtype=float)
     if len(traits) == 1:
@@ -2669,7 +2678,7 @@ def _cv_fold_trait_probability(
     trait_to_color = _binary_trait_color_map(
         traits,
         source_table_name="prediction_cv.tsv",
-        figure_name="cv_fold_trait_probability.svg",
+        figure_name="species_probability_by_fold_and_trait.svg",
     )
 
     width_px = _fold_axis_width_px(len(fold_ids), base_px=140, per_fold_px=44)
@@ -3808,13 +3817,6 @@ def _model_selection_curve(
     )
     fig.subplots_adjust(left=0.10, right=0.995, top=0.93, bottom=0.18, wspace=0.30, hspace=0.48)
     _save_figure(fig, out_path)
-    # Re-rendering must not leave the retired plot or the other rule's plot beside it.
-    prefix = "final_refit_" if selection_scope == "final_refit" else ""
-    for stem in ("model_selection_trials", "model_selection_one_se_curve", "model_selection"):
-        for extension in ("svg", "pdf"):
-            obsolete = out_path.with_name(f"{prefix}{stem}.{extension}")
-            if obsolete.stem != out_path.stem:
-                obsolete.unlink(missing_ok=True)
 
 
 def _feature_filter_funnel(
@@ -4008,7 +4010,7 @@ def _non_zero_feature_count_by_fold(
     required = {"scope", "fold_id", "n_nonzero_features"}
     if not required.issubset(model_sparsity.columns):
         raise FigureError(
-            "model_sparsity.tsv schema is invalid for non_zero_feature_count_by_fold.svg"
+            "model_sparsity.tsv schema is invalid for nonzero_feature_count_by_fold.svg"
         )
 
     data = (
@@ -4164,7 +4166,7 @@ def _feature_set_jaccard_heatmap(
     if not required.issubset(feature_stability_by_fold_pair.columns):
         raise FigureError(
             "feature_stability_by_fold_pair.tsv schema is invalid for "
-            "feature_set_jaccard_heatmap.svg"
+            "feature_selection_jaccard_heatmap.svg"
         )
     if feature_stability_by_fold_pair.height == 0:
         _write_message_figure(
@@ -4343,38 +4345,38 @@ def write_run_figures(
         add_job(
             "cv_metrics_overview",
             _cv_metrics_by_population,
-            (oof_predictions, cv_dir / "cv_metrics_overview.svg"),
+            (oof_predictions, cv_dir / "performance_metrics.svg"),
         )
     else:
         add_job(
             "cv_metrics_overview",
             _cv_metrics_overview,
-            (metrics_cv, cv_dir / "cv_metrics_overview.svg"),
+            (metrics_cv, cv_dir / "performance_metrics.svg"),
         )
     add_job(
         "cv_confusion_matrix",
         _prediction_confusion_matrix,
-        (oof_predictions, cv_dir / "cv_confusion_matrix.svg"),
+        (oof_predictions, cv_dir / "confusion_matrix.svg"),
         catch_figure_error=True,
     )
     if group_bootstrap_metrics is not None:
         add_job(
             "group_bootstrap_metrics",
             _group_bootstrap_metrics_figure,
-            (group_bootstrap_metrics, cv_dir / "group_bootstrap_metrics.svg"),
+            (group_bootstrap_metrics, cv_dir / "performance_metrics_group_bootstrap.svg"),
             catch_figure_error=True,
         )
     if loss_by_split_cv is not None:
         add_job(
             "cv_loss_by_split",
             _cv_loss_by_split,
-            (loss_by_split_cv, cv_dir / "cv_loss_by_split.svg"),
+            (loss_by_split_cv, cv_dir / "log_loss_by_split.svg"),
         )
     if loss_by_split_final_refit is not None:
         add_job(
             "final_refit_loss_by_split",
             _final_refit_loss_by_split,
-            (loss_by_split_final_refit, external_test_dir / "final_refit_loss_by_split.svg"),
+            (loss_by_split_final_refit, external_test_dir / "log_loss_by_split.svg"),
         )
     add_job(
         "feature_importance_top",
@@ -4403,7 +4405,7 @@ def write_run_figures(
     add_job(
         "coefficients_signed_top",
         _coefficients_signed_top,
-        (coefficients, cv_dir / "coefficients_signed_top.svg"),
+        (coefficients, cv_dir / "feature_coefficients_signed_top.svg"),
         {
             "coefficients_by_fold": coefficients_by_fold,
             "feature_importance": feature_importance,
@@ -4428,7 +4430,7 @@ def write_run_figures(
             _feature_importance_top,
             (
                 final_refit_feature_importance,
-                model_dir / "final_refit_feature_importance_top.svg",
+                model_dir / "feature_importance_top.svg",
             ),
             {
                 "feature_importance_by_fold": final_importance_replicates,
@@ -4455,7 +4457,7 @@ def write_run_figures(
             _coefficients_signed_top,
             (
                 final_refit_coefficients,
-                model_dir / "final_refit_coefficients_signed_top.svg",
+                model_dir / "feature_coefficients_signed_top.svg",
             ),
             {
                 "coefficients_by_fold": final_coefficient_replicates,
@@ -4474,7 +4476,7 @@ def write_run_figures(
                 "top_feature_expression": top_feature_expression,
                 "feature_importance": feature_importance,
                 "coefficients": coefficients,
-                "out_path": cv_dir / "top_feature_expression_by_confusion.svg",
+                "out_path": cv_dir / "feature_expression_by_confusion.svg",
                 "top_features": top_features,
                 "orthogroup_annotations": feature_label_annotations,
             },
@@ -4495,12 +4497,12 @@ def write_run_figures(
                 "top_feature_expression": final_refit_top_feature_expression_external,
                 "feature_importance": final_refit_feature_importance,
                 "coefficients": final_refit_coefficients,
-                "out_path": external_test_dir / "top_feature_expression_by_confusion.svg",
+                "out_path": external_test_dir / "feature_expression_by_confusion.svg",
                 "top_features": top_features,
                 "orthogroup_annotations": final_refit_feature_label_annotations,
                 "label_col": "true_label",
                 "source_table_name": "prediction_external_test.tsv",
-                "figure_name": "top_feature_expression_by_confusion.svg",
+                "figure_name": "feature_expression_by_confusion.svg",
             },
             catch_figure_error=True,
         )
@@ -4510,7 +4512,7 @@ def write_run_figures(
             _feature_set_jaccard_heatmap,
             (
                 feature_stability_by_fold_pair,
-                cv_dir / "feature_set_jaccard_heatmap.svg",
+                cv_dir / "feature_selection_jaccard_heatmap.svg",
             ),
         )
     add_job(
@@ -4520,17 +4522,17 @@ def write_run_figures(
             "predictions": oof_predictions,
             "trait_col": "label",
             "trait_name": trait_name,
-            "out_path": cv_dir / "cv_species_probability_by_trait.svg",
+            "out_path": cv_dir / "species_probability_by_trait.svg",
             "title": "CV Species Probability by Trait",
             "subtitle": "Out-of-fold probabilities grouped by observed trait labels",
             "source_table_name": "prediction_cv.tsv",
-            "figure_name": "cv_species_probability_by_trait.svg",
+            "figure_name": "species_probability_by_trait.svg",
         },
     )
     add_job(
         "cv_fold_trait_probability",
         _cv_fold_trait_probability,
-        (oof_predictions, cv_dir / "cv_fold_trait_probability.svg"),
+        (oof_predictions, cv_dir / "species_probability_by_fold_and_trait.svg"),
         {"trait_name": trait_name},
     )
     add_job(
@@ -4538,8 +4540,8 @@ def write_run_figures(
         _roc_pr_curves_cv,
         (oof_predictions,),
         {
-            "roc_out_path": cv_dir / "roc_curve_cv.svg",
-            "pr_out_path": cv_dir / "pr_curve_cv.svg",
+            "roc_out_path": cv_dir / "roc_curve_pooled.svg",
+            "pr_out_path": cv_dir / "pr_curve_pooled.svg",
         },
         catch_figure_error=True,
     )
@@ -4548,8 +4550,8 @@ def write_run_figures(
         _macro_roc_pr_curves_cv,
         (oof_predictions,),
         {
-            "roc_out_path": cv_dir / "roc_curve_cv_macro.svg",
-            "pr_out_path": cv_dir / "pr_curve_cv_macro.svg",
+            "roc_out_path": cv_dir / "roc_curve_macro.svg",
+            "pr_out_path": cv_dir / "pr_curve_macro.svg",
         },
         catch_figure_error=True,
     )
@@ -4562,7 +4564,7 @@ def write_run_figures(
         add_job(
             name,
             _model_selection_curve,
-            (selection_summary, model_selection_selected, cv_dir / f"{name}.svg"),
+            (selection_summary, model_selection_selected, cv_dir / "model_selection_curve.svg"),
             {"max_sample_sets_per_fold": _MODEL_SELECTION_SAMPLE_SET_LIMIT, "selection_rule": rule},
         )
     if final_refit_model_selection_trials_summary is not None:
@@ -4591,7 +4593,10 @@ def write_run_figures(
         add_job(
             name,
             _model_selection_curve,
-            (final_selection_summary, final_selection_selected, model_dir / f"{name}.svg"),
+            (
+                final_selection_summary, final_selection_selected,
+                model_dir / "model_selection_curve.svg",
+            ),
             {
                 "max_sample_sets_per_fold": _MODEL_SELECTION_SAMPLE_SET_LIMIT,
                 "selection_rule": rule,
@@ -4618,7 +4623,7 @@ def write_run_figures(
                 _feature_filter_funnel,
                 (
                     feature_filter_counts_summary,
-                    model_dir / "final_refit_feature_filter_funnel.svg",
+                    model_dir / "feature_filter_funnel.svg",
                 ),
                 {
                     "stage_order": feature_filter_funnel_stage_order,
@@ -4629,7 +4634,7 @@ def write_run_figures(
         add_job(
             "non_zero_feature_count_by_fold",
             _non_zero_feature_count_by_fold,
-            (model_sparsity, cv_dir / "non_zero_feature_count_by_fold.svg"),
+            (model_sparsity, cv_dir / "nonzero_feature_count_by_fold.svg"),
         )
     if pred_external_test is not None:
         add_job(
@@ -4637,14 +4642,14 @@ def write_run_figures(
             _cv_external_comparison_by_population,
             (
                 oof_predictions, pred_external_test,
-                external_test_dir / "cv_external_metric_comparison.svg",
+                external_test_dir / "performance_metrics_cv_vs_external_test.svg",
             ),
             catch_figure_error=True,
         )
         add_job(
             "external_confusion_matrix",
             _prediction_confusion_matrix,
-            (pred_external_test, external_test_dir / "external_confusion_matrix.svg"),
+            (pred_external_test, external_test_dir / "confusion_matrix.svg"),
             {"label_col": "true_label"},
             catch_figure_error=True,
         )
@@ -4655,11 +4660,11 @@ def write_run_figures(
                 "predictions": pred_external_test,
                 "trait_col": "true_label",
                 "trait_name": trait_name,
-                "out_path": external_test_dir / "external_species_probability_by_trait.svg",
+                "out_path": external_test_dir / "species_probability_by_trait.svg",
                 "title": "External Test Species Probability by Trait",
                 "subtitle": "Final-refit probabilities grouped by external-test true labels",
                 "source_table_name": "prediction_external_test.tsv",
-                "figure_name": "external_species_probability_by_trait.svg",
+                "figure_name": "species_probability_by_trait.svg",
             },
             catch_figure_error=True,
         )
@@ -4668,8 +4673,8 @@ def write_run_figures(
             _external_roc_pr_curves,
             (pred_external_test,),
             {
-                "roc_out_path": external_test_dir / "external_roc_curve.svg",
-                "pr_out_path": external_test_dir / "external_pr_curve.svg",
+                "roc_out_path": external_test_dir / "roc_curve_pooled.svg",
+                "pr_out_path": external_test_dir / "pr_curve_pooled.svg",
             },
             catch_figure_error=True,
         )
@@ -4677,8 +4682,8 @@ def write_run_figures(
         add_job(
             "inference_probability_distribution",
             _predict_probability_distribution,
-            (pred_inference, inference_dir / "inference_probability_distribution.svg"),
-            {"figure_name": "inference_probability_distribution.svg"},
+            (pred_inference, inference_dir / "probability_distribution.svg"),
+            {"figure_name": "probability_distribution.svg"},
             catch_figure_error=True,
         )
         add_job(
@@ -5560,11 +5565,11 @@ def write_predict_figures(
     inference_dir.mkdir(parents=True, exist_ok=True)
     _predict_probability_distribution(
         pred_predict,
-        inference_dir / "predict_probability_distribution.svg",
+        inference_dir / "probability_distribution.svg",
     )
     _predict_uncertainty(
         pred_predict,
-        inference_dir / "predict_uncertainty.svg",
+        inference_dir / "prediction_uncertainty.svg",
         required=require_uncertainty,
     )
 

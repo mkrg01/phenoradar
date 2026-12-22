@@ -105,6 +105,8 @@ def test_per_og_figures_full_names_populations_and_stale_outputs(tmp_path: Path)
         (figures / "og_expression_by_group_trait_01.svg").write_text("retired page")
         (figures / "og_expression_by_group_trait_02.svg").write_text("retired page")
         (figures / "og_expression_by_group_trait.pdf").write_text("retired PDF")
+        (figures / "og_expression_group_trait_heatmap.svg").write_text("retired heatmap")
+        (figures / "og_expression_group_trait_heatmap.pdf").write_text("retired heatmap")
         og_dir = figures / "og_expression_by_group_trait"
         og_dir.mkdir()
         (og_dir / "OLD_OG.svg").write_text("retired OG")
@@ -113,7 +115,8 @@ def test_per_og_figures_full_names_populations_and_stale_outputs(tmp_path: Path)
     for folder, n in [("", 5), ("accepted_only", 4)]:
         figures = tmp_path / "cv/figures" / folder
         tables = tmp_path / "cv/tables" / folder
-        assert not list(figures.glob("og_expression_by_group_trait_*.svg"))
+        assert not list(figures.glob("og_expression_by_group_trait_[0-9]*.svg"))
+        assert not list(figures.glob("og_expression_group_trait_heatmap.*"))
         og_dir = figures / "og_expression_by_group_trait"
         assert {path.name for path in og_dir.iterdir()} == {
             f"{rank:02d}_{og}.{extension}"
@@ -122,8 +125,8 @@ def test_per_og_figures_full_names_populations_and_stale_outputs(tmp_path: Path)
         }
         assert (og_dir / "05_OG5.pdf").read_bytes().startswith(b"%PDF-")
         assert not (figures / "og_expression_by_group_trait.pdf").exists()
-        assert (figures / "og_expression_group_trait_heatmap.pdf").exists()
-        heatmap_svg = (figures / "og_expression_group_trait_heatmap.svg").read_text()
+        assert (figures / "og_expression_by_group_trait_heatmap.pdf").exists()
+        heatmap_svg = (figures / "og_expression_by_group_trait_heatmap.svg").read_text()
         assert r"Median $\log_2(\mathrm{TPM}+1)$" in heatmap_svg
         assert r"$\log_2(\mathrm{TPM}+1)$" in (og_dir / "01_OG1.svg").read_text()
         summary = pl.read_csv(tables / "og_expression_group_trait_summary.tsv", separator="\t")
@@ -154,7 +157,7 @@ def test_per_og_figures_full_names_populations_and_stale_outputs(tmp_path: Path)
     empty = predictions.with_columns(pl.lit("abstained").alias("decision_status"))
     write_group_trait_expression(tmp_path, config, empty, ["OG1"])
     assert "No accepted species" in (tmp_path / "cv/figures/accepted_only/"
-                                     "og_expression_group_trait_heatmap.svg").read_text()
+                                     "og_expression_by_group_trait_heatmap.svg").read_text()
     assert not (tmp_path / "cv/tables/accepted_only/og_expression_species.tsv").exists()
     og_dir = tmp_path / "cv/figures/accepted_only/og_expression_by_group_trait"
     assert {path.name for path in og_dir.iterdir()} == {

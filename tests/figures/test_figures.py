@@ -415,8 +415,8 @@ def test_write_predict_figures_writes_uncertainty_when_available(tmp_path: Path)
     )
 
     figures_dir = tmp_path / "predict_run" / "inference" / "figures"
-    assert (figures_dir / "predict_probability_distribution.svg").exists()
-    assert (figures_dir / "predict_uncertainty.svg").exists()
+    assert (figures_dir / "probability_distribution.svg").exists()
+    assert (figures_dir / "prediction_uncertainty.svg").exists()
 
 
 def test_write_predict_figures_skips_uncertainty_when_not_required(tmp_path: Path) -> None:
@@ -433,8 +433,8 @@ def test_write_predict_figures_skips_uncertainty_when_not_required(tmp_path: Pat
     )
 
     figures_dir = tmp_path / "predict_run" / "inference" / "figures"
-    assert (figures_dir / "predict_probability_distribution.svg").exists()
-    assert not (figures_dir / "predict_uncertainty.svg").exists()
+    assert (figures_dir / "probability_distribution.svg").exists()
+    assert not (figures_dir / "prediction_uncertainty.svg").exists()
 
 
 def test_write_run_figures_writes_required_artifacts(tmp_path: Path) -> None:
@@ -457,27 +457,27 @@ def test_write_run_figures_writes_required_artifacts(tmp_path: Path) -> None:
     assert cv_figures_dir.is_dir()
     assert external_figures_dir.is_dir()
     assert inference_figures_dir.is_dir()
-    assert (cv_figures_dir / "cv_metrics_overview.svg").exists()
-    cv_loss_path = cv_figures_dir / "cv_loss_by_split.svg"
+    assert (cv_figures_dir / "performance_metrics.svg").exists()
+    cv_loss_path = cv_figures_dir / "log_loss_by_split.svg"
     assert cv_loss_path.exists()
     label_y, viewbox_height = _svg_text_y_and_viewbox_height(cv_loss_path, "Log loss")
     assert label_y < viewbox_height
     assert (cv_figures_dir / "feature_importance_top.svg").exists()
     assert (cv_figures_dir / "feature_importance_by_fold_heatmap.svg").exists()
-    assert (cv_figures_dir / "coefficients_signed_top.svg").exists()
+    assert (cv_figures_dir / "feature_coefficients_signed_top.svg").exists()
     assert not (cv_figures_dir / "feature_stability_top.svg").exists()
-    assert (cv_figures_dir / "feature_set_jaccard_heatmap.svg").exists()
-    assert (cv_figures_dir / "cv_species_probability_by_trait.svg").exists()
-    assert (cv_figures_dir / "cv_fold_trait_probability.svg").exists()
-    assert (cv_figures_dir / "roc_curve_cv.svg").exists()
-    assert (cv_figures_dir / "pr_curve_cv.svg").exists()
-    assert (cv_figures_dir / "roc_curve_cv_macro.svg").exists()
+    assert (cv_figures_dir / "feature_selection_jaccard_heatmap.svg").exists()
+    assert (cv_figures_dir / "species_probability_by_trait.svg").exists()
+    assert (cv_figures_dir / "species_probability_by_fold_and_trait.svg").exists()
+    assert (cv_figures_dir / "roc_curve_pooled.svg").exists()
+    assert (cv_figures_dir / "pr_curve_pooled.svg").exists()
+    assert (cv_figures_dir / "roc_curve_macro.svg").exists()
     assert "Mean average precision = " in (
-        cv_figures_dir / "pr_curve_cv_macro.svg"
+        cv_figures_dir / "pr_curve_macro.svg"
     ).read_text()
-    assert not (external_figures_dir / "final_refit_loss_by_split.svg").exists()
-    assert not (external_figures_dir / "external_species_probability_by_trait.svg").exists()
-    assert not (inference_figures_dir / "inference_probability_distribution.svg").exists()
+    assert not (external_figures_dir / "log_loss_by_split.svg").exists()
+    assert not (external_figures_dir / "species_probability_by_trait.svg").exists()
+    assert not (inference_figures_dir / "probability_distribution.svg").exists()
     assert not (inference_figures_dir / "species_probability_cv_and_inference.svg").exists()
     assert warnings == []
 
@@ -498,7 +498,7 @@ def test_write_run_figures_writes_top_feature_expression_by_confusion(
         orthogroup_annotations=_minimal_orthogroup_annotations(),
     )
 
-    figure_path = tmp_path / "run" / "cv" / "figures" / "top_feature_expression_by_confusion.svg"
+    figure_path = tmp_path / "run" / "cv" / "figures" / "feature_expression_by_confusion.svg"
     assert figure_path.exists()
     svg_text = figure_path.read_text(encoding="utf-8")
     assert "Top-feature expression by OOF confusion group" not in svg_text
@@ -557,7 +557,7 @@ def test_write_run_figures_writes_group_bootstrap_confidence_intervals(
         group_bootstrap_metrics=_minimal_group_bootstrap_metrics(),
     )
 
-    figure_path = tmp_path / "run" / "cv" / "figures" / "group_bootstrap_metrics.svg"
+    figure_path = tmp_path / "run" / "cv" / "figures" / "performance_metrics_group_bootstrap.svg"
     assert figure_path.exists()
     svg_text = figure_path.read_text(encoding="utf-8")
     assert "OOF group-bootstrap confidence intervals" not in svg_text
@@ -583,12 +583,12 @@ def test_write_run_figures_parallel_workers_write_required_artifacts(tmp_path: P
     )
 
     cv_figures_dir = tmp_path / "run" / "cv" / "figures"
-    assert (cv_figures_dir / "cv_metrics_overview.svg").exists()
+    assert (cv_figures_dir / "performance_metrics.svg").exists()
     assert (cv_figures_dir / "feature_importance_top.svg").exists()
     assert (cv_figures_dir / "feature_importance_by_fold_heatmap.svg").exists()
-    assert (cv_figures_dir / "coefficients_signed_top.svg").exists()
-    assert (cv_figures_dir / "roc_curve_cv.svg").exists()
-    assert (cv_figures_dir / "pr_curve_cv.svg").exists()
+    assert (cv_figures_dir / "feature_coefficients_signed_top.svg").exists()
+    assert (cv_figures_dir / "roc_curve_pooled.svg").exists()
+    assert (cv_figures_dir / "pr_curve_pooled.svg").exists()
     assert warnings == []
 
 
@@ -618,7 +618,9 @@ def test_write_run_figures_uses_annotations_in_standard_feature_figures(
     heatmap_svg = (cv_figures_dir / "feature_importance_by_fold_heatmap.svg").read_text(
         encoding="utf-8"
     )
-    coefficients_svg = (cv_figures_dir / "coefficients_signed_top.svg").read_text(encoding="utf-8")
+    coefficients_svg = (cv_figures_dir / "feature_coefficients_signed_top.svg").read_text(
+        encoding="utf-8"
+    )
     assert "beta carbonic anhydrase" in feature_importance_svg
     assert "(OG1)" in feature_importance_svg
     assert "beta carbonic anhydrase" in heatmap_svg
@@ -658,7 +660,7 @@ def test_write_run_figures_writes_feature_filter_and_sparsity_figures(tmp_path: 
     model_figures_dir = tmp_path / "run" / "model" / "figures"
     assert (figures_dir / "feature_filter_funnel.svg").exists()
     funnel_svg = (figures_dir / "feature_filter_funnel.svg").read_text(encoding="utf-8")
-    final_refit_funnel_path = model_figures_dir / "final_refit_feature_filter_funnel.svg"
+    final_refit_funnel_path = model_figures_dir / "feature_filter_funnel.svg"
     assert final_refit_funnel_path.exists()
     final_refit_funnel_svg = final_refit_funnel_path.read_text(encoding="utf-8")
     funnel_text = _svg_text_values(figures_dir / "feature_filter_funnel.svg")
@@ -687,9 +689,9 @@ def test_write_run_figures_writes_feature_filter_and_sparsity_figures(tmp_path: 
     assert not (figures_dir / "selected_features_by_fold_after_preprocessing.svg").exists()
     assert not (figures_dir / "selected_features_after_preprocessing.svg").exists()
     assert not (figures_dir / "selected_features_by_fold.svg").exists()
-    assert (figures_dir / "non_zero_feature_count_by_fold.svg").exists()
+    assert (figures_dir / "nonzero_feature_count_by_fold.svg").exists()
     assert not (figures_dir / "selected_feature_count_by_fold.svg").exists()
-    count_svg = (figures_dir / "non_zero_feature_count_by_fold.svg").read_text(encoding="utf-8")
+    count_svg = (figures_dir / "nonzero_feature_count_by_fold.svg").read_text(encoding="utf-8")
     assert "Number of non-zero features per model" in count_svg
     assert not (figures_dir / "model_sparsity_scatter.svg").exists()
     assert warnings == []
@@ -751,18 +753,18 @@ def test_write_run_figures_writes_external_trait_probability_when_available(tmp_
 
     external_figures_dir = tmp_path / "run" / "external_test" / "figures"
     inference_figures_dir = tmp_path / "run" / "inference" / "figures"
-    final_refit_loss_path = external_figures_dir / "final_refit_loss_by_split.svg"
+    final_refit_loss_path = external_figures_dir / "log_loss_by_split.svg"
     assert final_refit_loss_path.exists()
     label_y, viewbox_height = _svg_text_y_and_viewbox_height(final_refit_loss_path, "Log Loss")
     assert label_y < viewbox_height
-    assert (external_figures_dir / "external_species_probability_by_trait.svg").exists()
-    assert (external_figures_dir / "external_confusion_matrix.svg").exists()
-    assert (external_figures_dir / "external_roc_curve.svg").exists()
-    assert "Average precision = " in (external_figures_dir / "external_pr_curve.svg").read_text()
-    assert (external_figures_dir / "top_feature_expression_by_confusion.svg").exists()
+    assert (external_figures_dir / "species_probability_by_trait.svg").exists()
+    assert (external_figures_dir / "confusion_matrix.svg").exists()
+    assert (external_figures_dir / "roc_curve_pooled.svg").exists()
+    assert "Average precision = " in (external_figures_dir / "pr_curve_pooled.svg").read_text()
+    assert (external_figures_dir / "feature_expression_by_confusion.svg").exists()
     model_figures_dir = tmp_path / "run" / "model" / "figures"
-    final_importance_path = model_figures_dir / "final_refit_feature_importance_top.svg"
-    final_coefficients_path = model_figures_dir / "final_refit_coefficients_signed_top.svg"
+    final_importance_path = model_figures_dir / "feature_importance_top.svg"
+    final_coefficients_path = model_figures_dir / "feature_coefficients_signed_top.svg"
     assert final_importance_path.exists()
     assert final_coefficients_path.exists()
     assert "Normalized feature importance per final model" in final_importance_path.read_text(
@@ -771,7 +773,7 @@ def test_write_run_figures_writes_external_trait_probability_when_available(tmp_
     assert "Signed coefficient per final model" in final_coefficients_path.read_text(
         encoding="utf-8"
     )
-    comparison_path = external_figures_dir / "cv_external_metric_comparison.svg"
+    comparison_path = external_figures_dir / "performance_metrics_cv_vs_external_test.svg"
     assert comparison_path.exists()
     comparison_svg = comparison_path.read_text(encoding="utf-8")
     assert "CV (pooled)" in comparison_svg
@@ -779,13 +781,13 @@ def test_write_run_figures_writes_external_trait_probability_when_available(tmp_
     assert "Log loss" in comparison_svg
     assert "Test set" in comparison_svg
     assert "MCC" in comparison_svg
-    assert (inference_figures_dir / "inference_probability_distribution.svg").exists()
+    assert (inference_figures_dir / "probability_distribution.svg").exists()
     cv_inference_path = inference_figures_dir / "species_probability_cv_and_inference.svg"
     assert cv_inference_path.exists()
     cv_inference_svg = cv_inference_path.read_text(encoding="utf-8")
     assert "unannotated" in cv_inference_svg
     assert "n=3" in cv_inference_svg
-    assert not (tmp_path / "run" / "figures" / "cv_metrics_overview.svg").exists()
+    assert not (tmp_path / "run" / "figures" / "performance_metrics.svg").exists()
     assert warnings == []
 
 
@@ -911,7 +913,7 @@ def test_write_run_figures_ignores_empty_model_selection_trials_when_provided(
     )
 
     figures_dir = tmp_path / "run" / "cv" / "figures"
-    assert not (figures_dir / "model_selection.svg").exists()
+    assert not (figures_dir / "model_selection_curve.svg").exists()
     assert warnings == []
 
 
@@ -942,8 +944,8 @@ def test_write_run_figures_writes_model_selection_curve_when_summary_provided(
     )
 
     figures_dir = tmp_path / "run" / "cv" / "figures"
-    svg_text = (figures_dir / "model_selection.svg").read_text(encoding="utf-8")
-    assert (figures_dir / "model_selection.svg").exists()
+    svg_text = (figures_dir / "model_selection_curve.svg").read_text(encoding="utf-8")
+    assert (figures_dir / "model_selection_curve.svg").exists()
     assert "Candidate index" in svg_text
     assert "one-SE" not in svg_text
     assert not (figures_dir / "model_selection_trials.svg").exists()
@@ -977,7 +979,7 @@ def test_write_run_figures_uses_log_loss_axis_label_for_model_selection_curve(
     )
 
     figures_dir = tmp_path / "run" / "cv" / "figures"
-    svg_text = (figures_dir / "model_selection.svg").read_text(encoding="utf-8")
+    svg_text = (figures_dir / "model_selection_curve.svg").read_text(encoding="utf-8")
     assert "Log loss" in svg_text
     assert warnings == []
 
@@ -1012,7 +1014,7 @@ def test_write_run_figures_hides_fixed_params_in_model_selection_labels(
     )
 
     figures_dir = tmp_path / "run" / "cv" / "figures"
-    svg_text = (figures_dir / "model_selection.svg").read_text(encoding="utf-8")
+    svg_text = (figures_dir / "model_selection_curve.svg").read_text(encoding="utf-8")
     assert r"$\log_{10}(\lambda)$" in svg_text
     assert "alpha" not in svg_text
     assert warnings == []
@@ -1133,12 +1135,9 @@ def test_write_run_figures_writes_model_selection_figure_for_recorded_rule(
         final_refit_model_selection_trials_summary=final_summary,
     )
 
-    for stage, prefix, rule in (
-        ("cv", "", selection_rule), ("model", "final_refit_", final_rule),
-    ):
-        stem = "model_selection_one_se_curve" if rule == "one_se" else "model_selection"
+    for stage, rule in (("cv", selection_rule), ("model", final_rule)):
         directory = tmp_path / "run" / stage / "figures"
-        figure = directory / f"{prefix}{stem}.svg"
+        figure = directory / "model_selection_curve.svg"
         svg = figure.read_text(encoding="utf-8")
         assert ("one-SE threshold" in svg) == (rule == "one_se")
         assert ("Within one-SE" in svg) == (rule == "one_se")
@@ -1147,7 +1146,7 @@ def test_write_run_figures_writes_model_selection_figure_for_recorded_rule(
         assert "Candidate mean ± SE" in svg
         assert r"$\log_{10}(\lambda)$" in svg
         assert "Log loss mean" in svg
-        assert sorted(directory.glob(f"{prefix}model_selection*.svg")) == [figure]
+        assert sorted(directory.glob("*model_selection*.svg")) == [figure]
     assert warnings == []
 
 
@@ -1184,7 +1183,7 @@ def test_write_run_figures_limits_model_selection_sample_sets_per_fold(
     )
 
     figures_dir = tmp_path / "run" / "cv" / "figures"
-    svg_text = (figures_dir / "model_selection.svg").read_text(encoding="utf-8")
+    svg_text = (figures_dir / "model_selection_curve.svg").read_text(encoding="utf-8")
     assert "fold=0" in svg_text
     assert "sample_set=" not in svg_text
     assert warnings == []
@@ -1256,10 +1255,10 @@ def test_write_run_figures_skips_external_curves_for_single_class_external_test(
     )
 
     external_figures_dir = tmp_path / "run" / "external_test" / "figures"
-    assert (external_figures_dir / "external_confusion_matrix.svg").exists()
-    assert (external_figures_dir / "external_species_probability_by_trait.svg").exists()
-    assert not (external_figures_dir / "external_roc_curve.svg").exists()
-    assert not (external_figures_dir / "external_pr_curve.svg").exists()
+    assert (external_figures_dir / "confusion_matrix.svg").exists()
+    assert (external_figures_dir / "species_probability_by_trait.svg").exists()
+    assert not (external_figures_dir / "roc_curve_pooled.svg").exists()
+    assert not (external_figures_dir / "pr_curve_pooled.svg").exists()
     assert any("external_test requires both labels" in warning for warning in warnings)
 
 
@@ -1406,7 +1405,7 @@ def test_write_run_figures_ignores_model_selection_trials_with_all_null_metrics(
     )
 
     figures_dir = tmp_path / "run" / "cv" / "figures"
-    assert not (figures_dir / "model_selection.svg").exists()
+    assert not (figures_dir / "model_selection_curve.svg").exists()
     assert warnings == []
 
 
@@ -1415,11 +1414,11 @@ def test_species_probability_by_trait_rejects_invalid_schema(tmp_path: Path) -> 
         figures_mod._species_probability_by_trait(
             predictions=pl.DataFrame({"species": ["sp1"], "prob": [0.2]}),
             trait_col="label",
-            out_path=tmp_path / "cv_species_probability_by_trait.svg",
+            out_path=tmp_path / "species_probability_by_trait.svg",
             title="CV Species Probability by Trait",
             subtitle="test",
             source_table_name="prediction_cv.tsv",
-            figure_name="cv_species_probability_by_trait.svg",
+            figure_name="species_probability_by_trait.svg",
         )
 
 
@@ -1427,7 +1426,7 @@ def test_binary_trait_color_map_uses_expected_colors() -> None:
     assert figures_mod._binary_trait_color_map(
         [0, 1],
         source_table_name="prediction_cv.tsv",
-        figure_name="cv_species_probability_by_trait.svg",
+        figure_name="species_probability_by_trait.svg",
     ) == {0: "#293449", 1: "#00865F"}
 
 
@@ -1436,12 +1435,12 @@ def test_binary_trait_color_map_rejects_non_binary_values() -> None:
         figures_mod._binary_trait_color_map(
             [0, 1, 2],
             source_table_name="prediction_cv.tsv",
-            figure_name="cv_species_probability_by_trait.svg",
+            figure_name="species_probability_by_trait.svg",
         )
 
 
 def test_species_probability_by_trait_writes_svg(tmp_path: Path) -> None:
-    out_path = tmp_path / "cv_species_probability_by_trait.svg"
+    out_path = tmp_path / "species_probability_by_trait.svg"
     figures_mod._species_probability_by_trait(
         predictions=pl.DataFrame(
             {
@@ -1455,7 +1454,7 @@ def test_species_probability_by_trait_writes_svg(tmp_path: Path) -> None:
         title="CV Species Probability by Trait",
         subtitle="test",
         source_table_name="prediction_cv.tsv",
-        figure_name="cv_species_probability_by_trait.svg",
+        figure_name="species_probability_by_trait.svg",
     )
     assert out_path.exists()
     svg_text = out_path.read_text(encoding="utf-8")
@@ -1529,7 +1528,7 @@ def test_cv_fold_trait_probability_rejects_invalid_schema(tmp_path: Path) -> Non
     with pytest.raises(FigureError, match="schema is invalid"):
         figures_mod._cv_fold_trait_probability(
             oof_predictions=pl.DataFrame({"label": [0, 1], "prob": [0.2, 0.8]}),
-            out_path=tmp_path / "cv_fold_trait_probability.svg",
+            out_path=tmp_path / "species_probability_by_fold_and_trait.svg",
         )
 
 
@@ -1543,12 +1542,12 @@ def test_cv_fold_trait_probability_rejects_empty_table(tmp_path: Path) -> None:
                     "prob": pl.Float64,
                 }
             ),
-            out_path=tmp_path / "cv_fold_trait_probability.svg",
+            out_path=tmp_path / "species_probability_by_fold_and_trait.svg",
         )
 
 
 def test_cv_fold_trait_probability_writes_svg(tmp_path: Path) -> None:
-    out_path = tmp_path / "cv_fold_trait_probability.svg"
+    out_path = tmp_path / "species_probability_by_fold_and_trait.svg"
     figures_mod._cv_fold_trait_probability(
         oof_predictions=pl.DataFrame(
             {
@@ -1577,12 +1576,12 @@ def test_non_zero_feature_count_by_fold_rejects_invalid_schema(tmp_path: Path) -
     with pytest.raises(FigureError, match="schema is invalid"):
         figures_mod._non_zero_feature_count_by_fold(
             model_sparsity=pl.DataFrame({"fold_id": ["0"]}),
-            out_path=tmp_path / "non_zero_feature_count_by_fold.svg",
+            out_path=tmp_path / "nonzero_feature_count_by_fold.svg",
         )
 
 
 def test_non_zero_feature_count_by_fold_writes_svg(tmp_path: Path) -> None:
-    out_path = tmp_path / "non_zero_feature_count_by_fold.svg"
+    out_path = tmp_path / "nonzero_feature_count_by_fold.svg"
     figures_mod._non_zero_feature_count_by_fold(
         model_sparsity=_minimal_model_sparsity(),
         out_path=out_path,
@@ -1602,7 +1601,7 @@ def test_single_model_nonzero_counts_use_bars_without_redundant_labels(
         "fold_id": ["10", "2", "1", "NA"],
         "n_nonzero_features": [0 if zero else 30, 0 if zero else 20, 0 if zero else 10, 999],
     })
-    path = tmp_path / "non_zero_feature_count_by_fold.svg"
+    path = tmp_path / "nonzero_feature_count_by_fold.svg"
     figures = []
     save = figures_mod._save_figure
 
@@ -1625,7 +1624,7 @@ def test_single_model_nonzero_counts_use_bars_without_redundant_labels(
 
 def test_mixed_model_counts_keep_model_distribution_labels(tmp_path: Path) -> None:
     data = _minimal_model_sparsity().head(3)
-    path = tmp_path / "non_zero_feature_count_by_fold.svg"
+    path = tmp_path / "nonzero_feature_count_by_fold.svg"
     figures_mod._non_zero_feature_count_by_fold(data, path)
     text = _svg_text_values(path)
     assert "Number of non-zero features per model" in text
@@ -1824,12 +1823,12 @@ def test_coefficients_signed_top_rejects_invalid_schema(tmp_path: Path) -> None:
     with pytest.raises(FigureError, match="coefficients.tsv schema is invalid"):
         figures_mod._coefficients_signed_top(
             coefficients=pl.DataFrame({"feature": ["OG1"]}),
-            out_path=tmp_path / "coefficients_signed_top.svg",
+            out_path=tmp_path / "feature_coefficients_signed_top.svg",
         )
 
 
 def test_coefficients_signed_top_skips_when_no_coef_signed_rows(tmp_path: Path) -> None:
-    out_path = tmp_path / "coefficients_signed_top.svg"
+    out_path = tmp_path / "feature_coefficients_signed_top.svg"
     figures_mod._coefficients_signed_top(
         coefficients=pl.DataFrame(
             {
@@ -1844,7 +1843,7 @@ def test_coefficients_signed_top_skips_when_no_coef_signed_rows(tmp_path: Path) 
 
 
 def test_coefficients_signed_top_handles_zero_coefficients(tmp_path: Path) -> None:
-    out_path = tmp_path / "coefficients_signed_top.svg"
+    out_path = tmp_path / "feature_coefficients_signed_top.svg"
     figures_mod._coefficients_signed_top(
         coefficients=pl.DataFrame(
             {
@@ -1865,7 +1864,7 @@ def test_coefficients_signed_top_handles_zero_coefficients(tmp_path: Path) -> No
 
 
 def test_coefficients_signed_top_uses_requested_feature_limit(tmp_path: Path) -> None:
-    out_path = tmp_path / "coefficients_signed_top.svg"
+    out_path = tmp_path / "feature_coefficients_signed_top.svg"
     figures_mod._coefficients_signed_top(
         coefficients=pl.DataFrame(
             {
@@ -1885,7 +1884,7 @@ def test_coefficients_signed_top_uses_requested_feature_limit(tmp_path: Path) ->
 
 
 def test_coefficients_signed_top_fold_points_use_neutral_styling(tmp_path: Path) -> None:
-    out_path = tmp_path / "coefficients_signed_top.svg"
+    out_path = tmp_path / "feature_coefficients_signed_top.svg"
     figures_mod._coefficients_signed_top(
         coefficients=pl.DataFrame(
             {
@@ -1916,7 +1915,7 @@ def test_coefficients_signed_top_fold_points_use_neutral_styling(tmp_path: Path)
 
 
 def test_coefficients_signed_top_writes_annotation_labels(tmp_path: Path) -> None:
-    out_path = tmp_path / "coefficients_signed_top.svg"
+    out_path = tmp_path / "feature_coefficients_signed_top.svg"
     figures_mod._coefficients_signed_top(
         coefficients=_minimal_coefficients(),
         out_path=out_path,
@@ -1935,7 +1934,7 @@ def test_predict_probability_distribution_rejects_missing_prob_column(tmp_path: 
     with pytest.raises(FigureError, match="prediction_inference.tsv schema is invalid"):
         figures_mod._predict_probability_distribution(
             pred_predict=pl.DataFrame({"species": ["sp1"]}),
-            out_path=tmp_path / "predict_probability_distribution.svg",
+            out_path=tmp_path / "probability_distribution.svg",
         )
 
 
@@ -1961,7 +1960,7 @@ def test_predict_probability_distribution_uses_contiguous_histogram_bins(
         return fig, ax
 
     monkeypatch.setattr(figures_mod.plt, "subplots", subplots_spy)
-    out_path = tmp_path / "predict_probability_distribution.svg"
+    out_path = tmp_path / "probability_distribution.svg"
 
     figures_mod._predict_probability_distribution(
         pred_predict=pl.DataFrame({"prob": [0.01, 0.11, 0.92]}),
@@ -1983,13 +1982,13 @@ def test_predict_uncertainty_rejects_empty_table_when_required(tmp_path: Path) -
     with pytest.raises(FigureError, match="prediction_inference.tsv is empty"):
         figures_mod._predict_uncertainty(
             pred_predict=pl.DataFrame(schema={"species": pl.String, "uncertainty_std": pl.Float64}),
-            out_path=tmp_path / "predict_uncertainty.svg",
+            out_path=tmp_path / "prediction_uncertainty.svg",
             required=True,
         )
 
 
 def test_predict_uncertainty_handles_zero_values(tmp_path: Path) -> None:
-    out_path = tmp_path / "predict_uncertainty.svg"
+    out_path = tmp_path / "prediction_uncertainty.svg"
     figures_mod._predict_uncertainty(
         pred_predict=pl.DataFrame(
             {
@@ -2007,8 +2006,8 @@ def test_roc_pr_curves_rejects_invalid_schema(tmp_path: Path) -> None:
     with pytest.raises(FigureError, match="prediction_cv.tsv schema is invalid"):
         figures_mod._roc_pr_curves_cv(
             oof_predictions=pl.DataFrame({"label": [0, 1], "prob": [0.2, 0.8]}),
-            roc_out_path=tmp_path / "roc_curve_cv.svg",
-            pr_out_path=tmp_path / "pr_curve_cv.svg",
+            roc_out_path=tmp_path / "roc_curve_pooled.svg",
+            pr_out_path=tmp_path / "pr_curve_pooled.svg",
         )
 
 
@@ -2022,8 +2021,8 @@ def test_roc_pr_curves_rejects_empty_table(tmp_path: Path) -> None:
                     "prob": pl.Float64,
                 }
             ),
-            roc_out_path=tmp_path / "roc_curve_cv.svg",
-            pr_out_path=tmp_path / "pr_curve_cv.svg",
+            roc_out_path=tmp_path / "roc_curve_pooled.svg",
+            pr_out_path=tmp_path / "pr_curve_pooled.svg",
         )
 
 
@@ -2058,8 +2057,8 @@ def test_roc_pr_curves_preserves_pr_curve_threshold_order(
 
     figures_mod._roc_pr_curves_cv(
         oof_predictions=oof_predictions,
-        roc_out_path=tmp_path / "roc_curve_cv.svg",
-        pr_out_path=tmp_path / "pr_curve_cv.svg",
+        roc_out_path=tmp_path / "roc_curve_pooled.svg",
+        pr_out_path=tmp_path / "pr_curve_pooled.svg",
     )
 
     precision, recall, _ = figures_mod.precision_recall_curve(
@@ -2082,17 +2081,17 @@ def test_roc_pr_curves_cv_use_square_publication_panels(tmp_path: Path) -> None:
                 "prob": [0.1, 0.2, 0.3, 0.7, 0.8, 0.9],
             }
         ),
-        roc_out_path=tmp_path / "roc_curve_cv.svg",
-        pr_out_path=tmp_path / "pr_curve_cv.svg",
+        roc_out_path=tmp_path / "roc_curve_pooled.svg",
+        pr_out_path=tmp_path / "pr_curve_pooled.svg",
     )
 
-    assert _svg_viewbox_size(tmp_path / "roc_curve_cv.svg") == pytest.approx((252.0, 252.0))
-    assert _svg_viewbox_size(tmp_path / "pr_curve_cv.svg") == pytest.approx((252.0, 252.0))
-    assert "Average precision = 1.0000" in (tmp_path / "pr_curve_cv.svg").read_text()
+    assert _svg_viewbox_size(tmp_path / "roc_curve_pooled.svg") == pytest.approx((252.0, 252.0))
+    assert _svg_viewbox_size(tmp_path / "pr_curve_pooled.svg") == pytest.approx((252.0, 252.0))
+    assert "Average precision = 1.0000" in (tmp_path / "pr_curve_pooled.svg").read_text()
 
 
 def test_predict_probability_distribution_handles_nan_only_probabilities(tmp_path: Path) -> None:
-    out_path = tmp_path / "predict_probability_distribution.svg"
+    out_path = tmp_path / "probability_distribution.svg"
     figures_mod._predict_probability_distribution(
         pred_predict=pl.DataFrame({"prob": [float("nan")]}),
         out_path=out_path,
@@ -2104,7 +2103,7 @@ def test_predict_probability_distribution_handles_nan_only_probabilities(tmp_pat
 def test_predict_uncertainty_optional_empty_table_returns_without_writing(
     tmp_path: Path,
 ) -> None:
-    out_path = tmp_path / "predict_uncertainty.svg"
+    out_path = tmp_path / "prediction_uncertainty.svg"
     figures_mod._predict_uncertainty(
         pred_predict=pl.DataFrame(
             schema={
@@ -2155,7 +2154,7 @@ def test_cv_metric_overview_retains_unequal_fold_scores_and_log_loss(tmp_path: P
     assert log_loss.filter(pl.col("aggregate_scope") == "micro")["metric_value"][0] == (
         pytest.approx(np.average(fold_losses, weights=[2, 4]))
     )
-    path = tmp_path / "cv_metrics_overview.svg"
+    path = tmp_path / "performance_metrics.svg"
     figures_mod._cv_metrics_overview(data, path, fold_groups={"1": "Group A", "2": "Group B"})
     labels = _svg_text_values(path)
     assert {"Group A", "Group B", "Log loss", "Macro mean",
@@ -2181,7 +2180,7 @@ def test_signed_coefficients_follow_mean_importance_ranking(tmp_path: Path) -> N
         "feature": ["OG1", "OG2", "OG3"], "coef_mean": [0.3, -0.1, 9.0],
         "method": ["coef_signed"] * 3,
     })
-    path = tmp_path / "coefficients_signed_top.svg"
+    path = tmp_path / "feature_coefficients_signed_top.svg"
     figures_mod._coefficients_signed_top(
         coefficients, path, feature_importance=importance, top_features=2,
     )

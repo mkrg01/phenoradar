@@ -296,7 +296,7 @@ def test_run_writes_atlas_figures(
             )
     if formats is not None:
         cv_figures = run / "cv/figures"
-        expected = ["cv_confusion_matrix", "og_expression_group_trait_heatmap"]
+        expected = ["confusion_matrix", "og_expression_by_group_trait_heatmap"]
         if mode == "expression":
             expected.append("tree_feature_heatmap_zscore")
         elif mode == "amino_acid":

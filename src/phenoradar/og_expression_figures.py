@@ -41,7 +41,7 @@ from phenoradar.figures import (
 from phenoradar.tree_prediction import _cell_text_color
 
 _DISTRIBUTION = "og_expression_by_group_trait"
-_HEATMAP = "og_expression_group_trait_heatmap"
+_HEATMAP = "og_expression_by_group_trait_heatmap"
 
 
 def expression_orthogroups(importance: pl.DataFrame, limit: int) -> list[str]:
@@ -344,7 +344,7 @@ def write_group_trait_expression(
         og_dir = figure_dir / _DISTRIBUTION
         og_dir.mkdir(exist_ok=True)
         # Clear previous diagnostics, including the former multipage PDF.
-        for path in [*figure_dir.glob(f"{_DISTRIBUTION}_*.svg"),
+        for path in [*figure_dir.glob(f"{_DISTRIBUTION}_[0-9]*.svg"),
                      *og_dir.glob("*.svg"), *og_dir.glob("*.pdf"),
                      figure_dir / f"{_DISTRIBUTION}.pdf",
                      figure_dir / f"{_HEATMAP}.svg", figure_dir / f"{_HEATMAP}.pdf"]:

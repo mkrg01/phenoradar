@@ -68,7 +68,7 @@ def test_model_selection_panels_have_separate_label_space(
         for fold in range(5) for candidate in range(4)
     ])
     figures._model_selection_curve(
-        summary, None, tmp_path / "model_selection.svg", max_sample_sets_per_fold=1,
+        summary, None, tmp_path / "model_selection_curve.svg", max_sample_sets_per_fold=1,
         selection_rule=selection_rule,
     )
     fig = rendered[-1]
@@ -113,7 +113,7 @@ def test_selection_curve_uses_candidate_coordinates_for_mixed_parameter_axes(
         "params_json": parameter_rows,
     })
     figures._model_selection_curve(
-        summary, None, tmp_path / "model_selection.svg", max_sample_sets_per_fold=1,
+        summary, None, tmp_path / "model_selection_curve.svg", max_sample_sets_per_fold=1,
     )
     for ax in rendered[-1].axes:
         if ax.axison:
@@ -227,12 +227,16 @@ def test_positive_candidate_labels_stay_near_right_of_points(
     metadata_path = tmp_path / "metadata.tsv"
     metadata_path.write_text("sample\tscientific_name\narbitrary_id\tExample species\n")
     path = tmp_path / "inference/figures/phylogenetic_positive_candidates.svg"
+    path.parent.mkdir(parents=True)
+    for extension in ("pdf", "svg"):
+        path.with_name(f"phylogenetic_comparison.{extension}").write_text("obsolete")
     with use_figure_formats(("svg", "pdf")):
         write_phylogenetic_figures(
             artifacts, run_dir=tmp_path, branch_length_mode="unit",
             metadata_path=str(metadata_path), species_col="sample",
         )
     assert path.with_name("model_vs_phylogenetic_probability.pdf").exists()
+    assert not list(path.parent.glob("phylogenetic_comparison.*"))
     fig = rendered[-1]
     canvas = FigureCanvasAgg(fig)
     canvas.draw()

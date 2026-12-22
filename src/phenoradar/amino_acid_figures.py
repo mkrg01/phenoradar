@@ -398,7 +398,7 @@ def _write_combined_expression_figures(
             top_feature_expression=raw,
             feature_importance=top,
             coefficients=coefficients,
-            out_path=run_dir / stage / "figures/top_feature_expression_by_confusion.svg",
+            out_path=run_dir / stage / "figures/feature_expression_by_confusion.svg",
             top_features=config.report.figures.top_features,
             orthogroup_annotations=annotations,
             label_col=label,

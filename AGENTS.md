@@ -13,3 +13,9 @@
   Commits on `main`. Do not manually bump package versions on `dev`. Keep
   `pyproject.toml` and `uv.lock` consistent with the latest released version.
 - Release Please uses those commits to publish notes in GitHub Releases.
+
+## Figure filenames
+
+- Use the same descriptive basename for equivalent figures across stages. The
+  stage directory identifies the scope. Include qualifiers for comparisons or
+  variants that need distinct files in the same directory.

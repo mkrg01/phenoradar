@@ -231,6 +231,8 @@ def write_group_trait_composition(
 ) -> list[str]:
     """Write only the composition summary, including existing accepted-only populations."""
     stem = _STEM.replace("group_trait", "group_prediction") if prediction_labels else _STEM
+    figure_stem = ("amino_acid_composition_by_group_prediction" if prediction_labels
+                   else "amino_acid_composition_by_group_trait")
     if prediction_labels:
         predictions = predictions.with_columns(
             (pl.col("prob") >= FIXED_PROBABILITY_THRESHOLD_VALUE).cast(pl.Int8).alias("label"))
@@ -249,7 +251,9 @@ def write_group_trait_composition(
             store, sites, population["oof"], aggregation=aggregation,
             annotations=annotations, oof=stage == "cv",
         )
-        figure_path = population_figure_path(run_dir / stage / "figures" / f"{stem}.svg", suffix)
+        figure_path = population_figure_path(
+            run_dir / stage / "figures" / f"{figure_stem}.svg", suffix,
+        )
         table_path = population_figure_path(run_dir / stage / "tables" / f"{stem}.tsv", suffix)
         if table.is_empty():
             table_path.unlink(missing_ok=True)

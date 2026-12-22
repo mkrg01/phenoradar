@@ -483,7 +483,7 @@ blocks, including zero coefficients and all eligible sites.
 
 ## CV loss diagnostics
 
-`cv/figures/cv_loss_by_split.pdf` compares training and validation log loss for
+`cv/figures/log_loss_by_split.pdf` compares training and validation log loss for
 each outer fold. Training loss uses only the species actually sampled for that
 fit. Selected models are combined with `model.probability_aggregation` within
 each sampled set, then losses are averaged across sampled sets, as in expression
@@ -504,7 +504,8 @@ With observed labels, external tests also receive the residue-frequency confusio
 plot and the group-by-trait composition summary. Without metadata groups, the
 composition summary uses the whole stage population (`All`), split by observed trait.
 Inference and standalone prediction instead write
-`amino_acid_group_prediction_composition.pdf`, explicitly stratified by predicted
+`amino_acid_composition_by_group_prediction.pdf` (table: `amino_acid_group_prediction_composition.tsv`),
+explicitly stratified by predicted
 class at p >= 0.5. This is a descriptive summary of the model's predictions, not an
 independent comparison of observed traits. Available metadata groups are retained;
 otherwise it summarizes all predicted species. TSV columns distinguish observed
@@ -514,7 +515,8 @@ Standalone AA/combined prediction writes the same displays under `predict/`.
 The redundant `tree_prediction_external.svg` and `tree_prediction_predict.svg`
 are retired across modes; regenerating figures removes their older variants.
 
-`cv/figures/amino_acid_group_trait_composition.pdf` summarizes the same PSS-ranked
+`cv/figures/amino_acid_composition_by_group_trait.pdf` (table: `amino_acid_group_trait_composition.tsv`)
+summarizes the same PSS-ranked
 sites by split group and observed trait. Each cell shows the mean residue frequencies,
 giving equal weight to species with an observed site. TPM weights apply only within
 species. Missing sites are excluded from the mean; the stripe below each cell shows

@@ -304,7 +304,7 @@ def test_real_figures_retain_references(tmp_path: Path, real_nwkit: str) -> None
     )
     write_phylogenetic_figures(result, run_dir=tmp_path, branch_length_mode="unit")
     assert result.annotation.filter(~pl.col("is_prediction_target")).height == 3
-    svg = (tmp_path / "inference/figures/tree_phylogenetic_imputation.svg").read_text()
+    svg = (tmp_path / "inference/figures/phylogenetic_imputation_tree.svg").read_text()
     assert "Observed" in svg and "Phylogenetic" in svg and "abstained" in svg
     assert "Observed 0" in svg and "#293449" in svg
     assert "Observed 1" in svg and "#00865f" in svg

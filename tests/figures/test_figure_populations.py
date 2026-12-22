@@ -196,3 +196,25 @@ def test_regeneration_removes_legacy_flat_duplicate_only_after_success(tmp_path:
     assert (tmp_path / "accepted_only/hist.svg").exists()
     assert not legacy.exists()
     assert (tmp_path / "hist.svg").exists()
+
+
+def test_renamed_figures_remove_obsolete_names_in_matching_populations(tmp_path: Path) -> None:
+    full = tmp_path / "cv/figures"
+    accepted = full / "accepted_only"
+    accepted.mkdir(parents=True)
+    stale = [
+        full / "cv_confusion_matrix.svg", full / "cv_confusion_matrix.pdf",
+        accepted / "cv_confusion_matrix.svg", accepted / "cv_confusion_matrix.pdf",
+        full / "cv_confusion_matrix_accepted_only.svg",
+        full / "cv_confusion_matrix_accepted_only.pdf",
+    ]
+    unrelated = full / "unrelated.pdf"
+    for path in [*stale, unrelated]:
+        path.write_text("old")
+    figures._prediction_confusion_matrix(
+        predictions(), full / "confusion_matrix.svg", label_col="true_label",
+    )
+    assert (full / "confusion_matrix.svg").exists()
+    assert (accepted / "confusion_matrix.svg").exists()
+    assert all(not path.exists() for path in stale)
+    assert unrelated.read_text() == "old"

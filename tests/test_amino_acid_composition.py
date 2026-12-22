@@ -74,7 +74,7 @@ def test_full_labels_grouped_legend_and_accepted_population(tmp_path: Path) -> N
     assert full["A"][0] == pytest.approx(.45)
     assert accepted["A"][0] == pytest.approx(.9)
     assert accepted["n_species"][0] == 2 and accepted["n_observed_species"][0] == 1
-    assert (root / "figures/accepted_only" / f"{name}.svg").exists()
+    assert (root / "figures/accepted_only/amino_acid_composition_by_group_trait.svg").exists()
     fig = _composition_figure(full)
     canvas = FigureCanvasAgg(fig)
     canvas.draw()
@@ -117,5 +117,5 @@ def test_no_sites_or_accepted_species_writes_explicit_empty_figure(tmp_path: Pat
         write_group_trait_composition(tmp_path, store, sites.head(0), predictions,
                                       aggregation="aa_frequency")
     for folder in ["figures", "figures/accepted_only"]:
-        svg = tmp_path / "cv" / folder / "amino_acid_group_trait_composition.svg"
+        svg = tmp_path / "cv" / folder / "amino_acid_composition_by_group_trait.svg"
         assert "No observed groups or positive-PSS sites" in svg.read_text()

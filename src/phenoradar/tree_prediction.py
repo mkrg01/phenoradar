@@ -32,7 +32,7 @@ from phenoradar.cv_display import tree_context_tracks
 from phenoradar.figure_population import (
     population_figure_path,
     prediction_figure_populations,
-    remove_legacy_population_figure,
+    remove_legacy_figure,
     write_population_message,
 )
 from phenoradar.figure_runtime import FigureWorkers, figure_formats, use_figure_formats
@@ -1660,7 +1660,7 @@ def _save_toytree_figure(*, canvas: Any, out_path: Path, toytree_module: Any) ->
         toytree_module.save(canvas, str(path))
         if extension == "svg":
             _ensure_svg_white_background(path)
-        remove_legacy_population_figure(path)
+        remove_legacy_figure(path)
 
 
 def _ensure_svg_white_background(svg_path: Path) -> None:

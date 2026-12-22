@@ -115,7 +115,7 @@ def test_predict_all_tpm_species_without_metadata_or_training(
     result = CliRunner().invoke(app, args)
     assert result.exit_code == 0, result.output
     run = next((tmp_path / "runs").glob("*_predict_*"))
-    figure = run / "inference/figures/predict_probability_distribution"
+    figure = run / "inference/figures/probability_distribution"
     if use_config:
         assert figure.with_suffix(".svg").exists()
         assert not figure.with_suffix(".pdf").exists()

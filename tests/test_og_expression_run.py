@@ -43,7 +43,7 @@ def test_cli_writes_raw_og_expression_for_cv_species_in_every_mode(
     svg = (og_dir / "01_OG1.svg").read_text()
     assert ">C4: 0<" in svg and ">C4: 1<" in svg
     assert not list(og_dir.glob("*.pdf"))
-    assert not list((run / "cv/figures").glob("og_expression_by_group_trait_*.svg"))
-    heatmap = (run / "cv/figures/og_expression_group_trait_heatmap.svg").read_text()
+    assert not list((run / "cv/figures").glob("og_expression_by_group_trait_[0-9]*.svg"))
+    heatmap = (run / "cv/figures/og_expression_by_group_trait_heatmap.svg").read_text()
     assert ">C4<" in heatmap
     assert not list((run / "cv/figures").glob("og_expression*.pdf"))

@@ -96,7 +96,7 @@ def test_full_run_and_predict_phylogeny_leave_model_predictions_unchanged(
     assert manifest["phylo_group"].to_list() == [group]
     assert (evidence_dir / manifest["figure_path"][0]).is_file()
     assert manifest["figure_path"][0].startswith(f"{group}/")
-    assert (enabled / "inference/figures/tree_phylogenetic_imputation.pdf").exists()
+    assert (enabled / "inference/figures/phylogenetic_imputation_tree.pdf").exists()
     timing = pl.read_csv(enabled / "runtime/tables/timing.tsv", separator="\t")
     background = timing.filter(pl.col("stage") == "phylogenetic_background_fit")
     cv = timing.filter((pl.col("scope") == "run") & (pl.col("stage") == "outer_cv"))
@@ -132,7 +132,7 @@ def test_full_run_and_predict_phylogeny_leave_model_predictions_unchanged(
     assert predict_manifest["phylo_group"].to_list() == [group]
     assert (predict_evidence_dir / predict_manifest["figure_path"][0]).is_file()
     assert predict_manifest["figure_path"][0].startswith(f"{group}/")
-    assert (predicted / "inference/figures/tree_phylogenetic_imputation.pdf").exists()
+    assert (predicted / "inference/figures/phylogenetic_imputation_tree.pdf").exists()
     for name in ["asr.tsv", "model.tsv", "annotated_tree.nhx"]:
         artifact = f"inference/phylogenetic_imputation/{name}"
         assert (enabled / artifact).read_bytes() == (predicted / artifact).read_bytes()

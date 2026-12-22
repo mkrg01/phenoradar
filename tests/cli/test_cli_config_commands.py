@@ -846,19 +846,19 @@ report:
     assert (run_dirs[0] / "summary" / "tables" / "classification_summary.tsv").exists()
     assert (run_dirs[0] / "runtime" / "tables" / "timing.tsv").exists()
     assert (run_dirs[0] / "model_bundle").exists()
-    assert (run_dirs[0] / "cv" / "figures" / "cv_metrics_overview.svg").exists()
-    assert (run_dirs[0] / "cv" / "figures" / "group_bootstrap_metrics.svg").exists()
-    assert (run_dirs[0] / "cv" / "figures" / "cv_loss_by_split.svg").exists()
+    assert (run_dirs[0] / "cv" / "figures" / "performance_metrics.svg").exists()
+    assert (run_dirs[0] / "cv" / "figures" / "performance_metrics_group_bootstrap.svg").exists()
+    assert (run_dirs[0] / "cv" / "figures" / "log_loss_by_split.svg").exists()
     assert (run_dirs[0] / "cv" / "figures" / "feature_importance_top.svg").exists()
-    assert (run_dirs[0] / "cv" / "figures" / "top_feature_expression_by_confusion.svg").exists()
+    assert (run_dirs[0] / "cv" / "figures" / "feature_expression_by_confusion.svg").exists()
     assert (run_dirs[0] / "cv" / "figures" / "feature_importance_by_fold_heatmap.svg").exists()
-    assert (run_dirs[0] / "cv" / "figures" / "coefficients_signed_top.svg").exists()
+    assert (run_dirs[0] / "cv" / "figures" / "feature_coefficients_signed_top.svg").exists()
     assert not (run_dirs[0] / "cv" / "figures" / "feature_stability_top.svg").exists()
-    assert (run_dirs[0] / "cv" / "figures" / "feature_set_jaccard_heatmap.svg").exists()
-    assert (run_dirs[0] / "cv" / "figures" / "cv_species_probability_by_trait.svg").exists()
-    assert (run_dirs[0] / "cv" / "figures" / "cv_fold_trait_probability.svg").exists()
-    assert (run_dirs[0] / "cv" / "figures" / "roc_curve_cv.svg").exists()
-    assert (run_dirs[0] / "cv" / "figures" / "pr_curve_cv.svg").exists()
+    assert (run_dirs[0] / "cv" / "figures" / "feature_selection_jaccard_heatmap.svg").exists()
+    assert (run_dirs[0] / "cv" / "figures" / "species_probability_by_trait.svg").exists()
+    assert (run_dirs[0] / "cv" / "figures" / "species_probability_by_fold_and_trait.svg").exists()
+    assert (run_dirs[0] / "cv" / "figures" / "roc_curve_pooled.svg").exists()
+    assert (run_dirs[0] / "cv" / "figures" / "pr_curve_pooled.svg").exists()
     assert (run_dirs[0] / "cv" / "figures" / "feature_filter_funnel.svg").exists()
     assert (run_dirs[0] / "cv" / "tables" / "group_summary_family.tsv").exists()
     assert (run_dirs[0] / "cv" / "figures" / "probability_by_family.svg").exists()
@@ -879,25 +879,25 @@ report:
         run_dirs[0] / "cv" / "figures" / "selected_features_after_preprocessing.svg"
     ).exists()
     assert not (run_dirs[0] / "cv" / "figures" / "selected_features_by_fold.svg").exists()
-    assert (run_dirs[0] / "cv" / "figures" / "non_zero_feature_count_by_fold.svg").exists()
+    assert (run_dirs[0] / "cv" / "figures" / "nonzero_feature_count_by_fold.svg").exists()
     assert not (run_dirs[0] / "cv" / "figures" / "selected_feature_count_by_fold.svg").exists()
     assert not (run_dirs[0] / "cv" / "figures" / "model_sparsity_scatter.svg").exists()
-    assert (run_dirs[0] / "external_test" / "figures" / "final_refit_loss_by_split.svg").exists()
-    assert (run_dirs[0] / "model" / "figures" / "final_refit_feature_filter_funnel.svg").exists()
-    assert (run_dirs[0] / "model" / "figures" / "final_refit_feature_importance_top.svg").exists()
-    assert (run_dirs[0] / "model" / "figures" / "final_refit_coefficients_signed_top.svg").exists()
+    assert (run_dirs[0] / "external_test" / "figures" / "log_loss_by_split.svg").exists()
+    assert (run_dirs[0] / "model" / "figures" / "feature_filter_funnel.svg").exists()
+    assert (run_dirs[0] / "model" / "figures" / "feature_importance_top.svg").exists()
+    assert (run_dirs[0] / "model" / "figures" / "feature_coefficients_signed_top.svg").exists()
     assert (
-        run_dirs[0] / "external_test" / "figures" / "top_feature_expression_by_confusion.svg"
+        run_dirs[0] / "external_test" / "figures" / "feature_expression_by_confusion.svg"
     ).exists()
     assert (
-        run_dirs[0] / "external_test" / "figures" / "external_species_probability_by_trait.svg"
+        run_dirs[0] / "external_test" / "figures" / "species_probability_by_trait.svg"
     ).exists()
-    assert (run_dirs[0] / "external_test" / "figures" / "external_confusion_matrix.svg").exists()
+    assert (run_dirs[0] / "external_test" / "figures" / "confusion_matrix.svg").exists()
     assert (
-        run_dirs[0] / "external_test" / "figures" / "cv_external_metric_comparison.svg"
+        run_dirs[0] / "external_test" / "figures" / "performance_metrics_cv_vs_external_test.svg"
     ).exists()
     assert (
-        run_dirs[0] / "inference" / "figures" / "inference_probability_distribution.svg"
+        run_dirs[0] / "inference" / "figures" / "probability_distribution.svg"
     ).exists()
     assert (
         run_dirs[0] / "inference" / "figures" / "species_probability_cv_and_inference.svg"
@@ -907,12 +907,14 @@ report:
     assert (run_dirs[0] / "inference" / "tables" / "group_summary_family.tsv").exists()
     assert (run_dirs[0] / "inference" / "figures" / "probability_by_family.svg").exists()
     cv_trait_svg = (
-        run_dirs[0] / "cv" / "figures" / "cv_species_probability_by_trait.svg"
+        run_dirs[0] / "cv" / "figures" / "species_probability_by_trait.svg"
     ).read_text(encoding="utf-8")
     assert "C4" in cv_trait_svg
     assert "C4=0" not in cv_trait_svg
     assert "C4=1" not in cv_trait_svg
-    pr_curve_svg = (run_dirs[0] / "cv" / "figures" / "pr_curve_cv.svg").read_text(encoding="utf-8")
+    pr_curve_svg = (run_dirs[0] / "cv" / "figures" / "pr_curve_pooled.svg").read_text(
+        encoding="utf-8"
+    )
     assert "Average precision = " in pr_curve_svg
     assert "Positive prevalence" in pr_curve_svg
     assert "PR AUC=" not in pr_curve_svg
@@ -1179,15 +1181,15 @@ dataset:
     assert (run_dirs[0] / "model" / "tables" / "retained_features_summary.tsv").exists()
     assert (run_dirs[0] / "model" / "tables" / "model_sparsity.tsv").exists()
     assert (run_dirs[0] / "model" / "tables" / "model_sparsity_summary.tsv").exists()
-    assert (run_dirs[0] / "cv" / "figures" / "cv_metrics_overview.pdf").exists()
-    assert (run_dirs[0] / "cv" / "figures" / "cv_loss_by_split.pdf").exists()
+    assert (run_dirs[0] / "cv" / "figures" / "performance_metrics.pdf").exists()
+    assert (run_dirs[0] / "cv" / "figures" / "log_loss_by_split.pdf").exists()
     assert (run_dirs[0] / "cv" / "figures" / "feature_importance_top.pdf").exists()
     assert (run_dirs[0] / "cv" / "figures" / "feature_importance_by_fold_heatmap.pdf").exists()
-    assert (run_dirs[0] / "cv" / "figures" / "coefficients_signed_top.pdf").exists()
-    assert (run_dirs[0] / "cv" / "figures" / "cv_species_probability_by_trait.pdf").exists()
-    assert (run_dirs[0] / "cv" / "figures" / "cv_fold_trait_probability.pdf").exists()
-    assert (run_dirs[0] / "cv" / "figures" / "roc_curve_cv.pdf").exists()
-    assert (run_dirs[0] / "cv" / "figures" / "pr_curve_cv.pdf").exists()
+    assert (run_dirs[0] / "cv" / "figures" / "feature_coefficients_signed_top.pdf").exists()
+    assert (run_dirs[0] / "cv" / "figures" / "species_probability_by_trait.pdf").exists()
+    assert (run_dirs[0] / "cv" / "figures" / "species_probability_by_fold_and_trait.pdf").exists()
+    assert (run_dirs[0] / "cv" / "figures" / "roc_curve_pooled.pdf").exists()
+    assert (run_dirs[0] / "cv" / "figures" / "pr_curve_pooled.pdf").exists()
     assert (run_dirs[0] / "cv" / "figures" / "feature_filter_funnel.pdf").exists()
     assert (run_dirs[0] / "cv" / "tables" / "group_summary_family.tsv").exists()
     assert (run_dirs[0] / "cv" / "figures" / "probability_by_family.pdf").exists()
@@ -1198,20 +1200,20 @@ dataset:
         run_dirs[0] / "cv" / "figures" / "selected_features_after_preprocessing.pdf"
     ).exists()
     assert not (run_dirs[0] / "cv" / "figures" / "selected_features_by_fold.pdf").exists()
-    assert (run_dirs[0] / "cv" / "figures" / "non_zero_feature_count_by_fold.pdf").exists()
+    assert (run_dirs[0] / "cv" / "figures" / "nonzero_feature_count_by_fold.pdf").exists()
     assert not (run_dirs[0] / "cv" / "figures" / "selected_feature_count_by_fold.pdf").exists()
     assert not (run_dirs[0] / "cv" / "figures" / "model_sparsity_scatter.pdf").exists()
     assert not (
-        run_dirs[0] / "external_test" / "figures" / "final_refit_loss_by_split.pdf"
+        run_dirs[0] / "external_test" / "figures" / "log_loss_by_split.pdf"
     ).exists()
     assert not (
-        run_dirs[0] / "model" / "figures" / "final_refit_feature_filter_funnel.pdf"
+        run_dirs[0] / "model" / "figures" / "feature_filter_funnel.pdf"
     ).exists()
     assert not (
-        run_dirs[0] / "external_test" / "figures" / "external_species_probability_by_trait.pdf"
+        run_dirs[0] / "external_test" / "figures" / "species_probability_by_trait.pdf"
     ).exists()
     assert not (
-        run_dirs[0] / "external_test" / "figures" / "cv_external_metric_comparison.pdf"
+        run_dirs[0] / "external_test" / "figures" / "performance_metrics_cv_vs_external_test.pdf"
     ).exists()
     assert (run_dirs[0] / "summary" / "tables" / "classification_summary.tsv").exists()
     assert not (run_dirs[0] / "external_test" / "tables" / "prediction_external_test.tsv").exists()
@@ -1375,16 +1377,14 @@ model_selection:
     assert trials_summary_path.exists()
     assert final_trials_path.exists()
     assert final_trials_summary_path.exists()
-    selection_stem = (
-        "model_selection_one_se_curve" if selection_rule == "one_se" else "model_selection"
-    )
+    selection_stem = "model_selection_curve"
     assert not (run_dirs[0] / "cv" / "figures" / "model_selection_trials.pdf").exists()
     assert (run_dirs[0] / "cv" / "figures" / f"{selection_stem}.pdf").exists()
     assert not (
         run_dirs[0] / "model" / "figures" / "final_refit_model_selection_trials.pdf"
     ).exists()
     assert (
-        run_dirs[0] / "model" / "figures" / f"final_refit_{selection_stem}.pdf"
+        run_dirs[0] / "model" / "figures" / f"{selection_stem}.pdf"
     ).exists()
     assert not (run_dirs[0] / "cv" / "figures" / "selected_hyperparameter_stability.pdf").exists()
 
@@ -1561,7 +1561,7 @@ dataset:
     assert (predict_dirs[0] / "resolved_config.yml").exists()
     assert (predict_dirs[0] / "run_metadata.json").exists()
     assert (
-        predict_dirs[0] / "inference" / "figures" / "predict_probability_distribution.pdf"
+        predict_dirs[0] / "inference" / "figures" / "probability_distribution.pdf"
     ).exists()
     assert not (predict_dirs[0] / "cv" / "tables" / "metrics_cv.tsv").exists()
 

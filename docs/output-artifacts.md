@@ -108,8 +108,8 @@ Loss diagnostics average sampled-set ensemble losses when multiple sampled sets
 exist. Use the training/validation gap to inspect overfitting. The evaluation metrics
 use the final aggregated predictions.
 
-`cv_metrics_overview` aligns the six metric values by held-out fold and includes
-numerically labeled macro and pooled summary rows. `cv_external_metric_comparison`
+`performance_metrics` aligns the six metric values by held-out fold and includes
+numerically labeled macro and pooled summary rows. `performance_metrics_cv_vs_external_test`
 uses the same compact layout for the two CV summaries and external-test metrics.
 Balanced accuracy, ROC AUC, and AP use the full 0–1 scale. The MCC axis includes
 negative scores when present, and probability losses use their own scales.
@@ -319,6 +319,10 @@ stage. Set `report.figures.formats` to `[svg]` or `[pdf, svg]` to request SVG.
 `report.figures.top_features` limits global or species-local features; optional OG
 annotations replace ID-only labels. Paths below use the default file extensions.
 
+Figure filenames describe their content. The stage directory identifies the prediction
+or training scope. Regenerating a figure removes its superseded filename in that
+stage and population.
+
 Artwork keeps axis labels, units, panel identifiers and graphical keys; explanatory
 prose is omitted from the figure canvas.
 
@@ -327,30 +331,30 @@ gray. In grouped probability plots, gray squares show abstained predictions.
 
 | Purpose | Figures under `cv/figures/` |
 | --- | --- |
-| Performance | `cv_metrics_overview.pdf`, `cv_confusion_matrix.pdf`, `roc_curve_cv.pdf`, `pr_curve_cv.pdf`, `roc_curve_cv_macro.pdf`, `pr_curve_cv_macro.pdf`, optional `group_bootstrap_metrics.pdf` |
-| Training gap | `cv_loss_by_split.pdf` |
-| Probability distributions | `cv_species_probability_by_trait.pdf`, `cv_fold_trait_probability.pdf`, `probability_by_<group>.pdf` |
-| Feature reliance | `feature_importance_top.pdf`, `feature_importance_by_fold_heatmap.pdf`, `coefficients_signed_top.pdf` |
-| Expression by TP/FN/TN/FP | `top_feature_expression_by_confusion.pdf` using `log2(TPM + 1)` |
-| Stability | `feature_set_jaccard_heatmap.pdf` |
-| Filtering and sparsity | `feature_filter_funnel.pdf`, `non_zero_feature_count_by_fold.pdf` |
-| Candidate selection | `model_selection.pdf` for `best`, or `model_selection_one_se_curve.pdf` for `one_se` |
+| Performance | `performance_metrics.pdf`, `confusion_matrix.pdf`, `roc_curve_pooled.pdf`, `pr_curve_pooled.pdf`, `roc_curve_macro.pdf`, `pr_curve_macro.pdf`, optional `performance_metrics_group_bootstrap.pdf` |
+| Training gap | `log_loss_by_split.pdf` |
+| Probability distributions | `species_probability_by_trait.pdf`, `species_probability_by_fold_and_trait.pdf`, `probability_by_<group>.pdf` |
+| Feature reliance | `feature_importance_top.pdf`, `feature_importance_by_fold_heatmap.pdf`, `feature_coefficients_signed_top.pdf` |
+| Expression by TP/FN/TN/FP | `feature_expression_by_confusion.pdf` using `log2(TPM + 1)` |
+| Stability | `feature_selection_jaccard_heatmap.pdf` |
+| Filtering and sparsity | `feature_filter_funnel.pdf`, `nonzero_feature_count_by_fold.pdf` |
+| Candidate selection | `model_selection_curve.pdf` |
 
-`non_zero_feature_count_by_fold.pdf` uses bars when every group/fold has one model,
+`nonzero_feature_count_by_fold.pdf` uses bars when every group/fold has one model,
 with the y-axis label `Number of non-zero features` and no repeated `n=1` labels.
 With multiple models, it retains individual points, boxplots and model counts.
 AA/combined runs save counts per fitted model in `cv/tables/model_sparsity.tsv`,
 before any averaging of coefficients across models.
 
 Selection curves show inner-CV means and SEs; only one-SE curves show the
-one-SE eligibility threshold. Candidate details remain in tables. Final-refit
-figures under `model/figures/` use the `final_refit_` prefix and summarize final
-ensemble members.
+one-SE eligibility threshold. Candidate details remain in tables.
+Final-refit figures under `model/figures/` use the same filenames as their CV
+counterparts and summarize final ensemble members.
 
-External-test figures include probability distributions, confusion matrix,
-ROC/PR curves, CV/external metric comparison, top-feature expression, and
-`final_refit_loss_by_split.pdf`. Inference figures include
-`inference_probability_distribution.pdf` and
+External-test figures use `species_probability_by_trait.pdf`, `confusion_matrix.pdf`,
+`roc_curve_pooled.pdf`, `pr_curve_pooled.pdf`, `performance_metrics_cv_vs_external_test.pdf`,
+`feature_expression_by_confusion.pdf`, and `log_loss_by_split.pdf`. Inference figures include
+`probability_distribution.pdf` and
 `species_probability_cv_and_inference.pdf`. Group plots require the configured
 metadata column; ROC/PR plots require a usable label population.
 
@@ -503,7 +507,8 @@ where the topology allows. Numeric IDs use numeric order. The figures retain the
 tree's clades and use the same orientation for filtered species.
 External/inference features are selected by the final trained models.
 AA/combined runs instead write `tree_feature_heatmap_amino_acid.pdf`.
-They also write `amino_acid_group_trait_composition.pdf` and its matching TSV:
+They also write `amino_acid_composition_by_group_trait.pdf` and the matching
+`amino_acid_group_trait_composition.tsv`:
 equal-species residue compositions at the same PSS-ranked sites, by split group and
 observed trait, with species counts, mean OOF probability and observed-site fractions.
 Groups follow ascending ID order (numeric for numeric IDs). Full annotation names are retained and
@@ -513,7 +518,7 @@ All feature modes also write CV OG-expression diagnostics when
 `dataset.orthogroup_tpm.path` contains the selected species and OGs. Each OG
 gets a plot per requested format under `cv/figures/og_expression_by_group_trait/`,
 such as `01_17392at3193.pdf` or `01_17392at3193.svg`. The shared heatmap
-`og_expression_group_trait_heatmap` is saved directly under `cv/figures/`.
+`og_expression_by_group_trait_heatmap` is saved directly under `cv/figures/`.
 Groups follow ascending ID order (numeric for numeric IDs) in all of these displays,
 regardless of tree order.
 Observed classes use the configured trait name in figure headings and legends,
@@ -575,9 +580,10 @@ zero-based `model_index`, and `prob` for fitted bundle members. Its manifest
 reports `n_bundle_models` and probability summaries. Missing reference expression
 is marked unavailable; it is never inferred from predictions.
 
-Main figures are `predict_probability_distribution.pdf`, optional
-`predict_uncertainty.pdf`, `probability_by_<group>.pdf`, and
-`tree_prediction_predict.pdf` under `inference/figures/`.
+Main figures are `probability_distribution.pdf`, optional
+`prediction_uncertainty.pdf`, `probability_by_<group>.pdf`, and
+`tree_feature_heatmap_log2_tpm.pdf` and `tree_feature_heatmap_zscore.pdf` (when a
+usable tree and expression profiles are supplied) under `inference/figures/`.
 
 ## Studies
 

@@ -418,5 +418,5 @@ def write_phylogenetic_figures(
     )
     if artifacts.tree is not None:
         _tree_comparison(
-            artifacts, directory / "tree_phylogenetic_imputation.svg", branch_length_mode
+            artifacts, directory / "phylogenetic_imputation_tree.svg", branch_length_mode
         )

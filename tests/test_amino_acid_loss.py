@@ -90,6 +90,6 @@ def test_cv_losses_use_actual_sampled_species_and_frozen_model_predictions(
         expected = predict_members(config, store, valid["species"].to_list(), members,
                                    expression=expression).sort("species")
         np.testing.assert_array_equal(prediction.sort("species")["prob"], expected["prob"])
-    path = tmp_path / "cv_loss_by_split.svg"
+    path = tmp_path / "log_loss_by_split.svg"
     _cv_loss_by_split(losses, path)
     assert ">train<" in path.read_text() and ">validation<" in path.read_text()

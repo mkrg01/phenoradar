@@ -36,11 +36,11 @@ def test_all_feature_modes_generate_shared_diagnostics_once(
     monkeypatch.setattr(figures, "_prediction_confusion_matrix", record)
     result = CliRunner().invoke(app, ["run", "-c", str(path), "--quiet"])
     assert result.exit_code == 0, result.output
-    assert sorted(calls) == ["cv_confusion_matrix.svg", "external_confusion_matrix.svg"]
+    assert sorted(calls) == ["confusion_matrix.svg", "confusion_matrix.svg"]
     run = next((tmp_path / "runs").glob("*_run_*"))
     for stage, stems in [
-        ("cv", ["cv_confusion_matrix"]),
-        ("external_test", ["external_confusion_matrix"]),
+        ("cv", ["confusion_matrix"]),
+        ("external_test", ["confusion_matrix"]),
     ]:
         for stem in stems:
             for population in ["", "accepted_only"]:
@@ -48,10 +48,10 @@ def test_all_feature_modes_generate_shared_diagnostics_once(
                 assert not (run / stage / "figures" / population / f"{stem}.svg").exists()
         assert not list((run / stage / "figures").rglob("*calibration.*"))
     if mode in {"expression", "combined"}:
-        assert not (run / "cv/figures/top_feature_expression_by_confusion.svg").exists()
-        assert (run / "cv/figures/top_feature_expression_by_confusion.pdf").exists()
+        assert not (run / "cv/figures/feature_expression_by_confusion.svg").exists()
+        assert (run / "cv/figures/feature_expression_by_confusion.pdf").exists()
     if mode == "combined":
         table = pl.read_csv(run / "cv/tables/top_feature_expression.tsv", separator="\t")
         assert table["species"].n_unique() == 8
         assert set(table["tpm"]) >= {2.0, 12.0}
-        assert (run / "external_test/figures/top_feature_expression_by_confusion.pdf").exists()
+        assert (run / "external_test/figures/feature_expression_by_confusion.pdf").exists()

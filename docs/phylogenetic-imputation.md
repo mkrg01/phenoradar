@@ -82,7 +82,7 @@ All paths are under `inference/`:
 | `tables/phylogenetic_imputation.tsv` | Targets and references, observed traits, ASR probabilities, and status |
 | `tables/phylogenetic_comparison.tsv` | Unknown targets ordered by absolute probability difference |
 | `tables/phylogenetic_positive_candidates.tsv` | Accepted positive unknowns with `phylo_prob < 0.5` and positive signed difference |
-| `figures/tree_phylogenetic_imputation.pdf` | Tree, ancestral probabilities, traits, predictions, differences, and statuses |
+| `figures/phylogenetic_imputation_tree.pdf` | Tree, ancestral probabilities, traits, predictions, differences, and statuses |
 | `figures/model_vs_phylogenetic_probability.pdf` | Monochrome probability scatter with log-count marginal distributions |
 | `figures/phylogenetic_positive_candidates.pdf` | Upper-left quadrant (`phylo_prob < 0.5`, `prob ≥ 0.5`) with nearby species labels |
 | `phylogenetic_imputation/{reference_traits,traits}.tsv` | All supplied references and the tree-matched nwkit input |
