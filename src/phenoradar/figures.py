@@ -3781,7 +3781,7 @@ def _model_selection_curve(
 
             rows = panel_data.to_dicts()
             x_values = np.array([int(row["__candidate_index"]) for row in rows], dtype=float)
-            x_label = "Candidate index"
+            x_label = "Setting index"
             for param_name in ("lambda", "C"):
                 param_values = [
                     _numeric_param_from_json(
@@ -3855,7 +3855,7 @@ def _model_selection_curve(
     if not panels:
         return
 
-    x_label = x_labels[0] if len(set(x_labels)) == 1 else "Candidate index"
+    x_label = x_labels[0] if len(set(x_labels)) == 1 else "Setting index"
     if len(set(x_labels)) > 1:
         # A shared axis label must describe the coordinates in every panel.
         all_x = []
@@ -3929,7 +3929,7 @@ def _model_selection_curve(
             edgecolor="white",
             linewidth=0.4,
             zorder=2,
-            label="Candidate",
+            label="Setting",
         )
         if show_one_se:
             ax.scatter(
@@ -3973,10 +3973,10 @@ def _model_selection_curve(
                 marker="*",
                 s=72,
                 color=figure_colors().selected_candidate,
-                edgecolor=figure_colors().foreground,
-                linewidth=0.4,
+                edgecolor="white",
+                linewidth=0.55,
                 zorder=5,
-                label="Selected candidate",
+                label="Selected setting",
             )
 
         ax.set_xlim(x_min, x_max)
@@ -3992,14 +3992,15 @@ def _model_selection_curve(
         ax.set_title(title, fontsize=_LABEL_FONTSIZE, pad=5.0)
         ax.tick_params(axis="y", labelleft=col_index == 0)
         ax.tick_params(axis="x", labelbottom=panel_index + n_cols >= n_panels)
-        if x_label == "Candidate index":
+        if x_label == "Setting index":
             ax.xaxis.set_major_locator(MaxNLocator(integer=True))
 
     for panel_index in range(n_panels, n_rows * n_cols):
         row_index, col_index = divmod(panel_index, n_cols)
         axes[row_index][col_index].axis("off")
 
-    y_label = "Mean log loss" if metric_axis_label == "Log loss" else f"Mean {metric_axis_label}"
+    y_label = ("Mean validation log loss" if metric_axis_label == "Log loss"
+               else f"Mean validation {metric_axis_label}")
     if n_panels == 1:
         axes[0, 0].set(xlabel=x_label, ylabel=y_label)
     else:
@@ -4009,7 +4010,7 @@ def _model_selection_curve(
     legend_handles = [
         Line2D(
             [0], [0], marker="o", color=figure_colors().base, linewidth=0.8,
-            markerfacecolor=figure_colors().base, label="Candidate mean ± SE",
+            markerfacecolor=figure_colors().base, label="Inner CV mean ± SE",
         ),
     ]
     if show_one_se:
@@ -4030,7 +4031,7 @@ def _model_selection_curve(
     if any(panel["selected_candidate"] is not None for panel in panels):
         legend_handles.append(Line2D(
             [0], [0], marker="*", color="none", markerfacecolor=figure_colors().selected_candidate,
-            markeredgecolor=figure_colors().foreground, label="Selected candidate",
+            markeredgecolor="white", markeredgewidth=0.55, label="Selected setting",
         ))
     fig.legend(
         handles=legend_handles,

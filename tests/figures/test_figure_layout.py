@@ -99,20 +99,22 @@ def test_model_selection_panels_have_separate_label_space(
         selection_rule == "one_se"
     )
     assert fig._supxlabel.get_text() == r"$\log_{10}(C)$"
-    assert fig._supylabel.get_text() == "Mean log loss"
+    assert fig._supylabel.get_text() == "Mean validation log loss"
     assert all(not ax.get_xlabel() and not ax.get_ylabel() for ax in fig.axes if ax.axison)
     assert not fig._supxlabel.get_window_extent(renderer).overlaps(
         fig.legends[0].get_window_extent(renderer),
     )
     selected = next(handle for handle in fig.legends[0].legend_handles
-                    if handle.get_label() == "Selected candidate")
-    assert to_hex(selected.get_markerfacecolor()) == "#74539c"
+                    if handle.get_label() == "Selected setting")
+    assert to_hex(selected.get_markerfacecolor()) == "#222222"
+    assert to_hex(selected.get_markeredgecolor()) == "#ffffff"
     # Rule-specific artists, not just their legend text, must be absent for best.
     for ax in fig.axes:
         if ax.axison:
             assert to_hex(ax.lines[0].get_color()) == "#555566"
-            star = next(mark for mark in ax.collections if mark.get_label() == "Selected candidate")
-            assert to_hex(star.get_facecolor()[0]) == "#74539c"
+            star = next(mark for mark in ax.collections if mark.get_label() == "Selected setting")
+            assert to_hex(star.get_facecolor()[0]) == "#222222"
+            assert to_hex(star.get_edgecolor()[0]) == "#ffffff"
             assert any(line.get_label() == "one-SE threshold" for line in ax.lines) == (
                 selection_rule == "one_se"
             )
@@ -143,7 +145,7 @@ def test_selection_curve_uses_candidate_coordinates_for_mixed_parameter_axes(
     figures._model_selection_curve(
         summary, None, tmp_path / "model_selection_curve.svg", max_sample_sets_per_fold=1,
     )
-    assert rendered[-1]._supxlabel.get_text() == "Candidate index"
+    assert rendered[-1]._supxlabel.get_text() == "Setting index"
     for ax in rendered[-1].axes:
         if ax.axison:
             assert ax.lines[0].get_xdata().tolist() == [2.0, 4.0]
