@@ -131,7 +131,7 @@ def test_summary_shows_selected_og_counts_and_tested_fold_fraction(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from phenoradar import enrichment_figures
-    from phenoradar.colors import coefficient_group_colors, figure_colors
+    from phenoradar.colors import coefficient_group_colors
     from phenoradar.enrichment_figures import plot_enrichment_summary
     from phenoradar.orthogroup_enrichment import EnrichmentTest
 
@@ -145,8 +145,7 @@ def test_summary_shows_selected_og_counts_and_tested_fold_fraction(
         labels = {label.get_text(): label.get_color() for label in fig.axes[0].get_yticklabels()}
         assert labels["Positive coefficients"] == coefficient_group_colors()["positive"]
         assert labels["Negative coefficients"] == coefficient_group_colors()["negative"]
-        assert labels["First bin (1)"] != figure_colors().enrichment_significant
-        assert labels["Second bin (2)"] == figure_colors().enrichment_significant
+        assert labels["First bin (1)"] == labels["Second bin (2)"] == enrichment_figures._AXIS_COLOR
         save(fig, destination, formats)
 
     monkeypatch.setattr(enrichment_figures, "_save", check_colors)

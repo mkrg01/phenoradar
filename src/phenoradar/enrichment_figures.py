@@ -297,7 +297,6 @@ def plot_enrichment_summary(
         previous = None
         ticks, tick_labels, tick_colors = [], [], []
         group_colors = coefficient_group_colors()
-        significant_color = figure_colors().enrichment_significant
         for index, (row, label) in enumerate(zip(rows, labels, strict=True)):
             if row[0] != previous:
                 ticks.append(centers[index] + offset)
@@ -308,9 +307,7 @@ def plot_enrichment_summary(
             centers[index] += offset
             ticks.append(centers[index])
             tick_labels.append(label)
-            test = row[2]
-            tick_colors.append(significant_color if test is not None and test.adjusted_p_value < fdr
-                               else _AXIS_COLOR)
+            tick_colors.append(_AXIS_COLOR)
         left.set_yticks(ticks, tick_labels)
         for label, color in zip(left.get_yticklabels(), tick_colors, strict=True):
             label.set_color(color)
@@ -357,11 +354,10 @@ def plot_enrichment_summary(
             ax.grid(axis="x")
             ax.set_axisbelow(True)
         # Titles above the axes leave a separate band for the significance legend.
-        legend = fig.legend(handles=[
+        fig.legend(handles=[
             Line2D([], [], marker="o", color=_AXIS_COLOR, ls="none",
                    label=f"BH-adjusted $P < {fdr:g}$"),
             Line2D([], [], marker="o", markerfacecolor="white", markeredgecolor=_AXIS_COLOR,
                    ls="none", label=rf"BH-adjusted $P \geq {fdr:g}$"),
         ], loc="outside upper right", frameon=False, ncols=2)
-        legend.get_texts()[0].set_color(significant_color)
         _save(fig, destination, formats)
