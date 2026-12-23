@@ -786,7 +786,7 @@ def test_write_run_figures_writes_external_trait_probability_when_available(tmp_
     cv_inference_path = inference_figures_dir / "species_probability_cv_and_inference.svg"
     assert cv_inference_path.exists()
     cv_inference_svg = cv_inference_path.read_text(encoding="utf-8")
-    assert "unannotated" in cv_inference_svg
+    assert "Unclassified" in cv_inference_svg
     assert "n=3" in cv_inference_svg
     assert not (tmp_path / "run" / "figures" / "performance_metrics.svg").exists()
     assert warnings == []
@@ -1487,7 +1487,7 @@ def test_species_probability_cv_and_inference_writes_svg(tmp_path: Path) -> None
     assert out_path.exists()
     svg_text = out_path.read_text(encoding="utf-8")
     assert "C4" in svg_text
-    assert "unannotated" in svg_text
+    assert "Unclassified" in svg_text
     assert "n=3" in svg_text
     assert "stroke-dasharray" in svg_text
     assert "#cbd0d6" in svg_text and "#737d89" in svg_text

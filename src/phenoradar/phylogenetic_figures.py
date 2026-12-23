@@ -378,8 +378,6 @@ def _tree_comparison(
     legend_handles: list[Artist] = [
         Patch(facecolor=BINARY_TRAIT_COLORS[0], label=trait_label(0, "Trait 0")),
         Patch(facecolor=BINARY_TRAIT_COLORS[1], label=trait_label(1, "Trait 1")),
-        Patch(facecolor=MISSING_TRAIT_COLOR, edgecolor=MISSING_TRAIT_EDGE_COLOR,
-              linewidth=0.65, label="Unavailable"),
         Line2D([], [], linestyle="none", label="Bold: observed"),
         Line2D([], [], linestyle="none", label="Regular: inferred"),
     ]

@@ -2498,7 +2498,7 @@ def _species_probability_cv_and_inference(
         inference_data.select("__prob").to_series().to_list(),
         dtype=float,
     )
-    groups.append(("unannotated", inference_probs, MISSING_TRAIT_COLOR))
+    groups.append(("Unclassified", inference_probs, MISSING_TRAIT_COLOR))
 
     positions = np.arange(1, len(groups) + 1, dtype=float)
     box_probs: list[list[float]] = []
