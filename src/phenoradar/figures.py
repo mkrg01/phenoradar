@@ -2205,8 +2205,12 @@ def _predict_probability_distribution(
     if max_count < 1:
         max_count = 1
 
+    ax.bar_label(
+        cast(Any, bars_raw), labels=[f"{int(count):,}" for count in counts],
+        padding=2, fontsize=_ANNOTATION_FONTSIZE, color=figure_colors().foreground,
+    )
     ax.set_xlim(0.0, 1.0)
-    ax.set_ylim(0.0, max_count * 1.05)
+    ax.set_ylim(0.0, max_count * 1.12)
     ax.set_xticks(np.arange(0.0, 1.01, 0.1))
     ax.set_xlabel(probability_axis_label(), fontsize=_LABEL_FONTSIZE)
     ax.set_ylabel("Number of species", fontsize=_LABEL_FONTSIZE)

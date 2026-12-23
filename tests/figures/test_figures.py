@@ -1956,6 +1956,7 @@ def test_predict_probability_distribution_uses_contiguous_histogram_bins(
 
     def subplots_spy(*args, **kwargs):
         fig, ax = original_subplots(*args, **kwargs)
+        captured["count_labels"] = ax.texts
         original_hist = ax.hist
 
         def hist_spy(x, *hist_args, **hist_kwargs):
@@ -1973,7 +1974,7 @@ def test_predict_probability_distribution_uses_contiguous_histogram_bins(
     out_path = tmp_path / "probability_distribution.svg"
 
     figures_mod._predict_probability_distribution(
-        pred_predict=pl.DataFrame({"prob": [0.01, 0.11, 0.92]}),
+        pred_predict=pl.DataFrame({"prob": [0.01] * 3000 + [0.11, 0.92]}),
         out_path=out_path,
     )
 
@@ -1982,6 +1983,9 @@ def test_predict_probability_distribution_uses_contiguous_histogram_bins(
     bar_widths = np.asarray(captured["bar_widths"], dtype=float)
     np.testing.assert_allclose(bar_widths, np.diff(np.linspace(0.0, 1.0, 11)))
     np.testing.assert_allclose(bar_lefts[1:], bar_lefts[:-1] + bar_widths[:-1])
+    assert [label.get_text() for label in captured["count_labels"]] == [
+        "3,000", "1", "0", "0", "0", "0", "0", "0", "0", "1",
+    ]
 
     svg_text = out_path.read_text(encoding="utf-8")
     assert "Predicted probability" in svg_text
