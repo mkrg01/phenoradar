@@ -332,6 +332,19 @@ def test_probability_axes_identify_configured_positive_trait(
         "prob_difference": [0.7, 0.0],
     }))
     with use_trait_labels({0: "C₃", 1: "C₄"}):
+        known = pl.DataFrame({"species": ["a", "b"], "label": [0, 1], "prob": [0.1, 0.9]})
+        unknown = pl.DataFrame({"species": ["c"], "prob": [0.8]})
+        figures._species_probability_by_trait(
+            predictions=known, trait_col="label", trait_name="C4",
+            out_path=tmp_path / "by_trait.svg", title="", subtitle="",
+            source_table_name="prediction_cv.tsv", figure_name="by_trait.svg",
+        )
+        assert rendered[-1].axes[0].get_xlabel() == "Annotated trait state"
+        figures._species_probability_cv_and_inference(
+            oof_predictions=known, pred_inference=unknown, trait_name="C4",
+            out_path=tmp_path / "cv_and_inference.svg",
+        )
+        assert rendered[-1].axes[0].get_xlabel() == "Annotated trait state"
         figures._predict_probability_distribution(
             pl.DataFrame({"prob": [0.8, 0.9]}), tmp_path / "distribution.svg",
         )
@@ -356,6 +369,8 @@ def test_compact_confusion_matrix_and_square_curve_panels(
         matrix = rendered[-1]
         assert_text_inside_canvas(matrix)
         ax, colorbar = matrix.axes
+        assert ax.get_xlabel() == "Predicted trait state"
+        assert ax.get_ylabel() == "Annotated trait state"
         assert ax.bbox.width == pytest.approx(ax.bbox.height)
         assert ax.bbox.height == pytest.approx(colorbar.bbox.height, abs=3)
         viewbox = ET.parse(tmp_path / "matrix.svg").getroot().get("viewBox", "")
@@ -438,7 +453,7 @@ def test_tall_phylogenetic_tree_uses_fixed_legend_and_colorbar_spacing(
     assert 0 <= gap * 72 / fig.dpi < 10
     legend_labels = {text.get_text(): text for text in legend.get_texts()}
     assert "Unavailable" not in legend_labels
-    assert legend_labels["Bold: observed"].get_fontweight() == "bold"
+    assert legend_labels["Bold: annotated"].get_fontweight() == "bold"
     assert legend_labels["Regular: inferred"].get_fontweight() == "normal"
     assert not legend.get_window_extent(canvas.get_renderer()).overlaps(
         fig.axes[2].title.get_window_extent(canvas.get_renderer()),

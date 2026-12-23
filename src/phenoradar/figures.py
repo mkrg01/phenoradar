@@ -2457,7 +2457,8 @@ def _species_probability_by_trait(
     ax.set_ylim(-0.02, 1.02)
     ax.set_xticks(positions)
     ax.set_xticklabels(x_labels, fontsize=_TICK_FONTSIZE)
-    ax.set_xlabel(trait_heading(trait_name, "Observed trait"), fontsize=_LABEL_FONTSIZE)
+    ax.set_xlabel(trait_heading(f"Annotated {trait_name} state", "Annotated trait state"),
+                  fontsize=_LABEL_FONTSIZE)
     ax.set_ylabel(probability_axis_label(), fontsize=_LABEL_FONTSIZE)
     ax.axhline(
         0.5,
@@ -2633,7 +2634,8 @@ def _species_probability_cv_and_inference(
         [label for label, _probs, _color in groups],
         fontsize=_TICK_FONTSIZE,
     )
-    ax.set_xlabel(trait_heading(trait_name, "Observed trait"), fontsize=_LABEL_FONTSIZE)
+    ax.set_xlabel(trait_heading(f"Annotated {trait_name} state", "Annotated trait state"),
+                  fontsize=_LABEL_FONTSIZE)
     ax.set_ylabel(probability_axis_label(), fontsize=_LABEL_FONTSIZE)
     ax.axhline(
         0.5,
@@ -3277,8 +3279,8 @@ def _prediction_confusion_matrix(
     ax.set_xticklabels([trait_label(0), trait_label(1)], fontsize=_TICK_FONTSIZE)
     ax.set_yticks([0, 1])
     ax.set_yticklabels([trait_label(0), trait_label(1)], fontsize=_TICK_FONTSIZE)
-    ax.set_xlabel("Predicted trait", fontsize=_LABEL_FONTSIZE)
-    ax.set_ylabel("Observed trait", fontsize=_LABEL_FONTSIZE)
+    ax.set_xlabel("Predicted trait state", fontsize=_LABEL_FONTSIZE)
+    ax.set_ylabel("Annotated trait state", fontsize=_LABEL_FONTSIZE)
     ax.set_xticks(np.arange(-0.5, 2.0, 1.0), minor=True)
     ax.set_yticks(np.arange(-0.5, 2.0, 1.0), minor=True)
     ax.grid(which="minor", color="#ffffff", linewidth=0.9)
@@ -4790,7 +4792,7 @@ def write_run_figures(
             "trait_name": trait_name,
             "out_path": cv_dir / "species_probability_by_trait.svg",
             "title": "CV Species Probability by Trait",
-            "subtitle": "Out-of-fold probabilities grouped by observed trait labels",
+            "subtitle": "Out-of-fold probabilities grouped by annotated trait state",
             "source_table_name": "prediction_cv.tsv",
             "figure_name": "species_probability_by_trait.svg",
         },
@@ -4928,7 +4930,7 @@ def write_run_figures(
                 "trait_name": trait_name,
                 "out_path": external_test_dir / "species_probability_by_trait.svg",
                 "title": "External Test Species Probability by Trait",
-                "subtitle": "Final-refit probabilities grouped by external-test true labels",
+                "subtitle": "Final-refit probabilities grouped by annotated trait state",
                 "source_table_name": "prediction_external_test.tsv",
                 "figure_name": "species_probability_by_trait.svg",
             },

@@ -400,7 +400,7 @@ def _tree_comparison(
     legend_handles: list[Artist] = [
         Patch(facecolor=binary_trait_colors()[0], label=trait_label(0, "Trait 0")),
         Patch(facecolor=binary_trait_colors()[1], label=trait_label(1, "Trait 1")),
-        Line2D([], [], linestyle="none", label="Bold: observed"),
+        Line2D([], [], linestyle="none", label="Bold: annotated"),
         Line2D([], [], linestyle="none", label="Regular: inferred"),
     ]
     if any(row.get("decision_status") == "abstained" for row in rows):
@@ -412,7 +412,7 @@ def _tree_comparison(
         handlelength=1.35, handletextpad=0.4, columnspacing=0.9,
     )
     for text in legend.get_texts():
-        if text.get_text() == "Bold: observed":
+        if text.get_text() == "Bold: annotated":
             text.set_fontweight("bold")
     # Export the measured layout directly; a full-height Agg canvas would be large.
     _save_figure(fig, path, layout=False)
