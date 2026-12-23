@@ -455,8 +455,8 @@ report:
       1: "C₄"
 ```
 
-Custom trait labels are used in categorical axes, legends and trait annotations across
-feature modes. They affect figures only. The binary encoding and predicted
+Custom trait labels are used in categorical axes, probability axes, legends and
+trait annotations across feature modes. They affect figures only. The binary encoding and predicted
 probabilities retain their original meaning.
 
 Figures use the same layout and basename in both formats. OG expression

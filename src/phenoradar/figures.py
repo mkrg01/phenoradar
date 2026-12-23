@@ -55,6 +55,7 @@ from phenoradar.figure_runtime import (
     candidate_pdf_worker_count,
     figure_formats,
     figure_trait_labels,
+    probability_axis_label,
     trait_heading,
     trait_label,
     use_figure_formats,
@@ -2091,7 +2092,7 @@ def _predict_probability_distribution(
     ax.set_xlim(0.0, 1.0)
     ax.set_ylim(0.0, max_count * 1.05)
     ax.set_xticks(np.arange(0.0, 1.01, 0.1))
-    ax.set_xlabel("Predicted probability", fontsize=_LABEL_FONTSIZE)
+    ax.set_xlabel(probability_axis_label(), fontsize=_LABEL_FONTSIZE)
     ax.set_ylabel("Number of species", fontsize=_LABEL_FONTSIZE)
     ax.yaxis.set_major_locator(MaxNLocator(integer=True))
 
@@ -2338,7 +2339,7 @@ def _species_probability_by_trait(
     ax.set_xticks(positions)
     ax.set_xticklabels(x_labels, fontsize=_TICK_FONTSIZE)
     ax.set_xlabel(trait_heading(trait_name, "Observed trait"), fontsize=_LABEL_FONTSIZE)
-    ax.set_ylabel("Predicted probability", fontsize=_LABEL_FONTSIZE)
+    ax.set_ylabel(probability_axis_label(), fontsize=_LABEL_FONTSIZE)
     ax.axhline(
         0.5,
         color=_PROBABILITY_THRESHOLD_COLOR,
@@ -2514,7 +2515,7 @@ def _species_probability_cv_and_inference(
         fontsize=_TICK_FONTSIZE,
     )
     ax.set_xlabel(trait_heading(trait_name, "Observed trait"), fontsize=_LABEL_FONTSIZE)
-    ax.set_ylabel("Predicted probability", fontsize=_LABEL_FONTSIZE)
+    ax.set_ylabel(probability_axis_label(), fontsize=_LABEL_FONTSIZE)
     ax.axhline(
         0.5,
         color=_PROBABILITY_THRESHOLD_COLOR,
@@ -2643,7 +2644,7 @@ def write_group_probability_figure(
     ax.set_yticks(y_positions)
     ax.set_yticklabels(labels, fontsize=_MONO_FONTSIZE, fontfamily="monospace")
     ax.set_ylim(len(groups) - 0.5, -0.5)
-    ax.set_xlabel("Predicted probability", fontsize=_LABEL_FONTSIZE)
+    ax.set_xlabel(probability_axis_label(), fontsize=_LABEL_FONTSIZE)
     ax.set_ylabel(group_label, fontsize=_LABEL_FONTSIZE)
     ax.grid(axis="x", color=_GRID_COLOR, linewidth=0.5)
     ax.set_axisbelow(True)
@@ -2828,7 +2829,7 @@ def _cv_fold_trait_probability(
     ax.set_xticks(fold_centers)
     ax.set_xticklabels(_fold_labels(fold_ids, fold_groups), fontsize=_TICK_FONTSIZE)
     ax.set_xlabel("Group" if fold_groups else "CV fold", fontsize=_LABEL_FONTSIZE)
-    ax.set_ylabel("Predicted probability", fontsize=_LABEL_FONTSIZE)
+    ax.set_ylabel(probability_axis_label(), fontsize=_LABEL_FONTSIZE)
     ax.axhline(0.5, color=_PROBABILITY_THRESHOLD_COLOR, linewidth=0.65, linestyle="--")
     ax.grid(axis="y", color=_GRID_COLOR, linewidth=0.5)
     ax.set_axisbelow(True)

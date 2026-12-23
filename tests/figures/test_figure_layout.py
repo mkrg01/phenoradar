@@ -11,7 +11,7 @@ from matplotlib.offsetbox import AnnotationBbox
 from matplotlib.text import Text
 
 from phenoradar import figures
-from phenoradar.figure_runtime import use_figure_formats
+from phenoradar.figure_runtime import use_figure_formats, use_trait_labels
 from phenoradar.phylogenetic_figures import (
     _candidate_scatter,
     _comparison_scatter,
@@ -279,3 +279,22 @@ def test_candidate_plot_crowded_and_empty(tmp_path: Path, rendered: list[Figure]
         {"species": "other", "phylo_prob": 0.9, "prob": 0.8},
     ])), tmp_path / "empty.svg")
     assert not (tmp_path / "empty.svg").exists()
+
+def test_probability_axes_identify_configured_positive_trait(
+    tmp_path: Path, rendered: list[Figure],
+) -> None:
+    artifacts = PhylogeneticImputationArtifacts(comparison=pl.DataFrame({
+        "species": ["a", "b"], "phylo_prob": [0.1, 0.9], "prob": [0.8, 0.9],
+        "prob_difference": [0.7, 0.0],
+    }))
+    with use_trait_labels({0: "C₃", 1: "C₄"}):
+        figures._predict_probability_distribution(
+            pl.DataFrame({"prob": [0.8, 0.9]}), tmp_path / "distribution.svg",
+        )
+        assert rendered[-1].axes[0].get_xlabel() == "Predicted probability of C₄"
+        for plot in (_comparison_scatter, _candidate_scatter):
+            plot(artifacts, tmp_path / "comparison.svg")
+            ax = rendered[-1].axes[0]
+            assert ax.get_xlabel() == "C₄ probability from phylogeny"
+            assert ax.get_ylabel() == "C₄ probability from expression"
+            assert_text_inside_canvas(rendered[-1])

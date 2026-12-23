@@ -40,6 +40,7 @@ from phenoradar.figure_runtime import (
     FigureWorkers,
     figure_formats,
     figure_trait_labels,
+    probability_axis_label,
     trait_heading,
     trait_label,
     use_figure_formats,
@@ -1756,7 +1757,7 @@ def _draw_context_legend(*, canvas: Any, width: int, sidebar_width: int, labels:
     canvas.color_scale(
         _toyplot_linear_colormap(cmap_name=_PROBABILITY_CMAP, vmin=0, vmax=1),
         x1=width - 270, x2=width - 80, y1=125, y2=125, width=12,
-        label="Predicted probability", min=0, max=1,
+        label=_toyplot_trait_text(probability_axis_label()), min=0, max=1,
         ticklocator=locator.Explicit([0, .5, 1], ["0", "0.5", "1"]),
     )
 

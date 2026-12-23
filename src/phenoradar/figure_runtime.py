@@ -7,6 +7,7 @@ from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar
 from multiprocessing import get_context
+from typing import Literal
 
 from phenoradar.config.schema import DEFAULT_FIGURE_FORMATS, FigureFormat, FiguresConfig
 from phenoradar.resource_budget import memory_budget
@@ -59,6 +60,17 @@ def trait_label(state: int, fallback: str | None = None) -> str:
 
 def trait_heading(default: str, named: str = "Trait") -> str:
     return named if figure_trait_labels.get() is not None else default
+
+
+def probability_axis_label(source: Literal["phylogeny", "expression"] | None = None) -> str:
+    """Identify the positive state on probability axes when display names are configured."""
+    positive = trait_label(1)
+    if source is None:
+        return trait_heading("Predicted probability", f"Predicted probability of {positive}")
+    default_source = "gene expression" if source == "expression" else source
+    return trait_heading(
+        f"Probability from {default_source}", f"{positive} probability from {source}"
+    )
 
 
 # Include headroom over the measured memory footprint of a PDF process.

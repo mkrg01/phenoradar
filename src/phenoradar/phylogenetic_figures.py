@@ -27,7 +27,7 @@ from phenoradar.colors import (
     MISSING_TRAIT_EDGE_COLOR,
     trait_probability_colormap,
 )
-from phenoradar.figure_runtime import trait_label
+from phenoradar.figure_runtime import probability_axis_label, trait_label
 from phenoradar.figures import _fold_distribution_boxplot, _save_figure
 from phenoradar.phylogenetic_imputation import PhylogeneticImputationArtifacts
 
@@ -95,7 +95,7 @@ def _comparison_scatter(artifacts: PhylogeneticImputationArtifacts, path: Path) 
 
     ax.set(
         xlim=(-0.025, 1.025), ylim=(-0.025, 1.025),
-        xlabel="Probability from phylogeny", ylabel="Probability from gene expression",
+        xlabel=probability_axis_label("phylogeny"), ylabel=probability_axis_label("expression"),
     )
     ax.set_aspect("equal", adjustable="box")
     ticks = np.linspace(0, 1, 6)
@@ -153,7 +153,7 @@ def _candidate_scatter(
     fig, ax = plt.subplots(figsize=(5.65, 5.2), dpi=180)
     fig.subplots_adjust(left=0.11, right=0.90, bottom=0.12, top=0.965)
     ax.set(xlim=(-0.0125, 0.5125), ylim=(0.4875, 1.0125),
-           xlabel="Probability from phylogeny", ylabel="Probability from gene expression")
+           xlabel=probability_axis_label("phylogeny"), ylabel=probability_axis_label("expression"))
     ax.xaxis.label.set_fontsize(9)
     ax.yaxis.label.set_fontsize(9)
     ax.set_aspect("equal", adjustable="box")
@@ -433,7 +433,7 @@ def _candidate_prediction_stability(
         ax.add_artist(AnnotationBbox(label, (0, y), xycoords=("axes fraction", "data"),
                       xybox=(-5, 0), boxcoords="offset points", box_alignment=(1, .5),
                       frameon=False, pad=0, annotation_clip=False))
-    ax.set(xlim=(-.018, 1.018), ylim=(len(rows) - .5, -.5), xlabel="Predicted probability")
+    ax.set(xlim=(-.018, 1.018), ylim=(len(rows) - .5, -.5), xlabel=probability_axis_label())
     ax.set_xticks(np.linspace(0, 1, 6))
     ax.set_yticks([])
     ax.spines["left"].set_visible(False)
