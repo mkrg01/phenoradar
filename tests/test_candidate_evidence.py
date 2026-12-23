@@ -411,7 +411,13 @@ def test_write_candidate_evidence_figures_writes_probability_bin_pdf_and_manifes
         canvas.draw()
         renderer = canvas.get_renderer()
         title_box = fig.artists[0]
-        assert title_box.get_window_extent(renderer).y0 > equation.get_window_extent(renderer).y1
+        title_bounds = title_box.get_window_extent(renderer)
+        legend_top = max(
+            legend.get_window_extent(renderer).y1
+            for ax in fig.axes if (legend := ax.get_legend()) is not None
+        )
+        assert title_bounds.x0 == pytest.approx(probability.bbox.x0, abs=0.5)
+        assert 0 < (title_bounds.y0 - legend_top) * 72 / fig.dpi < 8
         equation_bottom = equation.get_window_extent(renderer).y0
         for panel in (probability, expression):
             label = panel.get_legend().get_texts()[0]

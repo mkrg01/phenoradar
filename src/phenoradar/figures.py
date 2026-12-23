@@ -32,6 +32,7 @@ from matplotlib.offsetbox import AnnotationBbox, HPacker, OffsetBox, TextArea
 from matplotlib.patches import Patch
 from matplotlib.textpath import TextToPath
 from matplotlib.ticker import MaxNLocator
+from matplotlib.transforms import Bbox
 from sklearn.metrics import (
     average_precision_score,
     precision_recall_curve,
@@ -428,10 +429,13 @@ def _legend_above(
 
 def _save_pdf_figure(fig: Figure, out_path: Path, *, title: str) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
+    renderer = cast(Any, FigureCanvasAgg(fig)).get_renderer()
+    top = fig.get_tightbbox(renderer).y1 + 5 / 72
     fig.savefig(
         out_path,
         format="pdf",
         dpi=_FIG_DPI,
+        bbox_inches=Bbox.from_extents(0, 0, fig.get_figwidth(), top),
         metadata={
             "Title": title,
             "Creator": "PhenoRadar",
@@ -5240,12 +5244,16 @@ def _draw_evidence_title(fig: Figure, species: str) -> None:
     label = _species_label(species, {}, include_run=True, fontsize=9)
     label.set_figure(fig)
     renderer = cast(Any, FigureCanvasAgg(fig)).get_renderer()
-    margin = 8 * fig.dpi / 72
-    label_width = label.get_bbox(renderer).width
-    if label_width + 2 * margin > fig.bbox.width:
-        fig.set_figwidth((label_width + 2 * margin) / fig.dpi)
+    left = fig.axes[0].get_position().x0
+    label_bbox = label.get_bbox(renderer)
+    required_width = (label_bbox.width + 5 * fig.dpi / 72) / (1 - left)
+    if required_width > fig.bbox.width:
+        fig.set_figwidth(required_width / fig.dpi)
+    # Place the title just above the panel legends, aligned with the first panel.
+    body_top = fig.get_tightbbox(renderer).y1 * fig.dpi
+    title_top = body_top + 3.5 * fig.dpi / 72 + label_bbox.height
     fig.add_artist(AnnotationBbox(
-        label, (margin / fig.bbox.width, 1 - margin / fig.bbox.height),
+        label, (left, title_top / fig.bbox.height),
         xycoords=fig.transFigure, box_alignment=(0, 1),
         frameon=False, pad=0, annotation_clip=False,
     ))
@@ -5282,12 +5290,12 @@ def _candidate_evidence_figure(
         )
         fig.subplots_adjust(left=0.25, bottom=0.19 * body_height / height,
                             top=0.83 * body_height / height)
-        _draw_evidence_title(fig, str(candidate["species"]))
         _draw_evidence_probabilities(
             axis, candidate, model_label, model_rows, evidence_context, trait_name,
             probability_threshold,
         )
         fig.text(0.56, 0.035, "No nonzero feature contributions", ha="center", fontsize=7)
+        _draw_evidence_title(fig, str(candidate["species"]))
         _save_pdf_figure(fig, out_path, title=title)
         return
     expression_col = (
@@ -5342,8 +5350,6 @@ def _candidate_evidence_figure(
     height_mm = 7 + max(95, 22 + max(row_height_mm * len(features), 2.9 * len(model_rows)))
     fig.set_size_inches(width_mm / 25.4, height_mm / 25.4)
     grid.update(top=1 - 17 / height_mm, bottom=12 / height_mm)
-    _draw_evidence_title(fig, str(candidate["species"]))
-
     _draw_evidence_probabilities(
         ax_stability, candidate, model_label, model_rows, evidence_context, trait_name,
         probability_threshold,
@@ -5418,6 +5424,7 @@ def _candidate_evidence_figure(
     for ax in panels[1:]:
         ax.spines["left"].set_visible(False)
 
+    _draw_evidence_title(fig, str(candidate["species"]))
     _save_pdf_figure(fig, out_path, title=title)
 
 

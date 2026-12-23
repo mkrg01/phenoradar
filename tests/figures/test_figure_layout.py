@@ -433,6 +433,7 @@ def test_tall_phylogenetic_tree_uses_fixed_legend_and_colorbar_spacing(
 
 def test_evidence_title_preserves_species_format_and_run_accession() -> None:
     fig = Figure(figsize=(4, 2))
+    ax = fig.add_axes((0.12, 0.15, 0.76, 0.62), xticks=[], yticks=[])
     figures._draw_evidence_title(fig, "Triticum_turgidum-subsp-dicoccum_SRR1234")
     canvas = FigureCanvasAgg(fig)
     canvas.draw()
@@ -445,6 +446,8 @@ def test_evidence_title_preserves_species_format_and_run_accession() -> None:
     assert [part.get_fontstyle() for part in parts] == ["italic", "normal", "italic", "normal"]
     box = title.get_window_extent(canvas.get_renderer())
     assert fig.bbox.contains(box.x0, box.y0) and fig.bbox.contains(box.x1, box.y1)
+    assert box.x0 == pytest.approx(ax.bbox.x0)
+    assert (box.y0 - ax.bbox.y1) * 72 / fig.dpi == pytest.approx(3.5)
 
 def test_fold_boxplot_uses_tukey_whiskers_and_retains_all_points() -> None:
     from matplotlib import pyplot as plt
