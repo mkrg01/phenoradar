@@ -4036,7 +4036,7 @@ def _model_selection_curve(
     legend_handles = [
         Line2D(
             [0], [0], marker="o", color=figure_colors().base, linewidth=0.8,
-            markerfacecolor=figure_colors().base, label="Inner CV mean ± SE",
+            markerfacecolor=figure_colors().base, markersize=6, label="Inner CV mean ± SE",
         ),
     ]
     if show_one_se:
@@ -4057,7 +4057,7 @@ def _model_selection_curve(
     if any(panel["selected_candidate"] is not None for panel in panels):
         legend_handles.append(Line2D(
             [0], [0], marker="*", color="none", markerfacecolor=figure_colors().selected_candidate,
-            markeredgecolor="white", markeredgewidth=0.55, label="Selected setting",
+            markeredgecolor="white", markeredgewidth=0.55, markersize=9, label="Selected setting",
         ))
     fig.legend(
         handles=legend_handles,

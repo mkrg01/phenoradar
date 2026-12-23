@@ -106,6 +106,9 @@ def test_model_selection_panels_have_separate_label_space(
     )
     selected = next(handle for handle in fig.legends[0].legend_handles
                     if handle.get_label() == "Selected setting")
+    mean = next(handle for handle in fig.legends[0].legend_handles
+                if handle.get_label() == "Inner CV mean ± SE")
+    assert selected.get_markersize() == 1.5 * mean.get_markersize()
     assert to_hex(selected.get_markerfacecolor()) == "#d55e00"
     assert to_hex(selected.get_markeredgecolor()) == "#ffffff"
     # Rule-specific artists, not just their legend text, must be absent for best.
