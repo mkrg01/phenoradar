@@ -730,13 +730,14 @@ class AATransform:
     settings: AminoAcidConfig
     sites: Sequence[AASite]
     qc: list[dict[str, Any]]
-    # None preserves the retained-site rule when loading pre-aa-3 bundles.
     representative_columns: dict[str, np.ndarray] | None = None
 
     def scoring_columns(self, orthogroup: str) -> np.ndarray:
-        if self.representative_columns is not None:
-            return self.representative_columns[orthogroup]
-        return np.array([s.column for s in self.sites if s.orthogroup == orthogroup], dtype=int)
+        if self.settings.aggregation != "best_covered":
+            return np.array([s.column for s in self.sites if s.orthogroup == orthogroup], dtype=int)
+        if self.representative_columns is None:
+            raise AlignmentError("Missing representative scoring columns")
+        return self.representative_columns[orthogroup]
 
     @property
     def features(self) -> list[str]:

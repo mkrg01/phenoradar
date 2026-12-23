@@ -35,7 +35,7 @@ sampling:
 
 preprocess:
   expression:
-    absent_feature_fill: 0  # choices: 0, nan; nan supports random_forest or neutral LR
+    absent_feature_fill: 0  # choices: 0, nan; nan requires neutral missing-expression handling
     missing_expression:
       method: none  # choices: none, neutral; neutral requires logistic_elasticnet/log1p/standard
       zero_as_missing: false  # choices: true, false; true treats explicit TPM=0 as unknown
@@ -64,7 +64,7 @@ preprocess:
       clip_to_training_range: true  # choices: true, false; clamp each OG to its fitted training minimum and maximum.
 
 model:
-  name: logistic_elasticnet  # choices: logistic_elasticnet, linear_svm, random_forest
+  name: logistic_elasticnet  # choices: logistic_elasticnet
   coefficient_constraint: none  # choices: none, nonnegative, nonpositive
   weighting: split_group_trait_state_equal  # choices: none, split_group_trait_state_equal
   probability_aggregation: mean  # choices: mean, median

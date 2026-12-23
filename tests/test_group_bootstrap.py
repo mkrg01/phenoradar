@@ -46,7 +46,7 @@ def test_group_bootstrap_resamples_intact_groups_and_reports_expected_schema() -
     assert artifacts.replicates.height == 120
     assert set(artifacts.summary.select("metric").to_series().to_list()) == {
         "roc_auc",
-        "pr_auc",
+        "average_precision",
         "balanced_accuracy",
         "mcc",
         "brier",
@@ -121,7 +121,7 @@ def test_group_bootstrap_marks_single_label_two_class_metrics_invalid() -> None:
     )
 
     summary = {row["metric"]: row for row in artifacts.summary.iter_rows(named=True)}
-    for metric_name in ("roc_auc", "pr_auc", "balanced_accuracy", "mcc"):
+    for metric_name in ("roc_auc", "average_precision", "balanced_accuracy", "mcc"):
         assert 0 < summary[metric_name]["n_valid_resamples"] < 200
     for metric_name in ("brier", "log_loss"):
         assert summary[metric_name]["n_valid_resamples"] == 200

@@ -22,7 +22,7 @@ pytestmark = pytest.mark.usefixtures("svg_figures")
 
 _METRICS = (
     "roc_auc",
-    "pr_auc",
+    "average_precision",
     "balanced_accuracy",
     "mcc",
     "brier",
@@ -161,7 +161,7 @@ def test_generate_study_report_preserves_order_and_uses_paired_replicates(
     run_b = tmp_path / "conditions" / "b"
     points_a = {
         "roc_auc": 0.9,
-        "pr_auc": 0.8,
+        "average_precision": 0.8,
         "balanced_accuracy": 0.75,
         "mcc": 0.7,
         "brier": 0.1,
@@ -169,7 +169,7 @@ def test_generate_study_report_preserves_order_and_uses_paired_replicates(
     }
     points_b = {
         "roc_auc": 0.7,
-        "pr_auc": 0.6,
+        "average_precision": 0.6,
         "balanced_accuracy": 0.55,
         "mcc": 0.4,
         "brier": 0.3,

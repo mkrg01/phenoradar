@@ -467,7 +467,7 @@ def test_run_cache_rejects_changed_input_settings(tmp_path: Path, setting: str) 
 
 @pytest.mark.parametrize("n_jobs", [1, 2])
 @pytest.mark.parametrize("aggregation", ["mean", "median"])
-@pytest.mark.parametrize("mode", ["none", "log1p", "neutral", "forest", "rank", "sampled", "dense"])
+@pytest.mark.parametrize("mode", ["none", "log1p", "neutral", "rank", "sampled", "dense"])
 def test_deferred_inference_matches_eager_full_matrix(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -491,10 +491,6 @@ def test_deferred_inference_matches_eager_full_matrix(
         config.preprocess.expression.missing_expression.method = "neutral"
         config.preprocess.expression.missing_expression.zero_as_missing = True
         config.abstention.enabled = True
-    elif mode == "forest":
-        config.model.name = "random_forest"
-        config.preprocess.expression.absent_feature_fill = "nan"
-        config.model_selection.search_space = {"n_estimators": [3, 5]}
     elif mode == "dense":
         config.preprocess.expression.sparse_feature_filter.enabled = False
         config.preprocess.expression.low_variance_filter.enabled = False

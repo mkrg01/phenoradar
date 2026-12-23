@@ -159,19 +159,15 @@ def build_feature_stability_tables(
         value_col="importance_mean",
         context="feature_importance_by_fold",
     )
-    signed_rows = coefficients_by_fold.filter(
-        (pl.col("method") == "coef_signed") & pl.col("coef_mean").is_not_null()
+    if coefficients_by_fold.is_empty() or coefficients_by_fold.filter(
+        (pl.col("method") != "coef_signed") | pl.col("coef_mean").is_null()
+    ).height:
+        raise FeatureStabilityError("Feature stability requires signed coefficients")
+    coefficient_values = _fold_feature_values(
+        coefficients_by_fold,
+        value_col="coef_mean",
+        context="coefficients_by_fold",
     )
-    sign_available = (
-        coefficients_by_fold.height > 0 and signed_rows.height == coefficients_by_fold.height
-    )
-    coefficient_values: dict[str, dict[str, float]] = {}
-    if sign_available:
-        coefficient_values = _fold_feature_values(
-            signed_rows,
-            value_col="coef_mean",
-            context="coefficients_by_fold",
-        )
 
     retained_by_fold = _retained_sets(retained_features)
     fold_ids = sorted(
@@ -188,27 +184,22 @@ def build_feature_stability_tables(
     if not features:
         raise FeatureStabilityError("No features are available for feature stability")
 
-    selection_method = "coef_abs_gt_tol" if sign_available else "feature_importance_gt_tol"
+    selection_method = "coef_abs_gt_tol"
     selected_by_fold: dict[str, set[str]] = {}
     signed_selected_values: dict[str, list[float]] = {feature: [] for feature in features}
     for fold_id in fold_ids:
-        source_values = (
-            coefficient_values.get(fold_id, {})
-            if sign_available
-            else importance_values.get(fold_id, {})
-        )
+        source_values = coefficient_values.get(fold_id, {})
         selected = {feature for feature, value in source_values.items() if abs(value) > tolerance}
         selected_by_fold[fold_id] = selected
-        if sign_available:
-            for feature in selected:
-                signed_selected_values[feature].append(source_values[feature])
+        for feature in selected:
+            signed_selected_values[feature].append(source_values[feature])
 
     n_folds = len(fold_ids)
     by_feature_rows: list[dict[str, Any]] = []
     for feature in features:
         n_retained = sum(feature in retained_by_fold.get(fold_id, set()) for fold_id in fold_ids)
         n_nonzero = sum(feature in selected_by_fold[fold_id] for fold_id in fold_ids)
-        signed_values = signed_selected_values[feature] if sign_available else []
+        signed_values = signed_selected_values[feature]
         n_positive = sum(value > tolerance for value in signed_values)
         n_negative = sum(value < -tolerance for value in signed_values)
 
@@ -216,9 +207,7 @@ def build_feature_stability_tables(
         sign_agreement: float | None = None
         coef_mean_nonzero: float | None = None
         coef_median_nonzero: float | None = None
-        if not sign_available:
-            sign_reason = "signed_coefficients_unavailable"
-        elif n_nonzero == 0:
+        if n_nonzero == 0:
             sign_reason = "never_selected"
         elif n_nonzero < 2:
             sign_reason = "selected_in_fewer_than_two_folds"
@@ -322,7 +311,7 @@ def build_feature_stability_tables(
                 "n_features_with_sign_agreement": len(sign_values),
                 "sign_agreement_mean": float(fmean(sign_values)) if sign_values else None,
                 "selection_method": selection_method,
-                "sign_available": sign_available,
+                "sign_available": True,
                 "nonzero_tolerance": tolerance,
             }
         ],

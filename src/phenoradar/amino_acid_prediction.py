@@ -12,7 +12,7 @@ import numpy as np
 from scipy import sparse
 from scipy.special import expit
 
-from phenoradar.amino_acid import AASite, AASiteTable, AATransform, AlignmentStore
+from phenoradar.amino_acid import AASite, AASiteTable, AATransform, AlignmentError, AlignmentStore
 from phenoradar.amino_acid_packed import PackedAAMatrix
 
 if TYPE_CHECKING:
@@ -86,7 +86,7 @@ def prediction_members(
     """Keep nonzero sites, plus zero-score padding for stable local explanations.
 
     Known states and means remain complete at every retained site. Representative
-    scoring masks come from the original transform, including legacy bundles.
+    scoring masks come from the original transform.
     The training members and their full audit schemas are never modified.
     """
     grouped: dict[int, list[AAMember]] = defaultdict(list)
@@ -115,13 +115,8 @@ def prediction_members(
         if original.settings.aggregation == "best_covered":
             needed = {s.orthogroup for s in sites}
             if scoring is None:
-                grouped_columns: dict[str, list[int]] = defaultdict(list)
-                for site in original.sites:
-                    if site.orthogroup in needed:
-                        grouped_columns[site.orthogroup].append(site.column)
-                scoring = {og: np.array(cols) for og, cols in grouped_columns.items()}
-            else:
-                scoring = {og: scoring[og] for og in needed}
+                raise AlignmentError("Missing representative scoring columns")
+            scoring = {og: scoring[og] for og in needed}
         transform = replace(original, sites=sites, qc=[], representative_columns=scoring)
         for member in sharing:
             n = member.expression_width
@@ -131,7 +126,7 @@ def prediction_members(
             model.n_features_in_ = len(projection)
             if model.penalty_factor is not None:
                 model.penalty_factor = model.penalty_factor[projection]
-            scales = getattr(member, "aa_standard_deviation", None)
+            scales = member.aa_standard_deviation
             result[id(member)] = replace(
                 member, transform=transform, model=model,
                 aa_standard_deviation=None if scales is None else scales[columns],

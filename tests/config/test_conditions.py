@@ -12,24 +12,6 @@ def _write(path: Path, text: str) -> Path:
     return path
 
 
-def test_coefficient_constraint_condition_ids_survive_config_rename(tmp_path: Path) -> None:
-    legacy = _write(tmp_path / "legacy.yml", "model:\n  nonnegative_coefficients: [false, true]\n")
-    current = _write(
-        tmp_path / "current.yml",
-        "model:\n  coefficient_constraint: [none, nonnegative, nonpositive]\n",
-    )
-
-    legacy_conditions = load_config_conditions([legacy]).conditions
-    current_conditions = load_config_conditions([current]).conditions
-
-    assert [condition.config.model.coefficient_constraint for condition in current_conditions] == [
-        "none", "nonnegative", "nonpositive",
-    ]
-    assert [condition.condition_id for condition in legacy_conditions] == [
-        condition.condition_id for condition in current_conditions[:2]
-    ]
-
-
 def test_single_varying_list_preserves_order_with_fixed_singleton_lists(tmp_path: Path) -> None:
     config_path = _write(
         tmp_path / "config.yml",
@@ -303,8 +285,6 @@ def test_absent_feature_fill_condition_list_is_rejected(tmp_path: Path) -> None:
 preprocess:
   expression:
     absent_feature_fill: [0, nan]
-model:
-  name: random_forest
 """.lstrip(),
     )
 

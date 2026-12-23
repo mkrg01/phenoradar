@@ -74,7 +74,7 @@ def test_columnar_sites_match_sitewise_statistics_and_serialized_predictions(
 def test_default_threshold_and_explicit_strict_fit_both_optimize_same_objective() -> None:
     x, y, weights = _weighted_problem()
     config = AppConfig()
-    default = cv._build_estimator(config, 42, y, model_params={"lambda": 0.017, "alpha": 0.7})
+    default = cv._build_estimator(config, model_params={"lambda": 0.017, "alpha": 0.7})
     assert default.thresh == 1e-7
     default.fit(x, y, sample_weight=weights)
     strict = GlmnetLogisticRegression(lambda_=0.017, alpha=0.7, thresh=1e-14).fit(

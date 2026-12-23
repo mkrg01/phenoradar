@@ -79,42 +79,6 @@ def test_build_feature_stability_tables_for_signed_linear_coefficients() -> None
     assert summary["sign_available"] is True
 
 
-def test_build_feature_stability_tables_uses_importance_for_random_forest() -> None:
-    importance = pl.DataFrame(
-        {
-            "fold_id": ["1", "1", "2", "2"],
-            "feature": ["a", "b", "a", "b"],
-            "importance_mean": [0.7, 0.3, 0.0, 1.0],
-        }
-    )
-    coefficients = pl.DataFrame(
-        {
-            "fold_id": ["1", "1", "2", "2"],
-            "feature": ["a", "b", "a", "b"],
-            "coef_mean": [None, None, None, None],
-            "method": ["NA"] * 4,
-            "reason": ["unsupported_model_non_linear"] * 4,
-        }
-    )
-    retained = _retained([("1", "a"), ("1", "b"), ("2", "a"), ("2", "b")])
-
-    artifacts = build_feature_stability_tables(
-        feature_importance_by_fold=importance,
-        coefficients_by_fold=coefficients,
-        retained_features=retained,
-    )
-
-    by_feature = {row["feature"]: row for row in artifacts.by_feature.iter_rows(named=True)}
-    assert by_feature["a"]["selection_frequency"] == pytest.approx(0.5)
-    assert by_feature["b"]["selection_frequency"] == pytest.approx(1.0)
-    assert by_feature["b"]["dominant_sign"] is None
-    assert by_feature["b"]["sign_agreement_rate"] is None
-    assert by_feature["b"]["sign_reason"] == "signed_coefficients_unavailable"
-    assert artifacts.by_fold_pair.row(0, named=True)["jaccard"] == pytest.approx(0.5)
-    assert artifacts.summary.row(0, named=True)["selection_method"] == ("feature_importance_gt_tol")
-    assert artifacts.summary.row(0, named=True)["sign_available"] is False
-
-
 def test_build_feature_stability_tables_rejects_duplicate_fold_feature_rows() -> None:
     importance = pl.DataFrame(
         {

@@ -186,7 +186,9 @@ def test_metric_row_labels_are_outside_data_panels(tmp_path: Path, rendered: lis
     metrics = pl.DataFrame([
         {"aggregate_scope": scope, "fold_id": fold, "metric": metric, "metric_value": 1.0}
         for scope, fold in [("NA", "1"), ("NA", "2"), ("macro", "NA"), ("micro", "NA")]
-        for metric in ["mcc", "balanced_accuracy", "roc_auc", "pr_auc", "brier", "log_loss"]
+        for metric in [
+            "mcc", "balanced_accuracy", "roc_auc", "average_precision", "brier", "log_loss"
+        ]
     ])
     figures._cv_metrics_overview(metrics, tmp_path / "metrics.svg")
     fig = rendered[-1]
@@ -261,15 +263,12 @@ def test_positive_candidate_labels_stay_near_right_of_points(
     metadata_path.write_text("sample\tscientific_name\narbitrary_id\tExample species\n")
     path = tmp_path / "inference/figures/phylogenetic_positive_candidates.svg"
     path.parent.mkdir(parents=True)
-    for extension in ("pdf", "svg"):
-        path.with_name(f"phylogenetic_comparison.{extension}").write_text("obsolete")
     with use_figure_formats(("svg", "pdf")):
         write_phylogenetic_figures(
             artifacts, run_dir=tmp_path, branch_length_mode="unit",
             metadata_path=str(metadata_path), sample_id_col="sample",
         )
     assert path.with_name("model_vs_phylogenetic_probability.pdf").exists()
-    assert not list(path.parent.glob("phylogenetic_comparison.*"))
     fig = rendered[-1]
     canvas = FigureCanvasAgg(fig)
     canvas.draw()

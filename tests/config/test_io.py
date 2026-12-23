@@ -13,7 +13,6 @@ from phenoradar.config import (
     load_predict_config,
     serialize_resolved_config,
 )
-from phenoradar.config.schema import FigureColorsConfig
 
 
 def _write(path: Path, text: str) -> Path:
@@ -249,6 +248,11 @@ def test_config_lists_are_compact_and_roundtrip() -> None:
     {"sampling": {"weighting": "split_group_trait_state_equal"}},
     {"ensemble": {"probability_aggregation": "mean"}},
     {"runtime": {"seed": 42}},
+    {"dataset": {"metadata": {"contrast_pair_col": "contrast_pair_id"}}},
+    {"preprocess": {"expression": {"ranked_feature_filter": {"min_contrast_pairs": 1}}}},
+    {"preprocess": {"amino_acid": {"ranked_site_filter": {"min_contrast_pairs": 1}}}},
+    {"model": {"nonnegative_coefficients": True}},
+    {"report": {"figures": {"colors": {"neutral": "#666666"}}}},
     {"runtime": {"seed": 99}},
     {"runtime": {"sequence_tpm_cache_dir": "cache"}},
     {"report": {"structure": {"cache_dir": "cache"}}},
@@ -277,6 +281,8 @@ def test_old_and_removed_config_fields_are_rejected(
 
 @pytest.mark.parametrize("raw", [
     {"model": {"weighting": "group_label_inverse"}},
+    {"model": {"name": "linear_svm"}},
+    {"model": {"name": "random_forest"}},
     {"preprocess": {"expression": {"sparse_feature_filter": {"weighting": "block_equal"}}}},
     {"preprocess": {"expression": {"ranked_feature_filter": {"method": "pair_aware"}}}},
     {"preprocess": {"amino_acid": {"ranked_site_filter": {"method": "pair_aware"}}}},
@@ -317,22 +323,6 @@ model_selection:
     assert resolved.runtime.n_jobs == 4
     assert resolved.model.weighting == "split_group_trait_state_equal"
     assert resolved.model_selection.search_space["lambda"] == [10.0]
-
-
-def test_coefficient_constraint_accepts_legacy_config_layers(tmp_path: Path) -> None:
-    old = _write(tmp_path / "old.yml", "model:\n  nonnegative_coefficients: true\n")
-    new = _write(tmp_path / "new.yml", "model:\n  coefficient_constraint: nonpositive\n")
-
-    assert load_and_resolve_config([old, new]).model.coefficient_constraint == "nonpositive"
-    resolved = load_and_resolve_config([new, old])
-    assert resolved.model.coefficient_constraint == "nonnegative"
-    assert "nonnegative_coefficients" not in resolved.model.model_dump()
-
-    conflict = _write(
-        tmp_path / "conflict.yml", old.read_text() + "  coefficient_constraint: none\n"
-    )
-    with pytest.raises(ConfigError, match="conflicts with model.nonnegative_coefficients"):
-        load_and_resolve_config([conflict])
 
 
 def test_missing_config_file_is_rejected(tmp_path: Path) -> None:
@@ -780,24 +770,6 @@ preprocess:
         load_and_resolve_config([cfg])
 
 
-def test_preprocess_nan_absent_feature_fill_accepts_random_forest(tmp_path: Path) -> None:
-    cfg = _write(
-        tmp_path / "valid.yml",
-        """
-preprocess:
-  expression:
-    absent_feature_fill: nan
-model:
-  name: random_forest
-""".strip()
-        + "\n",
-    )
-
-    resolved = load_and_resolve_config([cfg])
-
-    assert resolved.preprocess.expression.absent_feature_fill == "nan"
-
-
 @pytest.mark.parametrize("value", ["zero", "false", "1"])
 def test_preprocess_absent_feature_fill_rejects_values_other_than_numeric_zero_or_nan(
     tmp_path: Path,
@@ -817,7 +789,7 @@ preprocess:
         load_and_resolve_config([cfg])
 
 
-def test_preprocess_nan_absent_feature_fill_rejects_non_random_forest(
+def test_preprocess_nan_absent_feature_fill_requires_neutral_mode(
     tmp_path: Path,
 ) -> None:
     cfg = _write(
@@ -832,7 +804,7 @@ model:
         + "\n",
     )
 
-    with pytest.raises(ConfigError, match="only supported.*random_forest"):
+    with pytest.raises(ConfigError, match="requires.*neutral"):
         load_and_resolve_config([cfg])
 
 
@@ -1359,28 +1331,14 @@ def test_logistic_search_space_rejects_removed_parameters(
         load_and_resolve_config([cfg])
 
 
-def test_linear_svm_retains_c_search_parameter(tmp_path: Path) -> None:
-    cfg = _write(
-        tmp_path / "svm.yml",
-        "model:\n  name: linear_svm\n"
-        "model_selection:\n  search_space:\n    C: [0.1, 1.0]\n",
-    )
-
-    assert load_and_resolve_config([cfg]).model_selection.search_space == {
-        "C": [0.1, 1.0]
-    }
-
-
 @pytest.mark.parametrize(
     "model_name, strategy",
     [
-        ("random_forest", "grid"),
-        ("linear_svm", "grid"),
         ("logistic_elasticnet", "random"),
         ("logistic_elasticnet", "tpe"),
     ],
 )
-def test_other_models_and_search_strategies_resolve(
+def test_search_strategies_resolve(
     tmp_path: Path,
     model_name: str,
     strategy: str,
@@ -1622,48 +1580,3 @@ def test_figure_colors_roundtrip(tmp_path: Path) -> None:
         "trait_0", "trait_1", "unclassified", "base",
         "false_negative", "false_positive",
     }
-
-
-def test_legacy_figure_colors_are_migrated_before_merging(tmp_path: Path) -> None:
-    base = _write(
-        tmp_path / "base.yml", "report:\n  figures:\n    colors:\n      base: '#666666'\n",
-    )
-    legacy = _write(tmp_path / "legacy.yml", """report:
-  figures:
-    colors:
-      neutral: '#444444'
-      accent_blue: '#0072B2'
-      accent_sky: '#56B4E9'
-      study_point: '#1f77b4'
-      study_sensitivity: '#4C72B0'
-      foreground: '#123456'
-      block_boundary: '#123456'
-      expression_scale: ['#ffffff', '#222222']
-""")
-    config = load_and_resolve_config([base, legacy])
-    assert config.report.figures.colors.base == "#444444"
-    assert config.report.figures.colors.foreground == "#222222"
-    assert config.report.figures.colors.block_boundary == "#B3261E"
-    resolved = yaml.safe_load(serialize_resolved_config(config))["report"]["figures"]["colors"]
-    assert resolved["base"] == "#444444"
-    retired = {"neutral", "accent_blue", "accent_sky", "study_point", "study_sensitivity"}
-    assert not retired & resolved.keys()
-    assert len(resolved) == 6
-    assert "block_boundary" not in resolved
-
-
-def test_legacy_pickled_color_config_restores_base() -> None:
-    state = FigureColorsConfig(base="#444444").__getstate__()
-    state["__dict__"]["neutral"] = state["__dict__"].pop("base")
-    state["__dict__"]["study_point"] = "#1f77b4"
-    state["__dict__"]["foreground"] = "#123456"
-    state["__dict__"]["block_boundary"] = "#123456"
-    state["__pydantic_fields_set__"] = {"neutral", "study_point", "foreground", "block_boundary"}
-    restored = FigureColorsConfig.__new__(FigureColorsConfig)
-    restored.__setstate__(state)
-    assert restored.base == "#444444"
-    assert restored.foreground == "#222222"
-    assert restored.block_boundary == "#B3261E"
-    assert restored.model_fields_set == {"base"}
-    assert "study_point" not in restored.model_dump()
-    assert "block_boundary" not in restored.model_dump()

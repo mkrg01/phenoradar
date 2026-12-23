@@ -54,7 +54,6 @@ from phenoradar.cv_display import fold_group_labels
 from phenoradar.figure_population import (
     population_figure_path,
     prediction_figure_populations,
-    remove_legacy_figure,
 )
 from phenoradar.figure_runtime import (
     FigureWorkers,
@@ -153,7 +152,7 @@ _PERFORMANCE_METRICS = (
     ("balanced_accuracy", "Balanced accuracy"),
     ("mcc", "MCC"),
     ("roc_auc", "ROC AUC"),
-    ("pr_auc", "Average precision"),
+    ("average_precision", "Average precision"),
     ("brier", "Brier score"),
     ("log_loss", "Log loss"),
 )
@@ -361,7 +360,6 @@ def _save_figure(
                     "Creator": "PhenoRadar", "CreationDate": None, "ModDate": None,
                 },
             )
-            remove_legacy_figure(path)
     finally:
         plt.close(fig)
 
@@ -964,7 +962,7 @@ def _group_bootstrap_metrics_figure(
 
     preferred_order = [
         "roc_auc",
-        "pr_auc",
+        "average_precision",
         "balanced_accuracy",
         "mcc",
         "brier",
@@ -3665,9 +3663,11 @@ def _model_selection_summary_with_se(
 def _model_selection_figure_rule(
     selected: pl.DataFrame | None, *, selection_scope: str,
 ) -> str:
-    """Use the recorded rule for this stage; legacy tables default to best."""
-    if selected is None or selected.height == 0 or "selection_rule" not in selected.columns:
+    """Use the recorded rule for this stage."""
+    if selected is None or selected.height == 0:
         return "best"
+    if "selection_rule" not in selected.columns:
+        raise FigureError("model_selection_selected.tsv is missing selection_rule")
     if "selection_scope" not in selected.columns:
         raise FigureError("model_selection_selected.tsv is missing selection_scope")
     rules = (
@@ -5460,7 +5460,6 @@ def _candidate_evidence_figure(
     ax_contribution.xaxis.set_major_locator(MaxNLocator(nbins=4, symmetric=True, min_n_ticks=3))
     score_label = {
         "log_odds": f"{trait_label(1, trait_name)} log-odds",
-        "decision_score": "decision score",
     }.get(str(candidate.get("linear_score_kind")), "linear score")
     ax_contribution.set_xlabel(f"Contribution to {score_label}")
     intercept = candidate.get("linear_score_intercept")

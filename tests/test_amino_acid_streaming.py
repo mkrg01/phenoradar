@@ -180,9 +180,6 @@ def test_sparse_predictions_match_full_inputs_and_local_explanations(
                         sequence_tpm_path=str(tpm)) as store:
         transform = fit_amino_acid(store, train, settings(aggregation),
                                   y=np.arange(8) % 2, groups=np.array(train))
-        if aggregation == "best_covered":
-            # Old bundles also need their full scoring mask frozen before pruning.
-            transform.representative_columns = None
         width = len(transform.features)
         members = []
         for index in range(2):
@@ -244,7 +241,10 @@ def test_frequency_plot_restores_eligible_sites_even_when_fold_coefficients_are_
     tpm = tpm_table(tmp_path / "weights.tsv", [("held", "held_z", 1), ("held", "held_a", 3)])
     known = np.array([a in {0, 17} for a in range(20)])
     sites = [AASite("OG1", i, 1, 0, 0, 0, known=known, active=known) for i in range(3)]
-    original = AATransform(settings(aggregation), sites, [])
+    original = AATransform(
+        settings(aggregation), sites, [],
+        representative_columns={"OG1": np.arange(3)} if aggregation == "best_covered" else None,
+    )
     members = [AAMember(replace(original), model(np.zeros(6)), "outer_fold_1", 0, Candidate(0, {})),
                AAMember(replace(original), model(np.array([0, 0, 0, 0, 1, 0.])),
                         "outer_fold_2", 0, Candidate(0, {}))]

@@ -19,7 +19,7 @@ from sklearn.metrics import (
 MetricDirection = Literal["maximize", "minimize"]
 MetricInput = Literal["probability", "predicted_label"]
 
-EVALUATION_METRIC_CONTRACT_VERSION: Final = 2
+EVALUATION_METRIC_CONTRACT_VERSION: Final = 3
 FIXED_PROBABILITY_THRESHOLD_NAME: Final = "fixed_probability_threshold"
 FIXED_PROBABILITY_THRESHOLD_POLICY: Final = "fixed_constant"
 FIXED_PROBABILITY_THRESHOLD_VALUE: Final = 0.5
@@ -35,7 +35,7 @@ class MetricContract(TypedDict):
     input_type: MetricInput
     threshold_name: str | None
     threshold_value: float | None
-    compatibility_note: str | None
+    note: str | None
 
 
 _METRIC_CONTRACTS: Final[Mapping[str, MetricContract]] = MappingProxyType(
@@ -47,7 +47,7 @@ _METRIC_CONTRACTS: Final[Mapping[str, MetricContract]] = MappingProxyType(
             "input_type": "predicted_label",
             "threshold_name": FIXED_PROBABILITY_THRESHOLD_NAME,
             "threshold_value": FIXED_PROBABILITY_THRESHOLD_VALUE,
-            "compatibility_note": (
+            "note": (
                 "Per-fold value is NA when the validation fold contains only one label."
             ),
         },
@@ -58,7 +58,7 @@ _METRIC_CONTRACTS: Final[Mapping[str, MetricContract]] = MappingProxyType(
             "input_type": "predicted_label",
             "threshold_name": FIXED_PROBABILITY_THRESHOLD_NAME,
             "threshold_value": FIXED_PROBABILITY_THRESHOLD_VALUE,
-            "compatibility_note": (
+            "note": (
                 "Per-fold value is NA when the validation fold contains only one label."
             ),
         },
@@ -69,20 +69,19 @@ _METRIC_CONTRACTS: Final[Mapping[str, MetricContract]] = MappingProxyType(
             "input_type": "probability",
             "threshold_name": None,
             "threshold_value": None,
-            "compatibility_note": (
+            "note": (
                 "Per-fold value is NA when the validation fold contains only one label."
             ),
         },
-        "pr_auc": {
+        "average_precision": {
             "display_name": "Average Precision",
             "implementation": "sklearn.metrics.average_precision_score",
             "better_direction": "maximize",
             "input_type": "probability",
             "threshold_name": None,
             "threshold_value": None,
-            "compatibility_note": (
-                "The pr_auc key is retained for compatibility; its value is Average "
-                "Precision, not trapezoidal precision-recall curve area. Per-fold "
+            "note": (
+                "Average Precision, not trapezoidal precision-recall curve area. Per-fold "
                 "value is NA when the validation fold contains only one label."
             ),
         },
@@ -93,7 +92,7 @@ _METRIC_CONTRACTS: Final[Mapping[str, MetricContract]] = MappingProxyType(
             "input_type": "probability",
             "threshold_name": None,
             "threshold_value": None,
-            "compatibility_note": (
+            "note": (
                 "Defined for single-label validation folds when probabilities are finite."
             ),
         },
@@ -104,7 +103,7 @@ _METRIC_CONTRACTS: Final[Mapping[str, MetricContract]] = MappingProxyType(
             "input_type": "probability",
             "threshold_name": None,
             "threshold_value": None,
-            "compatibility_note": (
+            "note": (
                 "Defined for single-label validation folds because labels=[0, 1] is explicit."
             ),
         },
@@ -185,7 +184,7 @@ def binary_probability_metrics(
             brier = np.nan
         return {
             "roc_auc": np.nan,
-            "pr_auc": np.nan,
+            "average_precision": np.nan,
             "balanced_accuracy": np.nan,
             "mcc": np.nan,
             "brier": brier,
@@ -194,7 +193,7 @@ def binary_probability_metrics(
 
     metric_functions: dict[str, Callable[[], float]] = {
         "roc_auc": lambda: roc_auc_score(y_true, probability),
-        "pr_auc": lambda: average_precision_score(y_true, probability),
+        "average_precision": lambda: average_precision_score(y_true, probability),
         "balanced_accuracy": lambda: balanced_accuracy_score(y_true, y_pred),
         "mcc": lambda: matthews_corrcoef(y_true, y_pred),
         "brier": lambda: brier_score_loss(y_true, probability),

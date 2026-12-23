@@ -124,12 +124,12 @@ class AAMember:
 
     @property
     def expression_width(self) -> int:
-        expression = getattr(self, "expression", None)
+        expression = self.expression
         return len(expression.features) if expression is not None else 0
 
     @property
     def features(self) -> list[str]:
-        expression = getattr(self, "expression", None)
+        expression = self.expression
         return ([] if expression is None else expression.features) + self.transform.features
 
 
@@ -459,7 +459,7 @@ def fit_scope(
         train_probabilities = []
         for result in selected:
             model = _build_estimator(
-                config, RANDOM_SEED, y[indices], model_params=result.candidate.params
+                config, model_params=result.candidate.params
             )
             assert isinstance(model, GlmnetLogisticRegression)
             if expr is not None:
@@ -1211,20 +1211,9 @@ def _save_bundle(
                                 writer.writerow([*key, float(og.tpm[row])])
                                 seen.add(key)
         payload_files.append("sequence_tpm.tsv.gz")
-    combined_version = (
-        "combined-2" if config.preprocess.expression.feature_scaling.clip_to_training_range
-        else "combined-1"
-    )
     manifest = {
         "feature_mode": config.feature_mode,
-        "bundle_format_version": (
-            combined_version if config.feature_mode == "combined" else
-            "aa-3"
-            if any(member.transform.representative_columns is not None for member in members)
-            else "aa-2"
-            if weighted
-            else "aa-1"
-        ),
+        "bundle_format_version": "combined-3" if config.feature_mode == "combined" else "aa-4",
         "sequence_tpm_source": store.tpm_identity,
         "expression_source": (
             file_identity(Path(config.dataset.orthogroup_tpm.path))
@@ -1232,8 +1221,6 @@ def _save_bundle(
         ),
         "representative_selection": (
             "quality_filtered_sites"
-            if any(member.transform.representative_columns is not None for member in members)
-            else "retained_sites"
             if config.preprocess.amino_acid.aggregation == "best_covered"
             else None
         ),
@@ -1275,9 +1262,7 @@ def predict_amino_acid(
     from phenoradar.config import load_and_resolve_config
 
     manifest = json.loads((bundle / "bundle_manifest.json").read_text())
-    if manifest.get("bundle_format_version") not in {
-        "aa-1", "aa-2", "aa-3", "combined-1", "combined-2",
-    }:
+    if manifest.get("bundle_format_version") not in {"aa-4", "combined-3"}:
         raise AlignmentError("Unsupported amino-acid bundle version")
     for name in [
         "model_state.joblib",

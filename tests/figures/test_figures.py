@@ -1118,12 +1118,6 @@ def test_write_run_figures_writes_model_selection_figure_for_recorded_rule(
         }
     )
 
-    # Ensure regenerating a run also removes both retired and opposite-rule figures.
-    for stage, prefix in (("cv", ""), ("model", "final_refit_")):
-        directory = tmp_path / "run" / stage / "figures"
-        directory.mkdir(parents=True)
-        for stem in ("model_selection_trials", "model_selection", "model_selection_one_se_curve"):
-            (directory / f"{prefix}{stem}.svg").write_text("obsolete")
     final_summary = summary.filter(pl.col("fold_id") == "0").with_columns(
         pl.lit("NA").alias("fold_id")
     )
@@ -2189,7 +2183,7 @@ def test_cv_metric_overview_retains_unequal_fold_scores_and_log_loss(tmp_path: P
             "Pooled"}.issubset(labels)
 
 
-@pytest.mark.parametrize("metric", ["balanced_accuracy", "roc_auc", "pr_auc"])
+@pytest.mark.parametrize("metric", ["balanced_accuracy", "roc_auc", "average_precision"])
 def test_performance_scores_use_full_unit_axis(metric: str) -> None:
     fig, ax = figures_mod.plt.subplots()
     try:

@@ -185,7 +185,7 @@ def test_combined_full_run_and_frozen_predictions(
     bundle = destination / "model_bundle"
     manifest = json.loads((bundle / "bundle_manifest.json").read_text())
     assert manifest["feature_mode"] == "combined"
-    assert manifest["bundle_format_version"] == "combined-2"
+    assert manifest["bundle_format_version"] == "combined-3"
     state = joblib.load(bundle / "model_state.joblib")
     for member in state:
         assert member.expression_width > 0
@@ -348,8 +348,6 @@ def test_joint_model_uses_both_independent_signals_and_preserves_aa_offsets(tmp_
 @pytest.mark.parametrize("strategy", ["grid", "random", "tpe"])
 @pytest.mark.parametrize("mode,model,param,values", [
     ("expression", "logistic_elasticnet", "lambda", [0.01, 0.1]),
-    ("expression", "linear_svm", "C", [0.1, 1]),
-    ("expression", "random_forest", "n_estimators", [2, 3]),
     ("amino_acid", "logistic_elasticnet", "lambda", [0.01, 0.1]),
 ])
 def test_inactive_ratio_never_changes_candidate_generation(

@@ -15,7 +15,7 @@ from phenoradar.metrics import (
 
 _BOOTSTRAP_METRICS = (
     "roc_auc",
-    "pr_auc",
+    "average_precision",
     "balanced_accuracy",
     "mcc",
     "brier",

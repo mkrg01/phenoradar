@@ -938,7 +938,7 @@ report:
     )
     assert set(bootstrap_metrics.get_column("metric")) == {
         "roc_auc",
-        "pr_auc",
+        "average_precision",
         "balanced_accuracy",
         "mcc",
         "brier",
@@ -1033,7 +1033,7 @@ report:
         separator="\t",
         null_values="NA",
     )
-    pr_auc_contract = evaluation_contract.filter(pl.col("metric_name") == "pr_auc").row(
+    pr_auc_contract = evaluation_contract.filter(pl.col("metric_name") == "average_precision").row(
         0, named=True
     )
     assert pr_auc_contract["display_name"] == "Average Precision"
@@ -1085,7 +1085,7 @@ report:
         "mcc",
         "balanced_accuracy",
         "roc_auc",
-        "pr_auc",
+        "average_precision",
         "brier",
         "log_loss",
     }.issubset(classification_summary.columns)
@@ -1094,7 +1094,7 @@ report:
         run_dirs[0] / "external_test" / "tables" / "metrics_external_test.tsv", separator="\t",
     )
     assert set(cv_metrics["metric"]) == set(test_metrics["metric"]) == {
-        "mcc", "balanced_accuracy", "roc_auc", "pr_auc", "brier", "log_loss",
+        "mcc", "balanced_accuracy", "roc_auc", "average_precision", "brier", "log_loss",
     }
     cv_loss = cv_metrics.filter(pl.col("metric") == "log_loss")
     assert cv_loss.filter(pl.col("aggregate_scope") == "macro")["metric_value"][0] == (
@@ -1142,7 +1142,7 @@ report:
     metric_contract = run_metadata["evaluation_contract"]["metric_contract"]
     assert metric_contract["classification_threshold"]["threshold_value"] == 0.5
     assert metric_contract["classification_threshold"]["derived_from_cv"] is False
-    assert metric_contract["metrics"]["pr_auc"]["display_name"] == "Average Precision"
+    assert metric_contract["metrics"]["average_precision"]["display_name"] == "Average Precision"
 
 
 def test_run_cv_only_does_not_emit_final_prediction_tables(
@@ -1692,6 +1692,8 @@ dataset:
 
 
 def test_report_cli_ranks_brier_in_ascending_order(tmp_path: Path) -> None:
+    from phenoradar.metrics import evaluation_metric_contract
+
     runs_root = tmp_path / "runs"
     for run_id, start_time, brier in [
         ("20260101T000001Z_run_worst", "2026-01-01T00:00:00+00:00", 0.40),
@@ -1710,11 +1712,17 @@ def test_report_cli_ranks_brier_in_ascending_order(tmp_path: Path) -> None:
                     "end_time": start_time,
                     "duration_sec": 1.0,
                     "warnings": [],
+                    "fingerprint_schema_version": 1,
+                    "dataset_fingerprint": "a" * 64,
+                    "split_fingerprint": "b" * 64,
+                    "experiment_fingerprint": "c" * 64,
+                    "evaluation_contract": {"metric_contract": evaluation_metric_contract()},
                 }
             )
             + "\n",
         )
         _write(run_dir / "resolved_config.yml", "runtime:\n  n_jobs: 1\n")
+        (run_dir / "cv" / "tables").mkdir(parents=True)
         pl.DataFrame(
             {
                 "aggregate_scope": ["macro"],
@@ -1722,7 +1730,7 @@ def test_report_cli_ranks_brier_in_ascending_order(tmp_path: Path) -> None:
                 "metric": ["brier"],
                 "metric_value": [brier],
             }
-        ).write_csv(run_dir / "metrics_cv.tsv", separator="\t")
+        ).write_csv(run_dir / "cv" / "tables" / "metrics_cv.tsv", separator="\t")
 
     report_dir = tmp_path / "report"
     result = CliRunner().invoke(
@@ -1919,6 +1927,12 @@ dataset:
             source_run_id="source-run",
             manifest={},
         ),
+    )
+    from phenoradar.predict_evidence import PredictEvidenceArtifacts
+
+    monkeypatch.setattr(
+        "phenoradar.cli.build_predict_evidence_artifacts",
+        lambda *_args, **_kwargs: PredictEvidenceArtifacts(),
     )
     monkeypatch.setattr(
         "phenoradar.cli.predict_with_bundle",
@@ -2575,6 +2589,12 @@ def test_predict_fails_when_input_provenance_collection_raises(
             source_run_id="source-run",
             manifest={},
         ),
+    )
+    from phenoradar.predict_evidence import PredictEvidenceArtifacts
+
+    monkeypatch.setattr(
+        "phenoradar.cli.build_predict_evidence_artifacts",
+        lambda *_args, **_kwargs: PredictEvidenceArtifacts(),
     )
     monkeypatch.setattr(
         "phenoradar.cli.predict_with_bundle",

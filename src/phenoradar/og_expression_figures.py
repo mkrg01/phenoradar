@@ -400,10 +400,8 @@ def write_group_trait_expression(
         table_dir.mkdir(parents=True, exist_ok=True)
         og_dir = figure_dir / _DISTRIBUTION
         og_dir.mkdir(exist_ok=True)
-        # Clear previous diagnostics, including the former multipage PDF.
-        for path in [*figure_dir.glob(f"{_DISTRIBUTION}_[0-9]*.svg"),
-                     *og_dir.glob("*.svg"), *og_dir.glob("*.pdf"),
-                     figure_dir / f"{_DISTRIBUTION}.pdf",
+        # Clear previous diagnostics before regenerating the current outputs.
+        for path in [*og_dir.glob("*.svg"), *og_dir.glob("*.pdf"),
                      *(figure_dir / f"{stem}.{ext}" for stem in (_HEATMAP, _CONTRAST_HEATMAP)
                        for ext in ("svg", "pdf"))]:
             path.unlink(missing_ok=True)

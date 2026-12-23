@@ -21,7 +21,6 @@ from pydantic import (
     model_validator,
 )
 
-from phenoradar.contrast_metadata import canonical_column, canonical_config_fields
 from phenoradar.orthodb import ORTHODB_RELEASE_PATTERN, fetch_orthodb_annotations
 
 ExecutionStage = Literal["cv_only", "full_run"]
@@ -30,7 +29,7 @@ TreeAxis = Literal["default", "age"]
 OuterCvStrategy = Literal["logo", "group_kfold", "stratified_group_kfold"]
 SamplingStrategy = Literal["all_samples", "group_balanced"]
 WeightingMode = Literal["none", "split_group_trait_state_equal"]
-ModelName = Literal["logistic_elasticnet", "linear_svm", "random_forest"]
+ModelName = Literal["logistic_elasticnet"]
 CoefficientConstraint = Literal["none", "nonnegative", "nonpositive"]
 CoefficientGroup = Literal["positive", "negative", "all"]
 ProbabilityAggregation = Literal["mean", "median"]
@@ -60,19 +59,6 @@ class StrictModel(BaseModel):
     """Base model that rejects unknown configuration keys."""
 
     model_config = ConfigDict(extra="forbid")
-
-    def __setstate__(self, state: dict[Any, Any]) -> None:
-        """Keep configuration objects in earlier model bundles readable."""
-        state = dict(state)
-        values = canonical_config_fields(state["__dict__"])
-        for key in ("contrast_group_col", "split_group_col", "summary_group_col"):
-            if isinstance(values.get(key), str):
-                values[key] = canonical_column(values[key])
-        state["__dict__"] = values
-        fields = {key: True for key in state.get("__pydantic_fields_set__", set())}
-        state["__pydantic_fields_set__"] = set(canonical_config_fields(fields))
-        super().__setstate__(state)
-
 
 class DiscreteRangeSpec(StrictModel):
     """Discrete floating-point range generator."""
@@ -192,11 +178,6 @@ class MetadataColumns(StrictModel):
     )
     exclude_col: str | None = None
 
-    @model_validator(mode="before")
-    @classmethod
-    def accept_legacy_names(cls, value: Any) -> Any:
-        return canonical_config_fields(value)
-
     @field_validator("split_group_col", "contrast_group_col", "summary_group_col")
     @classmethod
     def normalize_group_column(cls, value: str | None) -> str | None:
@@ -204,7 +185,7 @@ class MetadataColumns(StrictModel):
             return None
         if not value.strip():
             raise ValueError("Group column names must be nonempty")
-        return canonical_column(value)
+        return value
 
 
 class MetadataConfig(MetadataColumns):
@@ -307,11 +288,6 @@ class SparseFeatureFilterConfig(StrictModel):
             )
         return self
 
-    def __setstate__(self, state: dict[Any, Any]) -> None:
-        super().__setstate__(state)
-        self.__dict__.setdefault("weighting", "species")
-
-
 class LowVarianceFilterConfig(StrictModel):
     """Low variance feature filter settings."""
 
@@ -360,11 +336,6 @@ class RankedFeatureFilterConfig(StrictModel):
         description="Restrict ranked contrasts by direction; null keeps either direction.",
     )
 
-    @model_validator(mode="before")
-    @classmethod
-    def accept_legacy_names(cls, value: Any) -> Any:
-        return canonical_config_fields(value)
-
     @field_validator("higher_in_trait", mode="before")
     @classmethod
     def reject_boolean_higher_in_trait(cls, value: Any) -> Any:
@@ -407,11 +378,6 @@ class ExpressionTransformConfig(StrictModel):
             raise ValueError("A non-default expression pseudocount requires method=log1p")
         return self
 
-    def __setstate__(self, state: dict[Any, Any]) -> None:
-        super().__setstate__(state)
-        self.__dict__.setdefault("pseudocount", 1.0)
-
-
 class FeatureScalingConfig(StrictModel):
     """Train-fitted feature scaling settings."""
 
@@ -419,11 +385,6 @@ class FeatureScalingConfig(StrictModel):
     clip_to_training_range: bool = Field(
         default=True, description="Clip each feature to its fitted training minimum and maximum."
     )
-
-    def __setstate__(self, state: dict[Any, Any]) -> None:
-        super().__setstate__(state)
-        self.__dict__.setdefault("clip_to_training_range", False)
-
 
 class MissingExpressionConfig(StrictModel):
     """Optional observed-only standardization and neutral missing inputs."""
@@ -458,7 +419,7 @@ class ExpressionPreprocessConfig(StrictModel):
     """Train-fitted expression preprocessing."""
 
     absent_feature_fill: AbsentFeatureFill = Field(
-        default=0, description="nan supports random_forest or neutral logistic regression."
+        default=0, description="nan requires neutral missing-expression handling."
     )
     missing_expression: MissingExpressionConfig = Field(default_factory=MissingExpressionConfig)
     expression_transform: ExpressionTransformConfig = Field(
@@ -485,24 +446,6 @@ class ExpressionPreprocessConfig(StrictModel):
 _BOOLEAN_CONFIG: TypeAdapter[bool] = TypeAdapter(bool)
 
 
-def canonical_model_config(value: Any) -> Any:
-    """Translate the former coefficient flag, including a study condition list."""
-    if not isinstance(value, Mapping) or "nonnegative_coefficients" not in value:
-        return value
-    result = dict(value)
-    legacy = result.pop("nonnegative_coefficients")
-    flags = legacy if isinstance(legacy, list) else [legacy]
-    constraints = [
-        "nonnegative" if _BOOLEAN_CONFIG.validate_python(flag) else "none" for flag in flags
-    ]
-    constraint = constraints if isinstance(legacy, list) else constraints[0]
-    if result.setdefault("coefficient_constraint", constraint) != constraint:
-        raise ValueError(
-            "model.coefficient_constraint conflicts with model.nonnegative_coefficients"
-        )
-    return result
-
-
 class ModelConfig(StrictModel):
     """Model family, training weights, and probability aggregation."""
 
@@ -510,12 +453,6 @@ class ModelConfig(StrictModel):
     weighting: WeightingMode = "none"
     probability_aggregation: ProbabilityAggregation = "mean"
     coefficient_constraint: CoefficientConstraint = "none"
-
-    @model_validator(mode="before")
-    @classmethod
-    def resolve_coefficient_constraint(cls, value: Any) -> Any:
-        return canonical_model_config(value)
-
 
 class SamplingConfig(StrictModel):
     """Sample-set construction."""
@@ -708,33 +645,6 @@ class GroupBootstrapConfig(StrictModel):
 HexColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
 
 
-def canonical_figure_colors(value: Any) -> Any:
-    """Migrate palettes saved before single-series colors were consolidated."""
-    if not isinstance(value, Mapping):
-        return value
-    colors = dict(value)
-    if "neutral" in colors:
-        legacy = colors.pop("neutral")
-        if "base" in colors and colors["base"] != legacy:
-            raise ValueError("conflicting figure colors: neutral and base")
-        colors["base"] = legacy
-    # Historical palettes used configurable shades and heatmap stops for these
-    # styles. They now use their standard colors.
-    retired = (
-        "unclassified_edge", "foreground", "grid", "threshold", "block_boundary", "fold_boundary",
-        "all_coefficients", "accent_green", "accent_orange", "accent_purple", "accent_red",
-        "probability_midpoint", "fold_point", "fold_curve", "curve_baseline",
-        "distribution_fill", "histogram", "tree_branch", "candidate_contribution",
-        "candidate_probability", "summary_marker", "null_distribution", "model_input",
-        "enrichment_significant", "missing_expression", "sequential_heatmap",
-        "enrichment_pvalue_scale", "cell_type_zscore_scale", "expression_scale",
-        "zscore_scale", "accent_blue", "accent_sky", "study_point", "study_sensitivity",
-    )
-    for name in retired:
-        colors.pop(name, None)
-    return colors
-
-
 class FigureColorsConfig(StrictModel):
     """Editable semantic colors and standard rendering colors."""
 
@@ -779,19 +689,6 @@ class FigureColorsConfig(StrictModel):
         "#C4DCEB", "#73A8CB", "#3676A3", "#163F62",
     )
     cell_type_zscore_scale: ClassVar[tuple[str, ...]] = ("#3565A5", "#F7F7F7", "#C06727")
-
-    @model_validator(mode="before")
-    @classmethod
-    def migrate_legacy_colors(cls, value: Any) -> Any:
-        return canonical_figure_colors(value)
-
-    def __setstate__(self, state: dict[Any, Any]) -> None:
-        state = dict(state)
-        state["__dict__"] = canonical_figure_colors(state["__dict__"])
-        fields = dict.fromkeys(state.get("__pydantic_fields_set__", set()))
-        state["__pydantic_fields_set__"] = set(canonical_figure_colors(fields))
-        super().__setstate__(state)
-
 
 class FiguresConfig(StrictModel):
     """Figure output controls."""
@@ -962,12 +859,6 @@ class AminoAcidRankedFilter(StrictModel):
     max_sites: PositiveInt = 2000
     min_contrast_groups: PositiveInt = 2
 
-    @model_validator(mode="before")
-    @classmethod
-    def accept_legacy_names(cls, value: Any) -> Any:
-        return canonical_config_fields(value)
-
-
 class AminoAcidConfig(StrictModel):
     aggregation: Literal["best_covered", "aa_frequency", "tpm_weighted_frequency"] = (
         "tpm_weighted_frequency"
@@ -1013,11 +904,11 @@ class AppConfig(StrictModel):
     @model_validator(mode="after")
     def validate_contrast_pair_dependencies(self) -> AppConfig:
         if self.model.coefficient_constraint != "none" and (
-            self.feature_mode != "expression" or self.model.name != "logistic_elasticnet"
+            self.feature_mode != "expression"
         ):
             raise ValueError(
                 "model.coefficient_constraint requires "
-                "feature_mode=expression and model.name=logistic_elasticnet"
+                "feature_mode=expression"
             )
         cell_type_expression = self.report.cell_type_expression
         if self.feature_mode == "amino_acid" and (
@@ -1032,17 +923,17 @@ class AppConfig(StrictModel):
                 "report.cell_type_expression.enabled requires report.cell_type_expression.atlas"
             )
         if self.report.go_enrichment.enabled:
-            if self.feature_mode != "expression" or self.model.name == "random_forest":
+            if self.feature_mode != "expression":
                 raise ValueError("report.go_enrichment requires a signed linear expression model")
             if self.dataset.orthodb_release is None:
                 raise ValueError("report.go_enrichment requires dataset.orthodb_release")
         if self.report.kegg_enrichment.enabled:
-            if self.feature_mode != "expression" or self.model.name == "random_forest":
+            if self.feature_mode != "expression":
                 raise ValueError("report.kegg_enrichment requires a signed linear expression model")
             if not self.report.kegg_enrichment.annotation_dir:
                 raise ValueError("report.kegg_enrichment requires an annotation_dir")
         if self.report.mapman_enrichment.enabled:
-            if self.feature_mode != "expression" or self.model.name == "random_forest":
+            if self.feature_mode != "expression":
                 raise ValueError(
                     "report.mapman_enrichment requires a signed linear expression model"
                 )
@@ -1073,8 +964,6 @@ class AppConfig(StrictModel):
                 raise ValueError(
                     "tpm_weighted_frequency requires dataset.amino_acid.sequence_tpm_path"
                 )
-            if self.model.name != "logistic_elasticnet":
-                raise ValueError("amino_acid mode requires model.name=logistic_elasticnet")
             if (
                 self.preprocess.amino_acid.ranked_site_filter.method == "within_contrast_group"
                 and self.dataset.metadata.contrast_group_col is None
@@ -1088,8 +977,7 @@ class AppConfig(StrictModel):
             pass  # Expression preprocessing settings are inactive in sequence mode.
         elif missing.method == "neutral":
             if (
-                self.model.name != "logistic_elasticnet"
-                or self.preprocess.expression.expression_transform.method != "log1p"
+                self.preprocess.expression.expression_transform.method != "log1p"
                 or self.preprocess.expression.feature_scaling.method != "standard"
                 or self.preprocess.expression.absent_feature_fill != "nan"
             ):
@@ -1105,12 +993,11 @@ class AppConfig(StrictModel):
         if (
             self.preprocess.expression.absent_feature_fill == "nan"
             and self.feature_mode != "amino_acid"
-            and self.model.name != "random_forest"
             and missing.method != "neutral"
         ):
             raise ValueError(
-                "preprocess.expression.absent_feature_fill=nan is only supported when "
-                "model.name=random_forest"
+                "preprocess.expression.absent_feature_fill=nan requires "
+                "missing_expression.method=neutral"
             )
         if (
             self.preprocess.expression.ranked_feature_filter.method == "within_contrast_group"
@@ -1139,42 +1026,41 @@ class AppConfig(StrictModel):
                     "groups required by model-selection inner CV; "
                     f"required={required_groups}"
                 )
-        if self.model.name == "logistic_elasticnet":
-            supported = {"lambda", "alpha", "maxit", "thresh", "amino_acid_penalty_ratio"}
-            if self.feature_mode == "combined":
-                if self.preprocess.expression.missing_expression.method != "neutral":
-                    raise ValueError("combined mode requires missing_expression.method=neutral")
-                alpha = self.model_selection.search_space.get("alpha", [1.0])
-                if not isinstance(alpha, list) or any(a != 1.0 for a in alpha):
-                    raise ValueError("combined mode requires fixed LASSO alpha: [1]")
-                ratio = self.model_selection.search_space.get("amino_acid_penalty_ratio", [1.0])
-                if self.model_selection.search_strategy == "grid" and isinstance(
-                    ratio, (ContinuousRangeSpec, ContinuousLogRangeSpec)
-                ):
-                    raise ValueError(
-                        "model_selection.search_strategy=grid does not support continuous "
-                        "amino_acid_penalty_ratio ranges"
-                    )
-                if isinstance(ratio, list):
-                    bounds = ratio
-                elif isinstance(ratio, (LogRangeSpec, ContinuousLogRangeSpec)):
-                    try:
-                        bounds = [ratio.base ** ratio.start_exp, ratio.base ** ratio.end_exp]
-                    except OverflowError as exc:
-                        raise ValueError("amino_acid_penalty_ratio must be finite") from exc
-                else:
-                    bounds = [ratio.start, ratio.end]
-                if any(isinstance(v, bool) or not isinstance(v, (int, float))
-                       or not isfinite(v) or v <= 0 for v in bounds):
-                    raise ValueError("amino_acid_penalty_ratio must be finite and > 0")
-                if self.report.phylogenetic_imputation.enabled:
-                    raise ValueError("combined mode does not support phylogenetic imputation")
-            unsupported = sorted(set(self.model_selection.search_space) - supported)
-            if unsupported:
+        supported = {"lambda", "alpha", "maxit", "thresh", "amino_acid_penalty_ratio"}
+        if self.feature_mode == "combined":
+            if self.preprocess.expression.missing_expression.method != "neutral":
+                raise ValueError("combined mode requires missing_expression.method=neutral")
+            alpha = self.model_selection.search_space.get("alpha", [1.0])
+            if not isinstance(alpha, list) or any(a != 1.0 for a in alpha):
+                raise ValueError("combined mode requires fixed LASSO alpha: [1]")
+            ratio = self.model_selection.search_space.get("amino_acid_penalty_ratio", [1.0])
+            if self.model_selection.search_strategy == "grid" and isinstance(
+                ratio, (ContinuousRangeSpec, ContinuousLogRangeSpec)
+            ):
                 raise ValueError(
-                    "Unsupported model_selection.search_space parameter(s) for "
-                    f"logistic_elasticnet: {', '.join(unsupported)}. "
-                    "Use glmnet parameters lambda, alpha, maxit, thresh; "
-                    "lambda controls regularization directly (larger means stronger)."
+                    "model_selection.search_strategy=grid does not support continuous "
+                    "amino_acid_penalty_ratio ranges"
                 )
+            if isinstance(ratio, list):
+                bounds = ratio
+            elif isinstance(ratio, (LogRangeSpec, ContinuousLogRangeSpec)):
+                try:
+                    bounds = [ratio.base ** ratio.start_exp, ratio.base ** ratio.end_exp]
+                except OverflowError as exc:
+                    raise ValueError("amino_acid_penalty_ratio must be finite") from exc
+            else:
+                bounds = [ratio.start, ratio.end]
+            if any(isinstance(v, bool) or not isinstance(v, (int, float))
+                   or not isfinite(v) or v <= 0 for v in bounds):
+                raise ValueError("amino_acid_penalty_ratio must be finite and > 0")
+            if self.report.phylogenetic_imputation.enabled:
+                raise ValueError("combined mode does not support phylogenetic imputation")
+        unsupported = sorted(set(self.model_selection.search_space) - supported)
+        if unsupported:
+            raise ValueError(
+                "Unsupported model_selection.search_space parameter(s) for "
+                f"logistic_elasticnet: {', '.join(unsupported)}. "
+                "Use glmnet parameters lambda, alpha, maxit, thresh; "
+                "lambda controls regularization directly (larger means stronger)."
+            )
         return self

@@ -6,7 +6,6 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 import pytest
-from sklearn.ensemble import RandomForestClassifier
 from sklearn.preprocessing import StandardScaler
 
 from phenoradar.bundle import (
@@ -37,7 +36,10 @@ def test_shared_prediction_context_avoids_repeated_input_and_model_calls(
             "zpositive\tOG1\t32\nzpositive\tOG2\t1\n"
         )
     # Multiple members preserve their own feature order and ensemble probabilities.
-    bundle = replace(bundle, models=bundle.models * 2, probability_aggregation="median")
+    bundle = replace(
+        bundle, models=bundle.models * 2, model_preprocess=bundle.model_preprocess * 2,
+        probability_aggregation="median",
+    )
     context = BundlePredictionContext()
     predictions, _ = predict_with_bundle(config, bundle, context=context)
     expected = build_predict_evidence_artifacts(
@@ -157,7 +159,7 @@ def test_evidence_reproduces_actual_model_score_and_ignores_extra_rank_features(
     assert "no known-trait reference" in evidence.warnings[0]
 
 
-def test_evidence_skips_abstained_positives_and_unsupported_models(tmp_path: Path) -> None:
+def test_evidence_skips_abstained_positives(tmp_path: Path) -> None:
     config, bundle = _fixture(tmp_path)
     prediction = pl.DataFrame(
         {
@@ -171,14 +173,6 @@ def test_evidence_skips_abstained_positives_and_unsupported_models(tmp_path: Pat
         config=config, bundle=bundle, predictions=prediction
     )
     assert evidence.features.is_empty() and not evidence.warnings
-    prediction = prediction.drop("pred_label_selective")
-    evidence = build_predict_evidence_artifacts(
-        config=config,
-        bundle=replace(bundle, models=[RandomForestClassifier()]),
-        predictions=prediction,
-    )
-    assert evidence.features.is_empty()
-    assert "unavailable" in evidence.warnings[0]
 
 
 @pytest.mark.parametrize("missing_row", ["", "candidate\tOG2\t0\n"])
@@ -205,21 +199,6 @@ def test_neutral_missing_features_have_no_local_contribution(
     )
     assert evidence.features["feature"].to_list() == ["OG1"]
     np.testing.assert_allclose(evidence.model_predictions["prob"], predictions["prob"])
-
-
-def test_legacy_reference_fallback_records_source_and_missing_features(tmp_path: Path) -> None:
-    config, bundle = _fixture(tmp_path)
-    tables = tmp_path / "inference/tables"
-    tables.mkdir(parents=True)
-    path = tables / "candidate_reference_expression.tsv"
-    path.write_text("species\tlabel\tfeature\ttpm\tlog2_tpm_plus1\nknown\t1\tOG1\t7\t3\n")
-    predictions, _ = predict_with_bundle(config, bundle)
-    evidence = build_predict_evidence_artifacts(
-        config=config, bundle=bundle, predictions=predictions
-    )
-    assert evidence.reference_expression.height == 1
-    assert evidence.input_paths == [path]
-    assert "1 feature(s)" in evidence.warnings[0]
 
 
 def test_predict_figure_labels_models_and_unavailable_references_honestly(

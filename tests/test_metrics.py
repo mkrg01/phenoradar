@@ -35,7 +35,7 @@ def test_metric_direction_registry_covers_report_and_selection_metrics() -> None
         ("mcc", "maximize"),
         ("balanced_accuracy", "maximize"),
         ("roc_auc", "maximize"),
-        ("pr_auc", "maximize"),
+        ("average_precision", "maximize"),
         ("brier", "minimize"),
         ("log_loss", "minimize"),
     ],
@@ -54,15 +54,15 @@ def test_metric_sort_value_changes_only_the_sort_key() -> None:
     assert metric_sort_value("brier", 0.2) == 0.2
 
 
-def test_pr_auc_contract_explicitly_defines_average_precision_compatibility_key() -> None:
-    contract = metric_contract("pr_auc")
+def test_average_precision_contract() -> None:
+    contract = metric_contract("average_precision")
 
     assert contract["display_name"] == "Average Precision"
     assert contract["implementation"] == "sklearn.metrics.average_precision_score"
     assert contract["input_type"] == "probability"
     assert contract["threshold_name"] is None
-    assert contract["compatibility_note"] is not None
-    assert "not trapezoidal" in contract["compatibility_note"]
+    assert contract["note"] is not None
+    assert "not trapezoidal" in contract["note"]
 
 
 def test_threshold_dependent_metric_contracts_share_fixed_threshold() -> None:

@@ -10,9 +10,7 @@ import yaml
 from pydantic import ValidationError
 from yaml.nodes import MappingNode, ScalarNode, SequenceNode
 
-from phenoradar.contrast_metadata import canonical_config_fields, canonical_config_tree
-
-from .schema import AppConfig, ExecutionStage, canonical_figure_colors, canonical_model_config
+from .schema import AppConfig, ExecutionStage
 
 if TYPE_CHECKING:
     from .predict import PredictConfig
@@ -34,11 +32,6 @@ _ConfigDumper.add_representer(list, _represent_config_list)
 
 
 def _deep_merge_dicts(base: dict[str, Any], override: Mapping[str, Any]) -> dict[str, Any]:
-    try:
-        base = canonical_config_fields(base)
-        override = canonical_config_fields(override)
-    except ValueError as exc:
-        raise ConfigError(str(exc)) from exc
     merged: dict[str, Any] = dict(base)
     for key, override_value in override.items():
         base_value = merged.get(key)
@@ -61,17 +54,7 @@ def _load_yaml_mapping(path: Path) -> dict[str, Any]:
         return {}
     if not isinstance(raw, Mapping):
         raise ConfigError(f"Top-level YAML must be a mapping: {path}")
-    try:
-        resolved = dict(canonical_config_tree(raw))
-        if "model" in resolved:
-            resolved["model"] = canonical_model_config(resolved["model"])
-        report = resolved.get("report")
-        figures = report.get("figures") if isinstance(report, dict) else None
-        if isinstance(figures, dict) and "colors" in figures:
-            figures["colors"] = canonical_figure_colors(figures["colors"])
-        return resolved
-    except ValueError as exc:
-        raise ConfigError(f"{path}: {exc}") from exc
+    return dict(raw)
 
 
 def load_and_resolve_config(
@@ -236,11 +219,6 @@ def serialize_resolved_config(
                 comment = _schema_value_comment(item_variants)
             elif isinstance(value, ScalarNode):
                 comment = _schema_value_comment(field_variants)
-                if (
-                    not include_internal and isinstance(config, AppConfig)
-                    and config.feature_mode != "expression" and field_path == ("model", "name")
-                ):
-                    comment = "choices: logistic_elasticnet"
             notes = "; ".join(part for part in (comment, *descriptions) if part)
             if notes:
                 if isinstance(value, ScalarNode) and key.start_mark.line != value.end_mark.line:

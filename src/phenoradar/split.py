@@ -13,7 +13,6 @@ from sklearn.model_selection import GroupKFold, LeaveOneGroupOut, StratifiedGrou
 
 from phenoradar import RANDOM_SEED
 from phenoradar.config import AppConfig
-from phenoradar.contrast_metadata import canonical_metadata
 from phenoradar.fold_identity import validation_fold_ids
 
 _POOL_TRAINING_VALIDATION = "training_validation"
@@ -85,7 +84,7 @@ def _hold_out_single_label_groups(metadata: pl.DataFrame) -> pl.DataFrame:
 
 def _normalize_metadata(config: AppConfig) -> pl.DataFrame:
     try:
-        metadata = canonical_metadata(_load_tsv(Path(config.dataset.metadata.path)))
+        metadata = _load_tsv(Path(config.dataset.metadata.path))
     except ValueError as exc:
         raise SplitError(str(exc)) from exc
     sample_id_col = config.dataset.metadata.sample_id_col

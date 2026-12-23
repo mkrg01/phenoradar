@@ -14,51 +14,6 @@ from phenoradar.metrics import FIXED_PROBABILITY_THRESHOLD_VALUE
 
 _SVG_NS = "http://www.w3.org/2000/svg"
 
-_LEGACY_FIGURE_STEMS: dict[str, tuple[str, ...]] = {
-    "amino_acid_composition_by_group_prediction": ("amino_acid_group_prediction_composition",),
-    "amino_acid_composition_by_group_trait": ("amino_acid_group_trait_composition",),
-    "confusion_matrix": ("cv_confusion_matrix", "external_confusion_matrix"),
-    "feature_coefficients_signed_top": (
-        "coefficients_signed_top",
-        "final_refit_coefficients_signed_top",
-    ),
-    "feature_expression_by_confusion": ("top_feature_expression_by_confusion",),
-    "feature_filter_funnel": ("final_refit_feature_filter_funnel",),
-    "feature_importance_top": ("final_refit_feature_importance_top",),
-    "feature_selection_jaccard_heatmap": ("feature_set_jaccard_heatmap",),
-    "log_loss_by_split": ("cv_loss_by_split", "final_refit_loss_by_split"),
-    "model_selection_curve": (
-        "model_selection",
-        "model_selection_one_se_curve",
-        "final_refit_model_selection",
-        "final_refit_model_selection_one_se_curve",
-        "model_selection_trials",
-        "final_refit_model_selection_trials",
-    ),
-    "model_vs_phylogenetic_probability": ("phylogenetic_comparison",),
-    "nonzero_feature_count_by_fold": ("non_zero_feature_count_by_fold",),
-    "og_expression_by_group_trait_heatmap": ("og_expression_group_trait_heatmap",),
-    "performance_metrics": ("cv_metrics_overview",),
-    "performance_metrics_cv_vs_external_test": ("cv_external_metric_comparison",),
-    "performance_metrics_group_bootstrap": ("group_bootstrap_metrics",),
-    "phylogenetic_imputation_tree": ("tree_phylogenetic_imputation",),
-    "pr_curve_macro": ("pr_curve_cv_macro",),
-    "pr_curve_pooled": ("pr_curve_cv", "external_pr_curve"),
-    "prediction_uncertainty": ("predict_uncertainty",),
-    "probability_distribution": (
-        "inference_probability_distribution",
-        "predict_probability_distribution",
-    ),
-    "roc_curve_macro": ("roc_curve_cv_macro",),
-    "roc_curve_pooled": ("roc_curve_cv", "external_roc_curve"),
-    "species_probability_by_fold_and_trait": ("cv_fold_trait_probability",),
-    "species_probability_by_trait": (
-        "cv_species_probability_by_trait",
-        "external_species_probability_by_trait",
-    ),
-}
-
-
 def prediction_figure_populations(
     predictions: dict[str, pl.DataFrame],
 ) -> Iterator[tuple[str, dict[str, pl.DataFrame]]]:
@@ -95,21 +50,6 @@ def population_figure_path(path: Path, suffix: str) -> Path:
     if suffix == "_accepted_only":
         return path.parent / "accepted_only" / path.name
     return path.with_name(f"{path.stem}{suffix}{path.suffix}")
-
-
-def remove_legacy_figure(path: Path) -> None:
-    """Remove superseded figure names after their replacement was written successfully."""
-    old_stems = _LEGACY_FIGURE_STEMS.get(path.stem, ())
-    for extension in (".svg", ".pdf"):
-        for stem in old_stems:
-            path.with_name(f"{stem}{extension}").unlink(missing_ok=True)
-        if path.parent.name == "accepted_only":
-            for stem in old_stems:
-                legacy = path.parent.parent / f"{stem}_accepted_only{extension}"
-                legacy.unlink(missing_ok=True)
-    if path.parent.name == "accepted_only":
-        legacy = path.parent.parent / f"{path.stem}_accepted_only{path.suffix}"
-        legacy.unlink(missing_ok=True)
 
 
 def write_population_message(
@@ -157,4 +97,3 @@ def write_population_message(
     text.text = message
     path.parent.mkdir(parents=True, exist_ok=True)
     ET.ElementTree(root).write(path, encoding="utf-8", xml_declaration=True)
-    remove_legacy_figure(path)

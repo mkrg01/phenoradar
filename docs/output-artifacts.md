@@ -65,7 +65,7 @@ estimates for those species.
 | Metric | Better | Interpretation |
 | --- | --- | --- |
 | `roc_auc` | Higher | Ranking across thresholds |
-| `pr_auc` | Higher | Average Precision (`sklearn.metrics.average_precision_score`), not trapezoidal PR area |
+| `average_precision` | Higher | Average Precision (`sklearn.metrics.average_precision_score`), not trapezoidal PR area |
 | `balanced_accuracy` | Higher | Mean sensitivity and specificity at 0.5 |
 | `mcc` | Higher | Matthews correlation coefficient at 0.5 |
 | `brier` | Lower | Mean squared probability error |
@@ -193,11 +193,9 @@ CV group; `contrast_group_id` is the separately configured contrast pair.
 External/inference rows have no fold ID.
 
 For convergence diagnostics, `fit_scope=candidate_evaluation` identifies search
-fits; `selected_model` identifies prediction models. `convergence_applicable=false`
-means no iterative convergence contract, as for random forest. Logistic native
-failures stop training; successful path counts include internal warm-start
-points and are shared by candidates on that path. For SVM, `converged=false`
-means at least one calibrated sub-estimator reached its iteration limit.
+fits; `selected_model` identifies prediction models. Native glmnet failures stop
+training; successful path counts include internal warm-start points and are
+shared by candidates on that path.
 
 ## Feature interpretation
 
@@ -212,10 +210,9 @@ means at least one calibrated sub-estimator reached its iteration limit.
 | `feature_stability_summary.tsv` | Overall selection, Jaccard, and sign-agreement summaries |
 
 Importances are normalized per model, averaged within each fold, then across
-folds. Standard deviations describe fold-level variation. Linear importance uses
-absolute coefficients; random forest uses native feature importance. Signed
-coefficients describe the configured transformed/scaled inputs; positive values
-push toward class 1. Nonlinear coefficients are `NA` with an explanatory reason. Importance and signed-coefficient figures
+folds. Standard deviations describe fold-level variation. Importance uses
+absolute coefficients. Signed coefficients describe the configured transformed/scaled
+inputs; positive values push toward class 1. Importance and signed-coefficient figures
 use the same features in descending mean-importance order within each scope.
 
 `selection_frequency` counts nonzero fold signals across all outer folds;
@@ -459,8 +456,7 @@ probabilities, and sample sizes in a manuscript caption.
 Local features are ranked by mean absolute contribution. Absent member features
 contribute zero. The line above the contribution panel adds the intercept,
 shown OG contributions, and the sum for the remaining OGs. The result is the
-positive trait's log-odds for logistic regression and the decision score for a
-linear SVM. With multiple models, the equation uses the mean model score, while
+positive trait's log-odds. With multiple models, the equation uses the mean model score, while
 the probability panel shows the configured aggregation of model probabilities.
 The per-species tables record the score scale in `linear_score_kind`, the
 intercept in `linear_score_intercept`, and the sum over all OGs in
@@ -544,10 +540,7 @@ Feature heatmaps include colored trait and probability columns, split-group IDs,
 and dashed boundaries between adjacent groups. Fold IDs and distinct fold boundaries
 are also shown when groups and folds do not correspond one-to-one. Group labels
 replace fold labels in CV figures only when that correspondence is verified.
-Standalone group and prediction trees (`tree_group.svg`, `tree_prediction_cv.svg`,
-`tree_prediction_external.svg`, `tree_prediction_predict.svg`) are retired across
-stages; regenerating figures removes earlier full and accepted-only variants.
-Annotation TSVs remain available.
+Tree annotation TSVs are available.
 Heatmap values and annotations are retained in
 the long-form table. Top features follow importance ranking; z-scores are within
 feature across included species. Optional

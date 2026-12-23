@@ -16,6 +16,8 @@
 
 ## Configuration
 
+- During development, remove retired settings and implementation paths without
+  retaining compatibility adapters unless explicitly requested.
 - Keep all applicable user-facing settings in the mode-specific YAML examples and
   generated editable configs. Show accepted choices for single values and list
   entries in comments. Keep mode-specific options in the relevant configs.

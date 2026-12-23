@@ -150,7 +150,6 @@ def test_neutral_mode_contract() -> None:
     with pytest.raises(ValidationError, match="require"):
         AppConfig.model_validate({"abstention": {"enabled": True}})
     for key, value in [
-        ("model", {"name": "random_forest"}),
         ("preprocess", {"expression": {"missing_expression": {"method": "neutral"}}}),
     ]:
         with pytest.raises(ValidationError, match="requires"):

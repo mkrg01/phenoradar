@@ -52,13 +52,6 @@ class PredictEvidenceArtifacts:
     warnings: list[str] = field(default_factory=list)
 
 
-def _source_run(bundle: LoadedBundle) -> Path | None:
-    for path in [bundle.bundle_dir.parent, Path(str(bundle.manifest.get("source_run_dir", "")))]:
-        if path.name == bundle.source_run_id and path.is_dir():
-            return path
-    return None
-
-
 def _load_interpretation_context(
     artifacts: PredictEvidenceArtifacts,
     config: PredictConfig,
@@ -73,17 +66,6 @@ def _load_interpretation_context(
     )
     features = artifacts.features["feature"].unique().to_list()
     reference = bundle.reference_expression
-    source = _source_run(bundle)
-    if reference is None and source is not None:
-        path = source / "inference/tables/candidate_reference_expression.tsv"
-        if path.is_file():
-            reference = pl.read_csv(
-                path,
-                separator="\t",
-                null_values="NA",
-                schema_overrides=_REFERENCE_SCHEMA,
-            )
-            artifacts.input_paths.append(path)
     if reference is not None:
         artifacts.reference_expression = _reference_model_inputs(
             reference.filter(pl.col("feature").is_in(features)), features, entries,
@@ -124,11 +106,7 @@ def build_predict_evidence_artifacts(
         return artifacts
     coefficients = [_linear_coefficients(model) for model in bundle.models]
     if not coefficients or any(coef is None for coef in coefficients):
-        artifacts.warnings.append(
-            "Skipped candidate evidence figures: local linear contributions are unavailable "
-            "for this bundle's model family."
-        )
-        return artifacts
+        raise ValueError("Bundle contains invalid regression coefficients")
     species = [str(value) for value in positive["species"].to_list()]
     if context is None:
         raw, transformed, alignment, _ = prepare_bundle_input(config, bundle, species)

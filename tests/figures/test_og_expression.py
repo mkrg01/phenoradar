@@ -102,11 +102,6 @@ def test_per_og_figures_full_names_populations_and_stale_outputs(tmp_path: Path)
     for folder in ["", "accepted_only"]:
         figures = tmp_path / "cv/figures" / folder
         figures.mkdir(parents=True, exist_ok=True)
-        (figures / "og_expression_by_group_trait_01.svg").write_text("retired page")
-        (figures / "og_expression_by_group_trait_02.svg").write_text("retired page")
-        (figures / "og_expression_by_group_trait.pdf").write_text("retired PDF")
-        (figures / "og_expression_group_trait_heatmap.svg").write_text("retired heatmap")
-        (figures / "og_expression_group_trait_heatmap.pdf").write_text("retired heatmap")
         og_dir = figures / "og_expression_by_group_trait"
         og_dir.mkdir()
         (og_dir / "OLD_OG.svg").write_text("retired OG")

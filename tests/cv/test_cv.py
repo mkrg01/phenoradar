@@ -6,8 +6,6 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 import pytest
-from sklearn import config_context
-from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import (
     auc,
     average_precision_score,
@@ -350,58 +348,6 @@ def test_run_outer_cv_generates_metrics_and_thresholds(tmp_path: Path) -> None:
     assert cv_artifacts.timing.filter(pl.col("duration_sec") < 0.0).height == 0
 
 
-def test_run_outer_cv_random_forest_preserves_absent_coordinates_as_nan(
-    tmp_path: Path,
-) -> None:
-    metadata, _ = _write_fixture(tmp_path)
-    tpm = _write(
-        tmp_path / "tpm_with_absent_coordinates.tsv",
-        "\n".join(
-            [
-                "species\torthogroup\ttpm",
-                "sp1\tOG1\t1.0",
-                "sp1\tOG2\t0.5",
-                "sp2\tOG1\t2.0",
-                "sp3\tOG2\t2.0",
-                "sp4\tOG1\t4.0",
-                "sp4\tOG2\t0.1",
-                "sp5\tOG1\t5.0",
-                "sp6\tOG1\t6.0",
-            ]
-        )
-        + "\n",
-    )
-    config = load_and_resolve_config(
-        [
-            _config_path(
-                tmp_path,
-                metadata,
-                tpm,
-                extra="""
-sampling:
-  strategy: all_samples
-  max_samples_per_trait_state_per_group: null
-  sampled_set_count: 1
-preprocess:
-  expression:
-    absent_feature_fill: nan
-model:
-  name: random_forest
-model_selection:
-  search_space:
-    n_estimators: [5]
-""".strip(),
-            )
-        ]
-    )
-    split_artifacts = build_split_artifacts(config)
-
-    artifacts = run_outer_cv(config, split_artifacts.split_manifest)
-
-    assert artifacts.oof_predictions.height == 4
-    assert artifacts.oof_predictions.get_column("prob").is_finite().all()
-
-
 def test_run_outer_cv_predicts_inference_species_with_each_fold_model(
     tmp_path: Path,
 ) -> None:
@@ -677,7 +623,7 @@ sampling:
     )
     assert (
         single_class_folds.filter(
-            pl.col("metric").is_in(["roc_auc", "pr_auc", "balanced_accuracy", "mcc"])
+            pl.col("metric").is_in(["roc_auc", "average_precision", "balanced_accuracy", "mcc"])
         )
         .select(pl.col("metric_value").is_nan().all())
         .item()
@@ -690,7 +636,7 @@ sampling:
         "brier": 3,
         "log_loss": 3,
         "mcc": 1,
-        "pr_auc": 1,
+        "average_precision": 1,
         "roc_auc": 1,
     }
 
@@ -1726,8 +1672,6 @@ def test_run_outer_cv_parallel_fold_budget_applies_to_selection_and_models(
                 metadata,
                 tpm,
                 extra="""
-model:
-  name: random_forest
 model_selection:
   search_strategy: grid
   selected_candidate_count: 1
@@ -1751,7 +1695,7 @@ runtime:
         return cv_mod.SourceSelectionResult(
             selected_candidates=[
                 cv_mod.SelectedCandidate(
-                    candidate=Candidate(candidate_index=0, params={"n_estimators": 5}),
+                    candidate=Candidate(candidate_index=0, params={"lambda": 0.01}),
                     score=None,
                 )
             ],
@@ -1767,20 +1711,14 @@ runtime:
 
     def _wrapped_build_estimator(
         config: object,
-        model_seed: int,
-        y_train: np.ndarray,
         model_params: dict[str, object] | None = None,
-        rf_n_jobs: int | None = None,
     ) -> object:
         if not hasattr(config, "runtime"):
             raise AssertionError("config argument must have runtime")
         estimator_n_jobs.append(int(config.runtime.n_jobs))
         return original_build_estimator(
             config,
-            model_seed,
-            y_train,
             model_params=model_params,
-            rf_n_jobs=rf_n_jobs,
         )
 
     monkeypatch.setattr(cv_mod, "_prepare_source_selection", _fake_prepare_source_selection)
@@ -1802,7 +1740,7 @@ def test_compute_fold_metrics_returns_nan_when_metrics_are_undefined() -> None:
     metrics = _compute_fold_metrics(y_true, prob, threshold=0.5)
 
     assert np.isnan(metrics["roc_auc"])
-    assert np.isnan(metrics["pr_auc"])
+    assert np.isnan(metrics["average_precision"])
     assert np.isnan(metrics["balanced_accuracy"])
     assert np.isnan(metrics["mcc"])
     assert np.isnan(metrics["brier"])
@@ -1815,7 +1753,7 @@ def test_compute_fold_metrics_single_class_keeps_only_brier(label: int) -> None:
 
     metrics = _compute_fold_metrics(y_true, prob, threshold=0.5)
 
-    for metric_name in ("roc_auc", "pr_auc", "balanced_accuracy", "mcc"):
+    for metric_name in ("roc_auc", "average_precision", "balanced_accuracy", "mcc"):
         assert np.isnan(metrics[metric_name])
     assert metrics["brier"] == pytest.approx(brier_score_loss(y_true, prob))
 
@@ -1828,8 +1766,8 @@ def test_compute_fold_metrics_pr_auc_key_is_average_precision_not_trapezoidal_au
     precision, recall, _ = precision_recall_curve(y_true, prob)
     trapezoidal_pr_auc = auc(recall, precision)
 
-    assert metrics["pr_auc"] == pytest.approx(average_precision_score(y_true, prob))
-    assert metrics["pr_auc"] != pytest.approx(trapezoidal_pr_auc)
+    assert metrics["average_precision"] == pytest.approx(average_precision_score(y_true, prob))
+    assert metrics["average_precision"] != pytest.approx(trapezoidal_pr_auc)
 
 
 def test_apply_correlation_filter_drops_highly_correlated_feature_pearson(
@@ -2140,8 +2078,8 @@ def test_expression_matrix_builder_can_fill_absent_coordinates_with_nan(
 preprocess:
   expression:
     absent_feature_fill: nan
-model:
-  name: random_forest
+    missing_expression:
+      method: neutral
 """.strip(),
             )
         ]
@@ -2651,81 +2589,6 @@ def test_build_prediction_table_can_include_empty_true_label_column() -> None:
     assert table.get_column("true_label").null_count() == 2
 
 
-def test_fit_estimator_rejects_unsupported_sample_weight_before_fit() -> None:
-    class _NoWeightEstimator:
-        def __init__(self) -> None:
-            self.call_count = 0
-
-        def fit(self, _x: np.ndarray, _y: np.ndarray) -> None:
-            self.call_count += 1
-
-    estimator = _NoWeightEstimator()
-    x = np.array([[0.0], [1.0]], dtype=float)
-    y = np.array([0, 1], dtype=int)
-    sample_weight = np.array([1.0, 1.0], dtype=float)
-
-    with pytest.raises(CVError, match="does not support sample_weight"):
-        _fit_estimator(estimator, x, y, sample_weight)  # type: ignore[arg-type]
-
-    assert estimator.call_count == 0
-
-
-def test_fit_estimator_does_not_hide_internal_type_error_or_retry() -> None:
-    class _BrokenWeightEstimator:
-        def __init__(self) -> None:
-            self.call_count = 0
-
-        def fit(
-            self,
-            _x: np.ndarray,
-            _y: np.ndarray,
-            sample_weight: np.ndarray | None = None,
-        ) -> None:
-            self.call_count += 1
-            assert sample_weight is not None
-            raise TypeError("internal fit failure")
-
-    estimator = _BrokenWeightEstimator()
-    x = np.array([[0.0], [1.0]], dtype=float)
-    y = np.array([0, 1], dtype=int)
-    sample_weight = np.array([1.0, 1.0], dtype=float)
-
-    with pytest.raises(
-        CVError,
-        match="fit failed while applying sample_weight: internal fit failure",
-    ) as exc_info:
-        _fit_estimator(estimator, x, y, sample_weight)  # type: ignore[arg-type]
-
-    assert estimator.call_count == 1
-    assert isinstance(exc_info.value.__cause__, TypeError)
-
-
-def test_fit_estimator_passes_sample_weight_once_without_modification() -> None:
-    class _WeightEstimator:
-        def __init__(self) -> None:
-            self.call_count = 0
-            self.received_sample_weight: np.ndarray | None = None
-
-        def fit(
-            self,
-            _x: np.ndarray,
-            _y: np.ndarray,
-            sample_weight: np.ndarray | None = None,
-        ) -> None:
-            self.call_count += 1
-            self.received_sample_weight = sample_weight
-
-    estimator = _WeightEstimator()
-    x = np.array([[0.0], [1.0]], dtype=float)
-    y = np.array([0, 1], dtype=int)
-    sample_weight = np.array([0.5, 1.5], dtype=float)
-
-    _fit_estimator(estimator, x, y, sample_weight)  # type: ignore[arg-type]
-
-    assert estimator.call_count == 1
-    assert estimator.received_sample_weight is sample_weight
-
-
 def test_fit_estimator_captures_logistic_convergence_diagnostic() -> None:
     estimator = GlmnetLogisticRegression(lambda_=0.01, alpha=0.5)
     x = np.array(
@@ -2755,34 +2618,6 @@ def test_fit_estimator_captures_logistic_convergence_diagnostic() -> None:
         _fit_estimator(estimator, x, y, sample_weight=None)
 
 
-def test_linear_svm_accepts_sample_weight_with_metadata_routing_enabled(
-    tmp_path: Path,
-) -> None:
-    metadata, tpm = _write_fixture(tmp_path)
-    config = load_and_resolve_config(
-        [
-            _config_path(
-                tmp_path,
-                metadata,
-                tpm,
-                extra="""
-model:
-  name: linear_svm
-""".strip(),
-            )
-        ]
-    )
-    x = np.arange(12, dtype=float).reshape(6, 2)
-    y = np.array([0, 0, 0, 1, 1, 1], dtype=int)
-    sample_weight = np.array([1.0, 1.5, 0.5, 1.0, 1.5, 0.5], dtype=float)
-    estimator = _build_estimator(config, model_seed=42, y_train=y)
-
-    with config_context(enable_metadata_routing=True):
-        _fit_estimator(estimator, x, y, sample_weight)
-
-    assert hasattr(estimator, "calibrated_classifiers_")
-
-
 def test_predict_positive_probability_rejects_invalid_shape() -> None:
     class _BadEstimator:
         def predict_proba(self, _x: np.ndarray) -> np.ndarray:
@@ -2795,28 +2630,6 @@ def test_predict_positive_probability_rejects_invalid_shape() -> None:
 def test_aggregate_probabilities_rejects_unknown_aggregation() -> None:
     with pytest.raises(CVError, match="Unsupported model.probability_aggregation"):
         _aggregate_probabilities([np.array([0.2, 0.8], dtype=float)], "invalid")
-
-
-def test_build_estimator_linear_svm_rejects_single_class_training_fold(
-    tmp_path: Path,
-) -> None:
-    metadata, tpm = _write_fixture(tmp_path)
-    config = load_and_resolve_config(
-        [
-            _config_path(
-                tmp_path,
-                metadata,
-                tpm,
-                extra="""
-model:
-  name: linear_svm
-""".strip(),
-            )
-        ]
-    )
-
-    with pytest.raises(CVError, match="calibration requires at least 2 samples per class"):
-        _build_estimator(config, model_seed=123, y_train=np.array([1, 1, 1], dtype=int))
 
 
 def test_build_estimator_logistic_elasticnet_uses_alpha_semantics() -> None:
@@ -2837,16 +2650,10 @@ def test_build_estimator_logistic_elasticnet_uses_alpha_semantics() -> None:
     y_train = np.array([0, 0, 0, 1, 0, 1, 1, 1], dtype=int)
 
     l2_estimator = _build_estimator(
-        config,
-        model_seed=123,
-        y_train=y_train,
-        model_params={"lambda": 0.07, "alpha": 0.0, "maxit": 2000000},
+        config, model_params={"lambda": 0.07, "alpha": 0.0, "maxit": 2000000},
     )
     elasticnet_estimator = _build_estimator(
-        config,
-        model_seed=123,
-        y_train=y_train,
-        model_params={"lambda": 0.07, "alpha": 0.5, "maxit": 2000000},
+        config, model_params={"lambda": 0.07, "alpha": 0.5, "maxit": 2000000},
     )
 
     assert isinstance(l2_estimator, GlmnetLogisticRegression)
@@ -2882,10 +2689,7 @@ model_selection:
     y_train = np.array([0, 0, 0, 1, 1, 1], dtype=int)
     sample_weight = np.array([1.0, 0.5, 1.5, 1.0, 0.5, 1.5], dtype=float)
     estimator = _build_estimator(
-        config,
-        model_seed=123,
-        y_train=y_train,
-        model_params={"lambda": 0.01, "alpha": 1.0, "maxit": 2000000},
+        config, model_params={"lambda": 0.01, "alpha": 1.0, "maxit": 2000000},
     )
 
     diagnostic = _fit_estimator(estimator, x_train, y_train, sample_weight)
@@ -2896,71 +2700,6 @@ model_selection:
     assert diagnostic.convergence_applicable is True
     assert diagnostic.converged is True
     assert _predict_positive_probability(estimator, x_train).shape == (6,)
-
-
-def test_build_estimator_random_forest_respects_explicit_n_jobs(tmp_path: Path) -> None:
-    metadata, tpm = _write_fixture(tmp_path)
-    config = load_and_resolve_config(
-        [
-            _config_path(
-                tmp_path,
-                metadata,
-                tpm,
-                extra="""
-model:
-  name: random_forest
-""".strip(),
-            )
-        ]
-    )
-
-    estimator = _build_estimator(
-        config,
-        model_seed=123,
-        y_train=np.array([0, 1], dtype=int),
-        rf_n_jobs=2,
-    )
-
-    assert isinstance(estimator, RandomForestClassifier)
-    assert estimator.n_jobs == 2
-
-
-def test_random_forest_fit_and_prediction_accept_nan_features(tmp_path: Path) -> None:
-    metadata, tpm = _write_fixture(tmp_path)
-    config = load_and_resolve_config(
-        [
-            _config_path(
-                tmp_path,
-                metadata,
-                tpm,
-                extra="""
-preprocess:
-  expression:
-    absent_feature_fill: nan
-model:
-  name: random_forest
-""".strip(),
-            )
-        ]
-    )
-    y = np.array([0, 0, 1, 1], dtype=int)
-    estimator = _build_estimator(
-        config,
-        model_seed=42,
-        y_train=y,
-        model_params={"n_estimators": 10},
-        rf_n_jobs=1,
-    )
-    x = np.array(
-        [[0.0, np.nan], [1.0, 0.5], [2.0, np.nan], [3.0, 1.5]],
-        dtype=float,
-    )
-
-    _fit_estimator(estimator, x, y, sample_weight=None)
-    probabilities = _predict_positive_probability(estimator, x)
-
-    assert probabilities.shape == (4,)
-    assert np.isfinite(probabilities).all()
 
 
 def test_inner_cv_splits_requires_strategy_when_mutated_to_none(tmp_path: Path) -> None:
@@ -3456,67 +3195,6 @@ model_selection:
     assert [item.candidate.candidate_index for item in result.selected_candidates] == [0, 1]
 
 
-def test_prepare_source_selection_parallel_scoring_caps_rf_n_jobs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    metadata, tpm = _write_fixture(tmp_path)
-    x_train_raw, y_train, groups_train = _selection_source_arrays()
-    config = load_and_resolve_config(
-        [
-            _config_path(
-                tmp_path,
-                metadata,
-                tpm,
-                extra="""
-model:
-  name: random_forest
-model_selection:
-  search_strategy: grid
-  selected_candidate_count: 1
-  inner_cv_strategy: logo
-  selection_metric: mcc
-runtime:
-  n_jobs: 5
-""".strip(),
-            )
-        ]
-    )
-    monkeypatch.setattr(
-        cv_mod,
-        "generate_candidates",
-        lambda **_kwargs: [
-            Candidate(candidate_index=0, params={"n_estimators": 10}),
-            Candidate(candidate_index=1, params={"n_estimators": 20}),
-        ],
-    )
-    captured_n_jobs: list[int] = []
-
-    def _fake_score_candidate_inner_cv(**kwargs: object) -> tuple[float, list[dict[str, object]]]:
-        captured_n_jobs.append(int(kwargs["estimator_n_jobs"]))
-        candidate = kwargs["candidate"]
-        if not isinstance(candidate, Candidate):
-            raise AssertionError("candidate must be a Candidate instance")
-        return float(candidate.candidate_index), []
-
-    monkeypatch.setattr(cv_mod, "_score_candidate_inner_cv", _fake_score_candidate_inner_cv)
-
-    result = _prepare_source_selection(
-        config=config,
-        training_scope_id="fold_0",
-        source_sample_set_id=0,
-        sampled_idx=np.array([0, 1, 2, 3], dtype=int),
-        x_train_raw=x_train_raw,
-        y_train=y_train,
-        groups_train=groups_train,
-        feature_names=["OG1"],
-        warnings=[],
-    )
-
-    assert captured_n_jobs == [2, 2]
-    assert result.selected_candidates[0].candidate.candidate_index == 1
-    assert result.selected_candidate_count_effective == 1
-
-
 def test_prepare_source_selection_prefers_lower_log_loss(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -3676,8 +3354,6 @@ def test_score_candidate_inner_cv_uses_estimator_n_jobs_for_native_thread_limit(
                 metadata,
                 tpm,
                 extra="""
-model:
-  name: random_forest
 model_selection:
   selected_candidate_count: 1
   inner_cv_strategy: logo
@@ -3725,7 +3401,7 @@ runtime:
         config=config,
         training_scope_id="fold_0",
         source_sample_set_id=0,
-        candidate=Candidate(candidate_index=0, params={"n_estimators": 10}),
+        candidate=Candidate(candidate_index=0, params={"lambda": 0.01}),
         preprocessed_folds=preprocessed_folds,
         estimator_n_jobs=2,
     )
@@ -5163,6 +4839,8 @@ def test_low_variance_and_ranked_filters_use_observed_nan_values(tmp_path: Path)
 preprocess:
   expression:
     absent_feature_fill: nan
+    missing_expression:
+      method: neutral
     sparse_feature_filter:
       enabled: false
     low_variance_filter:
@@ -5171,8 +4849,6 @@ preprocess:
     ranked_feature_filter:
       method: variance
       max_features: 1
-model:
-  name: random_forest
 """.strip(),
             )
         ]
@@ -5322,11 +4998,11 @@ def test_apply_correlation_filter_uses_pairwise_complete_nan_observations(
 preprocess:
   expression:
     absent_feature_fill: nan
+    missing_expression:
+      method: neutral
     correlation_filter:
       enabled: true
       max_abs_correlation: 0.9
-model:
-  name: random_forest
 """.strip(),
             )
         ]
@@ -6050,7 +5726,7 @@ def test_run_outer_cv_sets_macro_metric_to_nan_when_all_fold_values_are_nan(
     ) -> dict[str, float]:
         return {
             "roc_auc": np.nan,
-            "pr_auc": np.nan,
+            "average_precision": np.nan,
             "balanced_accuracy": np.nan,
             "mcc": np.nan,
             "brier": np.nan,

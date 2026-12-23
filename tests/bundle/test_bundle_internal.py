@@ -192,7 +192,9 @@ def test_aggregate_probabilities_mean_and_median() -> None:
 def test_predict_with_bundle_emits_uncertainty_column_when_multiple_models(tmp_path: Path) -> None:
     metadata, tpm = _fixture_data(tmp_path)
     config, bundle = _export_and_load_bundle(tmp_path, metadata, tpm)
-    multi_model_bundle = replace(bundle, models=[bundle.models[0], bundle.models[0]])
+    multi_model_bundle = replace(
+        bundle, models=bundle.models * 2, model_preprocess=bundle.model_preprocess * 2,
+    )
 
     pred_df, _warnings = predict_with_bundle(config, multi_model_bundle)
 

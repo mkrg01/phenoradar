@@ -277,9 +277,6 @@ def test_representatives_are_frozen_before_ranking_and_ignore_held_out(tmp_path:
             assert [row["n_valid_scoring_sites"] for row in chosen] == [3, 3]
             assert [row["n_valid_model_sites"] for row in chosen] == [1, 1]
             assert raw[1, 0, 0 if held == "AAA" else 17] == 1
-            # A pre-aa-3 fitted object has no scoring-mask attribute in its pickle.
-            del state.__dict__["representative_columns"]
-            assert state.raw(store, ["held"])[2][0]["sequence_id"] == "held_a"
     assert signatures[0] == signatures[1]
 
 
@@ -452,7 +449,7 @@ def test_representative_bundle_and_coordinates_keep_pre_rank_gene_choices(tmp_pa
     config_path.write_text(yaml.safe_dump(payload))
     destination = run_amino_acid(load_and_resolve_config([config_path]), tmp_path / "run")
     manifest = json.loads((destination / "model_bundle/bundle_manifest.json").read_text())
-    assert manifest["bundle_format_version"] == "aa-3"
+    assert manifest["bundle_format_version"] == "aa-4"
     assert manifest["representative_selection"] == "quality_filtered_sites"
     subset = tmp_path / "subset.tsv"
     subset.write_text("species\nunknown\n")

@@ -156,46 +156,6 @@ def _rewrite_manifest_to_current_files(
     manifest_path.write_text(_render(manifest, self_sha, size), encoding="utf-8")
 
 
-def _rewrite_bundle_as_v1(bundle_dir: Path) -> None:
-    (bundle_dir / "transform_feature_schema.tsv").unlink()
-    preprocess_state = joblib.load(bundle_dir / "preprocess_state.joblib")
-    preprocess_state.pop("transform_feature_names", None)
-    joblib.dump(preprocess_state, bundle_dir / "preprocess_state.joblib")
-
-    def _set_v1(manifest: dict[str, object]) -> None:
-        manifest["bundle_format_version"] = "1"
-
-    _rewrite_manifest_to_current_files(bundle_dir, manifest_mutator=_set_v1)
-
-
-def test_v2_bundle_without_missing_expression_policy_keeps_legacy_predictions(
-    tmp_path: Path,
-) -> None:
-    metadata, tpm = _fixture_data(tmp_path)
-    config, bundle = _export_and_load_bundle(tmp_path, metadata, tpm, """
-preprocess:
-  expression:
-    feature_scaling:
-      clip_to_training_range: false
-""")
-    expected, _ = predict_with_bundle(config, bundle)
-    state_path = bundle.bundle_dir / "preprocess_state.joblib"
-    state = joblib.load(state_path)
-    for key in ("missing_expression", "abstention", "abstention_top_features"):
-        state.pop(key, None)
-    joblib.dump(state, state_path)
-    _rewrite_manifest_to_current_files(
-        bundle.bundle_dir,
-        manifest_mutator=lambda manifest: manifest.update(bundle_format_version="2"),
-    )
-    legacy = load_model_bundle(bundle.bundle_dir)
-    assert legacy.missing_expression_method == "none"
-    assert not legacy.abstention_enabled
-    config.preprocess.expression.feature_scaling.clip_to_training_range = True
-    actual, _ = predict_with_bundle(config, legacy)
-    assert actual.equals(expected)
-
-
 def test_bundle_export_load_and_predict(tmp_path: Path) -> None:
     metadata, tpm = _fixture_data(tmp_path)
     config = load_and_resolve_config([_config(tmp_path, metadata, tpm)])
@@ -321,7 +281,7 @@ model_selection:
   search_space:
     lambda: [0.001]
 """)
-    assert bundle.manifest["bundle_format_version"] == "5"
+    assert bundle.manifest["bundle_format_version"] == "6"
     assert any(np.any(model.coef_) for model in bundle.models)
     # Prediction uses the saved bounds even with a conflicting run-time setting.
     config.preprocess.expression.feature_scaling.clip_to_training_range = False
@@ -346,7 +306,7 @@ preprocess:
       clip_to_training_range: false
 """,
     )
-    assert bundle.manifest["bundle_format_version"] == "4"
+    assert bundle.manifest["bundle_format_version"] == "6"
     assert bundle.expression_pseudocount == 10.0
     config.preprocess.expression.expression_transform.pseudocount = 1.0
     raw, transformed, _, _ = bundle_mod.prepare_bundle_input(config, bundle, ["sp1", "sp2"])
@@ -372,7 +332,7 @@ preprocess:
     expected = np.median(1e6 / np.array([3, 2, 4, 2]))
     assert config.preprocess.expression.expression_transform.pseudocount == "auto"
     assert bundle.expression_pseudocount == pytest.approx(expected)
-    assert bundle.manifest["bundle_format_version"] == "5"
+    assert bundle.manifest["bundle_format_version"] == "6"
     raw, transformed, _, _ = bundle_mod.prepare_bundle_input(config, bundle, ["sp6"])
     np.testing.assert_allclose(transformed, np.log1p(raw / expected))
 
@@ -761,102 +721,6 @@ def test_predict_with_bundle_is_deterministic_for_same_inputs(tmp_path: Path) ->
     assert warnings_first == warnings_second
 
 
-@pytest.mark.parametrize(
-    ("model_name", "expected_calibration"),
-    [
-        ("linear_svm", "sigmoid"),
-        ("random_forest", "none"),
-    ],
-)
-def test_bundle_manifest_calibration_policy(
-    tmp_path: Path, model_name: str, expected_calibration: str
-) -> None:
-    metadata = _write(
-        tmp_path / "species_metadata.tsv",
-        "\n".join(
-            [
-                "species\tC4\tcontrast_pair_id",
-                "g1_pos\t1\tg1",
-                "g1_neg\t0\tg1",
-                "g2_pos\t1\tg2",
-                "g2_neg\t0\tg2",
-                "g3_pos\t1\tg3",
-                "g3_neg\t0\tg3",
-                "g4_pos\t1\tg4",
-                "g4_neg\t0\tg4",
-                "ext1\t1\t",
-                "inf1\t\t",
-            ]
-        )
-        + "\n",
-    )
-    tpm = _write(
-        tmp_path / "tpm.tsv",
-        "\n".join(
-            [
-                "species\torthogroup\ttpm",
-                "g1_pos\tOG1\t5.0",
-                "g1_pos\tOG2\t1.5",
-                "g1_neg\tOG1\t1.0",
-                "g1_neg\tOG2\t0.2",
-                "g2_pos\tOG1\t4.8",
-                "g2_pos\tOG2\t1.7",
-                "g2_neg\tOG1\t0.8",
-                "g2_neg\tOG2\t0.4",
-                "g3_pos\tOG1\t5.2",
-                "g3_pos\tOG2\t1.8",
-                "g3_neg\tOG1\t1.1",
-                "g3_neg\tOG2\t0.3",
-                "g4_pos\tOG1\t5.1",
-                "g4_pos\tOG2\t1.6",
-                "g4_neg\tOG1\t0.9",
-                "g4_neg\tOG2\t0.1",
-                "ext1\tOG1\t3.0",
-                "ext1\tOG2\t1.0",
-                "inf1\tOG1\t2.0",
-                "inf1\tOG2\t0.7",
-            ]
-        )
-        + "\n",
-    )
-    config = load_and_resolve_config(
-        [
-            _write(
-                tmp_path / "config.yml",
-                f"""
-dataset:
-  metadata:
-    path: {metadata}
-  orthogroup_tpm:
-    path: {tpm}
-model:
-  name: {model_name}
-""".strip()
-                + "\n",
-            )
-        ]
-    )
-    split_artifacts = build_split_artifacts(config)
-    cv_artifacts = run_outer_cv(config, split_artifacts.split_manifest)
-    refit = run_final_refit(config, split_artifacts.split_manifest)
-
-    run_dir = tmp_path / "run"
-    run_dir.mkdir()
-    resolved_config_path = run_dir / "resolved_config.yml"
-    write_resolved_config(config, resolved_config_path)
-    export_result = export_model_bundle(
-        run_dir=run_dir,
-        resolved_config_path=resolved_config_path,
-        config=config,
-        final_refit_artifacts=refit,
-        thresholds=cv_artifacts.thresholds,
-    )
-    manifest = json.loads((export_result.bundle_dir / "bundle_manifest.json").read_text("utf-8"))
-
-    assert manifest["model_name"] == model_name
-    assert manifest["calibration"] == expected_calibration
-
-
 def test_load_model_bundle_rejects_missing_manifest(tmp_path: Path) -> None:
     bundle_dir = tmp_path / "bundle"
     bundle_dir.mkdir()
@@ -886,57 +750,6 @@ def test_load_model_bundle_rejects_unsupported_version(tmp_path: Path) -> None:
     )
 
     with pytest.raises(BundleError, match="Unsupported bundle_format_version"):
-        load_model_bundle(bundle.bundle_dir)
-
-
-def test_load_model_bundle_supports_v1_feature_wise_transform(tmp_path: Path) -> None:
-    metadata, tpm = _fixture_data(tmp_path)
-    config, bundle = _export_and_load_bundle(tmp_path, metadata, tpm, """
-preprocess:
-  expression:
-    feature_scaling:
-      clip_to_training_range: false
-""")
-    expected, expected_warnings = predict_with_bundle(config, bundle)
-    _rewrite_bundle_as_v1(bundle.bundle_dir)
-
-    legacy_bundle = load_model_bundle(bundle.bundle_dir)
-    actual, actual_warnings = predict_with_bundle(config, legacy_bundle)
-
-    assert legacy_bundle.manifest["bundle_format_version"] == "1"
-    assert legacy_bundle.transform_feature_names == legacy_bundle.feature_names
-    assert actual_warnings == expected_warnings
-    np.testing.assert_allclose(
-        actual.get_column("prob").to_numpy(),
-        expected.get_column("prob").to_numpy(),
-        rtol=0.0,
-        atol=1e-12,
-    )
-
-
-def test_load_model_bundle_rejects_v1_contextual_rank_transform(tmp_path: Path) -> None:
-    metadata, tpm = _fixture_data(tmp_path)
-    _config_value, bundle = _export_and_load_bundle(
-        tmp_path,
-        metadata,
-        tpm,
-        """
-sampling:
-  sampled_set_count: 1
-preprocess:
-  expression:
-    expression_transform:
-      method: sample_rank
-    feature_scaling:
-      clip_to_training_range: false
-""",
-    )
-    _rewrite_bundle_as_v1(bundle.bundle_dir)
-
-    with pytest.raises(
-        BundleError,
-        match="does not preserve the complete transform input schema required for sample_rank",
-    ):
         load_model_bundle(bundle.bundle_dir)
 
 

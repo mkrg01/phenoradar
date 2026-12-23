@@ -83,7 +83,7 @@ post-prediction context without feeding labels back into training.
 
 Logistic regression uses native glmnet binomial coordinate descent with an
 unpenalized intercept. Internal standardization is disabled; configured
-preprocessing supplies the model inputs. SVM and random forest use scikit-learn.
+preprocessing supplies the model inputs.
 
 For grid/random searches, candidates sharing `alpha`, `thresh`, and `maxit`
 (and the applicable combined-mode penalty ratio) use descending lambda paths
@@ -169,7 +169,7 @@ source run has moved. Sequence bundles enforce
 
 Reports select run directories, validate saved artifacts, load persisted metric
 contracts, and rank by the chosen metric and macro/micro scope. Ties use start
-time, then run ID. Different or unknown experiment fingerprints require explicit
+time, then run ID. Different experiment fingerprints require explicit
 mixed-experiment opt-in for ranking.
 
 Non-strict ingestion records warnings and can leave runs unranked; strict mode

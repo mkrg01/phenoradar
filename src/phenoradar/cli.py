@@ -531,7 +531,7 @@ def _emit_run_metric_summary(
     start_time: datetime,
     log_verbosity: LogVerbosity,
 ) -> None:
-    metric_names = ("mcc", "balanced_accuracy", "roc_auc", "pr_auc", "brier", "log_loss")
+    metric_names = ("mcc", "balanced_accuracy", "roc_auc", "average_precision", "brier", "log_loss")
     parts: list[str] = []
     for metric_name in metric_names:
         metric_value = _extract_macro_metric(metrics_cv, metric_name)
@@ -847,7 +847,7 @@ def _classification_summary(
                 "mcc": pl.Float64,
                 "balanced_accuracy": pl.Float64,
                 "roc_auc": pl.Float64,
-                "pr_auc": pl.Float64,
+                "average_precision": pl.Float64,
                 "brier": pl.Float64,
                 "log_loss": pl.Float64,
             }
@@ -2066,10 +2066,6 @@ def _run_single(
         "duration_sec": (end_time - start_time).total_seconds(),
         "seed_policy": {
             "runtime_seed": RANDOM_SEED,
-            "ensemble_seed_formula": (
-                f"int(sha256('{RANDOM_SEED}|{{training_scope_id}}|{{model_index}}')"
-                "[:16],16)%(2**31-1)"
-            ),
         },
         "fold_count": split_artifacts.fold_count,
         "pool_counts": split_artifacts.pool_counts,
@@ -2718,8 +2714,7 @@ def predict(
                 sequence_tpm_path=(
                     Path(amino_acid_inputs.sequence_tpm_path)
                     if amino_acid_inputs.sequence_tpm_path and (
-                        bundle_manifest.get("bundle_format_version") == "aa-2"
-                        or bundle_manifest.get("sequence_tpm_source") is not None
+                        bundle_manifest.get("sequence_tpm_source") is not None
                     )
                     else sequence_tpm_path
                 ),
@@ -3051,7 +3046,7 @@ def report(
         bool,
         typer.Option(
             "--allow-mixed-experiments",
-            help="Allow ranking runs with different or unknown experiment fingerprints.",
+            help="Allow ranking runs with different experiment fingerprints.",
         ),
     ] = False,
     out: Annotated[

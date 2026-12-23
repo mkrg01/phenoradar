@@ -15,7 +15,9 @@ from phenoradar.figures import FigureError, write_report_figures
 from phenoradar.metrics import metric_contract, metric_direction, metric_sort_value
 from phenoradar.provenance import phenoradar_build_snapshot
 
-PrimaryMetric = Literal["mcc", "balanced_accuracy", "roc_auc", "pr_auc", "brier", "log_loss"]
+PrimaryMetric = Literal[
+    "mcc", "balanced_accuracy", "roc_auc", "average_precision", "brier", "log_loss"
+]
 AggregateScope = Literal["macro", "micro"]
 IncludeStage = Literal["cv_only", "full_run", "predict", "all"]
 OutputFormat = Literal["tsv", "md", "html", "json"]
@@ -52,10 +54,7 @@ def _json_load(path: Path) -> dict[str, Any]:
 
 
 def _run_metrics_path(run_dir: Path) -> Path:
-    staged_path = run_dir / "cv" / "tables" / "metrics_cv.tsv"
-    if staged_path.exists():
-        return staged_path
-    return run_dir / "metrics_cv.tsv"
+    return run_dir / "cv" / "tables" / "metrics_cv.tsv"
 
 
 def _yaml_load(path: Path) -> dict[str, Any]:
@@ -236,38 +235,8 @@ def _validate_experiment_compatibility(
             "unknown_run_ids": [],
         }
 
-    known_fingerprints: set[str] = set()
-    unknown_run_ids: list[str] = []
-    for row in comparable_rows:
-        required_values = (
-            row["fingerprint_schema_version"],
-            row["dataset_fingerprint"],
-            row["split_fingerprint"],
-            row["experiment_fingerprint"],
-        )
-        if any(value is None for value in required_values):
-            run_id = str(row["run_id"])
-            if options.strict:
-                raise ReportError(
-                    f"{run_id}: missing or invalid experiment fingerprint metadata"
-                )
-            unknown_run_ids.append(run_id)
-            _record_warning(
-                warning_rows,
-                run_id=run_id,
-                run_dir=Path(str(row["run_dir"])),
-                warning_type="missing_experiment_fingerprint",
-                message=(
-                    "Run predates experiment fingerprints or contains invalid fingerprint "
-                    "metadata; comparability cannot be verified."
-                ),
-            )
-            continue
-        known_fingerprints.add(str(row["experiment_fingerprint"]))
-
-    known_sorted = sorted(known_fingerprints)
-    unknown_sorted = sorted(unknown_run_ids)
-    mixed = len(known_sorted) > 1 or (bool(known_sorted) and bool(unknown_sorted))
+    known_sorted = sorted({str(row["experiment_fingerprint"]) for row in comparable_rows})
+    mixed = len(known_sorted) > 1
     if mixed and not options.allow_mixed_experiments:
         raise ReportError(
             "Ranked runs do not share one verifiable experiment fingerprint. "
@@ -275,7 +244,7 @@ def _validate_experiment_compatibility(
         )
     if mixed:
         message = (
-            "Report combines runs with different or unknown experiment fingerprints because "
+            "Report combines runs with different experiment fingerprints because "
             "--allow-mixed-experiments was specified."
         )
         for row in comparable_rows:
@@ -287,17 +256,11 @@ def _validate_experiment_compatibility(
                 message=message,
             )
 
-    if mixed:
-        status = "mixed_override"
-    elif unknown_sorted:
-        status = "legacy_unverified"
-    else:
-        status = "verified"
     return {
-        "status": status,
+        "status": "mixed_override" if mixed else "verified",
         "mixed": mixed,
         "experiment_fingerprints": known_sorted,
-        "unknown_run_ids": unknown_sorted,
+        "unknown_run_ids": [],
     }
 
 
@@ -330,7 +293,7 @@ def _validate_software_compatibility(
                 run_dir=run_dir,
                 warning_type="missing_phenoradar_version",
                 message=(
-                    "Run predates PhenoRadar software provenance or contains an invalid "
+                    "Run has a missing or invalid "
                     "phenoradar_version; software compatibility cannot be verified."
                 ),
             )
@@ -369,7 +332,7 @@ def _validate_software_compatibility(
     if mixed:
         status = "mixed"
     elif unknown_sorted:
-        status = "legacy_unverified"
+        status = "unverified"
     else:
         status = "verified"
     return {
@@ -603,6 +566,20 @@ def generate_report(
                 warning_type="missing_metric_contract",
                 message=message,
             )
+
+            metric_value = None
+
+        if metric_value is not None and any(value is None for value in (
+            fingerprint_schema_version, dataset_sha256, split_sha256, experiment_sha256,
+        )):
+            message = "missing or invalid experiment fingerprint metadata"
+            if options.strict:
+                raise ReportError(f"{run_id}: {message}")
+            _record_warning(
+                warning_rows, run_id=run_id, run_dir=run_dir,
+                warning_type="missing_experiment_fingerprint", message=message,
+            )
+            metric_value = None
 
         raw_warnings = metadata.get("warnings")
         if isinstance(raw_warnings, list):

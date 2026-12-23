@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import warnings as warning_control
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -24,18 +23,12 @@ import polars as pl
 from optuna.samplers import TPESampler
 from scipy import sparse
 from scipy.stats import rankdata
-from sklearn import get_config
-from sklearn.calibration import CalibratedClassifierCV
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.exceptions import ConvergenceWarning
 from sklearn.metrics import (
     balanced_accuracy_score,
     matthews_corrcoef,
 )
 from sklearn.model_selection import GroupKFold, LeaveOneGroupOut, StratifiedGroupKFold
 from sklearn.preprocessing import StandardScaler
-from sklearn.svm import LinearSVC
-from sklearn.utils.validation import has_fit_parameter
 
 from phenoradar import RANDOM_SEED
 from phenoradar.abstention import annotate_abstention
@@ -107,7 +100,7 @@ class TrainingRangeScaler:
 
 
 type FeatureScaler = StandardScaler | TrainingRangeScaler | None
-type FittedEstimator = GlmnetLogisticRegression | CalibratedClassifierCV | RandomForestClassifier
+type FittedEstimator = GlmnetLogisticRegression
 
 try:
     from threadpoolctl import (  # type: ignore[import-untyped]
@@ -237,7 +230,6 @@ class InnerCvPreprocessedFold:
     y_valid: np.ndarray
     sample_weight: np.ndarray | None
     n_expression_features: int | None = None
-    seed_fold_id: str | None = None
     fitted_pseudocount: float | None = None
 
 
@@ -767,45 +759,8 @@ def _coef_nonzero_count(coefficients: np.ndarray, *, tolerance: float) -> int:
     return int(np.count_nonzero(per_feature > tolerance))
 
 
-def _model_nonzero_count(
-    model: FittedEstimator,
-) -> tuple[int | None, str, str]:
-    if isinstance(model, GlmnetLogisticRegression):
-        count = _coef_nonzero_count(model.coef_, tolerance=_NONZERO_TOLERANCE)
-        return count, "coef_abs_gt_tol", "ok"
-
-    if isinstance(model, CalibratedClassifierCV):
-        calibrated_entries = getattr(model, "calibrated_classifiers_", None)
-        if not calibrated_entries:
-            return None, "coef_abs_gt_tol_union", "no_calibrated_estimators"
-        per_estimator: list[np.ndarray] = []
-        for entry in calibrated_entries:
-            estimator = getattr(entry, "estimator", None)
-            if estimator is None:
-                estimator = getattr(entry, "base_estimator", None)
-            if estimator is None or not hasattr(estimator, "coef_"):
-                continue
-            coef = np.asarray(estimator.coef_, dtype=float)
-            abs_coef = np.abs(coef)
-            if abs_coef.ndim == 1:
-                per_estimator.append(abs_coef)
-            else:
-                per_estimator.append(np.max(abs_coef, axis=0))
-        if not per_estimator:
-            return None, "coef_abs_gt_tol_union", "coef_not_available"
-        stacked = np.vstack(per_estimator)
-        per_feature = np.max(stacked, axis=0)
-        count = int(np.count_nonzero(per_feature > _NONZERO_TOLERANCE))
-        return count, "coef_abs_gt_tol_union", "ok"
-
-    if isinstance(model, RandomForestClassifier):
-        if not hasattr(model, "feature_importances_"):
-            return None, "feature_importance_gt_tol", "importance_not_available"
-        importance = np.asarray(model.feature_importances_, dtype=float)
-        count = int(np.count_nonzero(importance > _NONZERO_TOLERANCE))
-        return count, "feature_importance_gt_tol", "ok"
-
-    return None, "unsupported", "unsupported_model"
+def _model_nonzero_count(model: FittedEstimator) -> tuple[int, str, str]:
+    return _coef_nonzero_count(model.coef_, tolerance=_NONZERO_TOLERANCE), "coef_abs_gt_tol", "ok"
 
 
 def _model_sparsity_row(
@@ -870,10 +825,6 @@ def _summarize_model_sparsity(model_sparsity: pl.DataFrame) -> pl.DataFrame:
 def _deterministic_int_seed(seed_text: str) -> int:
     seed_hash = sha256(seed_text.encode("utf-8")).hexdigest()[:16]
     return int(seed_hash, 16) % (2**31 - 1)
-
-
-def _ensemble_seed(runtime_seed: int, training_scope_id: str, model_index: int) -> int:
-    return _deterministic_int_seed(f"{runtime_seed}|{training_scope_id}|{model_index}")
 
 
 def _runtime_n_jobs(config: AppConfig) -> int:
@@ -1340,7 +1291,7 @@ def _build_cv_species_evidence(
     contribution_min = np.min(contribution_cube, axis=0)
     contribution_max = np.max(contribution_cube, axis=0)
     feature_sums = contribution_mean.sum(axis=1)
-    score_kind = "log_odds" if config.model.name == "logistic_elasticnet" else "decision_score"
+    score_kind = "log_odds"
     intercept = _mean_linear_intercept([entry.model for entry in model_entries])
     uncertainty_values: list[float | None] = (
         [None] * n_valid
@@ -3483,21 +3434,13 @@ def _fit_sample_weights(config: AppConfig, y: np.ndarray, groups: np.ndarray) ->
     return _split_group_trait_state_equal_weights(y, groups)
 
 
-def _validate_model_params(model_name: str, model_params: dict[str, Any]) -> None:
-    allowed: dict[str, set[str]] = {
-        "logistic_elasticnet": {"lambda", "alpha", "maxit", "thresh"},
-        "linear_svm": {"C", "max_iter"},
-        "random_forest": {"n_estimators", "max_depth", "min_samples_split", "min_samples_leaf"},
-    }
-    disallowed = sorted(set(model_params.keys()) - allowed[model_name])
+def _validate_model_params(model_params: dict[str, Any]) -> None:
+    disallowed = sorted(set(model_params) - {"lambda", "alpha", "maxit", "thresh"})
     if disallowed:
-        disallowed_text = ", ".join(disallowed)
         raise CVError(
-            f"Unsupported model_selection.search_space parameter(s) for {model_name}: "
-            f"{disallowed_text}"
+            "Unsupported model_selection.search_space parameter(s) for logistic_elasticnet: "
+            + ", ".join(disallowed)
         )
-    if model_name != "logistic_elasticnet":
-        return
 
     requirements = {
         "lambda": "a finite number >= 0",
@@ -3544,64 +3487,20 @@ def _glmnet_candidate_params(
         native.setdefault("alpha", 1.0)
         if native["alpha"] != 1.0:
             raise CVError("combined mode requires LASSO (alpha=1)")
-    _validate_model_params("logistic_elasticnet", native)
+    _validate_model_params(native)
     return native, ratio
 
 
 def _build_estimator(
-    config: AppConfig,
-    model_seed: int,
-    y_train: np.ndarray,
-    model_params: dict[str, Any] | None = None,
-    rf_n_jobs: int | None = None,
+    config: AppConfig, model_params: dict[str, Any] | None = None,
 ) -> FittedEstimator:
-    params = {} if model_params is None else dict(model_params)
-    if config.model.name == "logistic_elasticnet":
-        params, _ratio = _glmnet_candidate_params(config, params)
-    else:
-        _validate_model_params(config.model.name, params)
-
-    if config.model.name == "logistic_elasticnet":
-        return GlmnetLogisticRegression(
-            lambda_=float(params.get("lambda", DEFAULT_LAMBDA)),
-            alpha=float(params.get("alpha", DEFAULT_ALPHA)),
-            thresh=float(params.get("thresh", DEFAULT_THRESH)),
-            maxit=int(params.get("maxit", DEFAULT_MAXIT)),
-            coefficient_constraint=config.model.coefficient_constraint,
-        )
-
-    if config.model.name == "linear_svm":
-        c_value = float(params.get("C", 1.0))
-        max_iter = int(params.get("max_iter", 5000))
-        class_counts = np.bincount(y_train.astype(int), minlength=2)
-        min_class_count = int(class_counts.min())
-        if min_class_count < 2:
-            raise CVError(
-                "linear_svm calibration requires at least 2 samples per class in train fold"
-            )
-        calibrate_cv = 3 if min_class_count >= 3 else 2
-        base_estimator = LinearSVC(C=c_value, max_iter=max_iter, random_state=model_seed)
-        return CalibratedClassifierCV(
-            estimator=base_estimator,
-            method="sigmoid",
-            cv=calibrate_cv,
-        )
-
-    n_estimators = int(params.get("n_estimators", 300))
-    max_depth_raw = params.get("max_depth", None)
-    max_depth = None if max_depth_raw is None else int(max_depth_raw)
-    min_samples_split = int(params.get("min_samples_split", 2))
-    min_samples_leaf = int(params.get("min_samples_leaf", 1))
-    resolved_rf_n_jobs = _runtime_n_jobs(config) if rf_n_jobs is None else int(rf_n_jobs)
-    if resolved_rf_n_jobs < 1:
-        raise CVError("random_forest n_jobs must be >= 1")
-    return RandomForestClassifier(
-        n_estimators=n_estimators,
-        max_depth=max_depth,
-        min_samples_split=min_samples_split,
-        min_samples_leaf=min_samples_leaf,
-        random_state=model_seed,
-        n_jobs=resolved_rf_n_jobs,
+    params, _ratio = _glmnet_candidate_params(config, model_params or {})
+    return GlmnetLogisticRegression(
+        lambda_=float(params.get("lambda", DEFAULT_LAMBDA)),
+        alpha=float(params.get("alpha", DEFAULT_ALPHA)),
+        thresh=float(params.get("thresh", DEFAULT_THRESH)),
+        maxit=int(params.get("maxit", DEFAULT_MAXIT)),
+        coefficient_constraint=config.model.coefficient_constraint,
     )
 
 
@@ -3664,8 +3563,6 @@ def _fit_selected_estimator(
     amino_acid_penalty_ratio: float | None = None,
 ) -> EstimatorFitDiagnostic:
     """Refit a selected model using only this training set's preprocessed arrays."""
-    if not isinstance(estimator, GlmnetLogisticRegression):
-        return _fit_estimator(estimator, x_train, y_train, sample_weight)
     lambdas = _selected_glmnet_lambda_path(
         estimator, source_result, amino_acid_penalty_ratio=amino_acid_penalty_ratio
     )
@@ -3696,83 +3593,11 @@ def _fit_estimator(
     y_train: np.ndarray,
     sample_weight: np.ndarray | None,
 ) -> EstimatorFitDiagnostic:
-    if isinstance(estimator, GlmnetLogisticRegression):
-        try:
-            estimator.fit(x_train, y_train, sample_weight=sample_weight)
-        except GlmnetError as exc:
-            raise CVError(str(exc)) from exc
-        return _glmnet_fit_diagnostic(estimator)
-    if sample_weight is None:
-        estimator.fit(x_train, y_train)
-    else:
-        if not has_fit_parameter(estimator, "sample_weight"):
-            raise CVError(
-                f"{type(estimator).__name__}.fit does not support sample_weight; "
-                "refusing to ignore configured sample weighting"
-            )
-        if (
-            isinstance(estimator, CalibratedClassifierCV)
-            and isinstance(estimator.estimator, LinearSVC)
-            and bool(get_config().get("enable_metadata_routing", False))
-        ):
-            estimator.estimator.set_fit_request(sample_weight=True)
-        try:
-            estimator.fit(x_train, y_train, sample_weight=sample_weight)
-        except TypeError as exc:
-            raise CVError(
-                f"{type(estimator).__name__}.fit failed while applying sample_weight: {exc}"
-            ) from exc
-
-    iterative_estimators: list[LinearSVC] = []
-    if isinstance(estimator, CalibratedClassifierCV) and isinstance(
-        estimator.estimator, LinearSVC
-    ):
-        calibrated_estimators = [
-            calibrated.estimator
-            for calibrated in estimator.calibrated_classifiers_
-            if isinstance(calibrated.estimator, LinearSVC)
-        ]
-        iterative_estimators.extend(calibrated_estimators)
-
-    n_iter_values: list[int] = []
-    max_iter_values: list[int] = []
-    iteration_limit_reached_count = 0
-    for iterative_estimator in iterative_estimators:
-        raw_n_iter = getattr(iterative_estimator, "n_iter_", None)
-        estimator_n_iter_values: list[int] = []
-        if raw_n_iter is not None:
-            estimator_n_iter_values = [
-                int(value) for value in np.asarray(raw_n_iter, dtype=int).reshape(-1).tolist()
-            ]
-            n_iter_values.extend(estimator_n_iter_values)
-        raw_max_iter = getattr(iterative_estimator, "max_iter", None)
-        if raw_max_iter is not None:
-            estimator_max_iter = int(raw_max_iter)
-            max_iter_values.append(estimator_max_iter)
-            iteration_limit_reached_count += sum(
-                n_iter >= estimator_max_iter for n_iter in estimator_n_iter_values
-            )
-
-    convergence_applicable = bool(iterative_estimators)
-    convergence_messages = (
-        (
-            (
-                "Iteration limit reached (observed n_iter_ >= configured max_iter); "
-                "coefficients may not have converged"
-            ),
-        )
-        if iteration_limit_reached_count > 0
-        else ()
-    )
-    return EstimatorFitDiagnostic(
-        estimator_class=type(estimator).__name__,
-        convergence_applicable=convergence_applicable,
-        converged=(iteration_limit_reached_count == 0 if convergence_applicable else None),
-        n_iter_values=tuple(n_iter_values),
-        max_iter=max(max_iter_values) if max_iter_values else None,
-        convergence_warning_count=iteration_limit_reached_count,
-        convergence_warning_messages=convergence_messages,
-    )
+    try:
+        estimator.fit(x_train, y_train, sample_weight=sample_weight)
+    except GlmnetError as exc:
+        raise CVError(str(exc)) from exc
+    return _glmnet_fit_diagnostic(estimator)
 
 
 def _convergence_diagnostic_row(
@@ -3939,34 +3764,10 @@ def _numeric_candidate_param(candidate: Candidate, name: str, default: float) ->
     return numeric
 
 
-def _candidate_simplicity_sort_key(candidate: Candidate, model_name: str) -> tuple[float, ...]:
-    if model_name == "logistic_elasticnet":
-        strength = _numeric_candidate_param(candidate, "lambda", DEFAULT_LAMBDA)
-        l1_fraction = _numeric_candidate_param(candidate, "alpha", DEFAULT_ALPHA)
-        return (-strength, -l1_fraction, float(candidate.candidate_index))
-    if model_name == "linear_svm":
-        c_value = _numeric_candidate_param(candidate, "C", np.inf)
-        return (c_value, float(candidate.candidate_index))
-
-    if model_name == "random_forest":
-        max_depth_raw = candidate.params.get("max_depth")
-        max_depth = (
-            np.inf
-            if max_depth_raw is None
-            else _numeric_candidate_param(candidate, "max_depth", np.inf)
-        )
-        min_samples_leaf = _numeric_candidate_param(candidate, "min_samples_leaf", 1.0)
-        min_samples_split = _numeric_candidate_param(candidate, "min_samples_split", 2.0)
-        n_estimators = _numeric_candidate_param(candidate, "n_estimators", 100.0)
-        return (
-            max_depth,
-            -min_samples_leaf,
-            -min_samples_split,
-            n_estimators,
-            float(candidate.candidate_index),
-        )
-
-    return (float(candidate.candidate_index),)
+def _candidate_simplicity_sort_key(candidate: Candidate) -> tuple[float, ...]:
+    strength = _numeric_candidate_param(candidate, "lambda", DEFAULT_LAMBDA)
+    l1_fraction = _numeric_candidate_param(candidate, "alpha", DEFAULT_ALPHA)
+    return (-strength, -l1_fraction, float(candidate.candidate_index))
 
 
 def _rank_candidates_one_se(
@@ -4009,7 +3810,7 @@ def _rank_candidates_one_se(
     eligible_sorted = sorted(
         eligible,
         key=lambda item: (
-            _candidate_simplicity_sort_key(item.candidate, config.model.name),
+            _candidate_simplicity_sort_key(item.candidate),
             metric_rank[id(item)],
         ),
     )
@@ -4165,7 +3966,7 @@ def _build_inner_cv_preprocessed_folds(
             None if shared_expression is None
             else _build_inner_sparse_count_cache(config, shared_expression, y_source, splits)
         )
-        for inner_index, (train_idx, valid_idx, inner_fold_id) in enumerate(splits, 1):
+        for train_idx, valid_idx, inner_fold_id in splits:
             fitted_pseudocount = (
                 None if og_counts_source is None or not auto
                 else _fit_expression_pseudocount(og_counts_source[train_idx])
@@ -4204,7 +4005,6 @@ def _build_inner_cv_preprocessed_folds(
             preprocessed_folds.append(
                 InnerCvPreprocessedFold(
                     inner_fold_id=inner_fold_id,
-                    seed_fold_id=str(inner_index),
                     x_train=x_train,
                     x_valid=x_valid,
                     y_train=y_train,
@@ -4242,18 +4042,7 @@ def _score_candidate_inner_cv(
         for fold in preprocessed_folds:
             if isinstance(fold.x_valid, DeferredAAValidation):
                 raise CVError("Deferred AA validation requires a glmnet path")
-            seed = _deterministic_int_seed(
-                f"{RANDOM_SEED}|{seed_scope(config, training_scope_id)}|"
-                f"source_{source_sample_set_id}|candidate_{candidate.candidate_index}|"
-                f"inner_{fold.seed_fold_id or fold.inner_fold_id}"
-            )
-            estimator = _build_estimator(
-                config,
-                seed,
-                fold.y_train,
-                model_params=candidate.params,
-                rf_n_jobs=resolved_estimator_n_jobs,
-            )
+            estimator = _build_estimator(config, model_params=candidate.params)
             fit_diagnostic = _fit_estimator(
                 estimator, fold.x_train, fold.y_train, fold.sample_weight
             )
@@ -4775,76 +4564,17 @@ def _prepare_source_selection(
             sample_set_id=source_sample_set_id,
         )
 
-    worker_count, estimator_n_jobs = _selection_parallel_plan(config, available)
     scored: list[SelectedCandidate] = []
     trial_rows: list[dict[str, Any]] = []
-    scored_rows: list[tuple[float, list[dict[str, Any]]]]
-    if config.model.name == "logistic_elasticnet":
-        scored_rows = _score_glmnet_paths(
-            config=config,
-            training_scope_id=training_scope_id,
-            source_sample_set_id=source_sample_set_id,
-            candidates=candidates,
-            preprocessed_folds=preprocessed_folds,
-            progress_callback=progress_callback,
-            timing_recorder=timing_recorder,
-        )
-    elif worker_count == 1:
-        scored_rows = []
-        for candidate_progress, candidate in enumerate(candidates, start=1):
-            mean_score, rows = _score_candidate_inner_cv(
-                config=config,
-                training_scope_id=training_scope_id,
-                source_sample_set_id=source_sample_set_id,
-                candidate=candidate,
-                preprocessed_folds=preprocessed_folds,
-                estimator_n_jobs=estimator_n_jobs,
-                timing_recorder=timing_recorder,
-            )
-            scored_rows.append((mean_score, rows))
-            if progress_callback is not None:
-                score_repr = "NA" if np.isnan(mean_score) else f"{float(mean_score):.6f}"
-                progress_callback(
-                    "selection_candidate_done",
-                    (
-                        f"source_sample_set_id={source_sample_set_id}, "
-                        f"candidate_index={candidate.candidate_index}, "
-                        f"candidate_progress={candidate_progress}/{available}, "
-                        f"metric_value={score_repr}"
-                    ),
-                )
-    else:
-        scored_rows_by_index: dict[int, tuple[float, list[dict[str, Any]]]] = {}
-        with ThreadPoolExecutor(max_workers=worker_count) as executor:
-            futures = {
-                executor.submit(
-                    _score_candidate_inner_cv,
-                    config=config,
-                    training_scope_id=training_scope_id,
-                    source_sample_set_id=source_sample_set_id,
-                    candidate=candidate,
-                    preprocessed_folds=preprocessed_folds,
-                    estimator_n_jobs=estimator_n_jobs,
-                    timing_recorder=timing_recorder,
-                ): candidate
-                for candidate in candidates
-            }
-            for candidate_progress, future in enumerate(as_completed(futures), start=1):
-                candidate = futures[future]
-                mean_score, rows = future.result()
-                scored_rows_by_index[candidate.candidate_index] = (mean_score, rows)
-                if progress_callback is not None:
-                    score_repr = "NA" if np.isnan(mean_score) else f"{float(mean_score):.6f}"
-                    progress_callback(
-                        "selection_candidate_done",
-                        (
-                            f"source_sample_set_id={source_sample_set_id}, "
-                            f"candidate_index={candidate.candidate_index}, "
-                            f"candidate_progress={candidate_progress}/{available}, "
-                            f"metric_value={score_repr}"
-                        ),
-                    )
-        scored_rows = [scored_rows_by_index[candidate.candidate_index] for candidate in candidates]
+    scored_rows = _score_glmnet_paths(
+        config=config,
+        training_scope_id=training_scope_id,
+        source_sample_set_id=source_sample_set_id,
+        candidates=candidates,
+        preprocessed_folds=preprocessed_folds,
+        progress_callback=progress_callback,
+        timing_recorder=timing_recorder,
+    )
 
     for candidate, (mean_score, rows) in zip(candidates, scored_rows, strict=True):
         score_value = None if np.isnan(mean_score) else float(mean_score)
@@ -5672,17 +5402,7 @@ def _fit_outer_sample_set(
     convergence_rows: list[dict[str, Any]] = []
     for selected_offset, selected in enumerate(source_result.selected_candidates):
         model_index = base_model_index + selected_offset
-        model_seed = _ensemble_seed(
-            RANDOM_SEED,
-            seed_scope(config, f"fold_{fold_id}|sample_set_{sample_set_id}"),
-            model_index,
-        )
-        estimator = _build_estimator(
-            config,
-            model_seed,
-            y_sampled,
-            model_params=selected.candidate.params,
-        )
+        estimator = _build_estimator(config, model_params=selected.candidate.params)
         fit_started = None if timing_recorder is None else timing_recorder.start()
         fit_diagnostic = _fit_selected_estimator(
             estimator, x_sampled, y_sampled, sample_weight, source_result
@@ -5889,14 +5609,7 @@ def _fit_final_refit_sample_set(
             np.ndarray,
             EstimatorFitDiagnostic,
         ]:
-            model_index = base_model_index + selected_offset
-            model_seed = _ensemble_seed(RANDOM_SEED, "final_refit", model_index)
-            estimator = _build_estimator(
-                model_config,
-                model_seed,
-                y_sampled,
-                model_params=selected.candidate.params,
-            )
+            estimator = _build_estimator(model_config, model_params=selected.candidate.params)
             fit_started = None if timing_recorder is None else timing_recorder.start()
             fit_diagnostic = _fit_selected_estimator(
                 estimator, x_sampled, y_sampled, sample_weight, source_result
@@ -6017,7 +5730,7 @@ def _fit_final_refit_sample_set(
     )
 
 
-def _run_final_refit_impl(
+def run_final_refit(
     config: AppConfig,
     split_manifest: pl.DataFrame,
     timing_recorder: TimingRecorder | None = None,
@@ -6651,21 +6364,6 @@ def _run_final_refit_impl(
         model_entries=model_entries,
         fitted_pseudocount=fitted_pseudocount,
     )
-
-
-def run_final_refit(
-    config: AppConfig,
-    split_manifest: pl.DataFrame,
-    timing_recorder: TimingRecorder | None = None,
-    *,
-    expression_cache: RunExpressionCache | None = None,
-) -> FinalRefitArtifacts:
-    """Refit final models while recording convergence without stderr warning noise."""
-    with warning_control.catch_warnings():
-        warning_control.simplefilter("ignore", ConvergenceWarning)
-        return _run_final_refit_impl(
-            config, split_manifest, timing_recorder, expression_cache=expression_cache
-        )
 
 
 def _run_outer_fold(
@@ -7503,7 +7201,7 @@ def _run_deferred_outer_inference(
     return rows, raw_matrix, feature_names
 
 
-def _run_outer_cv_impl(
+def run_outer_cv(
     config: AppConfig,
     split_manifest: pl.DataFrame,
     progress_callback: Callable[[str], None] | None = None,
@@ -7549,7 +7247,6 @@ def _run_outer_cv_impl(
     defer_inference = bool(inference_species and _can_defer_outer_inference(config))
     retain_external_predictors = (
         config.runtime.execution_stage == "full_run"
-        and config.model.name != "random_forest"
         and (split_manifest["pool"] == "external_test").any()
     )
     inference_plans: dict[str, OuterInferencePlan] = {}
@@ -7898,23 +7595,3 @@ def _run_outer_cv_impl(
             if retain_external_predictors else None
         ),
     )
-
-
-def run_outer_cv(
-    config: AppConfig,
-    split_manifest: pl.DataFrame,
-    progress_callback: Callable[[str], None] | None = None,
-    timing_recorder: TimingRecorder | None = None,
-    *,
-    expression_cache: RunExpressionCache | None = None,
-) -> CVArtifacts:
-    """Execute outer CV while recording convergence without stderr warning noise."""
-    with warning_control.catch_warnings():
-        warning_control.simplefilter("ignore", ConvergenceWarning)
-        return _run_outer_cv_impl(
-            config,
-            split_manifest,
-            progress_callback=progress_callback,
-            timing_recorder=timing_recorder,
-            expression_cache=expression_cache,
-        )

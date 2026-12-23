@@ -4,14 +4,12 @@ from pathlib import Path
 
 import polars as pl
 
-from phenoradar.contrast_metadata import canonical_metadata
-
 
 def with_cv_groups(
     predictions: pl.DataFrame, *, metadata_path: Path, sample_id_col: str, group_col: str,
 ) -> pl.DataFrame:
     """Attach the actual split groups without changing prediction or fold values."""
-    metadata = canonical_metadata(pl.read_csv(metadata_path, separator="\t", infer_schema=False))
+    metadata = pl.read_csv(metadata_path, separator="\t", infer_schema=False)
     groups = metadata.select(
         pl.col(sample_id_col).cast(pl.String).str.strip_chars().alias("species"),
         pl.col(group_col).cast(pl.String).str.strip_chars().alias("group_id"),
@@ -26,7 +24,7 @@ def with_prediction_context(
 ) -> pl.DataFrame:
     """Attach optional observed metadata; prediction targets have no CV-fold identity."""
     result = predictions.drop("fold_id", strict=False)
-    metadata = (canonical_metadata(pl.read_csv(metadata_path, separator="\t", infer_schema=False))
+    metadata = (pl.read_csv(metadata_path, separator="\t", infer_schema=False)
                 if metadata_path is not None and metadata_path.is_file() else None)
     columns = {"group_id": (group_col, pl.String), "true_label": (trait_state_col, pl.Int8)}
     for name, (source, dtype) in columns.items():

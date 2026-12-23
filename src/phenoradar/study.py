@@ -31,7 +31,7 @@ class StudyError(ValueError):
 
 _METRIC_ORDER = (
     "roc_auc",
-    "pr_auc",
+    "average_precision",
     "balanced_accuracy",
     "mcc",
     "brier",
@@ -39,7 +39,7 @@ _METRIC_ORDER = (
 )
 _METRIC_LABELS = {
     "roc_auc": "ROC AUC",
-    "pr_auc": "Average Precision",
+    "average_precision": "Average Precision",
     "balanced_accuracy": "Balanced Accuracy",
     "mcc": "MCC",
     "brier": "Brier Score",
@@ -469,7 +469,7 @@ def _condition_axis_labels(raw_labels: Sequence[str]) -> tuple[str, list[str]]:
     elif not varying_paths and len(primary_paths) == 1:
         axis_path = primary_paths[0]
     else:
-        # Retain full labels for reports from older multi-variable studies.
+        # Retain full labels when multiple condition settings vary.
         return fallback
 
     parts = axis_path.split(".")

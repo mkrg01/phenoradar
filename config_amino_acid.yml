@@ -50,7 +50,7 @@ preprocess:
       min_contrast_groups: 2  # Used only by within_contrast_group.
 
 model:
-  name: logistic_elasticnet  # choices: logistic_elasticnet; required for amino-acid features.
+  name: logistic_elasticnet  # choices: logistic_elasticnet
   weighting: split_group_trait_state_equal  # choices: none, split_group_trait_state_equal
   probability_aggregation: mean  # choices: mean, median
 

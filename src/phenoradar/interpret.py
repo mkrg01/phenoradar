@@ -7,13 +7,10 @@ from dataclasses import dataclass
 
 import numpy as np
 import polars as pl
-from sklearn.calibration import CalibratedClassifierCV
-from sklearn.ensemble import RandomForestClassifier
 
 from phenoradar.glmnet import GlmnetLogisticRegression
 
 _METHOD_COEF_ABS_L1 = "coef_abs_l1_norm"
-_METHOD_IMPORTANCES_L1 = "feature_importances_l1_norm"
 LINEAR_SCORE_SCHEMA = {
     "linear_score_kind": pl.String,
     "linear_score_intercept": pl.Float64,
@@ -30,7 +27,7 @@ class ModelFeatureEntry:
     """One fitted model with its fold-local selected feature schema."""
 
     feature_names: list[str]
-    model: GlmnetLogisticRegression | CalibratedClassifierCV | RandomForestClassifier
+    model: GlmnetLogisticRegression
     fold_id: str = "NA"
 
 
@@ -45,72 +42,17 @@ class InterpretationArtifacts:
     warnings: list[str]
 
 
-def _linear_coefficients(
-    model: GlmnetLogisticRegression | CalibratedClassifierCV | RandomForestClassifier,
-) -> np.ndarray | None:
-    if isinstance(model, GlmnetLogisticRegression):
-        coef = np.asarray(model.coef_, dtype=float)
-        if coef.ndim != 1:
-            return None
-        return coef
-
-    if isinstance(model, CalibratedClassifierCV):
-        calibrated = getattr(model, "calibrated_classifiers_", None)
-        if not isinstance(calibrated, list) or not calibrated:
-            return None
-        coef_list: list[np.ndarray] = []
-        for calibrated_model in calibrated:
-            estimator = getattr(calibrated_model, "estimator", None)
-            if estimator is None or not hasattr(estimator, "coef_"):
-                return None
-            coef = np.asarray(estimator.coef_, dtype=float)
-            if coef.ndim != 2 or coef.shape[0] < 1:
-                return None
-            coef_list.append(np.asarray(coef[0], dtype=float))
-        return np.asarray(np.mean(np.vstack(coef_list), axis=0), dtype=float)
-
-    return None
+def _linear_coefficients(model: GlmnetLogisticRegression) -> np.ndarray | None:
+    coef = np.asarray(model.coef_, dtype=float)
+    return coef if coef.ndim == 1 else None
 
 
-def _mean_linear_intercept(
-    models: Sequence[GlmnetLogisticRegression | CalibratedClassifierCV | RandomForestClassifier],
-) -> float | None:
-    """Average intercepts in the same order as the linear coefficients."""
-    intercepts: list[float] = []
-    for model in models:
-        if isinstance(model, GlmnetLogisticRegression):
-            estimators = [model]
-        elif isinstance(model, CalibratedClassifierCV):
-            estimators = [
-                member.estimator for member in getattr(model, "calibrated_classifiers_", ())
-            ]
-        else:
-            return None
-        values = [np.asarray(getattr(estimator, "intercept_", None), dtype=float)
-                  for estimator in estimators]
-        if not values or any(value.size != 1 or not np.isfinite(value).all() for value in values):
-            return None
-        intercepts.append(float(np.mean([value.item() for value in values])))
-    return float(np.mean(intercepts)) if intercepts else None
-
-
-def _raw_importance(
-    model: GlmnetLogisticRegression | CalibratedClassifierCV | RandomForestClassifier,
-) -> np.ndarray:
-    linear_coef = _linear_coefficients(model)
-    if linear_coef is not None:
-        return np.asarray(np.abs(linear_coef), dtype=float)
-    if isinstance(model, RandomForestClassifier):
-        return np.asarray(model.feature_importances_, dtype=float)
-    raise InterpretationError("Unsupported fitted model for importance extraction")
-
-
-def _importance_method(
-    model: GlmnetLogisticRegression | CalibratedClassifierCV | RandomForestClassifier,
-) -> str:
-    if isinstance(model, RandomForestClassifier):
-        return _METHOD_IMPORTANCES_L1
-    return _METHOD_COEF_ABS_L1
+def _mean_linear_intercept(models: Sequence[GlmnetLogisticRegression]) -> float | None:
+    """Average the intercepts of the fitted models."""
+    values = [np.asarray(getattr(model, "intercept_", None), dtype=float) for model in models]
+    if not values or any(value.size != 1 or not np.isfinite(value).all() for value in values):
+        return None
+    return float(np.mean([value.item() for value in values]))
 
 
 def build_interpretation_tables(entries: list[ModelFeatureEntry]) -> InterpretationArtifacts:
@@ -132,15 +74,13 @@ def build_interpretation_tables(entries: list[ModelFeatureEntry]) -> Interpretat
     n_models = len(entries)
     importance_matrix = np.zeros((n_models, len(all_features)), dtype=float)
     coefficient_matrix = np.zeros((n_models, len(all_features)), dtype=float)
-    coefficient_supported = True
     warnings: list[str] = []
-    methods: set[str] = set()
 
     for model_idx, entry in enumerate(entries):
-        raw_importance = _raw_importance(entry.model)
-        if raw_importance.shape[0] != len(entry.feature_names):
-            raise InterpretationError("Importance vector width does not match feature schema")
-        methods.add(_importance_method(entry.model))
+        coefficients = _linear_coefficients(entry.model)
+        if coefficients is None or coefficients.shape[0] != len(entry.feature_names):
+            raise InterpretationError("Coefficient vector width does not match feature schema")
+        raw_importance = np.abs(coefficients)
 
         norm_denominator = float(np.sum(raw_importance))
         if np.isclose(norm_denominator, 0.0):
@@ -159,24 +99,12 @@ def build_interpretation_tables(entries: list[ModelFeatureEntry]) -> Interpretat
         ):
             importance_matrix[model_idx, feature_index[feature_name]] = float(importance_value)
 
-        linear_coefficients = _linear_coefficients(entry.model)
-        if linear_coefficients is None:
-            coefficient_supported = False
-            continue
-        if linear_coefficients.shape[0] != len(entry.feature_names):
-            raise InterpretationError("Coefficient vector width does not match feature schema")
         for feature_name, coefficient_value in zip(
             entry.feature_names,
-            linear_coefficients.tolist(),
+            coefficients.tolist(),
             strict=True,
         ):
             coefficient_matrix[model_idx, feature_index[feature_name]] = float(coefficient_value)
-
-    if len(methods) != 1:
-        raise InterpretationError(
-            "Mixed model families are not supported in one interpretation set"
-        )
-    importance_method = next(iter(methods))
 
     fold_ids = [str(entry.fold_id) for entry in entries]
     unique_fold_ids = sorted(
@@ -203,40 +131,27 @@ def build_interpretation_tables(entries: list[ModelFeatureEntry]) -> Interpretat
                     "feature": feature_name,
                     "importance_mean": float(importance_value),
                     "n_models": fold_model_count,
-                    "method": importance_method,
+                    "method": _METHOD_COEF_ABS_L1,
                 }
             )
 
-        if coefficient_supported:
-            fold_coefficient = np.mean(coefficient_matrix[model_mask, :], axis=0)
-            fold_coefficient_matrix[fold_idx, :] = fold_coefficient
-            for feature_name, coefficient_value in zip(
-                all_features,
-                fold_coefficient.tolist(),
-                strict=True,
-            ):
-                fold_coefficient_rows.append(
-                    {
-                        "fold_id": fold_id,
-                        "feature": feature_name,
-                        "coef_mean": float(coefficient_value),
-                        "n_models": fold_model_count,
-                        "method": "coef_signed",
-                        "reason": "NA",
-                    }
-                )
-        else:
-            for feature_name in all_features:
-                fold_coefficient_rows.append(
-                    {
-                        "fold_id": fold_id,
-                        "feature": feature_name,
-                        "coef_mean": None,
-                        "n_models": fold_model_count,
-                        "method": "NA",
-                        "reason": "unsupported_model_non_linear",
-                    }
-                )
+        fold_coefficient = np.mean(coefficient_matrix[model_mask, :], axis=0)
+        fold_coefficient_matrix[fold_idx, :] = fold_coefficient
+        for feature_name, coefficient_value in zip(
+            all_features,
+            fold_coefficient.tolist(),
+            strict=True,
+        ):
+            fold_coefficient_rows.append(
+                {
+                    "fold_id": fold_id,
+                    "feature": feature_name,
+                    "coef_mean": float(coefficient_value),
+                    "n_models": fold_model_count,
+                    "method": "coef_signed",
+                    "reason": "NA",
+                }
+            )
 
     importance_mean = np.mean(fold_importance_matrix, axis=0)
     importance_std = np.std(fold_importance_matrix, axis=0)
@@ -248,40 +163,26 @@ def build_interpretation_tables(entries: list[ModelFeatureEntry]) -> Interpretat
             "importance_std": importance_std.astype(float, copy=False).tolist(),
             "n_models": [n_models] * len(all_features),
             "n_folds": [len(unique_fold_ids)] * len(all_features),
-            "method": [importance_method] * len(all_features),
+            "method": [_METHOD_COEF_ABS_L1] * len(all_features),
         }
     ).sort("feature")
 
-    coefficients_df: pl.DataFrame
     coefficients_by_fold = pl.DataFrame(fold_coefficient_rows).sort(["fold_id", "feature"])
-    if coefficient_supported:
-        coefficients_df = pl.DataFrame(
-            {
-                "feature": all_features,
-                "coef_mean": np.mean(fold_coefficient_matrix, axis=0)
-                .astype(float, copy=False)
-                .tolist(),
-                "coef_std": np.std(fold_coefficient_matrix, axis=0)
-                .astype(float, copy=False)
-                .tolist(),
-                "n_models": [n_models] * len(all_features),
-                "n_folds": [len(unique_fold_ids)] * len(all_features),
-                "method": ["coef_signed"] * len(all_features),
-                "reason": ["NA"] * len(all_features),
-            }
-        ).sort("feature")
-    else:
-        coefficients_df = pl.DataFrame(
-            {
-                "feature": all_features,
-                "coef_mean": [None] * len(all_features),
-                "coef_std": [None] * len(all_features),
-                "n_models": [n_models] * len(all_features),
-                "n_folds": [len(unique_fold_ids)] * len(all_features),
-                "method": ["NA"] * len(all_features),
-                "reason": ["unsupported_model_non_linear"] * len(all_features),
-            }
-        ).sort("feature")
+    coefficients_df = pl.DataFrame(
+        {
+            "feature": all_features,
+            "coef_mean": np.mean(fold_coefficient_matrix, axis=0)
+            .astype(float, copy=False)
+            .tolist(),
+            "coef_std": np.std(fold_coefficient_matrix, axis=0)
+            .astype(float, copy=False)
+            .tolist(),
+            "n_models": [n_models] * len(all_features),
+            "n_folds": [len(unique_fold_ids)] * len(all_features),
+            "method": ["coef_signed"] * len(all_features),
+            "reason": ["NA"] * len(all_features),
+        }
+    ).sort("feature")
 
     return InterpretationArtifacts(
         feature_importance=feature_importance,

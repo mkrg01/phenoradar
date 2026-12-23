@@ -80,6 +80,7 @@ def _write_run_dir(
         "runtime:\n  n_jobs: 1\n",
     )
     if include_metrics:
+        (run_dir / "cv" / "tables").mkdir(parents=True, exist_ok=True)
         if metrics_valid_schema:
             pl.DataFrame(
                 {
@@ -88,7 +89,7 @@ def _write_run_dir(
                     "metric": [metric_name],
                     "metric_value": [metric_value if metric_value is not None else float("nan")],
                 }
-            ).write_csv(run_dir / "metrics_cv.tsv", separator="\t")
+            ).write_csv(run_dir / "cv" / "tables" / "metrics_cv.tsv", separator="\t")
         else:
             pl.DataFrame(
                 {
@@ -96,7 +97,7 @@ def _write_run_dir(
                     "fold_id": ["NA"],
                     "metric": ["mcc"],
                 }
-            ).write_csv(run_dir / "metrics_cv.tsv", separator="\t")
+            ).write_csv(run_dir / "cv" / "tables" / "metrics_cv.tsv", separator="\t")
     return run_dir
 
 
@@ -347,7 +348,7 @@ def test_generate_report_records_average_precision_definition_for_pr_auc(
         stage="full_run",
         start_time="2026-01-01T00:00:00+00:00",
         metric_value=0.7,
-        metric_name="pr_auc",
+        metric_name="average_precision",
     )
     out_dir = tmp_path / "report_out"
 
@@ -356,7 +357,7 @@ def test_generate_report_records_average_precision_definition_for_pr_auc(
         runs_root=runs_root,
         run_glob="*",
         latest=None,
-        options=_options(primary_metric="pr_auc"),
+        options=_options(primary_metric="average_precision"),
         output_dir=out_dir,
     )
 
@@ -374,7 +375,7 @@ def test_generate_report_records_average_precision_definition_for_pr_auc(
     figure_text = (out_dir / "figures" / "report_metric_ranking.svg").read_text(
         encoding="utf-8"
     )
-    assert "Average Precision [pr_auc]" in figure_text
+    assert "Average Precision [average_precision]" in figure_text
 
 
 def test_generate_report_rejects_mixed_experiment_fingerprints_by_default(
@@ -523,13 +524,13 @@ def test_generate_report_warns_when_phenoradar_version_is_missing(tmp_path: Path
     warnings = pl.read_csv(out_dir / "report_warnings.tsv", separator="\t")
     assert warnings.filter(pl.col("warning_type") == "missing_phenoradar_version").height == 1
     manifest = json.loads((out_dir / "report_manifest.json").read_text(encoding="utf-8"))
-    assert manifest["software_compatibility"]["status"] == "legacy_unverified"
+    assert manifest["software_compatibility"]["status"] == "unverified"
     assert manifest["software_compatibility"]["unknown_run_ids"] == [
         "20260101T000001Z_run_legacy"
     ]
 
 
-def test_generate_report_legacy_fingerprint_policy_depends_on_strict_mode(
+def test_generate_report_missing_fingerprint_is_not_ranked(
     tmp_path: Path,
 ) -> None:
     runs_root = tmp_path / "runs"
@@ -559,7 +560,7 @@ def test_generate_report_legacy_fingerprint_policy_depends_on_strict_mode(
     manifest = json.loads(
         (non_strict_out / "report_manifest.json").read_text(encoding="utf-8")
     )
-    assert manifest["experiment_compatibility"]["status"] == "legacy_unverified"
+    assert manifest["experiment_compatibility"]["status"] == "not_applicable"
 
     with pytest.raises(ReportError, match="missing or invalid experiment fingerprint"):
         generate_report(
@@ -1085,6 +1086,7 @@ def test_generate_report_collects_run_warning_entries_from_metadata(tmp_path: Pa
         + "\n",
     )
     _write(run_dir / "resolved_config.yml", "runtime:\n  n_jobs: 1\n")
+    (run_dir / "cv" / "tables").mkdir(parents=True, exist_ok=True)
     pl.DataFrame(
         {
             "aggregate_scope": ["macro"],
@@ -1092,7 +1094,7 @@ def test_generate_report_collects_run_warning_entries_from_metadata(tmp_path: Pa
             "metric": ["mcc"],
             "metric_value": [0.5],
         }
-    ).write_csv(run_dir / "metrics_cv.tsv", separator="\t")
+    ).write_csv(run_dir / "cv" / "tables" / "metrics_cv.tsv", separator="\t")
     out_dir = tmp_path / "report_out"
 
     generate_report(

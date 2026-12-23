@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import pickle
 from typing import Any
 
 import numpy as np
@@ -26,17 +25,12 @@ def _weighted_problem() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 
 def _estimator(y: np.ndarray, *, lambda_: float, alpha: float) -> GlmnetLogisticRegression:
-    estimator = _build_estimator(
-        load_and_resolve_config([], allow_empty=True),
-        model_seed=42,
-        y_train=y,
-        model_params={
+    estimator = _build_estimator(load_and_resolve_config([], allow_empty=True), model_params={
             "lambda": lambda_,
             "alpha": alpha,
             "maxit": 2000000,
             "thresh": 1e-14,
-        },
-    )
+        })
     assert isinstance(estimator, GlmnetLogisticRegression)
     return estimator
 
@@ -109,9 +103,7 @@ def test_larger_lambda_increases_l1_regularization_without_penalizing_intercept(
 @pytest.mark.parametrize("value", [np.nan, np.inf, -np.inf, True, False, "1", None])
 def test_glmnet_rejects_nonfinite_or_nonnumeric_search_parameters(name: str, value: Any) -> None:
     with pytest.raises(CVError, match=rf"search_space\.{name}.*must be"):
-        _build_estimator(
-            AppConfig(), model_seed=42, y_train=np.array([0, 1]), model_params={name: value}
-        )
+        _build_estimator(AppConfig(), model_params={name: value})
 
 
 @pytest.mark.parametrize(
@@ -129,18 +121,13 @@ def test_glmnet_rejects_nonfinite_or_nonnumeric_search_parameters(name: str, val
 )
 def test_glmnet_rejects_out_of_range_search_parameters(name: str, value: float) -> None:
     with pytest.raises(CVError, match=rf"search_space\.{name}.*must be"):
-        _build_estimator(
-            AppConfig(), model_seed=42, y_train=np.array([0, 1]), model_params={name: value}
-        )
+        _build_estimator(AppConfig(), model_params={name: value})
 
 
 @pytest.mark.parametrize("alpha", [0, 1])
 def test_glmnet_accepts_unregularized_lambda_and_elastic_net_boundaries(alpha: int) -> None:
     estimator = _build_estimator(
-        AppConfig(),
-        model_seed=42,
-        y_train=np.array([0, 1]),
-        model_params={"lambda": np.float64(0), "alpha": alpha, "maxit": np.int64(1)},
+        AppConfig(), model_params={"lambda": np.float64(0), "alpha": alpha, "maxit": np.int64(1)},
     )
 
     assert isinstance(estimator, GlmnetLogisticRegression)
@@ -163,9 +150,7 @@ def test_glmnet_accepts_integral_maxit_values_generated_by_float_ranges() -> Non
 
     assert [candidate.params["maxit"] for candidate in candidates] == [10.0, 20.0]
     for candidate in candidates:
-        estimator = _build_estimator(
-            config, model_seed=42, y_train=np.array([0, 1]), model_params=candidate.params
-        )
+        estimator = _build_estimator(config, model_params=candidate.params)
         assert estimator.maxit == candidate.params["maxit"]
         assert isinstance(estimator.maxit, int)
 
@@ -232,23 +217,6 @@ def test_explicit_irregular_path_matches_independent_fits_without_mutating_input
         assert model.kkt_residual_ < 1e-6
     models[0].coef_[:] = 123
     assert not np.array_equal(models[0].coef_, models[-1].coef_)
-
-
-@pytest.mark.parametrize("legacy", [None, False, True])
-def test_load_estimators_serialized_with_the_legacy_constraint(legacy: bool | None) -> None:
-    x, y, weights = _weighted_problem()
-    constraint = "nonnegative" if legacy else "none"
-    model = GlmnetLogisticRegression(coefficient_constraint=constraint).fit(x, y, weights)
-    expected = model.predict_proba(x)
-    del model.coefficient_constraint
-    if legacy is not None:
-        model.__dict__["nonnegative_coefficients"] = legacy
-
-    loaded = pickle.loads(pickle.dumps(model))
-
-    assert loaded.get_params()["coefficient_constraint"] == constraint
-    np.testing.assert_array_equal(loaded.predict_proba(x), expected)
-    np.testing.assert_array_equal(loaded.fit(x, y, weights).predict_proba(x), expected)
 
 
 @pytest.mark.parametrize("sparse_input", [False, True])

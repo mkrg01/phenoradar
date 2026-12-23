@@ -563,11 +563,6 @@ def test_write_run_tree_prediction_artifacts_writes_annotation_without_tree_extr
     tree_path.write_text("(sp1,sp2,sp3);\n", encoding="utf-8")
     figures_dir = tmp_path / "run" / "cv" / "figures"
     figures_dir.mkdir(parents=True)
-    for name in ["tree_group.svg", "tree_prediction_cv.svg",
-                 "tree_prediction_cv_accepted_only.svg"]:
-        (figures_dir / name).write_text("obsolete")
-    (figures_dir / "accepted_only").mkdir()
-    (figures_dir / "accepted_only/tree_prediction_cv.svg").write_text("obsolete")
 
     warnings = write_run_tree_prediction_artifacts(
         run_dir=tmp_path / "run",

@@ -311,7 +311,7 @@ def test_predict_cli_overrides_config_and_selects_metadata_species(
                     "metadata": {"path": "missing-metadata.tsv"},
                 },
                 "runtime": {"n_jobs": 0},
-                "model": {"name": "random_forest"},
+                "model": {"name": "logistic_elasticnet"},
                 "preprocess": {
                     "expression": {"missing_expression": {"method": "neutral"}},
                 },

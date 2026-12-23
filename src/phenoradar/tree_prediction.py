@@ -34,12 +34,10 @@ from phenoradar.config.schema import (
     FigureFormat,
     TreeAxis,
 )
-from phenoradar.contrast_metadata import canonical_metadata
 from phenoradar.cv_display import tree_context_tracks
 from phenoradar.figure_population import (
     population_figure_path,
     prediction_figure_populations,
-    remove_legacy_figure,
     write_population_message,
 )
 from phenoradar.figure_runtime import (
@@ -272,7 +270,7 @@ def write_run_tree_prediction_artifacts(
 ) -> list[str]:
     """Write run-level tree annotation TSVs and optional Toytree figures."""
     if tree_path is None:
-        remove_retired_prediction_trees(run_dir)
+
         return []
     _require_tree(tree_path)
     metadata = _load_metadata(
@@ -430,7 +428,7 @@ def write_run_tree_prediction_artifacts(
         timing_recorder=timing_recorder,
         workers=workers,
     )
-    remove_retired_prediction_trees(run_dir)
+
     warnings: list[str] = []
     for step_type, index in ordered_steps:
         if step_type == "warning":
@@ -438,19 +436,6 @@ def write_run_tree_prediction_artifacts(
         else:
             warnings.extend(svg_warnings[index])
     return warnings + target_warnings
-
-
-def remove_retired_prediction_trees(run_dir: Path) -> None:
-    """Retire redundant generated trees, including earlier selective variants."""
-    for stage in ["cv", "external_test", "inference", "predict"]:
-        directory = run_dir / stage / "figures"
-        for stem in ["tree_group", "tree_prediction_cv", "tree_prediction_external",
-                     "tree_prediction_inference", "tree_prediction_predict"]:
-            for extension in ["svg", "pdf"]:
-                for path in [directory / f"{stem}.{extension}",
-                             directory / f"{stem}_accepted_only.{extension}",
-                             directory / "accepted_only" / f"{stem}.{extension}"]:
-                    path.unlink(missing_ok=True)
 
 
 def write_predict_tree_prediction_artifacts(
@@ -473,7 +458,7 @@ def write_predict_tree_prediction_artifacts(
 ) -> list[str]:
     """Write predict-level tree annotation TSV and optional Toytree figures."""
     if tree_path is None:
-        remove_retired_prediction_trees(run_dir)
+
         return []
     _require_tree(tree_path)
     if metadata_path is None:
@@ -500,7 +485,7 @@ def write_predict_tree_prediction_artifacts(
         float_precision=8,
         null_value="NA",
     )
-    remove_retired_prediction_trees(run_dir)
+
     if tpm_path is None or feature_importance is None or coefficients is None:
         return []
     return write_expression_tree_heatmaps(
@@ -874,7 +859,7 @@ def _load_metadata(
     require_trait: bool = True,
 ) -> pl.DataFrame:
     try:
-        metadata = canonical_metadata(pl.read_csv(path, separator="\t"))
+        metadata = pl.read_csv(path, separator="\t")
     except FileNotFoundError as exc:
         raise TreePredictionError(f"Metadata file not found: {path}") from exc
     except Exception as exc:
@@ -1779,7 +1764,6 @@ def _save_toytree_figure(*, canvas: Any, out_path: Path, toytree_module: Any) ->
         toytree_module.save(canvas, str(path))
         if extension == "svg":
             _ensure_svg_white_background(path)
-        remove_legacy_figure(path)
 
 
 def _ensure_svg_white_background(svg_path: Path) -> None:

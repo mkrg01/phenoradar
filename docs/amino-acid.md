@@ -296,10 +296,8 @@ source TPM file is unnecessary for reproducing predictions. Override weights wit
 target species/required OGs need matching TPMs, and the actual hash is recorded.
 Input overrides do not refit preprocessing.
 
-Sequence bundles use `aa-3`; readers also accept `aa-1`/`aa-2` with their original
-representative rules. Combined bundles with expression range clipping use
-`combined-2`. Combined bundles without clipping use `combined-1`. New representative
-bundles retain pre-ranking scoring masks.
+Sequence bundles use `aa-4` and combined bundles use `combined-3`.
+Representative bundles retain pre-ranking scoring masks.
 
 ## Caching and memory
 
@@ -500,8 +498,6 @@ otherwise it summarizes all predicted species. TSV columns distinguish observed
 `trait` from `predicted_class` and record the prediction threshold.
 Unknown-trait inference does not produce confusion-based evaluation plots.
 Standalone AA/combined prediction writes the same displays under `predict/`.
-The redundant `tree_prediction_external.svg` and `tree_prediction_predict.svg`
-are retired across modes; regenerating figures removes their older variants.
 
 `cv/figures/amino_acid_composition_by_group_trait.pdf` (table: `amino_acid_group_trait_composition.tsv`)
 summarizes the same PSS-ranked
@@ -520,8 +516,7 @@ as in the residue tree; it does not replace training-frozen model representative
 The feature heatmap includes colored trait and probability columns and group IDs
 from `dataset.metadata.split_group_col`. Fold IDs are also shown when group and fold membership
 do not correspond one-to-one. Dashed lines separate adjacent groups and folds.
-`tree_group.svg` and `tree_prediction_cv.svg` are retired; their annotation TSVs
-remain available. External-test predictions also receive a tree when at least two
+Tree annotation TSVs are available. External-test predictions also receive a tree when at least two
 predicted species occur in the tree. These plots use saved predictions; they do not refit models.
 
 With `dataset.tree_path`, `cv/figures/tree_feature_heatmap_amino_acid.pdf` shows

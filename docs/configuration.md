@@ -152,7 +152,7 @@ Expression preprocessing is inactive in sequence-only mode.
 
 | Key | Default | Purpose / accepted values |
 | --- | --- | --- |
-| `absent_feature_fill` | `0` | `0` or `nan`; `nan` requires random forest or neutral logistic regression |
+| `absent_feature_fill` | `0` | `0` or `nan`; `nan` requires neutral logistic regression |
 | `expression_transform.method` | `log1p` | `none`, `log1p`, `sample_rank`, `sample_percentile_rank` |
 | `expression_transform.pseudocount` | `1.0` | Positive, finite TPM scale or `auto` for `log1p` |
 | `feature_scaling.method` | `standard` | `standard` or `none` |
@@ -325,8 +325,7 @@ The bundle freezes preprocessing, coverage policy, and threshold. See
 
 `model.name` defaults to `logistic_elasticnet`. It uses native glmnet through
 `python-glmnet`, with an unpenalized intercept and no internal standardization.
-Scaling is controlled by `preprocess`. `linear_svm` and `random_forest` use
-scikit-learn. Sequence and combined modes require logistic regression.
+Scaling is controlled by `preprocess` in all feature modes.
 
 | Key | Default | Purpose / accepted values |
 | --- | --- | --- |
@@ -336,8 +335,7 @@ scikit-learn. Sequence and combined modes require logistic regression.
 
 `nonnegative` constrains every feature coefficient to ≥ 0. `nonpositive`
 constrains every feature coefficient to ≤ 0. The constraint applies during
-model selection and refitting, with an unconstrained intercept. Existing
-`nonnegative_coefficients: true` and `false` map to `nonnegative` and `none`.
+model selection and refitting, with an unconstrained intercept.
 
 `split_group_trait_state_equal` weights each species by the inverse size of its group
 and trait combination. Weights are normalized to mean 1 within each fit.
@@ -348,8 +346,6 @@ Hyperparameters belong in `model_selection.search_space`:
 | Model | Parameters and defaults |
 | --- | --- |
 | `logistic_elasticnet` | `lambda=0.01`, `alpha=0.5`, `maxit=2000000`, `thresh=1e-7` |
-| `linear_svm` | `C`, `max_iter` |
-| `random_forest` | `n_estimators`, `max_depth`, `min_samples_split`, `min_samples_leaf` |
 | Combined logistic model | Fixed `alpha=1`; optional positive `amino_acid_penalty_ratio=1` |
 
 For logistic regression, `lambda ≥ 0` increases regularization strength.
@@ -386,9 +382,7 @@ An empty search space yields one default candidate; lists cannot be empty.
 Selected hyperparameter sets are deduplicated.
 
 `one_se` keeps candidates within one standard error of the best score and prefers
-simpler models: larger `lambda`, then larger `alpha` for logistic regression;
-smaller `C` for SVM; shallower trees, larger split/leaf minima, then fewer trees
-for random forest.
+simpler models using larger `lambda`, then larger `alpha`.
 
 The rule applies to outer-CV model selection and final refitting in expression,
 amino-acid, and combined modes. The standard error is
@@ -502,7 +496,6 @@ markers can also be customized. The remaining rendering colors use fixed
 defaults, including gray shades, the gold star, and heatmap scales.
 Expression and standardized-expression heatmaps use viridis and coolwarm,
 respectively. Amino acid residue colors use the Zappo palette.
-Earlier configurations containing retired color keys remain readable.
 
 Figures use the same layout and basename in both formats. OG expression
 distributions are saved one file per OG and format under

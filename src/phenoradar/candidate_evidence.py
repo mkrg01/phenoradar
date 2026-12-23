@@ -27,7 +27,6 @@ from phenoradar.cv import (
     apply_expression_transform,
     predict_external_cv_members,
 )
-from phenoradar.glmnet import GlmnetLogisticRegression
 from phenoradar.interpret import LINEAR_SCORE_SCHEMA, _linear_coefficients, _mean_linear_intercept
 from phenoradar.local_evidence import iter_top_contributions
 from phenoradar.missing_expression import mark_expression_observations
@@ -114,7 +113,7 @@ def _with_linear_score_summary(
         feature_sums, schema={"species": pl.String, "linear_score_feature_sum": pl.Float64},
         orient="row",
     )
-    score_kind = "log_odds" if isinstance(models[0], GlmnetLogisticRegression) else "decision_score"
+    score_kind = "log_odds"
     return candidates.join(scores, how="left", on="species", maintain_order="left").with_columns(
         pl.lit(len(models), dtype=pl.Int64).alias("n_models"),
         pl.lit(score_kind).alias("linear_score_kind"),
