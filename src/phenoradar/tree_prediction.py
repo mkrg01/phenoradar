@@ -35,7 +35,15 @@ from phenoradar.figure_population import (
     remove_legacy_figure,
     write_population_message,
 )
-from phenoradar.figure_runtime import FigureWorkers, figure_formats, use_figure_formats
+from phenoradar.figure_runtime import (
+    FigureWorkers,
+    figure_formats,
+    figure_trait_labels,
+    trait_heading,
+    trait_label,
+    use_figure_formats,
+    use_trait_labels,
+)
 from phenoradar.metrics import (
     FIXED_PROBABILITY_THRESHOLD_NAME,
     FIXED_PROBABILITY_THRESHOLD_VALUE,
@@ -115,9 +123,10 @@ def _execute_tree_svg_job(
     func: Callable[..., list[str]],
     kwargs: dict[str, Any],
     formats: tuple[FigureFormat, ...],
+    labels: dict[int, str] | None = None,
 ) -> tuple[str, list[str], float, float]:
     started = perf_counter()
-    with use_figure_formats(formats):
+    with use_figure_formats(formats), use_trait_labels(labels):
         warnings = func(**kwargs)
     return name, warnings, started, perf_counter()
 
@@ -132,11 +141,12 @@ def _run_tree_svg_jobs(
     if not jobs:
         return []
     formats = figure_formats.get()
+    labels = figure_trait_labels.get()
     worker_count = max(1, min(int(parallel_workers), len(jobs)))
     if worker_count == 1:
         results = []
         for name, func, kwargs in jobs:
-            _, warnings, started, ended = _execute_tree_svg_job(name, func, kwargs, formats)
+            _, warnings, started, ended = _execute_tree_svg_job(name, func, kwargs, formats, labels)
             if timing_recorder is not None:
                 timing_recorder.record_interval(started, ended, scope="tree_figure_job", stage=name)
             results.append(warnings)
@@ -149,7 +159,7 @@ def _run_tree_svg_jobs(
         else ProcessPoolExecutor(max_workers=worker_count, mp_context=get_context("spawn"))
     ) as executor:
         future_to_index = {
-            executor.submit(_execute_tree_svg_job, name, func, kwargs, formats): index
+            executor.submit(_execute_tree_svg_job, name, func, kwargs, formats, labels): index
             for index, (name, func, kwargs) in enumerate(jobs)
         }
         for future in as_completed(future_to_index):
@@ -1531,7 +1541,7 @@ def _draw_toytree_feature_heatmap(
         style={"font-family": "Helvetica", "font-size": "9px", "text-anchor": "start"},
     )
     species_width = max(80, math.ceil(float(max(right - left))) + 16)
-    trait_legend = [html.escape(f"{trait_name}: {value}") for value in [0, 1]]
+    trait_legend = [html.escape(trait_label(value, f"{trait_name}: {value}")) for value in [0, 1]]
     left, right, _, _ = text.extents(trait_legend, angle=0, style={"font-size": "9px"})
     sidebar_width = max(270, math.ceil(2 * (float(max(right - left)) + 32) + 35))
     canvas, axes, headers, width, tree_axes = _tree_table_canvas(
@@ -1559,7 +1569,7 @@ def _draw_toytree_feature_heatmap(
     finite_values = [] if residues else _finite_values(annotation, value_col)
     vmin, vmax = (0.0, 1.0) if residues else _heatmap_domain(value_col, finite_values)
     for x, cell_width, track in zip(context_xs, context_widths, context_columns, strict=True):
-        heading = trait_name if track == "true_label" else _track_label(track)
+        heading = trait_heading(trait_name) if track == "true_label" else _track_label(track)
         raw_values = [context_rows.get(s, {}).get(track) for s in tip_labels]
         cell_colors = ([_trait_color(v) for v in raw_values] if track == "true_label" else
                   [_continuous_color(v, vmin=0, vmax=1, cmap_name=_PROBABILITY_CMAP)
@@ -1983,7 +1993,7 @@ def _format_cell_value(track: str, value: object) -> str:
         if value == "abstained":
             return "abstained"
         label_value = _int_or_none(value)
-        return "NA" if label_value is None else str(label_value)
+        return "NA" if label_value is None else html.escape(trait_label(label_value))
     if track in {"prob", "uncertainty_std"}:
         try:
             numeric = float(value)  # type: ignore[arg-type]

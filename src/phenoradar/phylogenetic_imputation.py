@@ -619,7 +619,7 @@ def interpret_unknown_predictions(
         return PhylogeneticImputationArtifacts(
             warnings=["Skipped phylogenetic imputation: dataset.tree_path is unset."]
         )
-    from phenoradar.figure_runtime import use_figure_formats
+    from phenoradar.figure_runtime import use_figure_settings
     from phenoradar.phylogenetic_figures import write_phylogenetic_figures
 
     metadata_trait = config.dataset.metadata.trait_col
@@ -651,7 +651,7 @@ def interpret_unknown_predictions(
         return PhylogeneticImputationArtifacts(
             warnings=[f"Skipped phylogenetic imputation: {exc}"]
         )
-    with use_figure_formats(config.report.figures.formats):
+    with use_figure_settings(config.report.figures):
         write_phylogenetic_figures(
             artifacts,
             run_dir=run_dir,

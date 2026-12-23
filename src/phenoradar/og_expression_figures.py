@@ -31,6 +31,7 @@ from phenoradar.figure_population import (
     prediction_figure_populations,
     write_population_message,
 )
+from phenoradar.figure_runtime import trait_heading, trait_label, use_figure_settings
 from phenoradar.figures import (
     _LOG2_TPM_LABEL,
     _feature_address,
@@ -157,8 +158,10 @@ def _distribution_figure(
     tick_font = FontProperties(size=7)
     measure = TextToPath().get_text_width_height_descent
     group_width = max(.31, (max(measure(g, tick_font, ismath=False)[0] for g in groups) + 6) / 72)
-    left, right = .62, .14
-    legend_labels = [f"{trait_name}: {trait}" for trait in [0, 1]]
+    count_labels = [trait_label(trait, rf"$n_{trait}$") for trait in (0, 1)]
+    count_width = max(measure(label, tick_font, ismath=False)[0] for label in count_labels)
+    left, right = max(.62, (count_width + 12) / 72), .14
+    legend_labels = [trait_label(trait, f"{trait_name}: {trait}") for trait in [0, 1]]
     legend_width = max(1.25, (sum(measure(label, tick_font, ismath=False)[0]
                                   for label in legend_labels) + 32) / 72)
     name = " ".join((og["orthogroup_annotation"] or "").split())
@@ -210,12 +213,12 @@ def _distribution_figure(
     strata = values.partition_by(["group_index", "label"], as_dict=True)
     for trait, offset in [(0, -.19), (1, .19)]:
         color = BINARY_TRAIT_COLORS[trait]
-        count_color = ("#8F3C00", "#005582")[trait]
+        count_color = color
         count_y = 13 - trait * 8
         count_transform = offset_copy(ax.get_xaxis_transform(), fig=fig,
                                       y=count_y, units="points")
         count_key = offset_copy(ax.transAxes, fig=fig, x=-5, y=count_y, units="points")
-        ax.text(0, 1, rf"$n_{trait}$", transform=count_key,
+        ax.text(0, 1, count_labels[trait], transform=count_key,
                 ha="right", va="bottom", fontsize=6.5, color=count_color)
         for i in range(len(groups)):
             part = strata.get((i, trait))
@@ -260,9 +263,13 @@ def _heatmap_figure(summary: pl.DataFrame, *, trait_name: str = "Trait") -> Figu
     group_width = max(t.get_window_extent(renderer).width for t in probes)/fig.dpi
     for t in probes:
         t.remove()
-    trait_probe = fig.text(0, 0, trait_name, fontsize=8)
-    trait_extra = max(0., trait_probe.get_window_extent(renderer).width / fig.dpi - .36)
-    trait_probe.remove()
+    heading = trait_heading(trait_name)
+    trait_probes = [fig.text(0, 0, label, fontsize=8)
+                    for label in [heading, trait_label(0), trait_label(1)]]
+    trait_width = max(t.get_window_extent(renderer).width for t in trait_probes) / fig.dpi
+    trait_extra = max(0., trait_width - .30 + .06)
+    for probe in trait_probes:
+        probe.remove()
     metadata_width = max(1.6, group_width + 1.25) + trait_extra
     matrix_width = max(4.5, column*ogs.height)
     height = header + max(.7, context.height*.22) + 1.15
@@ -301,14 +308,16 @@ def _heatmap_figure(summary: pl.DataFrame, *, trait_name: str = "Trait") -> Figu
                 for pane in [meta, ax]:
                     pane.axhline(r, color="#777777", lw=.65)
         color = BINARY_TRAIT_COLORS[row["trait"]]
-        meta.add_patch(Rectangle((trait_x-.15, r+.15), .3, .7, facecolor=color, lw=0))
-        meta.text(trait_x, r+.5, str(row["trait"]), ha="center", va="center",
+        meta.add_patch(Rectangle(
+            (trait_x-(.3+trait_extra)/2, r+.15), .3+trait_extra, .7, facecolor=color, lw=0,
+        ))
+        meta.text(trait_x, r+.5, trait_label(row["trait"]), ha="center", va="center",
                   color=_cell_text_color(color), fontsize=7.5)
         meta.text(n_x, r+.5, str(row["n_total"]), ha="center", va="center", fontsize=7.5)
         for missing_index in np.flatnonzero(~np.isfinite(matrix[r])):
             ax.text(missing_index+.5, r+.5, "NA", ha="center", va="center",
                     fontsize=5.5, color="#444444")
-    for x, label in [(.02, "Group"), (trait_x, trait_name), (n_x, "n total")]:
+    for x, label in [(.02, "Group"), (trait_x, heading), (n_x, "n total")]:
         meta.text(x, -.25, label, ha="left" if x == .02 else "center", va="bottom", fontsize=8)
     cax = fig.add_axes((.30, .40/height, .55, .12/height))
     cbar = fig.colorbar(image, cax=cax, orientation="horizontal")
@@ -349,7 +358,9 @@ def _contrast_heatmap(summary: pl.DataFrame, *, trait_name: str) -> Figure:
     for row, col in np.argwhere(~np.isfinite(difference)):
         ax.text(col + .5, row + .5, "NA", ha="center", va="center", fontsize=5.5)
     meta.set_ylim(2, 0)
-    meta.set_yticks([.5, 1.5], [f"{trait_name} = 0 (n)", f"{trait_name} = 1 (n)"])
+    meta.set_yticks([.5, 1.5], [
+        f"{trait_label(trait, f'{trait_name} = {trait}')} (n)" for trait in (0, 1)
+    ])
     meta.tick_params(length=0, labelbottom=False)
     for row in context.iter_rows(named=True):
         meta.text(row["group_index"] + .5, row["trait"] + .5, str(row["n_total"]),
@@ -358,7 +369,7 @@ def _contrast_heatmap(summary: pl.DataFrame, *, trait_name: str) -> Figure:
         for spine in pane.spines.values():
             spine.set_visible(False)
     bar = fig.colorbar(image, cax=cax)
-    bar.set_label(f"Difference in median {_LOG2_TPM_LABEL} (1 − 0)")
+    bar.set_label(f"Difference in median {_LOG2_TPM_LABEL} ({trait_label(1)} − {trait_label(0)})")
     return fig
 
 
@@ -409,23 +420,35 @@ def write_group_trait_expression(
                                             annotations=annotations)
         summary.write_csv(table_dir / "og_expression_group_trait_summary.tsv", separator="\t")
         points.write_csv(table_dir / "og_expression_species.tsv", separator="\t")
-        with plt.rc_context({"font.family": "DejaVu Sans", "font.size": 8, "svg.fonttype": "none",
-                             "pdf.fonttype": 42, "axes.spines.top": False,
-                             "axes.spines.right": False, "axes.linewidth": .65}):
-            ranked_ogs = summary.select("og_rank", "orthogroup").unique(maintain_order=True)
-            rank_width = max(2, len(str(ranked_ogs.height)))
-            for rank, orthogroup in ranked_ogs.iter_rows():
-                fig = _distribution_figure(
-                    summary, points, rank, trait_name=config.dataset.metadata.trait_col,
-                )
-                og_id = quote(orthogroup, safe="")
-                _save_figure(
-                    fig, og_dir / f"{rank:0{rank_width}d}_{og_id}.svg",
-                    formats=formats, layout=False,
-                )
-            fig = _heatmap_figure(summary, trait_name=config.dataset.metadata.trait_col)
-            _save_figure(fig, figure_dir / f"{_HEATMAP}.svg", formats=formats, layout=False)
-            fig = _contrast_heatmap(summary, trait_name=config.dataset.metadata.trait_col)
-            _save_figure(fig, figure_dir / f"{_CONTRAST_HEATMAP}.svg",
-                         formats=formats, layout=False)
+        render_group_trait_expression(summary, points, figure_dir, config)
     return []
+
+
+def render_group_trait_expression(
+    summary: pl.DataFrame, points: pl.DataFrame, figure_dir: Path, config: AppConfig,
+) -> None:
+    """Render the expression figures from previously constructed summary and point tables."""
+    og_dir = figure_dir / _DISTRIBUTION
+    og_dir.mkdir(parents=True, exist_ok=True)
+    formats = tuple(config.report.figures.formats)
+    with use_figure_settings(config.report.figures), plt.rc_context({
+        "font.family": "DejaVu Sans", "font.size": 8, "svg.fonttype": "none",
+        "pdf.fonttype": 42, "axes.spines.top": False,
+        "axes.spines.right": False, "axes.linewidth": .65,
+    }):
+        ranked_ogs = summary.select("og_rank", "orthogroup").unique(maintain_order=True)
+        rank_width = max(2, len(str(ranked_ogs.height)))
+        for rank, orthogroup in ranked_ogs.iter_rows():
+            fig = _distribution_figure(
+                summary, points, rank, trait_name=config.dataset.metadata.trait_col,
+            )
+            og_id = quote(orthogroup, safe="")
+            _save_figure(
+                fig, og_dir / f"{rank:0{rank_width}d}_{og_id}.svg",
+                formats=formats, layout=False,
+            )
+        fig = _heatmap_figure(summary, trait_name=config.dataset.metadata.trait_col)
+        _save_figure(fig, figure_dir / f"{_HEATMAP}.svg", formats=formats, layout=False)
+        fig = _contrast_heatmap(summary, trait_name=config.dataset.metadata.trait_col)
+        _save_figure(fig, figure_dir / f"{_CONTRAST_HEATMAP}.svg",
+                     formats=formats, layout=False)

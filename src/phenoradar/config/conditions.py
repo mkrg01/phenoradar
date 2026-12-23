@@ -264,6 +264,8 @@ def _differs_only_by_inactive_fields(
 
 def _config_sha256(config: AppConfig) -> str:
     payload = config.model_dump(mode="json")
+    if payload["report"]["figures"]["trait_labels"] is None:
+        payload["report"]["figures"].pop("trait_labels")
     # Preserve condition IDs for studies created before automatic annotation downloads.
     if config.dataset.orthodb_release is None:
         payload["dataset"].pop("orthodb_release")

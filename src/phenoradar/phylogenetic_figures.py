@@ -27,6 +27,7 @@ from phenoradar.colors import (
     MISSING_TRAIT_EDGE_COLOR,
     trait_probability_colormap,
 )
+from phenoradar.figure_runtime import trait_label
 from phenoradar.figures import _fold_distribution_boxplot, _save_figure
 from phenoradar.phylogenetic_imputation import PhylogeneticImputationArtifacts
 
@@ -373,7 +374,7 @@ def _tree_comparison(
         ax=list(axes[:5]),
         location="bottom",
         shrink=0.4,
-        label="Probability of trait 1 (including ancestral nodes)",
+        label=f"Probability of {trait_label(1, 'trait 1')} (including ancestral nodes)",
         pad=0.04,
     )
     fig.colorbar(
@@ -386,8 +387,8 @@ def _tree_comparison(
     )
     tree_ax.legend(
         handles=[
-            Patch(facecolor=BINARY_TRAIT_COLORS[0], label="Observed 0"),
-            Patch(facecolor=BINARY_TRAIT_COLORS[1], label="Observed 1"),
+            Patch(facecolor=BINARY_TRAIT_COLORS[0], label=f"Observed {trait_label(0)}"),
+            Patch(facecolor=BINARY_TRAIT_COLORS[1], label=f"Observed {trait_label(1)}"),
             Patch(facecolor=MISSING_TRAIT_COLOR, edgecolor=MISSING_TRAIT_EDGE_COLOR,
                   linewidth=0.65, label="Unavailable"),
         ],

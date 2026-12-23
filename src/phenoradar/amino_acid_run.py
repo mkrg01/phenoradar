@@ -82,7 +82,7 @@ from phenoradar.cv import (
     _with_native_thread_limit,
     external_test_metrics,
 )
-from phenoradar.figure_runtime import use_figure_formats
+from phenoradar.figure_runtime import use_figure_settings
 from phenoradar.fold_identity import configure_fold_seed_ids, seed_scope
 from phenoradar.glmnet import SPARSE_INDEX_LIMIT, GlmnetLogisticRegression
 from phenoradar.group_bootstrap import run_oof_group_bootstrap
@@ -864,7 +864,7 @@ def run_amino_acid(
     sequence = config.dataset.amino_acid
     weighted = config.preprocess.amino_acid.aggregation == "tpm_weighted_frequency"
     tpm_path = sequence.sequence_tpm_path if weighted else None
-    with use_figure_formats(config.report.figures.formats), ExitStack() as stack:
+    with use_figure_settings(config.report.figures), ExitStack() as stack:
         reports = stack.enter_context(AAReportWriter(tables))
         expression = (
             stack.enter_context(ExpressionInput(config, all_species, training_species))
@@ -1261,6 +1261,7 @@ def predict_amino_acid(
     warning_messages: list[str] | None = None,
     tree_path: Path | None = None,
     figure_formats: Sequence[FigureFormat] = DEFAULT_FIGURE_FORMATS,
+    trait_labels: dict[int, str] | None = None,
     prediction_dataset: PredictDatasetConfig | None = None,
 ) -> Path:
     from phenoradar.config import load_and_resolve_config
@@ -1279,6 +1280,8 @@ def predict_amino_acid(
             raise AlignmentError(f"Bundle checksum mismatch: {name}")
     config = load_and_resolve_config([bundle / "resolved_config.yml"])
     config.report.figures.formats = list(figure_formats)
+    if trait_labels is not None:
+        config.report.figures.trait_labels = trait_labels
     if prediction_dataset is not None:
         config.dataset.metadata = config.dataset.metadata.model_copy(
             update=prediction_dataset.metadata.model_dump(exclude={"path"}, exclude_unset=True)
@@ -1328,7 +1331,7 @@ def predict_amino_acid(
         raise AlignmentError(
             "Initial sequence prediction requires species in the frozen alignments"
         )
-    with use_figure_formats(config.report.figures.formats), ExitStack() as stack:
+    with use_figure_settings(config.report.figures), ExitStack() as stack:
         expression = (
             stack.enter_context(ExpressionInput(config, targets, [])) if combined else None
         )

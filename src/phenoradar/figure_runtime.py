@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from multiprocessing import get_context
 
-from phenoradar.config.schema import DEFAULT_FIGURE_FORMATS, FigureFormat
+from phenoradar.config.schema import DEFAULT_FIGURE_FORMATS, FigureFormat, FiguresConfig
 from phenoradar.resource_budget import memory_budget
 
 figure_formats: ContextVar[tuple[FigureFormat, ...]] = ContextVar(
@@ -24,6 +24,41 @@ def use_figure_formats(formats: Sequence[FigureFormat]) -> Iterator[None]:
         yield
     finally:
         figure_formats.reset(token)
+
+
+figure_trait_labels: ContextVar[dict[int, str] | None] = ContextVar(
+    "figure_trait_labels", default=None,
+)
+
+
+@contextmanager
+def use_trait_labels(labels: dict[int, str] | None) -> Iterator[None]:
+    token = figure_trait_labels.set(labels)
+    try:
+        yield
+    finally:
+        figure_trait_labels.reset(token)
+
+
+@contextmanager
+def use_figure_settings(settings: FiguresConfig) -> Iterator[None]:
+    with (
+        use_figure_formats(settings.formats),
+        use_trait_labels(getattr(settings, "trait_labels", None)),
+    ):
+        yield
+
+
+def trait_label(state: int, fallback: str | None = None) -> str:
+    """Return the display name for a binary state, retaining the default wording if unset."""
+    labels = figure_trait_labels.get()
+    return labels.get(state, str(state)) if labels is not None else (
+        str(state) if fallback is None else fallback
+    )
+
+
+def trait_heading(default: str, named: str = "Trait") -> str:
+    return named if figure_trait_labels.get() is not None else default
 
 
 # Include headroom over the measured memory footprint of a PDF process.

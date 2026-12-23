@@ -7,7 +7,7 @@ from matplotlib.figure import Figure
 
 from phenoradar import figures
 from phenoradar.amino_acid_diagnostics import write_frequency_by_confusion
-from phenoradar.figure_runtime import use_figure_formats
+from phenoradar.figure_runtime import use_figure_formats, use_trait_labels
 
 
 @pytest.mark.usefixtures("svg_figures")
@@ -135,3 +135,21 @@ def test_distribution_artwork_shares_layout_without_caption_sidecars(
         assert text not in svg
     assert not path.with_suffix(".caption.txt").exists()
     assert path.with_suffix(".pdf").exists()
+
+@pytest.mark.usefixtures("svg_figures")
+def test_custom_trait_labels_reach_parallel_confusion_figures(tmp_path: Path) -> None:
+    predictions = pl.DataFrame({
+        "species": ["a", "b"], "label": [0, 1], "prob": [0.1, 0.9],
+    })
+    jobs = [
+        (name, figures._prediction_confusion_matrix,
+         (predictions, tmp_path / f"{name}.svg"), {"label_col": "label"}, False)
+        for name in ("cv", "test")
+    ]
+    with use_trait_labels({0: "C₃", 1: "C₄"}):
+        assert not figures._run_figure_jobs(jobs, parallel_workers=2)
+    for name in ("cv", "test"):
+        svg = (tmp_path / f"{name}.svg").read_text()
+        assert "C₃" in svg and "C₄" in svg
+    figures._prediction_confusion_matrix(predictions, tmp_path / "default.svg", label_col="label")
+    assert "C₃" not in (tmp_path / "default.svg").read_text()

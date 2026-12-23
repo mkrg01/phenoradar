@@ -54,7 +54,11 @@ from phenoradar.figure_runtime import (
     FigureWorkers,
     candidate_pdf_worker_count,
     figure_formats,
+    figure_trait_labels,
+    trait_heading,
+    trait_label,
     use_figure_formats,
+    use_trait_labels,
 )
 from phenoradar.group_summary import GroupSummaryError, finite_group_probabilities
 from phenoradar.metrics import (
@@ -523,10 +527,11 @@ def _execute_figure_job(
     kwargs: dict[str, Any],
     catch_figure_error: bool,
     formats: tuple[FigureFormat, ...],
+    labels: dict[int, str] | None = None,
 ) -> tuple[str, list[str], float, float]:
     started = perf_counter()
     try:
-        with use_figure_formats(formats):
+        with use_figure_formats(formats), use_trait_labels(labels):
             func(*args, **kwargs)
     except FigureError as exc:
         if catch_figure_error:
@@ -543,6 +548,7 @@ def _run_figure_jobs(
     if not jobs:
         return []
     formats = figure_formats.get()
+    labels = figure_trait_labels.get()
     worker_count = max(1, min(int(parallel_workers), len(jobs)))
     if worker_count == 1:
         sequential_warnings: list[str] = []
@@ -554,6 +560,7 @@ def _run_figure_jobs(
                 kwargs,
                 catch_figure_error,
                 formats,
+                labels,
             )
             if timing_recorder is not None:
                 timing_recorder.record_interval(started, ended, scope="figure_job", stage=name)
@@ -574,6 +581,7 @@ def _run_figure_jobs(
                 kwargs,
                 catch_figure_error,
                 formats,
+                labels,
             ): index
             for index, (name, func, args, kwargs, catch_figure_error) in enumerate(jobs)
         }
@@ -2260,7 +2268,7 @@ def _species_probability_by_trait(
             continue
         group_probs.append(probs)
         group_counts.append(len(probs))
-        x_labels.append(str(trait))
+        x_labels.append(trait_label(trait))
 
     if not group_probs:
         raise FigureError(f"{source_table_name} is empty; cannot draw {figure_name}")
@@ -2329,7 +2337,7 @@ def _species_probability_by_trait(
     ax.set_ylim(-0.02, 1.02)
     ax.set_xticks(positions)
     ax.set_xticklabels(x_labels, fontsize=_TICK_FONTSIZE)
-    ax.set_xlabel(trait_name, fontsize=_LABEL_FONTSIZE)
+    ax.set_xlabel(trait_heading(trait_name, "Observed trait"), fontsize=_LABEL_FONTSIZE)
     ax.set_ylabel("Predicted probability", fontsize=_LABEL_FONTSIZE)
     ax.axhline(
         0.5,
@@ -2414,7 +2422,7 @@ def _species_probability_cv_and_inference(
             .to_list(),
             dtype=float,
         )
-        groups.append((str(trait), probs, BINARY_TRAIT_COLORS[trait]))
+        groups.append((trait_label(trait), probs, BINARY_TRAIT_COLORS[trait]))
     inference_probs = np.array(
         inference_data.select("__prob").to_series().to_list(),
         dtype=float,
@@ -2468,10 +2476,10 @@ def _species_probability_cv_and_inference(
         patch.set_edgecolor(MISSING_TRAIT_EDGE_COLOR if unannotated else color)
         patch.set_linewidth(0.8)
 
-    for position, (label, probs, color) in zip(positions, groups, strict=True):
+    for position, (_label, probs, color) in zip(positions, groups, strict=True):
         if probs.size == 0:
             continue
-        unannotated = label == "unannotated"
+        unannotated = color == MISSING_TRAIT_COLOR
         offsets = _deterministic_offsets(probs.size, 0.17)
         x_values = np.full(probs.shape[0], position, dtype=float) + offsets
         ax.scatter(
@@ -2505,7 +2513,7 @@ def _species_probability_cv_and_inference(
         [label for label, _probs, _color in groups],
         fontsize=_TICK_FONTSIZE,
     )
-    ax.set_xlabel(trait_name, fontsize=_LABEL_FONTSIZE)
+    ax.set_xlabel(trait_heading(trait_name, "Observed trait"), fontsize=_LABEL_FONTSIZE)
     ax.set_ylabel("Predicted probability", fontsize=_LABEL_FONTSIZE)
     ax.axhline(
         0.5,
@@ -2648,7 +2656,7 @@ def write_group_probability_figure(
             markerfacecolor=BINARY_TRAIT_COLORS[0],
             markeredgecolor="white",
             markersize=4,
-            label="pred 0",
+            label=trait_label(0, "pred 0"),
         ),
         Line2D(
             [0],
@@ -2658,7 +2666,7 @@ def write_group_probability_figure(
             markerfacecolor=BINARY_TRAIT_COLORS[1],
             markeredgecolor="white",
             markersize=4,
-            label="pred 1",
+            label=trait_label(1, "pred 1"),
         ),
         Line2D(
             [0], [0], color=_PROBABILITY_THRESHOLD_COLOR, linewidth=0.8,
@@ -2829,7 +2837,7 @@ def _cv_fold_trait_probability(
             facecolor=to_rgba(trait_to_color[trait], 0.28),
             edgecolor=trait_to_color[trait],
             linewidth=0.8,
-            label=f"{trait_name}: {trait}",
+            label=trait_label(trait, f"{trait_name}: {trait}"),
         )
         for trait in traits
     ]
@@ -3129,9 +3137,9 @@ def _prediction_confusion_matrix(
         vmin=0, vmax=100,
     )
     ax.set_xticks([0, 1])
-    ax.set_xticklabels(["0", "1"], fontsize=_TICK_FONTSIZE)
+    ax.set_xticklabels([trait_label(0), trait_label(1)], fontsize=_TICK_FONTSIZE)
     ax.set_yticks([0, 1])
-    ax.set_yticklabels(["0", "1"], fontsize=_TICK_FONTSIZE)
+    ax.set_yticklabels([trait_label(0), trait_label(1)], fontsize=_TICK_FONTSIZE)
     ax.set_xlabel("Predicted trait", fontsize=_LABEL_FONTSIZE)
     ax.set_ylabel("Observed trait", fontsize=_LABEL_FONTSIZE)
     ax.set_xticks(np.arange(-0.5, 2.0, 1.0), minor=True)
@@ -4999,8 +5007,8 @@ def _draw_evidence_expression(
             capprops={"color": color, "linewidth": 0.50},
             medianprops={"color": color, "linewidth": 0.75},
         )
-        group_label = (
-            ("Non-C4", "C4")[label] if trait_name == "C4" else f"Known {label}"
+        group_label = trait_label(
+            label, ("Non-C4", "C4")[label] if trait_name == "C4" else f"Known {label}"
         )
         handles.append(Line2D(
             [], [], marker=marker, markersize=3, color=color, linestyle="none", label=group_label,
@@ -5089,7 +5097,7 @@ def _draw_evidence_probabilities(
     ax.set_ylim(max(len(model_rows), 1) - 0.5, -0.5)
     ax.set_xlim(0, 1.05)
     ax.set_xticks([0, 0.5, 1])
-    ax.set_xlabel(textwrap.fill(f"{trait_name} probability", width=24))
+    ax.set_xlabel(textwrap.fill(f"{trait_label(1, trait_name)} probability", width=24))
     ax.tick_params(axis="y", length=2)
     if ax.get_legend_handles_labels()[0]:
         ax.legend(
@@ -5224,7 +5232,7 @@ def _candidate_evidence_figure(
     ax_contribution.set_xlim(-contribution_limit, contribution_limit)
     ax_contribution.xaxis.set_major_locator(MaxNLocator(nbins=4, symmetric=True, min_n_ticks=3))
     score_label = {
-        "log_odds": f"{trait_name} log-odds",
+        "log_odds": f"{trait_label(1, trait_name)} log-odds",
         "decision_score": "decision score",
     }.get(str(candidate.get("linear_score_kind")), "linear score")
     ax_contribution.set_xlabel(f"Contribution to {score_label}")

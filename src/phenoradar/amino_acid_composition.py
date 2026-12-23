@@ -22,6 +22,7 @@ from phenoradar.figure_population import (
     prediction_figure_populations,
     write_population_message,
 )
+from phenoradar.figure_runtime import trait_heading, trait_label
 from phenoradar.figures import _orthogroup_annotation_lookup, _save_figure
 from phenoradar.metrics import FIXED_PROBABILITY_THRESHOLD_VALUE
 from phenoradar.residue_colors import ZAPPO_GROUPS, residue_color
@@ -130,10 +131,15 @@ def _composition_figure(table: pl.DataFrame, *, trait_name: str = "Trait") -> Fi
     group_width = max(probe.get_window_extent(renderer).width for probe in probes) / fig.dpi
     for probe in probes:
         probe.remove()
-    label_heading = "Predicted\nclass" if label_col == "predicted_class" else trait_name
-    trait_probe = fig.text(0, 0, label_heading, fontsize=8)
-    trait_extra = max(0., trait_probe.get_window_extent(renderer).width / fig.dpi - .36)
-    trait_probe.remove()
+    label_heading = (
+        "Predicted\nclass" if label_col == "predicted_class" else trait_heading(trait_name)
+    )
+    trait_probes = [fig.text(0, 0, text, fontsize=8)
+                    for text in [label_heading, trait_label(0), trait_label(1)]]
+    trait_width = max(t.get_window_extent(renderer).width for t in trait_probes) / fig.dpi
+    trait_extra = max(0., trait_width - .30 + .06)
+    for probe in trait_probes:
+        probe.remove()
     meta_width = max(1.85, group_width + 1.55) + trait_extra
     matrix_width = max(column * sites.height, 4.5)
     matrix_height = max(.65, context.height * .2215)
@@ -174,9 +180,12 @@ def _composition_figure(table: pl.DataFrame, *, trait_name: str = "Trait") -> Fi
                 pane.axhline(start, color="#909090", linewidth=.65)
     for r, row in enumerate(context.iter_rows(named=True)):
         color = BINARY_TRAIT_COLORS[row[label_col]]
-        meta.add_patch(Rectangle((trait_x - .15, r + .14), .30, .61, color=color, linewidth=0))
-        meta.text(trait_x, r + .445, str(row[label_col]), ha="center", va="center", fontsize=8,
-                  color=_cell_text_color(color))
+        meta.add_patch(Rectangle(
+            (trait_x - (.30 + trait_extra)/2, r + .14), .30 + trait_extra, .61,
+            color=color, linewidth=0,
+        ))
+        meta.text(trait_x, r + .445, trait_label(row[label_col]), ha="center",
+                  va="center", fontsize=8, color=_cell_text_color(color))
         meta.text(n_x, r + .445, str(row["n_species"]), ha="center", va="center", fontsize=8)
         p = row[probability_col]
         color = to_hex(_PROBABILITY_CMAP(p))

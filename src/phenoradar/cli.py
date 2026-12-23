@@ -60,7 +60,7 @@ from phenoradar.expression_input_cache import (
     identify_source,
     source_signature,
 )
-from phenoradar.figure_runtime import FigureWorkers, use_figure_formats
+from phenoradar.figure_runtime import FigureWorkers, use_figure_formats, use_figure_settings
 from phenoradar.figures import (
     FigureError,
     figure_annotation_features,
@@ -1709,7 +1709,7 @@ def _run_single(
 
     figure_generation_started = timing_recorder.start()
     with (
-        use_figure_formats(resolved.report.figures.formats),
+        use_figure_settings(resolved.report.figures),
         FigureWorkers(_artifact_parallel_workers(resolved)) as figure_workers,
     ):
         figure_warnings: list[str] = []
@@ -2322,7 +2322,7 @@ def _run_condition_study(
             write_condition_manifest(study_dir, manifest_rows)
 
     try:
-        with use_figure_formats(condition_set.conditions[0].config.report.figures.formats):
+        with use_figure_settings(condition_set.conditions[0].config.report.figures):
             report_artifacts = generate_study_report(study_dir, manifest_rows)
     except Exception as exc:
         study_metadata["status"] = "report_failed"
@@ -2726,6 +2726,7 @@ def predict(
                 tpm_path=(Path(sequence_inputs.dataset.orthogroup_tpm.path)
                           if combined and sequence_inputs.dataset.orthogroup_tpm.path else None),
                 figure_formats=sequence_inputs.report.figures.formats,
+                trait_labels=sequence_inputs.report.figures.trait_labels,
                 prediction_dataset=sequence_inputs.dataset,
             )
         except (AlignmentError, CVError, OSError, ValueError) as exc:
@@ -2843,7 +2844,7 @@ def predict(
     tree_path = resolved.dataset.tree_path
     figures_started = timing_recorder.start()
     try:
-        with use_figure_formats(resolved.report.figures.formats):
+        with use_figure_settings(resolved.report.figures):
             write_predict_figures(
                 run_dir=run_dir,
                 pred_predict=pred_predict,
@@ -2853,16 +2854,17 @@ def predict(
         raise typer.BadParameter(str(exc)) from exc
     if evidence.features.height > 0:
         try:
-            _, evidence_warnings = write_candidate_evidence_figures(
-                run_dir=run_dir, candidates=evidence.candidates, features=evidence.features,
-                reference_expression=evidence.reference_expression,
-                cross_fold_predictions=evidence.model_predictions,
-                trait_name=evidence.trait_name, orthogroup_annotations=evidence.annotations,
-                parallel_workers=resolved.runtime.n_jobs,
-                timing_recorder=timing_recorder, evidence_context="predict",
-                probability_threshold=bundle.threshold_fixed,
-                model_input_standardized=bundle.feature_scaling == "standard",
-            )
+            with use_figure_settings(resolved.report.figures):
+                _, evidence_warnings = write_candidate_evidence_figures(
+                    run_dir=run_dir, candidates=evidence.candidates, features=evidence.features,
+                    reference_expression=evidence.reference_expression,
+                    cross_fold_predictions=evidence.model_predictions,
+                    trait_name=evidence.trait_name, orthogroup_annotations=evidence.annotations,
+                    parallel_workers=resolved.runtime.n_jobs,
+                    timing_recorder=timing_recorder, evidence_context="predict",
+                    probability_threshold=bundle.threshold_fixed,
+                    model_input_standardized=bundle.feature_scaling == "standard",
+                )
         except FigureError as exc:
             raise typer.BadParameter(str(exc)) from exc
         predict_warnings.extend(evidence_warnings)
@@ -2877,7 +2879,7 @@ def predict(
                 for entry, model in zip(bundle_preprocess_entries(bundle), bundle.models,
                                         strict=True)
             ])
-            with use_figure_formats(resolved.report.figures.formats):
+            with use_figure_settings(resolved.report.figures):
                 tree_warnings = write_predict_tree_prediction_artifacts(
                     run_dir=run_dir,
                     tree_path=Path(tree_path),

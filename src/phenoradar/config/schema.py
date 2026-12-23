@@ -677,6 +677,20 @@ class FiguresConfig(StrictModel):
         default_factory=lambda: list(DEFAULT_FIGURE_FORMATS), min_length=1,
     )
 
+    trait_labels: dict[int, str] | None = None
+
+    @field_validator("trait_labels")
+    @classmethod
+    def validate_trait_labels(cls, labels: dict[int, str] | None) -> dict[int, str] | None:
+        if labels is None:
+            return None
+        labels = {state: label.strip() for state, label in labels.items()}
+        if set(labels) != {0, 1} or not all(labels.values()) or len(set(labels.values())) != 2:
+            raise ValueError(
+                "trait_labels must provide distinct, nonempty labels for states 0 and 1"
+            )
+        return labels
+
     @field_validator("formats")
     @classmethod
     def distinct_formats(cls, formats: list[FigureFormat]) -> list[FigureFormat]:

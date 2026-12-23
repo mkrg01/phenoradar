@@ -438,6 +438,7 @@ reach either endpoint when deciding whether to expand the range.
 | `report.summary.group_col` | `family` | Metadata column for grouped summaries and display labels |
 | `report.figures.top_features` | `20` | Number of displayed global or species-local features, from 1 to 100 |
 | `report.figures.formats` | `[pdf]` | Select `[pdf]`, `[svg]`, or `[pdf, svg]` |
+| `report.figures.trait_labels` | `null` | Optional distinct display names for states 0 and 1 |
 | `report.phylogenetic_imputation` | Enabled for expression inference | [Dated-tree trait inference and comparison](phylogenetic-imputation.md) |
 
 The group bootstrap resamples `split.group_col` from pooled out-of-fold (OOF)
@@ -449,7 +450,14 @@ Select output formats for figures from `run` (including studies) and `predict`:
 report:
   figures:
     formats: [pdf, svg]
+    trait_labels:
+      0: "C₃"
+      1: "C₄"
 ```
+
+Custom trait labels are used in categorical axes, legends and trait annotations across
+feature modes. They affect figures only. The binary encoding and predicted
+probabilities retain their original meaning.
 
 Figures use the same layout and basename in both formats. OG expression
 distributions are saved one file per OG and format under

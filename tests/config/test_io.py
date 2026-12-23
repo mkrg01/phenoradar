@@ -1479,3 +1479,25 @@ def test_removed_warm_start_switch_is_rejected(tmp_path: Path) -> None:
     cfg = _write(tmp_path / "removed.yml", "model:\n  logistic_warm_start_path: true\n")
     with pytest.raises(ConfigError, match="logistic_warm_start_path"):
         load_and_resolve_config([cfg])
+
+
+def test_figure_trait_labels_roundtrip(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path / "config.yml", 'report:\n  figures:\n    trait_labels: {0: "C₃", 1: "C₄"}\n',
+    )
+    config = load_and_resolve_config([path])
+    assert config.report.figures.trait_labels == {0: "C₃", 1: "C₄"}
+    assert yaml.safe_load(serialize_resolved_config(config))["report"]["figures"][
+        "trait_labels"
+    ] == {0: "C₃", 1: "C₄"}
+
+
+@pytest.mark.parametrize("labels", [{0: "A"}, {0: "A", 1: "A"}, {0: "", 1: "B"}, {0: "A", 2: "B"}])
+def test_figure_trait_labels_reject_invalid_mappings(
+    tmp_path: Path, labels: dict[int, str],
+) -> None:
+    path = _write(tmp_path / "config.yml", yaml.safe_dump({"report": {"figures": {
+        "trait_labels": labels,
+    }}}))
+    with pytest.raises(ConfigError, match="trait_labels"):
+        load_and_resolve_config([path])

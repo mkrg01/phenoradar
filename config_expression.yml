@@ -97,6 +97,7 @@ report:
   figures:
     top_features: 20  # 1 to 100
     formats: [pdf]  # choices: [pdf], [svg], [pdf, svg]
+    trait_labels: null  # Optional display names, e.g. {0: "C₃", 1: "C₄"}.
   phylogenetic_imputation:
     enabled: true  # choices: true, false; expression inference only
     branch_length_mode: input  # Use the dated tree's branch lengths.
