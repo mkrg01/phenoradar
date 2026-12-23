@@ -165,6 +165,24 @@ def test_checked_in_expression_config_contains_only_its_user_fields() -> None:
     assert "amino_acid" not in payload
 
 
+def test_checked_in_amino_acid_config_contains_only_its_user_fields() -> None:
+    path = Path(__file__).resolve().parents[2] / "config_amino_acid.yml"
+    payload = yaml.safe_load(path.read_text(encoding="utf-8"))
+    config = load_and_resolve_config([path], require_group_col=True)
+    assert config.feature_mode == "amino_acid"
+    assert config.preprocess.amino_acid.aggregation == "tpm_weighted_frequency"
+    assert config.dataset.metadata.contrast_group_col == config.split.group_col
+    assert not config.report.phylogenetic_imputation.enabled
+    assert payload == config.model_dump(
+        mode="python",
+        exclude={
+            "sampling": {"group_subsample_repeat_index"},
+            "preprocess": {"expression"},
+            "report": {"phylogenetic_imputation": {"branch_length_mode", "model", "root_prior"}},
+        },
+    )
+
+
 @pytest.mark.parametrize("mode", ["expression", "amino_acid"])
 def test_one_user_config_groups_preprocessing_by_modality(mode: str) -> None:
     config = AppConfig.model_validate({

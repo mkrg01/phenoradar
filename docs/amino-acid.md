@@ -21,33 +21,21 @@ is used. Neither optimization needs configuration or changes the lambda path.
 
 ## Start a sequence run
 
-Generate a config, then set the sequence inputs:
+Start with [config_amino_acid.yml](../config_amino_acid.yml) from the repository.
+Run from the directory containing `c4_dataset/` or edit the input paths.
+Use metadata, alignments and sequence TPMs from the same PhenoRadar Prep analysis.
+If you have no dated tree, set `dataset.tree_path` to `null`.
 
 ```bash
-phenoradar config --out sequence.yml
+phenoradar config -c config_amino_acid.yml --out resolved.yml
+phenoradar run -c config_amino_acid.yml
 ```
 
-```yaml
-feature_mode: amino_acid
-
-dataset:
-  metadata:
-    path: data/species_metadata.tsv
-  amino_acid:
-    alignment_dir: data/alignments
-    sequence_tpm_path: data/sequence_tpm.tsv.gz
-
-preprocess:
-  amino_acid:
-    aggregation: tpm_weighted_frequency
-```
-
-```bash
-phenoradar run -c sequence.yml
-```
-
-Expression `dataset.orthogroup_tpm.path` and `preprocess.expression` settings are inactive in
-sequence-only mode. Metadata follows the usual [training format](data-format.md#metadata-tsv).
+The example runs grouped CV. Add `--execution-stage full_run` to the run
+command to refit, export a model and predict held-out and unlabeled species.
+Sequence TPMs weight residues within each species. The separate
+`dataset.orthogroup_tpm` table is optional and supplies expression plots.
+See the [metadata format](data-format.md#metadata-tsv) for required columns.
 
 ## Inputs
 
