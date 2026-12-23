@@ -4711,7 +4711,7 @@ def write_run_figures(
                 "feature_importance_by_fold": final_importance_replicates,
                 "top_features": top_features,
                 "orthogroup_annotations": final_refit_feature_label_annotations,
-                "x_label": "Normalized feature importance per final model",
+                "x_label": "Feature importance",
             },
         )
     if final_refit_coefficients is not None:

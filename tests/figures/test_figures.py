@@ -772,9 +772,7 @@ def test_write_run_figures_writes_external_trait_probability_when_available(tmp_
     final_coefficients_path = model_figures_dir / "feature_coefficients_signed_top.svg"
     assert final_importance_path.exists()
     assert final_coefficients_path.exists()
-    assert "Normalized feature importance per final model" in final_importance_path.read_text(
-        encoding="utf-8"
-    )
+    assert "Feature importance" in _svg_text_values(final_importance_path)
     assert "Signed coefficient" in final_coefficients_path.read_text(
         encoding="utf-8"
     )
