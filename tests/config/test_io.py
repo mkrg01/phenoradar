@@ -195,6 +195,15 @@ def test_one_user_config_groups_preprocessing_by_modality(mode: str) -> None:
     assert list(payload["preprocess"]) == modalities
     assert "max_pivot_cells" not in rendered
     assert "tree_axis: default  # choices: default, age" in rendered
+    assert "age requires a dated tree in Ma." in rendered
+    assert "Match the OrthoDB release used to assign the input OG IDs." in rendered
+    assert "Required for group K-fold strategies; null for logo." in rendered
+    assert "Optional display names, e.g." in rendered
+    go_release_note = "GO releases at https://github.com/geneontology/go-ontology/releases/"
+    assert (go_release_note in rendered) == (mode == "expression")
+    assert ("phenoradar_prep Mercator annotation directory" in rendered) == (mode == "expression")
+    sequence_note = "Required for tpm_weighted_frequency aggregation."
+    assert (sequence_note in rendered) == (mode != "expression")
     assert "formats: [pdf]  # choices: svg, pdf" in rendered
     groups = ", ".join(config.report.cell_type_expression.coefficient_groups)
     assert f"coefficient_groups: [{groups}]  # choices: positive, negative, all" in rendered

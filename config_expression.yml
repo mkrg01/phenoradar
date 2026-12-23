@@ -11,7 +11,7 @@ dataset:
     trait_state_col: C4
     split_group_col: phylogenetic_block_id  # CV, sampling and weighting.
     contrast_group_col: phylogenetic_block_id  # Use phylogenetic_block_id_all for multi-tree prep outputs.
-    summary_group_col: family
+    summary_group_col: family  # Grouping for summary figures.
     exclude_col: null  # type: string or null
   orthogroup_tpm:
     path: c4_dataset/orthogroups/expression/tpm.tsv.gz
@@ -22,15 +22,15 @@ dataset:
   orthodb_release: v12.2  # Exact OrthoDB release used to assign the input orthogroup IDs.
 
 split:
-  require_both_trait_states_per_group: false  # choices: true, false
+  require_both_trait_states_per_group: false  # choices: true, false; true reserves single-state groups for external testing.
   outer_cv_strategy: logo  # choices: logo, group_kfold, stratified_group_kfold
-  outer_cv_n_splits: null  # type: integer or null
+  outer_cv_n_splits: null  # Required for group K-fold strategies; null for logo.
 
 sampling:
   strategy: all_samples  # choices: all_samples, group_balanced
-  max_samples_per_trait_state_per_group: null  # type: integer or null
+  max_samples_per_trait_state_per_group: null  # Per-state cap for group_balanced; null for all_samples.
   sampled_set_count: 1
-  training_group_count: null  # type: integer or null
+  training_group_count: null  # Number of training groups per scope; null keeps all.
   group_subsample_repeats: 1
 
 preprocess:
@@ -71,10 +71,10 @@ model:
 
 model_selection:
   selected_candidate_count: 1  # type: integer or null
-  selected_candidate_percent: null  # type: number or null
+  selected_candidate_percent: null  # Alternative to selected_candidate_count (percent, up to 100).
   candidate_source_policy: per_sample_set  # choices: per_sample_set, reuse_first_sample_set
   search_strategy: grid  # choices: grid, random, tpe
-  trial_count: null  # type: integer or null
+  trial_count: null  # Required for random or tpe search.
   search_space:
     lambda:
       type: log_range  # choices: range, int_range, log_range, continuous_range, continuous_log_range
@@ -87,7 +87,7 @@ model_selection:
     maxit: [2000000]
     thresh: [1.0e-7]
   inner_cv_strategy: stratified_group_kfold  # choices: logo, group_kfold, stratified_group_kfold, null
-  inner_cv_n_splits: 5  # type: integer or null
+  inner_cv_n_splits: 5  # Required for group K-fold strategies; null for logo or no inner CV.
   selection_metric: log_loss  # choices: mcc, balanced_accuracy, log_loss
   selection_rule: best  # choices: best, one_se; one_se prefers simpler models within best-score SE
 

@@ -203,8 +203,8 @@ def serialize_resolved_config(
     ) -> None:
         for key, value in node.value:
             field_path = (*prefix, key.value)
-            field_variants = [
-                expanded
+            field_schemas = [
+                field_schema
                 for variant in variants
                 if isinstance(
                     field_schema := variant.get("properties", {}).get(
@@ -212,11 +212,20 @@ def serialize_resolved_config(
                     ),
                     dict,
                 )
+            ]
+            field_variants = [
+                expanded
+                for field_schema in field_schemas
                 for expanded in _schema_variants(field_schema, definitions)
             ]
+            descriptions = dict.fromkeys(
+                description for field_schema in field_schemas
+                if isinstance(description := field_schema.get("description"), str)
+            )
+            comment = None
             if isinstance(value, MappingNode):
                 if field_path == ("report", "figures", "colors"):
-                    inline_comments[key.start_mark.line] = "quoted RGB hex colors (#RRGGBB)"
+                    comment = "quoted RGB hex colors (#RRGGBB)"
                 annotate(value, field_variants, field_path)
             elif isinstance(value, SequenceNode):
                 item_variants = [
@@ -225,8 +234,6 @@ def serialize_resolved_config(
                     for item in _schema_variants(variant["items"], definitions)
                 ]
                 comment = _schema_value_comment(item_variants)
-                if comment is not None:
-                    inline_comments[key.start_mark.line] = comment
             elif isinstance(value, ScalarNode):
                 comment = _schema_value_comment(field_variants)
                 if (
@@ -234,11 +241,12 @@ def serialize_resolved_config(
                     and config.feature_mode != "expression" and field_path == ("model", "name")
                 ):
                     comment = "choices: logistic_elasticnet"
-                if comment is not None:
-                    if key.start_mark.line == value.end_mark.line:
-                        inline_comments[key.start_mark.line] = comment
-                    else:
-                        preceding_comments[key.start_mark.line] = comment
+            notes = "; ".join(part for part in (comment, *descriptions) if part)
+            if notes:
+                if isinstance(value, ScalarNode) and key.start_mark.line != value.end_mark.line:
+                    preceding_comments[key.start_mark.line] = notes
+                else:
+                    inline_comments[key.start_mark.line] = notes
 
     root = yaml.compose(serialized, Loader=yaml.SafeLoader)
     if isinstance(root, MappingNode):

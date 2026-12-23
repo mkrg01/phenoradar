@@ -172,7 +172,7 @@ class CellTypeAtlasConfig(StrictModel):
     h5ad_path: str = Field(min_length=1)
     gene_to_orthogroup_path: str = Field(min_length=1)
     cell_type_col: str = Field(default="cell_type", min_length=1)
-    counts_layer: str | None = Field(default=None, min_length=1)
+    counts_layer: str | None = Field(default=None, min_length=1, description="Null uses X.")
 
 
 class MetadataColumns(StrictModel):
@@ -180,9 +180,16 @@ class MetadataColumns(StrictModel):
 
     sample_id_col: str = Field(default="species", min_length=1)
     trait_state_col: str = Field(default="C4", min_length=1)
-    split_group_col: str = Field(default="contrast_pair_id", min_length=1)
-    contrast_group_col: str | None = "contrast_pair_id"
-    summary_group_col: str = Field(default="family", min_length=1)
+    split_group_col: str = Field(
+        default="contrast_pair_id", min_length=1,
+        description="Required for runs; CV, sampling and model weighting.",
+    )
+    contrast_group_col: str | None = Field(
+        default="contrast_pair_id", description="Within-group trait-state contrasts."
+    )
+    summary_group_col: str = Field(
+        default="family", min_length=1, description="Grouping for summary figures."
+    )
     exclude_col: str | None = None
 
     @model_validator(mode="before")
@@ -217,11 +224,15 @@ class AminoAcidInputsConfig(StrictModel):
     """Sequence inputs for amino-acid and combined runs."""
 
     alignment_dir: str | None = None
-    sequence_tpm_path: str | None = None
+    sequence_tpm_path: str | None = Field(
+        default=None, description="Required for tpm_weighted_frequency aggregation."
+    )
 
 
 class OrthogroupAnnotationConfig(StrictModel):
-    orthodb_release: Annotated[str, Field(pattern=rf"^{ORTHODB_RELEASE_PATTERN}$")] | None = None
+    orthodb_release: Annotated[str, Field(pattern=rf"^{ORTHODB_RELEASE_PATTERN}$")] | None = Field(
+        default=None, description="Match the OrthoDB release used to assign the input OG IDs."
+    )
 
     def resolve_annotation_path(
         self, *, progress: Callable[[str], None] | None = None,
@@ -244,9 +255,13 @@ class DatasetConfig(OrthogroupAnnotationConfig):
 class SplitConfig(StrictModel):
     """Data split and CV controls."""
 
-    require_both_trait_states_per_group: bool = False
+    require_both_trait_states_per_group: bool = Field(
+        default=False, description="True reserves single-state groups for external testing."
+    )
     outer_cv_strategy: OuterCvStrategy = "logo"
-    outer_cv_n_splits: PositiveInt | None = None
+    outer_cv_n_splits: PositiveInt | None = Field(
+        default=None, description="Required for group K-fold strategies; null for logo."
+    )
 
     @model_validator(mode="after")
     def validate_group_kfold_args(self) -> SplitConfig:
@@ -340,7 +355,10 @@ class RankedFeatureFilterConfig(StrictModel):
     method: RankedFeatureFilterMethod = "none"
     max_features: PositiveInt | None = None
     min_contrast_groups: PositiveInt = 1
-    higher_in_trait: Literal[0, 1] | None = None
+    higher_in_trait: Literal[0, 1] | None = Field(
+        default=None,
+        description="Restrict ranked contrasts by direction; null keeps either direction.",
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -378,7 +396,10 @@ class ExpressionTransformConfig(StrictModel):
     """Sample x feature expression value transform settings."""
 
     method: ExpressionTransformMethod = "log1p"
-    pseudocount: ExpressionPseudocount = 1.0
+    pseudocount: ExpressionPseudocount = Field(
+        default=1.0,
+        description="Scale q for log(1 + TPM/q); auto uses median training 1e6 / OG count.",
+    )
 
     @model_validator(mode="after")
     def validate_pseudocount_method(self) -> ExpressionTransformConfig:
@@ -395,7 +416,9 @@ class FeatureScalingConfig(StrictModel):
     """Train-fitted feature scaling settings."""
 
     method: FeatureScalingMethod = "standard"
-    clip_to_training_range: bool = True
+    clip_to_training_range: bool = Field(
+        default=True, description="Clip each feature to its fitted training minimum and maximum."
+    )
 
     def __setstate__(self, state: dict[Any, Any]) -> None:
         super().__setstate__(state)
@@ -405,15 +428,23 @@ class FeatureScalingConfig(StrictModel):
 class MissingExpressionConfig(StrictModel):
     """Optional observed-only standardization and neutral missing inputs."""
 
-    method: Literal["none", "neutral"] = "none"
-    zero_as_missing: bool = False
+    method: Literal["none", "neutral"] = Field(
+        default="none",
+        description="Neutral requires logistic_elasticnet, log1p, standard scaling and nan fill.",
+    )
+    zero_as_missing: bool = Field(
+        default=False, description="True treats explicit TPM=0 as unknown in neutral mode."
+    )
 
 
 class AbstentionConfig(StrictModel):
     """Fixed information-coverage gate; no threshold fitting."""
 
     enabled: bool = False
-    threshold: float = Field(default=0.8, gt=0.0, le=1.0, allow_inf_nan=False)
+    threshold: float = Field(
+        default=0.8, gt=0.0, le=1.0, allow_inf_nan=False,
+        description="Minimum information coverage.",
+    )
 
     @field_validator("threshold", mode="before")
     @classmethod
@@ -426,7 +457,9 @@ class AbstentionConfig(StrictModel):
 class ExpressionPreprocessConfig(StrictModel):
     """Train-fitted expression preprocessing."""
 
-    absent_feature_fill: AbsentFeatureFill = 0
+    absent_feature_fill: AbsentFeatureFill = Field(
+        default=0, description="nan supports random_forest or neutral logistic regression."
+    )
     missing_expression: MissingExpressionConfig = Field(default_factory=MissingExpressionConfig)
     expression_transform: ExpressionTransformConfig = Field(
         default_factory=ExpressionTransformConfig
@@ -488,9 +521,13 @@ class SamplingConfig(StrictModel):
     """Sample-set construction."""
 
     strategy: SamplingStrategy = "all_samples"
-    max_samples_per_trait_state_per_group: PositiveInt | None = None
+    max_samples_per_trait_state_per_group: PositiveInt | None = Field(
+        default=None, description="Per-state cap for group_balanced; null for all_samples."
+    )
     sampled_set_count: PositiveInt = 1
-    training_group_count: PositiveInt | None = None
+    training_group_count: PositiveInt | None = Field(
+        default=None, description="Number of training groups per scope; null keeps all."
+    )
     group_subsample_repeats: PositiveInt = 1
     group_subsample_repeat_index: PositiveInt = 1
 
@@ -521,15 +558,24 @@ class ModelSelectionConfig(StrictModel):
     """Hyperparameter candidate generation and selection settings."""
 
     selected_candidate_count: PositiveInt | None = None
-    selected_candidate_percent: PositiveFloat | None = None
+    selected_candidate_percent: PositiveFloat | None = Field(
+        default=None, description="Alternative to selected_candidate_count (percent, up to 100)."
+    )
     candidate_source_policy: CandidateSourcePolicy = "per_sample_set"
     search_strategy: SearchStrategy = "grid"
-    trial_count: PositiveInt | None = None
+    trial_count: PositiveInt | None = Field(
+        default=None, description="Required for random or tpe search."
+    )
     search_space: dict[str, SearchSpaceValue] = Field(default_factory=dict)
     inner_cv_strategy: OuterCvStrategy | None = None
-    inner_cv_n_splits: PositiveInt | None = None
+    inner_cv_n_splits: PositiveInt | None = Field(
+        default=None,
+        description="Required for group K-fold strategies; null for logo or no inner CV.",
+    )
     selection_metric: SelectionMetricName = "log_loss"
-    selection_rule: SelectionRule = "best"
+    selection_rule: SelectionRule = Field(
+        default="best", description="one_se prefers simpler models within one SE of the best score."
+    )
 
     @property
     def has_continuous_search_space(self) -> bool:
@@ -632,8 +678,13 @@ class CellTypeExpressionConfig(CoefficientGroupConfig):
     """Controls for cell-type expression reports."""
 
     enabled: bool = False
-    atlas: CellTypeAtlasConfig | None = None
-    cell_types: list[str] | None = None
+    atlas: CellTypeAtlasConfig | None = Field(
+        default=None,
+        description="Required when enabled.",
+    )
+    cell_types: list[str] | None = Field(
+        default=None, description="Null uses the atlas order and omits blank and unknown labels."
+    )
 
     @field_validator("cell_types")
     @classmethod
@@ -750,10 +801,19 @@ class FiguresConfig(StrictModel):
         default_factory=lambda: list(DEFAULT_FIGURE_FORMATS), min_length=1,
     )
 
-    trait_state_labels: dict[int, str] | None = None
-    group_display_name: str | None = None
-    group_short_display_name: str | None = None
-    tree_axis: TreeAxis = "default"
+    trait_state_labels: dict[int, str] | None = Field(
+        default=None, description='Optional display names, e.g. {0: "C₃", 1: "C₄"}.'
+    )
+    group_display_name: str | None = Field(
+        default=None,
+        description="Null derives the display name from dataset.metadata.split_group_col.",
+    )
+    group_short_display_name: str | None = Field(
+        default=None, description="Optional short display name for panel titles and tree columns."
+    )
+    tree_axis: TreeAxis = Field(
+        default="default", description="age requires a dated tree in Ma."
+    )
     colors: FigureColorsConfig = Field(default_factory=FigureColorsConfig)
 
     @field_validator("group_display_name", "group_short_display_name")
@@ -790,7 +850,10 @@ class RuntimeConfig(StrictModel):
 
     n_jobs: int = 1
     execution_stage: ExecutionStage = "cv_only"
-    amino_acid_matrix: Literal["auto", "csc", "packed"] = "auto"
+    amino_acid_matrix: Literal["auto", "csc", "packed"] = Field(
+        default="auto",
+        description="auto uses packed matrices when supported; csc supports disk-backed matrices.",
+    )
 
     @model_validator(mode="after")
     def validate_runtime(self) -> RuntimeConfig:
@@ -825,10 +888,16 @@ class GOEnrichmentConfig(CoefficientGroupConfig):
     """Optional over-representation analysis of signed expression coefficients."""
 
     enabled: bool = False
-    ontology_release: Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")] = "2026-12-14"
-    fdr: float = Field(default=0.05, gt=0, lt=1)
+    ontology_release: Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")] = Field(
+        default="2026-12-14",
+        description="GO releases at https://github.com/geneontology/go-ontology/releases/",
+    )
+    fdr: float = Field(
+        default=0.05, gt=0, lt=1, description="BH-adjusted p-value cutoff."
+    )
     aspects: list[GOAspect] = Field(
         default_factory=lambda: list(_DEFAULT_GO_ASPECTS), min_length=1,
+        description="BP: biological process, MF: molecular function, CC: cellular component.",
     )
 
     @field_validator("aspects")
@@ -849,17 +918,27 @@ class KEGGEnrichmentConfig(CoefficientGroupConfig):
     """Optional pathway and module enrichment from prepared OG-to-KO annotations."""
 
     enabled: bool = False
-    annotation_dir: str | None = None
-    fdr: float = Field(default=0.05, gt=0, lt=1)
+    annotation_dir: str | None = Field(
+        default=None,
+        description="phenoradar_prep KEGG output: og_kos.tsv, ko_modules.tsv, ko_pathways.tsv.",
+    )
+    fdr: float = Field(
+        default=0.05, gt=0, lt=1, description="BH-adjusted p-value cutoff."
+    )
 
 
 class MapManEnrichmentConfig(CoefficientGroupConfig):
     """Optional enrichment from OG-to-MapMan functional annotations."""
 
     enabled: bool = False
-    annotation_dir: str | None = None
-    bin_depth: PositiveInt = 2
-    fdr: float = Field(default=0.05, gt=0, lt=1)
+    annotation_dir: str | None = Field(
+        default=None,
+        description="phenoradar_prep Mercator annotation directory containing og_mapman.tsv.",
+    )
+    bin_depth: PositiveInt = Field(default=2, description="MapMan hierarchy depth to test.")
+    fdr: float = Field(
+        default=0.05, gt=0, lt=1, description="BH-adjusted p-value cutoff."
+    )
 
 
 class ReportConfig(PredictReportConfig):
