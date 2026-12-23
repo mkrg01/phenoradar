@@ -591,6 +591,13 @@ def test_twenty_feature_and_model_selection_panels_fit_five_columns(
     fig = rendered[-1]
     assert fig.axes[0].get_subplotspec().get_gridspec().get_geometry() == (4, 5)
     assert_text_inside_canvas(fig)
+    old_titles = figures._feature_detail_labels(features, annotations, width_pt=7.2 * 72 / 5 - 38)
+    new_titles = [ax._left_title.get_text() for ax in fig.axes]
+    assert sum(title.count("\n") for title in new_titles) < sum(
+        title.count("\n") for title in old_titles
+    )
+    for old, new in zip(old_titles, new_titles, strict=True):
+        assert "".join(new.split()) == "".join(old.split())
     renderer = fig.canvas.get_renderer()
     for row in range(4):
         titles = [ax._left_title.get_window_extent(renderer) for ax in fig.axes[row*5:row*5+5]]

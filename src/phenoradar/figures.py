@@ -1942,18 +1942,12 @@ def _feature_values_by_confusion_figure(
     ncols = min(5, len(features))
     nrows = (len(features) + ncols - 1) // ncols
     width = _NATURE_DOUBLE_COLUMN_WIDTH_PX / _FIG_DPI
-    # Each narrow panel has its own y ticks, so reserve room for them when wrapping.
-    titles = _feature_detail_labels(
-        features, orthogroup_annotations, width_pt=width * 72 / ncols - 38,
+    fig, axes = plt.subplots(
+        nrows, ncols, figsize=(width, max(2.4, 1.65 * nrows + 0.45)), squeeze=False,
+        layout=ConstrainedLayoutEngine(w_pad=2.5 / 72, h_pad=3 / 72, wspace=0.025, hspace=0.025),
     )
-    title_lines_by_row = [
-        max(title.count("\n") + 1 for title in titles[start:start + ncols])
-        for start in range(0, len(titles), ncols)
-    ]
-    height = max(2.4, 0.45 + sum(1.15 + 0.12 * lines for lines in title_lines_by_row))
-    fig, axes = plt.subplots(nrows, ncols, figsize=(width, height), squeeze=False)
     has_missing_values = False
-    for axis, feature, title in zip(axes.flat, features, titles, strict=False):
+    for axis, feature in zip(axes.flat, features, strict=False):
         rows = data.filter((pl.col("feature") == feature) & pl.col("value").is_finite())
         observed = [
             rows.filter(
@@ -2014,7 +2008,6 @@ def _feature_values_by_confusion_figure(
             axis.set_yticks([0, 0.5, 1])
         else:
             axis.set_ylim(bottom=0)
-        axis.set_title(title, fontsize=_LABEL_FONTSIZE, loc="left", parse_math=False)
     for axis in list(axes.flat)[len(features) :]:
         axis.set_visible(False)
     fig.supylabel(value_label, fontsize=_LABEL_FONTSIZE)
@@ -2022,6 +2015,27 @@ def _feature_values_by_confusion_figure(
     if has_missing_values:
         xlabel += " (available counts shown when values are missing)"
     fig.supxlabel(xlabel, fontsize=_LABEL_FONTSIZE)
+
+    # Measure the compact layout before adding titles. The title can use the
+    # y-tick gutter as well as the data panel without encroaching on its neighbour.
+    canvas = cast(Any, FigureCanvasAgg(fig))
+    canvas.draw()
+    renderer = canvas.get_renderer()
+    title_lines_by_row = [0] * nrows
+    for col in range(ncols):
+        column_axes = [axis for axis in axes[:, col] if axis.get_visible()]
+        left = min(axis.get_tightbbox(renderer).x0 for axis in column_axes)
+        right = min(axis.bbox.x1 for axis in column_axes)
+        label_width = (right - left) * 72 / fig.dpi - 3
+        column_titles = _feature_detail_labels(
+            features[col::ncols], orthogroup_annotations, width_pt=label_width,
+        )
+        for row, (axis, title) in enumerate(zip(column_axes, column_titles, strict=True)):
+            axis.set_title(title, fontsize=_LABEL_FONTSIZE, loc="left", parse_math=False,
+                           x=(left - axis.bbox.x0) / axis.bbox.width, pad=3, linespacing=1.05)
+            title_lines_by_row[row] = max(title_lines_by_row[row], title.count("\n") + 1)
+    height = max(2.4, 0.45 + sum(1.02 + 0.11 * lines for lines in title_lines_by_row))
+    fig.set_figheight(height)
     return fig
 
 

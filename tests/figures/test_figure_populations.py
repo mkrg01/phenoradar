@@ -62,8 +62,9 @@ def test_confusion_and_comparison_evaluate_the_same_population(
         comparison = tmp_path / subdir / "comparison.svg"
         assert rendered[confusion].axes[0].images[0].get_array().tolist() == matrix
         axes = rendered[comparison].axes
+        n = 1 if subdir == "accepted_only" else 2
         assert [label.get_text() for label in axes[0].get_yticklabels()] == [
-            "CV (macro)", "CV (pooled)", "Test set",
+            "CV (macro)", "CV (pooled)", f"Test set\n0 (n = {n})\n1 (n = {n})",
         ]
         assert [ax.get_title().replace("\n", " ") for ax in axes] == metric_titles
         # The one CV fold and the external test contain identical predictions.
