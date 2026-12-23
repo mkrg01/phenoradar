@@ -6,7 +6,7 @@ from collections.abc import Callable, Mapping
 from datetime import date
 from math import isfinite
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, ClassVar, Literal
 
 from pydantic import (
     BaseModel,
@@ -671,7 +671,6 @@ class SummaryConfig(StrictModel):
 
 
 HexColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
-ColorScale = Annotated[list[HexColor], Field(min_length=2)]
 
 
 def canonical_figure_colors(value: Any) -> Any:
@@ -684,56 +683,66 @@ def canonical_figure_colors(value: Any) -> Any:
         if "base" in colors and colors["base"] != legacy:
             raise ValueError("conflicting figure colors: neutral and base")
         colors["base"] = legacy
-    for name in ("accent_blue", "accent_sky", "study_point", "study_sensitivity"):
+    # Historical palettes used configurable shades and heatmap stops for these
+    # styles. They now use their standard colors.
+    retired = (
+        "unclassified_edge", "foreground", "grid", "threshold", "fold_boundary",
+        "all_coefficients", "accent_green", "accent_orange", "accent_purple", "accent_red",
+        "probability_midpoint", "fold_point", "fold_curve", "curve_baseline",
+        "distribution_fill", "histogram", "tree_branch", "candidate_contribution",
+        "candidate_probability", "summary_marker", "null_distribution", "model_input",
+        "enrichment_significant", "missing_expression", "sequential_heatmap",
+        "enrichment_pvalue_scale", "cell_type_zscore_scale", "expression_scale",
+        "zscore_scale", "accent_blue", "accent_sky", "study_point", "study_sensitivity",
+    )
+    for name in retired:
         colors.pop(name, None)
     return colors
 
 
 class FigureColorsConfig(StrictModel):
-    """Shared figure colors and continuous color scales."""
+    """Editable semantic colors and standard rendering colors."""
 
     trait_0: HexColor = "#293449"
     trait_1: HexColor = "#00865F"
     unclassified: HexColor = "#CBD0D6"
-    unclassified_edge: HexColor = "#737D89"
     base: HexColor = "#666666"
-    foreground: HexColor = "#222222"
-    grid: HexColor = "#e6e6e6"
-    threshold: HexColor = "#999999"
     block_boundary: HexColor = "#B3261E"
-    fold_boundary: HexColor = "#555555"
     false_negative: HexColor = "#AE4980"
     false_positive: HexColor = "#BE5A27"
-    all_coefficients: HexColor = "#11678D"
-    accent_green: HexColor = "#009E73"
-    accent_orange: HexColor = "#E69F00"
-    accent_purple: HexColor = "#CC79A7"
-    accent_red: HexColor = "#B3261E"
-    probability_midpoint: HexColor = "#ffffff"
-    fold_point: HexColor = "#888888"
-    fold_curve: HexColor = "#a7a7a7"
-    curve_baseline: HexColor = "#878787"
-    distribution_fill: HexColor = "#eeeeee"
-    histogram: HexColor = "#777777"
-    tree_branch: HexColor = "#777777"
-    candidate_contribution: HexColor = "#4d4d4d"
-    candidate_probability: HexColor = "#737373"
-    summary_marker: HexColor = "#111111"
-    null_distribution: HexColor = "#CFD6DC"
-    model_input: HexColor = "#dddddd"
-    enrichment_significant: HexColor = "#A5293A"
-    missing_expression: HexColor = "#dddddd"
-    sequential_heatmap: ColorScale = Field(
-        default_factory=lambda: ["#ffffff", "#deebf7", "#9ecae1", "#3182bd", "#08519c"],
+
+    # Class variables are fixed rendering styles, excluded from editable YAML.
+    unclassified_edge: ClassVar[str] = "#737D89"
+    foreground: ClassVar[str] = "#222222"
+    grid: ClassVar[str] = "#e6e6e6"
+    threshold: ClassVar[str] = "#999999"
+    fold_boundary: ClassVar[str] = "#555555"
+    all_coefficients: ClassVar[str] = "#11678D"
+    accent_green: ClassVar[str] = "#009E73"
+    accent_orange: ClassVar[str] = "#E69F00"
+    accent_purple: ClassVar[str] = "#CC79A7"
+    accent_red: ClassVar[str] = "#B3261E"
+    probability_midpoint: ClassVar[str] = "#ffffff"
+    fold_point: ClassVar[str] = "#888888"
+    fold_curve: ClassVar[str] = "#a7a7a7"
+    curve_baseline: ClassVar[str] = "#878787"
+    distribution_fill: ClassVar[str] = "#eeeeee"
+    histogram: ClassVar[str] = "#777777"
+    tree_branch: ClassVar[str] = "#777777"
+    candidate_contribution: ClassVar[str] = "#4d4d4d"
+    candidate_probability: ClassVar[str] = "#737373"
+    summary_marker: ClassVar[str] = "#111111"
+    null_distribution: ClassVar[str] = "#CFD6DC"
+    model_input: ClassVar[str] = "#dddddd"
+    enrichment_significant: ClassVar[str] = "#A5293A"
+    missing_expression: ClassVar[str] = "#dddddd"
+    sequential_heatmap: ClassVar[tuple[str, ...]] = (
+        "#ffffff", "#deebf7", "#9ecae1", "#3182bd", "#08519c",
     )
-    enrichment_pvalue_scale: ColorScale = Field(
-        default_factory=lambda: ["#C4DCEB", "#73A8CB", "#3676A3", "#163F62"],
+    enrichment_pvalue_scale: ClassVar[tuple[str, ...]] = (
+        "#C4DCEB", "#73A8CB", "#3676A3", "#163F62",
     )
-    cell_type_zscore_scale: ColorScale = Field(
-        default_factory=lambda: ["#3565A5", "#F7F7F7", "#C06727"],
-    )
-    expression_scale: ColorScale | None = None
-    zscore_scale: ColorScale | None = None
+    cell_type_zscore_scale: ClassVar[tuple[str, ...]] = ("#3565A5", "#F7F7F7", "#C06727")
 
     @model_validator(mode="before")
     @classmethod

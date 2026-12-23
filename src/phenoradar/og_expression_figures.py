@@ -23,7 +23,6 @@ from matplotlib.transforms import offset_copy
 
 from phenoradar.colors import (
     binary_trait_colors,
-    configured_colormap,
     figure_colors,
     trait_probability_colormap,
 )
@@ -285,7 +284,7 @@ def _heatmap_figure(summary: pl.DataFrame, *, trait_name: str = "Trait") -> Figu
     meta.set(xlim=(0, metadata_width), xticks=[])
     matrix = summary.sort("group_index", "trait", "og_rank")[
         "median_log2_tpm_plus1"].to_numpy().reshape(context.height, ogs.height)
-    cmap = configured_colormap("viridis").with_extremes(
+    cmap = plt.get_cmap("viridis").with_extremes(
         bad=figure_colors().missing_expression,
     )
     maximum = max(1, math.ceil(np.nanmax(matrix))) if np.isfinite(matrix).any() else 1

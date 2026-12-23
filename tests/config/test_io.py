@@ -205,20 +205,18 @@ def test_one_user_config_groups_preprocessing_by_modality(mode: str) -> None:
 
 
 def test_config_lists_are_compact_and_roundtrip() -> None:
-    colors = [f"#{value:06x}" for value in range(12)]
+    lambdas = [10.0 ** (-value / 2) for value in range(12)]
     config = AppConfig.model_validate({
         "model_selection": {"search_space": {
-            "alpha": [1], "maxit": [2000000], "thresh": [1.0e-07],
+            "alpha": [1], "maxit": [2000000], "thresh": [1.0e-07], "lambda": lambdas,
         }},
-        "report": {"figures": {"colors": {"expression_scale": colors}}},
     })
     rendered = serialize_resolved_config(config, include_internal=False)
     assert "alpha: [1]" in rendered
     assert "maxit: [2000000]" in rendered
     assert "thresh: [1.0e-07]" in rendered
-    line = next(line for line in rendered.splitlines() if "expression_scale:" in line)
-    assert yaml.safe_load(line.strip())["expression_scale"] == colors
-    assert line.endswith("]  # quoted RGB hex color (#RRGGBB)")
+    line = next(line for line in rendered.splitlines() if line.strip().startswith("lambda: ["))
+    assert yaml.safe_load(line.strip())["lambda"] == lambdas
     assert AppConfig.model_validate(yaml.safe_load(rendered)) == config
 
 
@@ -1559,7 +1557,7 @@ def test_figure_trait_labels_reject_invalid_mappings(
 
 
 @pytest.mark.parametrize("colors", [
-    {"trait_0": "red"}, {"trait_1": "#abc"}, {"expression_scale": ["#123456"]},
+    {"trait_0": "red"}, {"trait_1": "#abc"}, {"base": "#12345"},
 ])
 def test_figure_colors_reject_invalid_values(tmp_path: Path, colors: dict[str, Any]) -> None:
     path = _write(tmp_path / "config.yml", yaml.safe_dump({"report": {"figures": {
@@ -1570,15 +1568,21 @@ def test_figure_colors_reject_invalid_values(tmp_path: Path, colors: dict[str, A
 
 
 def test_figure_colors_roundtrip(tmp_path: Path) -> None:
-    colors = {"trait_0": "#AA0088", "expression_scale": ["#ffffff", "#123456"]}
+    colors = {"trait_0": "#AA0088", "base": "#123456"}
     path = _write(tmp_path / "config.yml", yaml.safe_dump({"report": {"figures": {
         "colors": colors,
     }}}))
     config = load_and_resolve_config([path])
-    resolved = yaml.safe_load(serialize_resolved_config(config))["report"]["figures"]["colors"]
+    rendered = serialize_resolved_config(config)
+    resolved = yaml.safe_load(rendered)["report"]["figures"]["colors"]
+    assert rendered.count("quoted RGB hex color") == 1
     assert resolved["trait_0"] == colors["trait_0"]
     assert resolved["trait_1"] == "#00865F"
-    assert resolved["expression_scale"] == colors["expression_scale"]
+    assert resolved["base"] == colors["base"]
+    assert set(resolved) == {
+        "trait_0", "trait_1", "unclassified", "base", "block_boundary",
+        "false_negative", "false_positive",
+    }
 
 
 def test_legacy_figure_colors_are_migrated_before_merging(tmp_path: Path) -> None:
@@ -1593,22 +1597,28 @@ def test_legacy_figure_colors_are_migrated_before_merging(tmp_path: Path) -> Non
       accent_sky: '#56B4E9'
       study_point: '#1f77b4'
       study_sensitivity: '#4C72B0'
+      foreground: '#123456'
+      expression_scale: ['#ffffff', '#222222']
 """)
     config = load_and_resolve_config([base, legacy])
     assert config.report.figures.colors.base == "#444444"
+    assert config.report.figures.colors.foreground == "#222222"
     resolved = yaml.safe_load(serialize_resolved_config(config))["report"]["figures"]["colors"]
     assert resolved["base"] == "#444444"
     retired = {"neutral", "accent_blue", "accent_sky", "study_point", "study_sensitivity"}
     assert not retired & resolved.keys()
+    assert len(resolved) == 7
 
 
 def test_legacy_pickled_color_config_restores_base() -> None:
     state = FigureColorsConfig(base="#444444").__getstate__()
     state["__dict__"]["neutral"] = state["__dict__"].pop("base")
     state["__dict__"]["study_point"] = "#1f77b4"
-    state["__pydantic_fields_set__"] = {"neutral", "study_point"}
+    state["__dict__"]["foreground"] = "#123456"
+    state["__pydantic_fields_set__"] = {"neutral", "study_point", "foreground"}
     restored = FigureColorsConfig.__new__(FigureColorsConfig)
     restored.__setstate__(state)
     assert restored.base == "#444444"
+    assert restored.foreground == "#222222"
     assert restored.model_fields_set == {"base"}
     assert "study_point" not in restored.model_dump()

@@ -24,7 +24,6 @@ from matplotlib.ticker import MaxNLocator
 from phenoradar.abstention import prediction_label_expr
 from phenoradar.colors import (
     binary_trait_colors,
-    configured_colormap,
     figure_colors,
     trait_probability_colormap,
     use_figure_colors,
@@ -1391,12 +1390,8 @@ def _tree_table_canvas(
     if tree.ntips > 1:
         # Pruning can move a surviving child when its parent edge is contracted.
         fixed_order = tip_labels if tip_labels != tree.get_tip_labels() else None
-        edge_style = (
-            {} if figure_colors().tree_branch == FigureColorsConfig().tree_branch
-            else {"stroke": figure_colors().tree_branch}
-        )
         tree.draw(axes=tree_axes, layout="r", tip_labels=False, node_sizes=0, scale_bar=False,
-                  fixed_order=fixed_order, edge_style=edge_style)
+                  fixed_order=fixed_order)
     tree_axes.show = show_age
     if show_age:
         root_height = tree.treenode.height
@@ -1675,7 +1670,7 @@ def _draw_toytree_feature_heatmap(
                 f"status={row.get('residue_status')}"
             )
     residues = value_col == "residue"
-    heatmap_cmap = cmap_name if residues else configured_colormap(cmap_name)
+    heatmap_cmap = cmap_name if residues else matplotlib.colormaps[cmap_name]
     probability_cmap = trait_probability_colormap()
     finite_values = [] if residues else _finite_values(annotation, value_col)
     vmin, vmax = (0.0, 1.0) if residues else _heatmap_domain(value_col, finite_values)
@@ -2005,7 +2000,7 @@ def _toyplot_linear_colormap(
     *, cmap_name: str | matplotlib.colors.Colormap, vmin: float, vmax: float,
 ) -> Any:
     toyplot_color = importlib.import_module("toyplot.color")
-    cmap = configured_colormap(cmap_name) if isinstance(cmap_name, str) else cmap_name
+    cmap = matplotlib.colormaps[cmap_name] if isinstance(cmap_name, str) else cmap_name
     colors = [matplotlib.colors.to_hex(cmap(index / 255.0)) for index in range(256)]
     palette = toyplot_color.Palette(colors)
     return toyplot_color.LinearMap(
@@ -2026,7 +2021,7 @@ def _continuous_color(
     if not math.isfinite(numeric):
         return figure_colors().unclassified
     ratio = 0.0 if vmax <= vmin else min(max((numeric - vmin) / (vmax - vmin), 0.0), 1.0)
-    cmap = configured_colormap(cmap_name) if isinstance(cmap_name, str) else cmap_name
+    cmap = matplotlib.colormaps[cmap_name] if isinstance(cmap_name, str) else cmap_name
     return matplotlib.colors.to_hex(cmap(ratio))
 
 

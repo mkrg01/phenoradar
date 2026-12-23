@@ -15,7 +15,7 @@ from numpy.typing import NDArray
 from scipy import sparse
 
 from phenoradar.cell_type_enrichment import write_cell_type_enrichment
-from phenoradar.colors import configured_colormap, figure_colors
+from phenoradar.colors import figure_colors
 from phenoradar.config import AppConfig
 from phenoradar.config.schema import CellTypeAtlasConfig
 from phenoradar.figure_runtime import use_figure_settings
@@ -184,7 +184,7 @@ def _plot(
         )
         palette = (LinearSegmentedColormap.from_list(
             "cell_type_zscore", figure_colors().cell_type_zscore_scale,
-        ) if zscore else configured_colormap("viridis"))
+        ) if zscore else matplotlib.colormaps["viridis"])
         mesh = ax.pcolormesh(
             values, cmap=palette.with_extremes(bad=figure_colors().unclassified),
             norm=norm, edgecolors="white", linewidth=0.4,

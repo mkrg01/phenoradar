@@ -9,7 +9,7 @@ from types import MappingProxyType
 from typing import Final
 
 import matplotlib
-from matplotlib.colors import Colormap, LinearSegmentedColormap
+from matplotlib.colors import LinearSegmentedColormap
 
 from phenoradar.config.schema import FigureColorsConfig
 
@@ -83,10 +83,3 @@ def trait_probability_colormap() -> LinearSegmentedColormap:
 
 def sequential_heatmap_colormap(name: str) -> LinearSegmentedColormap:
     return LinearSegmentedColormap.from_list(name, figure_colors().sequential_heatmap)
-
-
-def configured_colormap(name: str) -> Colormap:
-    palette = figure_colors()
-    stops = {"viridis": palette.expression_scale, "coolwarm": palette.zscore_scale}.get(name)
-    return (LinearSegmentedColormap.from_list(name, stops) if stops is not None
-            else matplotlib.colormaps[name])

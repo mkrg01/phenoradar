@@ -11,7 +11,6 @@ from phenoradar.amino_acid_diagnostics import write_frequency_by_confusion
 from phenoradar.colors import (
     binary_trait_colors,
     coefficient_group_colors,
-    configured_colormap,
     confusion_group_colors,
     figure_colors,
     trait_probability_colormap,
@@ -191,7 +190,6 @@ def test_figure_palette_tracks_traits_and_restores_defaults() -> None:
     defaults = figure_colors()
     settings = FiguresConfig(colors=FigureColorsConfig(
         trait_0="#440099", trait_1="#995500", unclassified="#123456",
-        expression_scale=["#ffffff", "#222222"],
     ))
     with use_figure_settings(settings):
         assert binary_trait_colors() == {0: "#440099", 1: "#995500"}
@@ -201,5 +199,5 @@ def test_figure_palette_tracks_traits_and_restores_defaults() -> None:
         assert to_hex(cmap(0.0)) == "#440099"
         assert to_hex(cmap(1.0)) == "#995500"
         assert to_hex(cmap(float("nan"))) == "#123456"
-        assert to_hex(configured_colormap("viridis")(1.0)) == "#222222"
+        assert figure_colors().foreground == "#222222"
     assert figure_colors() == defaults

@@ -545,7 +545,7 @@ def test_config_without_config_writes_default_yaml(
             "sampling": {"group_subsample_repeat_index"},
             "dataset": {"amino_acid"},
             "preprocess": {"amino_acid"},
-            "report": {"structure": True, "figures": {"colors": {"model_input"}}},
+            "report": {"structure"},
             "runtime": {"amino_acid_matrix"},
         },
     )

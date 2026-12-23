@@ -480,10 +480,12 @@ model-selection curves and their error bars. The selected candidate retains its
 gold star. Earlier configs using `neutral` are accepted as an alias for `base`.
 For example, set `trait_0: "#293449"` and `trait_1: "#00865F"` to control both
 trait labels and the corresponding colors in probability and coefficient figures.
-Unspecified colors retain their defaults. Continuous scales accept a list of two
-or more hex colors in increasing value order. A null `expression_scale` or
-`zscore_scale` uses the standard viridis or coolwarm scale, respectively.
-Amino acid residue colors retain their standard Zappo palette.
+The unclassified state, block boundaries, and false-negative and false-positive
+markers can also be customized. The remaining rendering colors use fixed
+defaults, including gray shades, the gold star, and heatmap scales.
+Expression and standardized-expression heatmaps use viridis and coolwarm,
+respectively. Amino acid residue colors use the Zappo palette.
+Earlier configurations containing retired color keys remain readable.
 
 Figures use the same layout and basename in both formats. OG expression
 distributions are saved one file per OG and format under
