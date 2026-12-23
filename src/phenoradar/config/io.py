@@ -22,6 +22,17 @@ class ConfigError(ValueError):
     """Raised when configuration loading or validation fails."""
 
 
+class _ConfigDumper(yaml.SafeDumper):
+    """Keep YAML mappings expanded and lists compact."""
+
+
+def _represent_config_list(dumper: yaml.SafeDumper, values: list[Any]) -> SequenceNode:
+    return dumper.represent_sequence("tag:yaml.org,2002:seq", values, flow_style=True)
+
+
+_ConfigDumper.add_representer(list, _represent_config_list)
+
+
 def _deep_merge_dicts(base: dict[str, Any], override: Mapping[str, Any]) -> dict[str, Any]:
     try:
         base = canonical_config_fields(base)
@@ -175,11 +186,13 @@ def serialize_resolved_config(
             payload["preprocess"].pop("expression")
         if mode != "combined":
             payload["model_selection"]["search_space"].pop("amino_acid_penalty_ratio", None)
-    serialized = yaml.safe_dump(
+    serialized = yaml.dump(
         payload,
+        Dumper=_ConfigDumper,
         sort_keys=False,
         default_flow_style=False,
         allow_unicode=not include_internal,
+        width=2**31 - 1,
     )
     schema = type(config).model_json_schema()
     definitions = schema.get("$defs", {})

@@ -190,8 +190,9 @@ def test_one_user_config_groups_preprocessing_by_modality(mode: str) -> None:
     assert list(payload["preprocess"]) == modalities
     assert "max_pivot_cells" not in rendered
     assert "tree_axis: default  # choices: default, age" in rendered
-    assert "formats:  # choices: svg, pdf" in rendered
-    assert "coefficient_groups:  # choices: positive, negative, all" in rendered
+    assert "formats: [pdf]  # choices: svg, pdf" in rendered
+    groups = ", ".join(config.report.cell_type_expression.coefficient_groups)
+    assert f"coefficient_groups: [{groups}]  # choices: positive, negative, all" in rendered
     restored = AppConfig.model_validate(payload)
     for modality in modalities:
         assert getattr(restored.preprocess, modality) == getattr(config.preprocess, modality)
@@ -200,6 +201,24 @@ def test_one_user_config_groups_preprocessing_by_modality(mode: str) -> None:
     assert ("structure" in payload["report"]) == (mode != "expression")
     assert ("phylogenetic_imputation" in payload["report"]) == (mode == "expression")
     assert yaml.safe_load(serialize_resolved_config(config)) == config.model_dump(mode="python")
+
+
+def test_config_lists_are_compact_and_roundtrip() -> None:
+    colors = [f"#{value:06x}" for value in range(12)]
+    config = AppConfig.model_validate({
+        "model_selection": {"search_space": {
+            "alpha": [1], "maxit": [2000000], "thresh": [1.0e-07],
+        }},
+        "report": {"figures": {"colors": {"expression_scale": colors}}},
+    })
+    rendered = serialize_resolved_config(config, include_internal=False)
+    assert "alpha: [1]" in rendered
+    assert "maxit: [2000000]" in rendered
+    assert "thresh: [1.0e-07]" in rendered
+    line = next(line for line in rendered.splitlines() if "expression_scale:" in line)
+    assert yaml.safe_load(line.strip())["expression_scale"] == colors
+    assert line.endswith("]  # quoted RGB hex color (#RRGGBB)")
+    assert AppConfig.model_validate(yaml.safe_load(rendered)) == config
 
 
 @pytest.mark.parametrize("raw", [
