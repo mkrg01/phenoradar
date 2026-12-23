@@ -27,10 +27,10 @@ from phenoradar.colors import (
     MISSING_TRAIT_EDGE_COLOR,
     trait_probability_colormap,
 )
-from phenoradar.figure_runtime import probability_axis_label, trait_label
+from phenoradar.figure_runtime import figure_tree_axis, probability_axis_label, trait_label
 from phenoradar.figures import _fold_distribution_boxplot, _save_figure, _species_label
 from phenoradar.phylogenetic_imputation import PhylogeneticImputationArtifacts
-from phenoradar.tree_prediction import _cell_text_color
+from phenoradar.tree_prediction import _cell_text_color, _dated_tree_axis
 
 
 def _comparable_rows(artifacts: PhylogeneticImputationArtifacts) -> list[dict[str, Any]]:
@@ -276,6 +276,11 @@ def _tree_comparison(
         tree = tree.copy()
         tree.prune(retained, preserve_branch_length=True)
     tips, x, y = _tree_coordinates(tree)
+    show_age = figure_tree_axis.get() == "age" and branch_length_mode == "input"
+    depth = max(max(x.values()), 0.1)
+    if show_age:
+        age, ticks = _dated_tree_axis([x[tip] for tip in tips])
+        x = {node: age - distance for node, distance in x.items()}
     # Physical widths keep the columns tight even on trees with thousands of tips.
     fig = plt.figure(figsize=(1, 1))
     renderer = cast(Any, FigureCanvasAgg(fig)).get_renderer()
@@ -326,9 +331,15 @@ def _tree_comparison(
             ancestor_x, ancestor_y, c=probabilities, vmin=0, vmax=1, cmap=probability_cmap,
             s=14, zorder=3,
         )
-    tree_ax.set_xlabel("Branch count" if branch_length_mode == "unit" else "Input branch length")
-    depth = max(max(x.values()), 0.1)
-    tree_ax.set_xlim(-0.02 * depth, depth * 1.005)
+    if show_age:
+        tree_ax.set_xlabel("Age (Ma)")
+        tree_ax.set_xlim(age + 0.02 * depth, -0.005 * depth)
+        tree_ax.set_xticks(ticks)
+    else:
+        tree_ax.set_xlabel(
+            "Branch count" if branch_length_mode == "unit" else "Input branch length"
+        )
+        tree_ax.set_xlim(-0.02 * depth, depth * 1.005)
     tree_ax.tick_params(axis="y", left=False, labelleft=False)
     for spine_name in ["top", "left", "right"]:
         tree_ax.spines[spine_name].set_visible(False)

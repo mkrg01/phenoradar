@@ -26,6 +26,7 @@ from phenoradar.orthodb import ORTHODB_RELEASE_PATTERN, fetch_orthodb_annotation
 
 ExecutionStage = Literal["cv_only", "full_run"]
 FigureFormat = Literal["svg", "pdf"]
+TreeAxis = Literal["default", "age"]
 OuterCvStrategy = Literal["logo", "group_kfold", "stratified_group_kfold"]
 SamplingStrategy = Literal["all_samples", "group_balanced"]
 WeightingMode = Literal["none", "group_label_inverse"]
@@ -680,6 +681,7 @@ class FiguresConfig(StrictModel):
     trait_labels: dict[int, str] | None = None
     group_label: str | None = None
     group_short_label: str | None = None
+    tree_axis: TreeAxis = "default"
 
     @field_validator("group_label", "group_short_label")
     @classmethod

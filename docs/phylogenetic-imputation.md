@@ -27,6 +27,8 @@ dataset:
   tree_path: c4_dataset/phylogeny/all/dating/species_tree.dated.nwk
 
 report:
+  figures:
+    tree_axis: age  # Use for dated trees with branch lengths in Ma.
   phylogenetic_imputation:
     enabled: true
     branch_length_mode: input

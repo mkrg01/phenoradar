@@ -469,6 +469,10 @@ including their tree-specific column variants. Other split columns default to
 `Group`. The labels affect figure display; split membership, sample counts, and
 the separate `report.summary.group_col` remain governed by their own settings.
 
+Set `report.figures.tree_axis: age` to show a present-at-zero age axis (Ma)
+on trees with ultrametric branch lengths in Ma. The `default` setting retains
+the standard axis display. Unit-length phylogenetic imputation uses branch counts.
+
 Figures use the same layout and basename in both formats. OG expression
 distributions are saved one file per OG and format under
 `cv/figures/og_expression_by_group_trait/`. Candidate evidence and structure

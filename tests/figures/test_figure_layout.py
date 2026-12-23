@@ -375,8 +375,9 @@ def test_enrichment_summary_bar_height_tracks_number_of_terms(
         )
     assert bar_heights[0] == pytest.approx(bar_heights[1], abs=2)
 
+@pytest.mark.parametrize("tree_axis", ["default", "age"])
 def test_tall_phylogenetic_tree_uses_fixed_legend_and_colorbar_spacing(
-    tmp_path: Path, rendered: list[Figure],
+    tmp_path: Path, rendered: list[Figure], tree_axis: str,
 ) -> None:
     pytest.importorskip("ete4")
     from phenoradar.phylogenetic_imputation import prepare_tree
@@ -401,14 +402,22 @@ def test_tall_phylogenetic_tree_uses_fixed_legend_and_colorbar_spacing(
     external = pl.DataFrame({
         "species": ["species1"], "prob": [.234], "decision_status": ["abstained"],
     })
-    _tree_comparison(
-        artifacts, tmp_path / "tree.pdf", "input", external_test_predictions=external,
-    )
+    with use_figure_settings(FiguresConfig(tree_axis=tree_axis)):
+        _tree_comparison(
+            artifacts, tmp_path / "tree.pdf", "input", external_test_predictions=external,
+        )
     assert artifacts.annotation["prob"][1] is None
     fig = rendered[-1]
     canvas = FigureCanvasAgg(fig)
     canvas.draw()
     ax = fig.axes[0]
+    if tree_axis == "age":
+        assert ax.get_xlabel() == "Age (Ma)"
+        assert ax.xaxis_inverted() and 0 in ax.get_xticks()
+        assert max(ax.get_xticks()) == 1
+    else:
+        assert ax.get_xlabel() == "Input branch length"
+        assert not ax.xaxis_inverted()
     legend = ax.get_legend()
     gap = legend.get_window_extent(canvas.get_renderer()).y0 - ax.bbox.y1
     assert 0 <= gap * 72 / fig.dpi < 10

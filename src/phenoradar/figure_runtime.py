@@ -9,7 +9,7 @@ from contextvars import ContextVar
 from multiprocessing import get_context
 from typing import Literal
 
-from phenoradar.config.schema import DEFAULT_FIGURE_FORMATS, FigureFormat, FiguresConfig
+from phenoradar.config.schema import DEFAULT_FIGURE_FORMATS, FigureFormat, FiguresConfig, TreeAxis
 from phenoradar.resource_budget import memory_budget
 
 figure_formats: ContextVar[tuple[FigureFormat, ...]] = ContextVar(
@@ -61,6 +61,18 @@ def use_trait_labels(labels: dict[int, str] | None) -> Iterator[None]:
         figure_trait_labels.reset(token)
 
 
+figure_tree_axis: ContextVar[TreeAxis] = ContextVar("figure_tree_axis", default="default")
+
+
+@contextmanager
+def use_tree_axis(mode: TreeAxis) -> Iterator[None]:
+    token = figure_tree_axis.set(mode)
+    try:
+        yield
+    finally:
+        figure_tree_axis.reset(token)
+
+
 @contextmanager
 def use_figure_settings(
     settings: FiguresConfig, *, group_col: str | None = None,
@@ -80,6 +92,7 @@ def use_figure_settings(
         use_figure_formats(settings.formats),
         use_trait_labels(getattr(settings, "trait_labels", None)),
         use_group_labels(labels),
+        use_tree_axis(getattr(settings, "tree_axis", "default")),
     ):
         yield
 

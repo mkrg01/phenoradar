@@ -101,7 +101,8 @@ def test_full_run_and_predict_phylogeny_leave_model_predictions_unchanged(
     assert manifest["figure_path"][0].startswith(f"{group}/")
     assert (enabled / "inference/figures/phylogenetic_imputation_tree.pdf").exists()
     tree_svg = (enabled / "inference/figures/phylogenetic_imputation_tree.svg").read_text()
-    assert tree_svg.count(">NA</text>") == 4  # Only the four training runs have no final prediction.
+    # Only the four training runs have no final prediction.
+    assert tree_svg.count(">NA</text>") == 4
     timing = pl.read_csv(enabled / "runtime/tables/timing.tsv", separator="\t")
     background = timing.filter(pl.col("stage") == "phylogenetic_background_fit")
     cv = timing.filter((pl.col("scope") == "run") & (pl.col("stage") == "outer_cv"))

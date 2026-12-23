@@ -6,7 +6,7 @@ import html
 import importlib
 import math
 import re
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from contextlib import nullcontext
 from functools import wraps
@@ -19,6 +19,7 @@ from xml.etree import ElementTree as ET
 import matplotlib
 import matplotlib.colors
 import polars as pl
+from matplotlib.ticker import MaxNLocator
 
 from phenoradar.abstention import prediction_label_expr
 from phenoradar.colors import (
@@ -27,7 +28,7 @@ from phenoradar.colors import (
     MISSING_TRAIT_EDGE_COLOR,
     trait_probability_colormap,
 )
-from phenoradar.config.schema import DEFAULT_TOP_FEATURES, FigureFormat
+from phenoradar.config.schema import DEFAULT_TOP_FEATURES, FigureFormat, TreeAxis
 from phenoradar.contrast_metadata import canonical_metadata
 from phenoradar.cv_display import tree_context_tracks
 from phenoradar.figure_population import (
@@ -41,6 +42,7 @@ from phenoradar.figure_runtime import (
     figure_formats,
     figure_group_labels,
     figure_trait_labels,
+    figure_tree_axis,
     probability_axis_label,
     split_group_label,
     trait_heading,
@@ -48,6 +50,7 @@ from phenoradar.figure_runtime import (
     use_figure_formats,
     use_group_labels,
     use_trait_labels,
+    use_tree_axis,
 )
 from phenoradar.metrics import (
     FIXED_PROBABILITY_THRESHOLD_NAME,
@@ -130,9 +133,13 @@ def _execute_tree_svg_job(
     formats: tuple[FigureFormat, ...],
     labels: dict[int, str] | None = None,
     group_labels: tuple[str, str] = ("Group", "Group"),
+    tree_axis: TreeAxis = "default",
 ) -> tuple[str, list[str], float, float]:
     started = perf_counter()
-    with use_figure_formats(formats), use_trait_labels(labels), use_group_labels(group_labels):
+    with (
+        use_figure_formats(formats), use_trait_labels(labels), use_group_labels(group_labels),
+        use_tree_axis(tree_axis),
+    ):
         warnings = func(**kwargs)
     return name, warnings, started, perf_counter()
 
@@ -149,12 +156,13 @@ def _run_tree_svg_jobs(
     formats = figure_formats.get()
     labels = figure_trait_labels.get()
     group_labels = figure_group_labels.get()
+    tree_axis = figure_tree_axis.get()
     worker_count = max(1, min(int(parallel_workers), len(jobs)))
     if worker_count == 1:
         results = []
         for name, func, kwargs in jobs:
             _, warnings, started, ended = _execute_tree_svg_job(
-                name, func, kwargs, formats, labels, group_labels,
+                name, func, kwargs, formats, labels, group_labels, tree_axis,
             )
             if timing_recorder is not None:
                 timing_recorder.record_interval(started, ended, scope="tree_figure_job", stage=name)
@@ -169,7 +177,7 @@ def _run_tree_svg_jobs(
     ) as executor:
         future_to_index = {
             executor.submit(
-                _execute_tree_svg_job, name, func, kwargs, formats, labels, group_labels,
+                _execute_tree_svg_job, name, func, kwargs, formats, labels, group_labels, tree_axis,
             ): index
             for index, (name, func, kwargs) in enumerate(jobs)
         }
@@ -1345,6 +1353,16 @@ def _write_tree_feature_heatmap_svg(
     return warnings
 
 
+def _dated_tree_axis(root_to_tip: Sequence[float]) -> tuple[float, list[float]]:
+    """Return the root age and age ticks for an ultrametric tree in Ma."""
+    age = max(root_to_tip)
+    if not math.isclose(min(root_to_tip), age, rel_tol=1e-6, abs_tol=1e-8):
+        raise TreePredictionError("Age (Ma) requires an ultrametric tree with lengths in Ma.")
+    locator = MaxNLocator(nbins=4, steps=[1, 2, 2.5, 5, 10])
+    ticks = [float(value) for value in locator.tick_values(0, age) if 0 <= value <= age]
+    return age, ticks
+
+
 def _tree_table_canvas(
     tree: Any, tip_labels: list[str], *, table_width: int, header_height: int,
     tree_width: int = 224,
@@ -1358,7 +1376,8 @@ def _tree_table_canvas(
     table_left = tree_right + 12
     width = table_left + table_width + 12
     bottom = header_height + 18 * tree.ntips
-    height = bottom + 24
+    show_age = figure_tree_axis.get() == "age" and tree.ntips > 1
+    height = bottom + (44 if show_age else 24)
     canvas = toyplot.Canvas(width=width, height=height, style={"background-color": "white"})
     tree_axes = canvas.cartesian(bounds=(12, tree_right, header_height, bottom), padding=0)
     if tree.ntips > 1:
@@ -1366,7 +1385,23 @@ def _tree_table_canvas(
         fixed_order = tip_labels if tip_labels != tree.get_tip_labels() else None
         tree.draw(axes=tree_axes, layout="r", tip_labels=False, node_sizes=0, scale_bar=False,
                   fixed_order=fixed_order)
-    tree_axes.show = False
+    tree_axes.show = show_age
+    if show_age:
+        root_height = tree.treenode.height
+        age, ticks = _dated_tree_axis([
+            root_height - tree[i].height for i in range(tree.ntips)
+        ])
+        # Toytree's right-facing layout uses negative node heights and present = 0.
+        tree_axes.x.domain.min = -(age or 0.1)
+        tree_axes.x.domain.max = 0
+        tree_axes.y.show = False
+        tree_axes.x.show = True
+        tree_axes.x.ticks.show = True
+        locator = importlib.import_module("toyplot.locator")
+        tree_axes.x.ticks.locator = locator.Explicit(
+            [-tick for tick in reversed(ticks)], [f"{tick:g}" for tick in reversed(ticks)],
+        )
+        tree_axes.x.label.text = "Age (Ma)"
     tree_axes.y.domain.min = -0.5
     tree_axes.y.domain.max = tree.ntips - 0.5
     axes = canvas.cartesian(
