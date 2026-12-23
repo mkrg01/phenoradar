@@ -4059,15 +4059,23 @@ def _feature_filter_funnel(
             title="Feature Filter Funnel",
             message="No feature-filter summary rows are available.",
             out_path=out_path,
-            width_px=_NATURE_DOUBLE_COLUMN_WIDTH_PX,
+            width_px=_NATURE_SINGLE_COLUMN_WIDTH_PX,
             height_px=320,
         )
         return
 
+    available_stages = set(data["stage"].unique().to_list())
+    stage_order = [stage for stage in stage_order if stage in available_stages]
     scopes = sorted(str(v) for v in data.select("scope").unique().to_series().to_list())
     x_positions = np.arange(len(stage_order), dtype=float)
+    # Up to three steps fit comfortably in one journal column. More steps need
+    # additional horizontal space for tick labels and the annotated counts.
+    width_px = min(
+        _NATURE_DOUBLE_COLUMN_WIDTH_PX,
+        max(_NATURE_SINGLE_COLUMN_WIDTH_PX, 50 + 100 * len(stage_order)),
+    )
     fig, ax = plt.subplots(
-        figsize=_figure_size_inches(_NATURE_DOUBLE_COLUMN_WIDTH_PX, 340),
+        figsize=_figure_size_inches(width_px, 340),
         dpi=_FIG_DPI,
     )
     fig.patch.set_facecolor("white")

@@ -485,11 +485,45 @@ def test_single_model_feature_plots_and_filter_funnel(
         **{f"n_features_{stat}": [100, 60] for stat in ("min", "q1", "median", "q3", "max")},
     })
     figures._feature_filter_funnel(counts, tmp_path / "funnel.pdf")
-    ax = rendered[-1].axes[0]
+    funnel = rendered[-1]
+    ax = funnel.axes[0]
+    assert funnel.get_figwidth() == pytest.approx(3.5)
+    assert [label.get_text() for label in ax.get_xticklabels()] == ["Input", "Sparse feature"]
+    assert_text_inside_canvas(funnel)
     assert ax.get_legend() is None
     assert len(ax.lines) == 1 and ax.lines[0].get_marker() == "o"
     assert len(ax.collections) == 0
     assert [text.get_text() for text in ax.texts] == ["100", "60"]
+
+
+@pytest.mark.parametrize(("stages", "width"), [
+    (["alignment_sites", "observed_sites", "variable_sites"], 3.5),
+    (["alignment_sites", "observed_sites", "variable_sites", "retained_sites"], 4.5),
+    (list(figures._FEATURE_FILTER_FIGURE_DEFAULT_STAGE_ORDER), 6.5),
+])
+def test_filter_funnel_width_follows_displayed_stages(
+    tmp_path: Path, rendered: list[Figure], stages: list[str], width: float,
+) -> None:
+    n = len(stages)
+    counts = pl.DataFrame({
+        "scope": ["outer_fold"] * n, "stage": stages, "n_records": [20] * n,
+        **{f"n_features_{stat}": [120000 - 10000 * index for index in range(n)]
+           for stat in ("min", "q1", "median", "q3", "max")},
+    })
+    figures._feature_filter_funnel(counts, tmp_path / "funnel.pdf", stage_order=stages)
+    fig = rendered[-1]
+    assert fig.get_figwidth() == pytest.approx(width)
+    assert_text_inside_canvas(fig)
+    ax = fig.axes[0]
+    renderer = fig.canvas.get_renderer()
+    boxes = [label.get_window_extent(renderer) for label in ax.get_xticklabels()]
+    assert len(boxes) == n
+    assert not any(a.overlaps(b) for a, b in combinations(boxes, 2))
+    legend = ax.get_legend()
+    assert legend is not None
+    bounds = legend.get_window_extent(renderer)
+    canvas = fig.bbox.padded(1)
+    assert canvas.contains(bounds.x0, bounds.y0) and canvas.contains(bounds.x1, bounds.y1)
 
 
 def test_evidence_title_preserves_species_format_and_run_accession() -> None:
