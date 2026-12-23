@@ -7,7 +7,8 @@ from matplotlib.figure import Figure
 
 from phenoradar import figures
 from phenoradar.amino_acid_diagnostics import write_frequency_by_confusion
-from phenoradar.figure_runtime import use_figure_formats, use_trait_labels
+from phenoradar.config.schema import FiguresConfig
+from phenoradar.figure_runtime import use_figure_formats, use_figure_settings, use_trait_labels
 
 
 @pytest.mark.usefixtures("svg_figures")
@@ -153,3 +154,20 @@ def test_custom_trait_labels_reach_parallel_confusion_figures(tmp_path: Path) ->
         assert "C₃" in svg and "C₄" in svg
     figures._prediction_confusion_matrix(predictions, tmp_path / "default.svg", label_col="label")
     assert "C₃" not in (tmp_path / "default.svg").read_text()
+
+
+def test_custom_group_labels_reach_parallel_fold_figures(tmp_path: Path) -> None:
+    predictions = pl.DataFrame({
+        "species": ["a", "b", "c", "d"], "label": [0, 1, 0, 1],
+        "prob": [0.1, 0.9, 0.2, 0.8], "fold_id": ["0", "0", "1", "1"],
+    })
+    jobs = [
+        (name, figures._cv_fold_trait_probability,
+         (predictions, tmp_path / f"{name}.svg"), {"fold_groups": {"0": "A", "1": "B"}}, False)
+        for name in ("first", "second")
+    ]
+    settings = FiguresConfig(formats=["svg"], group_label="Study site", group_short_label="Site")
+    with use_figure_settings(settings, group_col="phylogenetic_block_id"):
+        assert not figures._run_figure_jobs(jobs, parallel_workers=2)
+    for name in ("first", "second"):
+        assert "Study site" in (tmp_path / f"{name}.svg").read_text()

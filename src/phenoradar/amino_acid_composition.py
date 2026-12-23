@@ -22,7 +22,7 @@ from phenoradar.figure_population import (
     prediction_figure_populations,
     write_population_message,
 )
-from phenoradar.figure_runtime import trait_heading, trait_label
+from phenoradar.figure_runtime import split_group_label, trait_heading, trait_label
 from phenoradar.figures import _orthogroup_annotation_lookup, _save_figure
 from phenoradar.metrics import FIXED_PROBABILITY_THRESHOLD_VALUE
 from phenoradar.residue_colors import ZAPPO_GROUPS, residue_color
@@ -107,7 +107,7 @@ def _site_label(site: dict[str, Any]) -> str:
 def _composition_figure(table: pl.DataFrame, *, trait_name: str = "Trait") -> Figure:
     label_col = "predicted_class" if "predicted_class" in table.columns else "trait"
     population_only = "grouping" in table.columns and table["grouping"][0] == "all_species"
-    group_heading = "Population" if population_only else "Group"
+    group_heading = "Population" if population_only else split_group_label(short=True)
     probability_col = ("mean_oof_probability" if "mean_oof_probability" in table.columns
                        else "mean_probability")
     sites = table.unique("feature_rank", maintain_order=True).sort("feature_rank")
@@ -125,8 +125,7 @@ def _composition_figure(table: pl.DataFrame, *, trait_name: str = "Trait") -> Fi
     for probe in probes:
         probe.remove()
     group_labels = context["group_id"].unique().to_list()
-    if population_only:
-        group_labels.append(group_heading)
+    group_labels.append(group_heading)
     probes = [fig.text(0, 0, group, fontsize=8) for group in group_labels]
     group_width = max(probe.get_window_extent(renderer).width for probe in probes) / fig.dpi
     for probe in probes:

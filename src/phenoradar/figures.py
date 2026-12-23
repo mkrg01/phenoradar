@@ -56,11 +56,14 @@ from phenoradar.figure_runtime import (
     FigureWorkers,
     candidate_pdf_worker_count,
     figure_formats,
+    figure_group_labels,
     figure_trait_labels,
     probability_axis_label,
+    split_group_label,
     trait_heading,
     trait_label,
     use_figure_formats,
+    use_group_labels,
     use_trait_labels,
 )
 from phenoradar.group_summary import GroupSummaryError, finite_group_probabilities
@@ -534,10 +537,11 @@ def _execute_figure_job(
     catch_figure_error: bool,
     formats: tuple[FigureFormat, ...],
     labels: dict[int, str] | None = None,
+    group_labels: tuple[str, str] = ("Group", "Group"),
 ) -> tuple[str, list[str], float, float]:
     started = perf_counter()
     try:
-        with use_figure_formats(formats), use_trait_labels(labels):
+        with use_figure_formats(formats), use_trait_labels(labels), use_group_labels(group_labels):
             func(*args, **kwargs)
     except FigureError as exc:
         if catch_figure_error:
@@ -555,6 +559,7 @@ def _run_figure_jobs(
         return []
     formats = figure_formats.get()
     labels = figure_trait_labels.get()
+    group_labels = figure_group_labels.get()
     worker_count = max(1, min(int(parallel_workers), len(jobs)))
     if worker_count == 1:
         sequential_warnings: list[str] = []
@@ -567,6 +572,7 @@ def _run_figure_jobs(
                 catch_figure_error,
                 formats,
                 labels,
+                group_labels,
             )
             if timing_recorder is not None:
                 timing_recorder.record_interval(started, ended, scope="figure_job", stage=name)
@@ -588,6 +594,7 @@ def _run_figure_jobs(
                 catch_figure_error,
                 formats,
                 labels,
+                group_labels,
             ): index
             for index, (name, func, args, kwargs, catch_figure_error) in enumerate(jobs)
         }
@@ -870,7 +877,8 @@ def _cv_metrics_overview(
         ax.tick_params(axis="y", labelleft=index == 0)
         ax.set_title(_performance_panel_title(label), fontsize=_LABEL_FONTSIZE, pad=7)
         if index == 0 and fold_ids:
-            ax.annotate("Group" if fold_groups else "Fold", (0, 1), xycoords="axes fraction",
+            ax.annotate(split_group_label(short=True) if fold_groups else "Fold", (0, 1),
+                        xycoords="axes fraction",
                         xytext=(-5, 6), textcoords="offset points", ha="right", va="bottom",
                         fontsize=_LABEL_FONTSIZE)
     _save_figure(fig, out_path)
@@ -1068,7 +1076,8 @@ def _cv_loss_by_split(
     ax.set_ylim(y_min, y_max)
     ax.set_xticks(x_positions)
     ax.set_xticklabels(_fold_labels(fold_ids, fold_groups), fontsize=_TICK_FONTSIZE)
-    ax.set_xlabel("Group" if fold_groups else "CV fold", fontsize=_LABEL_FONTSIZE)
+    ax.set_xlabel(split_group_label(held_out=True) if fold_groups else "CV fold",
+                  fontsize=_LABEL_FONTSIZE)
     ax.set_ylabel("Log loss", fontsize=_LABEL_FONTSIZE)
     ax.grid(axis="y", color=_GRID_COLOR, linewidth=0.5)
     ax.set_axisbelow(True)
@@ -1522,7 +1531,7 @@ def _feature_importance_by_fold_heatmap(
     ax.set_xticklabels(_fold_labels(fold_ids, fold_groups), fontsize=_TICK_FONTSIZE)
     ax.set_yticks(np.arange(len(features), dtype=float))
     ax.set_yticklabels(feature_labels, fontsize=_MONO_FONTSIZE, fontfamily="monospace")
-    ax.set_xlabel("Group" if fold_groups else "CV fold",
+    ax.set_xlabel(split_group_label(held_out=True) if fold_groups else "CV fold",
                   fontsize=_FEATURE_IMPORTANCE_AXIS_LABEL_FONTSIZE)
     ax.set_ylabel(feature_axis_title, fontsize=_FEATURE_IMPORTANCE_AXIS_LABEL_FONTSIZE)
     ax.set_xticks(np.arange(-0.5, len(fold_ids), 1.0), minor=True)
@@ -2883,7 +2892,8 @@ def _cv_fold_trait_probability(
     ax.set_ylim(-0.02, 1.02)
     ax.set_xticks(fold_centers)
     ax.set_xticklabels(_fold_labels(fold_ids, fold_groups), fontsize=_TICK_FONTSIZE)
-    ax.set_xlabel("Group" if fold_groups else "CV fold", fontsize=_LABEL_FONTSIZE)
+    ax.set_xlabel(split_group_label() if fold_groups else "CV fold",
+                  fontsize=_LABEL_FONTSIZE)
     ax.set_ylabel(probability_axis_label(), fontsize=_LABEL_FONTSIZE)
     ax.axhline(0.5, color=_PROBABILITY_THRESHOLD_COLOR, linewidth=0.65, linestyle="--")
     ax.grid(axis="y", color=_GRID_COLOR, linewidth=0.5)
@@ -3825,14 +3835,15 @@ def _model_selection_curve(
         _NATURE_DOUBLE_COLUMN_WIDTH_PX,
         max(_NATURE_ONE_AND_HALF_COLUMN_WIDTH_PX, 230 * n_cols + 80),
     )
-    panel_height_px = 155 if n_cols == 5 else 200
-    fig_height_px = max(250, panel_height_px * n_rows + 66)
+    fig_height_px = max(250, 130 * n_rows + 90 if n_panels > 1 else 250)
     fig, axes = plt.subplots(
         n_rows,
         n_cols,
         figsize=_figure_size_inches(fig_width_px, fig_height_px),
         dpi=_FIG_DPI,
         squeeze=False,
+        sharex=True,
+        sharey=True,
     )
     fig.patch.set_facecolor("white")
 
@@ -3917,21 +3928,28 @@ def _model_selection_curve(
         ax.set_ylim(y_min, y_max)
         ax.grid(color=_GRID_COLOR, linewidth=0.5)
         ax.set_axisbelow(True)
-        label = "group" if fold_groups and selection_scope == "outer_fold" else panel_scope_label
+        label = (split_group_label(short=True) if fold_groups and selection_scope == "outer_fold"
+                 else panel_scope_label.capitalize())
         identifier = (fold_groups or {}).get(str(panel["fold_id"]), str(panel["fold_id"]))
-        title = f"{label}={identifier}"
+        title = f"{label} {identifier}"
         if int(panel["sample_set_id"]) != 0:
             title += f", sample_set={panel['sample_set_id']}"
         ax.set_title(title, fontsize=_LABEL_FONTSIZE, pad=5.0)
-        if col_index == 0:
-            ax.set_ylabel(f"{metric_axis_label} mean", fontsize=_LABEL_FONTSIZE)
-        ax.set_xlabel(x_label, fontsize=_LABEL_FONTSIZE)
+        ax.tick_params(axis="y", labelleft=col_index == 0)
+        ax.tick_params(axis="x", labelbottom=panel_index + n_cols >= n_panels)
         if x_label == "Candidate index":
             ax.xaxis.set_major_locator(MaxNLocator(integer=True))
 
     for panel_index in range(n_panels, n_rows * n_cols):
         row_index, col_index = divmod(panel_index, n_cols)
         axes[row_index][col_index].axis("off")
+
+    y_label = "Mean log loss" if metric_axis_label == "Log loss" else f"Mean {metric_axis_label}"
+    if n_panels == 1:
+        axes[0, 0].set(xlabel=x_label, ylabel=y_label)
+    else:
+        fig.supxlabel(x_label, fontsize=_LABEL_FONTSIZE)
+        fig.supylabel(y_label, fontsize=_LABEL_FONTSIZE)
 
     legend_handles = [
         Line2D(
@@ -3958,10 +3976,10 @@ def _model_selection_curve(
         ))
     fig.legend(
         handles=legend_handles,
-        loc="lower center",
+        loc="upper center",
         ncol=min(3, len(legend_handles)),
         frameon=False,
-        bbox_to_anchor=(0.5, 0.01),
+        bbox_to_anchor=(0.5, 0.995),
     )
     fig.subplots_adjust(left=0.10, right=0.995, top=0.93, bottom=0.18, wspace=0.30, hspace=0.48)
     _save_figure(fig, out_path)
@@ -4294,7 +4312,8 @@ def _non_zero_feature_count_by_fold(
     ax.set_ylim(0.0, y_max * 1.15)
     ax.set_xticks(fold_centers)
     ax.set_xticklabels(_fold_labels(fold_ids, fold_groups), fontsize=_TICK_FONTSIZE)
-    ax.set_xlabel("Group" if fold_groups else "CV fold", fontsize=_LABEL_FONTSIZE)
+    ax.set_xlabel(split_group_label(held_out=True) if fold_groups else "CV fold",
+                  fontsize=_LABEL_FONTSIZE)
     ax.set_ylabel("Number of non-zero features" + ("" if single_model else " per model"),
                   fontsize=_LABEL_FONTSIZE)
     ax.yaxis.set_major_locator(MaxNLocator(integer=True))
@@ -4376,8 +4395,10 @@ def _feature_set_jaccard_heatmap(
     ax.set_xticklabels(_fold_labels(fold_ids, fold_groups), rotation=90, fontsize=_TICK_FONTSIZE)
     ax.set_yticks(positions)
     ax.set_yticklabels(_fold_labels(fold_ids, fold_groups), fontsize=_TICK_FONTSIZE)
-    ax.set_xlabel("Group" if fold_groups else "Outer CV fold", fontsize=_LABEL_FONTSIZE)
-    ax.set_ylabel("Group" if fold_groups else "Outer CV fold", fontsize=_LABEL_FONTSIZE)
+    ax.set_xlabel(split_group_label(held_out=True) if fold_groups else "Outer CV fold",
+                  fontsize=_LABEL_FONTSIZE)
+    ax.set_ylabel(split_group_label(held_out=True) if fold_groups else "Outer CV fold",
+                  fontsize=_LABEL_FONTSIZE)
     ax.set_xticks(np.arange(-0.5, len(fold_ids), 1.0), minor=True)
     ax.set_yticks(np.arange(-0.5, len(fold_ids), 1.0), minor=True)
     ax.grid(which="minor", color="#ffffff", linewidth=0.5)

@@ -31,6 +31,26 @@ figure_trait_labels: ContextVar[dict[int, str] | None] = ContextVar(
     "figure_trait_labels", default=None,
 )
 
+figure_group_labels: ContextVar[tuple[str, str]] = ContextVar(
+    "figure_group_labels", default=("Group", "Group"),
+)
+
+
+@contextmanager
+def use_group_labels(labels: tuple[str, str]) -> Iterator[None]:
+    token = figure_group_labels.set(labels)
+    try:
+        yield
+    finally:
+        figure_group_labels.reset(token)
+
+
+def split_group_label(*, short: bool = False, held_out: bool = False) -> str:
+    long_label, short_label = figure_group_labels.get()
+    if held_out:
+        return f"Held-out {short_label.lower()}"
+    return short_label if short else long_label
+
 
 @contextmanager
 def use_trait_labels(labels: dict[int, str] | None) -> Iterator[None]:
@@ -42,10 +62,24 @@ def use_trait_labels(labels: dict[int, str] | None) -> Iterator[None]:
 
 
 @contextmanager
-def use_figure_settings(settings: FiguresConfig) -> Iterator[None]:
+def use_figure_settings(
+    settings: FiguresConfig, *, group_col: str | None = None,
+) -> Iterator[None]:
+    if group_col and (group_col == "phylogenetic_block_id"
+                      or group_col.startswith("phylogenetic_block_id_")):
+        labels = ("Phylogenetic block", "Block")
+    elif group_col and (group_col == "contrast_pair_id"
+                        or group_col.startswith("contrast_pair_id_")):
+        labels = ("Sister-clade pair", "Pair")
+    else:
+        labels = ("Group", "Group")
+    long_label = getattr(settings, "group_label", None)
+    short_label = getattr(settings, "group_short_label", None)
+    labels = (long_label or labels[0], short_label or long_label or labels[1])
     with (
         use_figure_formats(settings.formats),
         use_trait_labels(getattr(settings, "trait_labels", None)),
+        use_group_labels(labels),
     ):
         yield
 

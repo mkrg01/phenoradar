@@ -13,7 +13,13 @@ from matplotlib.offsetbox import AnnotationBbox
 from matplotlib.text import Text
 
 from phenoradar import enrichment_figures, figures
-from phenoradar.figure_runtime import use_figure_formats, use_trait_labels
+from phenoradar.config.schema import FiguresConfig
+from phenoradar.figure_runtime import (
+    split_group_label,
+    use_figure_formats,
+    use_figure_settings,
+    use_trait_labels,
+)
 from phenoradar.phylogenetic_figures import (
     _candidate_scatter,
     _comparison_scatter,
@@ -85,7 +91,12 @@ def test_model_selection_panels_have_separate_label_space(
     assert any(text.get_text() == "Best mean" for text in fig.legends[0].get_texts()) == (
         selection_rule == "one_se"
     )
-    assert all(ax.get_xlabel() == r"$\log_{10}(C)$" for ax in fig.axes if ax.axison)
+    assert fig._supxlabel.get_text() == r"$\log_{10}(C)$"
+    assert fig._supylabel.get_text() == "Mean log loss"
+    assert all(not ax.get_xlabel() and not ax.get_ylabel() for ax in fig.axes if ax.axison)
+    assert not fig._supxlabel.get_window_extent(renderer).overlaps(
+        fig.legends[0].get_window_extent(renderer),
+    )
     # Rule-specific artists, not just their legend text, must be absent for best.
     for ax in fig.axes:
         if ax.axison:
@@ -119,9 +130,9 @@ def test_selection_curve_uses_candidate_coordinates_for_mixed_parameter_axes(
     figures._model_selection_curve(
         summary, None, tmp_path / "model_selection_curve.svg", max_sample_sets_per_fold=1,
     )
+    assert rendered[-1]._supxlabel.get_text() == "Candidate index"
     for ax in rendered[-1].axes:
         if ax.axison:
-            assert ax.get_xlabel() == "Candidate index"
             assert ax.lines[0].get_xdata().tolist() == [2.0, 4.0]
 
 
@@ -284,6 +295,20 @@ def test_candidate_plot_crowded_and_empty(tmp_path: Path, rendered: list[Figure]
     ])), tmp_path / "empty.svg")
     assert not (tmp_path / "empty.svg").exists()
 
+
+def test_candidate_probability_limits_can_end_at_the_thresholds(
+    tmp_path: Path, rendered: list[Figure],
+) -> None:
+    artifacts = PhylogeneticImputationArtifacts(comparison=pl.DataFrame([
+        {"species": "Genus_species1", "phylo_prob": 0.0, "prob": 1.0},
+        {"species": "Genus_species2", "phylo_prob": 0.2, "prob": 0.5},
+    ]))
+    _candidate_scatter(artifacts, tmp_path / "candidates.pdf", padding=0)
+    ax = rendered[-1].axes[0]
+    assert ax.get_xlim() == (0, .5)
+    assert ax.get_ylim() == (.5, 1)
+    assert not ax.collections[0].get_clip_on()
+
 def test_probability_axes_identify_configured_positive_trait(
     tmp_path: Path, rendered: list[Figure],
 ) -> None:
@@ -431,9 +456,30 @@ def test_twenty_feature_and_model_selection_panels_fit_five_columns(
          "metric_value_std": .03, "params_json": '{"lambda":' + str(10 ** (candidate - 5)) + '}'}
         for fold in range(20) for candidate in range(3)
     ])
-    figures._model_selection_curve(
-        summary, None, tmp_path / "selection.pdf", max_sample_sets_per_fold=1,
-    )
+    with use_figure_settings(FiguresConfig(), group_col="phylogenetic_block_id"):
+        figures._model_selection_curve(
+            summary, None, tmp_path / "selection.pdf", max_sample_sets_per_fold=1,
+            fold_groups={str(i): str(i + 1) for i in range(20)},
+        )
     fig = rendered[-1]
     assert fig.axes[0].get_subplotspec().get_gridspec().get_geometry() == (4, 5)
     assert_text_inside_canvas(fig)
+    assert fig.axes[0].get_title() == "Block 1"
+    assert all(ax.get_xlim() == fig.axes[0].get_xlim() for ax in fig.axes)
+    assert all(ax.get_ylim() == fig.axes[0].get_ylim() for ax in fig.axes)
+    assert not fig.axes[0].get_xticklabels() and not fig.axes[1].get_yticklabels()
+    assert fig.axes[-1].get_xticklabels()
+
+
+def test_group_display_names_follow_split_column_and_overrides() -> None:
+    with use_figure_settings(FiguresConfig(), group_col="contrast_pair_id_all"):
+        assert split_group_label() == "Sister-clade pair"
+        assert split_group_label(held_out=True) == "Held-out pair"
+    with use_figure_settings(FiguresConfig(), group_col="phylogenetic_block_id"):
+        assert split_group_label() == "Phylogenetic block"
+        assert split_group_label(short=True) == "Block"
+    with use_figure_settings(FiguresConfig(group_label="Study site", group_short_label="Site"),
+                             group_col="phylogenetic_block_id"):
+        assert split_group_label() == "Study site"
+        assert split_group_label(held_out=True) == "Held-out site"
+    assert split_group_label() == "Group"

@@ -39,11 +39,14 @@ from phenoradar.figure_population import (
 from phenoradar.figure_runtime import (
     FigureWorkers,
     figure_formats,
+    figure_group_labels,
     figure_trait_labels,
     probability_axis_label,
+    split_group_label,
     trait_heading,
     trait_label,
     use_figure_formats,
+    use_group_labels,
     use_trait_labels,
 )
 from phenoradar.metrics import (
@@ -126,9 +129,10 @@ def _execute_tree_svg_job(
     kwargs: dict[str, Any],
     formats: tuple[FigureFormat, ...],
     labels: dict[int, str] | None = None,
+    group_labels: tuple[str, str] = ("Group", "Group"),
 ) -> tuple[str, list[str], float, float]:
     started = perf_counter()
-    with use_figure_formats(formats), use_trait_labels(labels):
+    with use_figure_formats(formats), use_trait_labels(labels), use_group_labels(group_labels):
         warnings = func(**kwargs)
     return name, warnings, started, perf_counter()
 
@@ -144,11 +148,14 @@ def _run_tree_svg_jobs(
         return []
     formats = figure_formats.get()
     labels = figure_trait_labels.get()
+    group_labels = figure_group_labels.get()
     worker_count = max(1, min(int(parallel_workers), len(jobs)))
     if worker_count == 1:
         results = []
         for name, func, kwargs in jobs:
-            _, warnings, started, ended = _execute_tree_svg_job(name, func, kwargs, formats, labels)
+            _, warnings, started, ended = _execute_tree_svg_job(
+                name, func, kwargs, formats, labels, group_labels,
+            )
             if timing_recorder is not None:
                 timing_recorder.record_interval(started, ended, scope="tree_figure_job", stage=name)
             results.append(warnings)
@@ -161,7 +168,9 @@ def _run_tree_svg_jobs(
         else ProcessPoolExecutor(max_workers=worker_count, mp_context=get_context("spawn"))
     ) as executor:
         future_to_index = {
-            executor.submit(_execute_tree_svg_job, name, func, kwargs, formats, labels): index
+            executor.submit(
+                _execute_tree_svg_job, name, func, kwargs, formats, labels, group_labels,
+            ): index
             for index, (name, func, kwargs) in enumerate(jobs)
         }
         for future in as_completed(future_to_index):
@@ -1525,7 +1534,8 @@ def _draw_toytree_feature_heatmap(
     cursor = 0.0
     for track in context_columns:
         values = [_format_cell_value(track, context_rows.get(s, {}).get(track)) for s in tip_labels]
-        cell_width = _text_column_width_px(values, min_width=34, padding=12)
+        heading = trait_heading(trait_name) if track == "true_label" else _track_label(track)
+        cell_width = _text_column_width_px([heading, *values], min_width=34, padding=12)
         context_widths.append(cell_width)
         context_xs.append(cursor + cell_width / 2)
         cursor += cell_width
@@ -2037,7 +2047,7 @@ def _track_label(track: str) -> str:
         "pred_label": "pred",
         "pred_label_fixed_threshold": "pred",
         "uncertainty_std": "uncert",
-        "group_id": "group",
+        "group_id": split_group_label(short=True),
         "fold_id": "fold",
     }.get(track, track)
 

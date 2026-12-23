@@ -678,6 +678,17 @@ class FiguresConfig(StrictModel):
     )
 
     trait_labels: dict[int, str] | None = None
+    group_label: str | None = None
+    group_short_label: str | None = None
+
+    @field_validator("group_label", "group_short_label")
+    @classmethod
+    def validate_group_label(cls, label: str | None) -> str | None:
+        if label is not None:
+            label = label.strip()
+            if not label:
+                raise ValueError("figure group labels must be nonempty")
+        return label
 
     @field_validator("trait_labels")
     @classmethod

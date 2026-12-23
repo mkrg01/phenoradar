@@ -864,7 +864,10 @@ def run_amino_acid(
     sequence = config.dataset.amino_acid
     weighted = config.preprocess.amino_acid.aggregation == "tpm_weighted_frequency"
     tpm_path = sequence.sequence_tpm_path if weighted else None
-    with use_figure_settings(config.report.figures), ExitStack() as stack:
+    with (
+        use_figure_settings(config.report.figures, group_col=config.split.group_col),
+        ExitStack() as stack,
+    ):
         reports = stack.enter_context(AAReportWriter(tables))
         expression = (
             stack.enter_context(ExpressionInput(config, all_species, training_species))
@@ -1262,6 +1265,8 @@ def predict_amino_acid(
     tree_path: Path | None = None,
     figure_formats: Sequence[FigureFormat] = DEFAULT_FIGURE_FORMATS,
     trait_labels: dict[int, str] | None = None,
+    group_label: str | None = None,
+    group_short_label: str | None = None,
     prediction_dataset: PredictDatasetConfig | None = None,
 ) -> Path:
     from phenoradar.config import load_and_resolve_config
@@ -1282,6 +1287,10 @@ def predict_amino_acid(
     config.report.figures.formats = list(figure_formats)
     if trait_labels is not None:
         config.report.figures.trait_labels = trait_labels
+    if group_label is not None:
+        config.report.figures.group_label = group_label
+    if group_short_label is not None:
+        config.report.figures.group_short_label = group_short_label
     if prediction_dataset is not None:
         config.dataset.metadata = config.dataset.metadata.model_copy(
             update=prediction_dataset.metadata.model_dump(exclude={"path"}, exclude_unset=True)
@@ -1331,7 +1340,10 @@ def predict_amino_acid(
         raise AlignmentError(
             "Initial sequence prediction requires species in the frozen alignments"
         )
-    with use_figure_settings(config.report.figures), ExitStack() as stack:
+    with (
+        use_figure_settings(config.report.figures, group_col=config.split.group_col),
+        ExitStack() as stack,
+    ):
         expression = (
             stack.enter_context(ExpressionInput(config, targets, [])) if combined else None
         )

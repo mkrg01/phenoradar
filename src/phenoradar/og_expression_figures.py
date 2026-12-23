@@ -31,7 +31,12 @@ from phenoradar.figure_population import (
     prediction_figure_populations,
     write_population_message,
 )
-from phenoradar.figure_runtime import trait_heading, trait_label, use_figure_settings
+from phenoradar.figure_runtime import (
+    split_group_label,
+    trait_heading,
+    trait_label,
+    use_figure_settings,
+)
 from phenoradar.figures import (
     _LOG2_TPM_LABEL,
     _feature_address,
@@ -224,7 +229,7 @@ def _distribution_figure(
                            whiskerprops=line, capprops=line)
             ax.scatter(part["plot_x"], y, s=6 if n < 45 else 4, color=color,
                        alpha=.69 if n < 45 else .48, edgecolors="none", zorder=3)
-    fig.text((left + plot_width/2)/width, .14/height, "Group", ha="center",
+    fig.text((left + plot_width/2)/width, .14/height, split_group_label(), ha="center",
              va="bottom", fontsize=8)
     return fig
 
@@ -245,7 +250,9 @@ def _heatmap_figure(summary: pl.DataFrame, *, trait_name: str = "Trait") -> Figu
     column = max(.54, max(t.get_window_extent(renderer).height for t in probes)/fig.dpi + .13)
     for t in probes:
         t.remove()
-    probes = [fig.text(0, 0, g, fontsize=8) for g in context["group_id"].unique()]
+    group_heading = split_group_label(short=True)
+    probes = [fig.text(0, 0, g, fontsize=8)
+              for g in [group_heading, *context["group_id"].unique()]]
     group_width = max(t.get_window_extent(renderer).width for t in probes)/fig.dpi
     for t in probes:
         t.remove()
@@ -303,7 +310,7 @@ def _heatmap_figure(summary: pl.DataFrame, *, trait_name: str = "Trait") -> Figu
         for missing_index in np.flatnonzero(~np.isfinite(matrix[r])):
             ax.text(missing_index+.5, r+.5, "NA", ha="center", va="center",
                     fontsize=5.5, color="#444444")
-    for x, label in [(.02, "Group"), (trait_x, heading), (n_x, "n total")]:
+    for x, label in [(.02, group_heading), (trait_x, heading), (n_x, "n total")]:
         meta.text(x, -.25, label, ha="left" if x == .02 else "center", va="bottom", fontsize=8)
     cax = fig.add_axes((.30, .40/height, .55, .12/height))
     cbar = fig.colorbar(image, cax=cax, orientation="horizontal")
@@ -339,7 +346,7 @@ def _contrast_heatmap(summary: pl.DataFrame, *, trait_name: str) -> Figure:
     ax.set(xlim=(0, len(groups)), ylim=(ogs.height, 0))
     ax.set_xticks(np.arange(len(groups)) + .5, groups)
     ax.set_yticks(np.arange(ogs.height) + .5, labels, fontsize=7)
-    ax.set_xlabel("Group")
+    ax.set_xlabel(split_group_label())
     ax.tick_params(length=0)
     for row, col in np.argwhere(~np.isfinite(difference)):
         ax.text(col + .5, row + .5, "NA", ha="center", va="center", fontsize=5.5)
@@ -417,7 +424,9 @@ def render_group_trait_expression(
     og_dir = figure_dir / _DISTRIBUTION
     og_dir.mkdir(parents=True, exist_ok=True)
     formats = tuple(config.report.figures.formats)
-    with use_figure_settings(config.report.figures), plt.rc_context({
+    with use_figure_settings(
+        config.report.figures, group_col=config.split.group_col,
+    ), plt.rc_context({
         "font.family": "DejaVu Sans", "font.size": 8, "svg.fonttype": "none",
         "pdf.fonttype": 42, "axes.spines.top": False,
         "axes.spines.right": False, "axes.linewidth": .65,

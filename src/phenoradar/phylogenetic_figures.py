@@ -139,7 +139,7 @@ def _species_label(species: str, names: dict[str, str]) -> OffsetBox:
 
 def _candidate_scatter(
     artifacts: PhylogeneticImputationArtifacts, path: Path,
-    names: dict[str, str] | None = None,
+    names: dict[str, str] | None = None, *, padding: float = 0.0,
 ) -> None:
     """Show the discordant positive quadrant, placing names to the right of their points."""
     rows = sorted(
@@ -152,7 +152,7 @@ def _candidate_scatter(
     xy = np.array([(row["phylo_prob"], row["prob"]) for row in rows], dtype=float)
     fig, ax = plt.subplots(figsize=(5.65, 5.2), dpi=180)
     fig.subplots_adjust(left=0.11, right=0.90, bottom=0.12, top=0.965)
-    ax.set(xlim=(-0.0125, 0.5125), ylim=(0.4875, 1.0125),
+    ax.set(xlim=(-padding, 0.5 + padding), ylim=(0.5 - padding, 1 + padding),
            xlabel=probability_axis_label("phylogeny"), ylabel=probability_axis_label("expression"))
     ax.xaxis.label.set_fontsize(9)
     ax.yaxis.label.set_fontsize(9)
@@ -167,10 +167,10 @@ def _candidate_scatter(
     abstained = np.array([row.get("decision_status") == "abstained" for row in rows])
     if (~abstained).any():
         ax.scatter(xy[~abstained, 0], xy[~abstained, 1], s=11, color="#222222", linewidths=0,
-                   zorder=3, label="Accepted")
+                   zorder=3, label="Accepted", clip_on=False)
     if abstained.any():
         ax.scatter(xy[abstained, 0], xy[abstained, 1], s=12, color="#222222", marker="x",
-                   linewidths=0.65, zorder=3, label="Abstained")
+                   linewidths=0.65, zorder=3, label="Abstained", clip_on=False)
         fig.legend(loc="lower left", bbox_to_anchor=(0.10, 0.005), ncol=2, frameon=False)
 
     # Cap the number of annotations on very crowded datasets. All quadrant points remain visible.

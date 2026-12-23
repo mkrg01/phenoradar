@@ -51,7 +51,7 @@ def test_tree_context_color_and_partition_identity(tmp_path: Path, shared: bool)
         text = visible(path)
         assert "Classification outcome" not in text
         assert "OOF confusion group" not in path.read_text()
-        assert {"C4", "prob", "group", "C4: 0", "C4: 1", "Predicted probability"} <= text
+        assert {"C4", "prob", "Group", "C4: 0", "C4: 1", "Predicted probability"} <= text
         assert ("fold" in text) != shared
         # Non-LOGO must retain Fold even when the accepted subset happens to be bijective.
         assert "stroke-dasharray" in path.read_text()

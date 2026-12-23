@@ -1510,6 +1510,18 @@ def test_figure_trait_labels_roundtrip(tmp_path: Path) -> None:
     ] == {0: "C₃", 1: "C₄"}
 
 
+def test_figure_group_labels_roundtrip(tmp_path: Path) -> None:
+    path = _write(tmp_path / "config.yml", yaml.safe_dump({"report": {"figures": {
+        "group_label": "Phylogenetic block", "group_short_label": "Block",
+    }}}))
+    config = load_and_resolve_config([path])
+    assert config.report.figures.group_label == "Phylogenetic block"
+    assert config.report.figures.group_short_label == "Block"
+    figures = yaml.safe_load(serialize_resolved_config(config))["report"]["figures"]
+    assert figures["group_label"] == "Phylogenetic block"
+    assert figures["group_short_label"] == "Block"
+
+
 @pytest.mark.parametrize("labels", [{0: "A"}, {0: "A", 1: "A"}, {0: "", 1: "B"}, {0: "A", 2: "B"}])
 def test_figure_trait_labels_reject_invalid_mappings(
     tmp_path: Path, labels: dict[int, str],

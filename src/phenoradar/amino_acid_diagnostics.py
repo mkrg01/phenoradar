@@ -166,9 +166,10 @@ def write_site_stability(
     ax.set_yticks(ys, labels)
     ax.invert_yaxis()
     ax.set_xlim(0, 1.02)
-    ax.set_xlabel(
-        "Fraction of all groups" if unit_label == "Group" else "Fraction of all outer folds"
+    unit_plural = {"Block": "blocks", "Pair": "pairs", "Group": "groups"}.get(
+        unit_label, "outer folds",
     )
+    ax.set_xlabel(f"Fraction of {unit_plural}")
     ax.set_ylabel("Orthogroup / MSA position")
     ax.grid(axis="x", linewidth=0.5)
     ax.set_axisbelow(True)

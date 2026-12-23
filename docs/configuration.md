@@ -439,6 +439,8 @@ reach either endpoint when deciding whether to expand the range.
 | `report.figures.top_features` | `20` | Number of displayed global or species-local features, from 1 to 100 |
 | `report.figures.formats` | `[pdf]` | Select `[pdf]`, `[svg]`, or `[pdf, svg]` |
 | `report.figures.trait_labels` | `null` | Optional distinct display names for states 0 and 1 |
+| `report.figures.group_label` | `null` (auto) | Display name of the CV split group |
+| `report.figures.group_short_label` | `null` (auto) | Short display name for panel titles and compact columns |
 | `report.phylogenetic_imputation` | Enabled for expression inference | [Dated-tree trait inference and comparison](phylogenetic-imputation.md) |
 
 The group bootstrap resamples `split.group_col` from pooled out-of-fold (OOF)
@@ -453,11 +455,19 @@ report:
     trait_labels:
       0: "C₃"
       1: "C₄"
+    group_label: "Phylogenetic block"
+    group_short_label: "Block"
 ```
 
 Custom trait labels are used in categorical axes, probability axes, legends and
 trait annotations across feature modes. They affect figures only. The binary encoding and predicted
 probabilities retain their original meaning.
+
+Split group labels default to `Phylogenetic block` / `Block` for
+`phylogenetic_block_id` and `Sister-clade pair` / `Pair` for `contrast_pair_id`,
+including their tree-specific column variants. Other split columns default to
+`Group`. The labels affect figure display; split membership, sample counts, and
+the separate `report.summary.group_col` remain governed by their own settings.
 
 Figures use the same layout and basename in both formats. OG expression
 distributions are saved one file per OG and format under

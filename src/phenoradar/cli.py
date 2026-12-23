@@ -1709,7 +1709,7 @@ def _run_single(
 
     figure_generation_started = timing_recorder.start()
     with (
-        use_figure_settings(resolved.report.figures),
+        use_figure_settings(resolved.report.figures, group_col=resolved.split.group_col),
         FigureWorkers(_artifact_parallel_workers(resolved)) as figure_workers,
     ):
         figure_warnings: list[str] = []
@@ -2322,7 +2322,10 @@ def _run_condition_study(
             write_condition_manifest(study_dir, manifest_rows)
 
     try:
-        with use_figure_settings(condition_set.conditions[0].config.report.figures):
+        with use_figure_settings(
+            condition_set.conditions[0].config.report.figures,
+            group_col=condition_set.conditions[0].config.split.group_col,
+        ):
             report_artifacts = generate_study_report(study_dir, manifest_rows)
     except Exception as exc:
         study_metadata["status"] = "report_failed"
@@ -2727,6 +2730,8 @@ def predict(
                           if combined and sequence_inputs.dataset.orthogroup_tpm.path else None),
                 figure_formats=sequence_inputs.report.figures.formats,
                 trait_labels=sequence_inputs.report.figures.trait_labels,
+                group_label=sequence_inputs.report.figures.group_label,
+                group_short_label=sequence_inputs.report.figures.group_short_label,
                 prediction_dataset=sequence_inputs.dataset,
             )
         except (AlignmentError, CVError, OSError, ValueError) as exc:
@@ -2879,7 +2884,7 @@ def predict(
                 for entry, model in zip(bundle_preprocess_entries(bundle), bundle.models,
                                         strict=True)
             ])
-            with use_figure_settings(resolved.report.figures):
+            with use_figure_settings(resolved.report.figures, group_col=contrast_group_col):
                 tree_warnings = write_predict_tree_prediction_artifacts(
                     run_dir=run_dir,
                     tree_path=Path(tree_path),

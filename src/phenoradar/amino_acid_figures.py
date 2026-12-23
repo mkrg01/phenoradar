@@ -23,6 +23,7 @@ from phenoradar.amino_acid_diagnostics import (
 )
 from phenoradar.config import AppConfig
 from phenoradar.cv_display import fold_group_labels, with_cv_groups
+from phenoradar.figure_runtime import split_group_label
 from phenoradar.group_summary_outputs import write_group_summary_artifacts
 from phenoradar.metrics import (
     FIXED_PROBABILITY_THRESHOLD_NAME,
@@ -272,10 +273,9 @@ def write_amino_acid_figures(
                     config=config,
                 )
             )
-    write_site_scores(run_dir, top_sites, site_folds, "pss", annotations,
-                      unit_label="Group" if fold_group_labels(oof) else "Fold")
-    write_site_stability(run_dir, top_sites, annotations,
-                         unit_label="Group" if fold_group_labels(oof) else "Fold")
+    unit_label = split_group_label(short=True) if fold_group_labels(oof) else "Fold"
+    write_site_scores(run_dir, top_sites, site_folds, "pss", annotations, unit_label=unit_label)
+    write_site_stability(run_dir, top_sites, annotations, unit_label=unit_label)
     from phenoradar.og_expression_figures import (
         expression_orthogroups,
         write_group_trait_expression,

@@ -981,7 +981,7 @@ def test_write_run_figures_uses_log_loss_axis_label_for_model_selection_curve(
 
     figures_dir = tmp_path / "run" / "cv" / "figures"
     svg_text = (figures_dir / "model_selection_curve.svg").read_text(encoding="utf-8")
-    assert "Log loss" in svg_text
+    assert "Mean log loss" in svg_text
     assert warnings == []
 
 
@@ -1146,7 +1146,7 @@ def test_write_run_figures_writes_model_selection_figure_for_recorded_rule(
         assert "Selected candidate" in svg
         assert "Candidate mean ± SE" in svg
         assert r"$\log_{10}(\lambda)$" in svg
-        assert "Log loss mean" in svg
+        assert "Mean log loss" in svg
         assert sorted(directory.glob("*model_selection*.svg")) == [figure]
     assert warnings == []
 
@@ -1185,7 +1185,7 @@ def test_write_run_figures_limits_model_selection_sample_sets_per_fold(
 
     figures_dir = tmp_path / "run" / "cv" / "figures"
     svg_text = (figures_dir / "model_selection_curve.svg").read_text(encoding="utf-8")
-    assert "fold=0" in svg_text
+    assert "Fold 0" in svg_text
     assert "sample_set=" not in svg_text
     assert warnings == []
 
@@ -1618,7 +1618,7 @@ def test_single_model_nonzero_counts_use_bars_without_redundant_labels(
     assert ax.get_ylim()[0] == 0
     assert [label.get_text() for label in ax.get_xticklabels()] == ["A", "B", "C"]
     text = _svg_text_values(path)
-    assert "Number of non-zero features" in text and "Group" in text
+    assert "Number of non-zero features" in text and "Held-out group" in text
     assert "Number of non-zero features per model" not in text
     assert not any(label.startswith("n=") for label in text)
 
