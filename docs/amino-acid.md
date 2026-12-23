@@ -99,9 +99,9 @@ never determine them.
 | --- | --- | --- |
 | `preprocess.amino_acid.site_filter.min_sample_fraction` | `0.8` | Fraction in `(0, 1]` of all training species callable at a site |
 | `preprocess.amino_acid.site_filter.min_residue_states` | `2` | Required distinct canonical states, from 2 to 20 |
-| `preprocess.amino_acid.ranked_site_filter.method` | `none` | `none`, `pair_aware`, or `unpaired` |
+| `preprocess.amino_acid.ranked_site_filter.method` | `none` | `none`, `within_contrast_group`, or `unpaired` |
 | `preprocess.amino_acid.ranked_site_filter.max_sites` | `2000` | Retained-site limit for ranking; ignored with `none` |
-| `preprocess.amino_acid.ranked_site_filter.min_contrast_groups` | `2` | Positive valid-pair minimum for pair-aware ranking |
+| `preprocess.amino_acid.ranked_site_filter.min_contrast_groups` | `2` | Positive valid-group minimum for within-contrast-group ranking |
 
 Processing order:
 
@@ -112,8 +112,8 @@ Processing order:
    quality-filtered columns; ties use sequence ID, and zero coverage selects
    none. Freeze these scoring columns, then recheck coverage/variation on the
    representatives without selecting genes again.
-4. Optionally rank sites. `pair_aware` takes the norm of equally averaged
-   within-pair phenotype-frequency contrasts and requires enough valid pairs
+4. Optionally rank sites. `within_contrast_group` takes the norm of equally averaged
+   within-group phenotype-frequency contrasts and requires enough valid contrast groups
    per site. `unpaired` uses phenotype mean-composition differences. Neither
    imposes a direction. Ties use OG ID and input column order. With `none`,
    neither ranking nor the `max_sites` limit applies: all quality-passing sites
@@ -518,7 +518,7 @@ For `best_covered`, this descriptive summary uses the input-MSA coverage represe
 as in the residue tree; it does not replace training-frozen model representatives.
 
 The feature heatmap includes colored trait and probability columns and group IDs
-from `split.group_col`. Fold IDs are also shown when group and fold membership
+from `dataset.metadata.split_group_col`. Fold IDs are also shown when group and fold membership
 do not correspond one-to-one. Dashed lines separate adjacent groups and folds.
 `tree_group.svg` and `tree_prediction_cv.svg` are retired; their annotation TSVs
 remain available. External-test predictions also receive a tree when at least two
@@ -560,11 +560,11 @@ fixed-0.5 decisions, including decisions withheld by abstention.
 
 ## Grouped probabilities
 
-All feature modes use `report.summary.group_col` (default `family`) for grouped
-probability figures and summary tables. For example, `report.summary.group_col: order`
+All feature modes use `dataset.metadata.summary_group_col` (default `family`) for grouped
+probability figures and summary tables. For example, `dataset.metadata.summary_group_col: order`
 uses metadata's `order` column and writes `probability_by_order.pdf` and
 `group_summary_order.tsv`. Filename suffixes are lowercase, with punctuation
-replaced by underscores. This setting is independent of `split.group_col`.
+replaced by underscores. This setting is independent of `dataset.metadata.split_group_col`.
 
 AA/combined runs write these under `cv`, plus `external_test` and `inference`
 when those predictions are available. AA/combined `predict` writes them under

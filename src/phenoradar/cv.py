@@ -597,7 +597,7 @@ _RANKED_FEATURE_SCORE_SCHEMA = {
     "score": pl.Float64,
     "rank": pl.Int64,
     "retained": pl.Boolean,
-    "n_valid_contrast_pairs": pl.Int64,
+    "n_valid_contrast_groups": pl.Int64,
     "n_label0": pl.Int64,
     "n_label1": pl.Int64,
     "max_features_requested": pl.Int64,
@@ -1529,7 +1529,7 @@ class ExpressionMatrixBuilder:
         self._timing_recorder: TimingRecorder | None = None
         self._timing_scope = "expression_input"
         self._tpm_path = Path(config.dataset.orthogroup_tpm.path)
-        self._species_col = config.dataset.orthogroup_tpm.species_col
+        self._sample_id_col = config.dataset.orthogroup_tpm.sample_id_col
         self._feature_col = config.dataset.orthogroup_tpm.orthogroup_col
         self._value_col = config.dataset.orthogroup_tpm.value_col
         self._max_pivot_cells = MAX_PIVOT_CELLS
@@ -1560,7 +1560,7 @@ class ExpressionMatrixBuilder:
         except (OSError, pl.exceptions.PolarsError) as exc:
             raise CVError(f"Failed to read expression data schema: {self._tpm_path}") from exc
 
-        required = {self._species_col, self._feature_col, self._value_col}
+        required = {self._sample_id_col, self._feature_col, self._value_col}
         missing = sorted(required - schema_columns)
         if missing:
             missing_str = ", ".join(missing)
@@ -1632,13 +1632,13 @@ class ExpressionMatrixBuilder:
 
         normalized = (
             self._scan.filter(
-                pl.col(self._species_col)
+                pl.col(self._sample_id_col)
                 .cast(pl.String, strict=False)
                 .str.strip_chars()
                 .is_in(unique_species)
             )
             .select(
-                pl.col(self._species_col)
+                pl.col(self._sample_id_col)
                 .cast(pl.String, strict=False)
                 .str.strip_chars()
                 .alias("__species"),
@@ -1790,7 +1790,7 @@ class ExpressionMatrixBuilder:
             try:
                 entry, hit, source_identity = normalized_cache(
                     self._persistent_cache_directory, self._tpm_path, unique_species,
-                    (self._species_col, self._feature_col, self._value_col),
+                    (self._sample_id_col, self._feature_col, self._value_col),
                     source=self._cache_source, workers=self._cache_workers,
                 )
             except (ExpressionCacheError, OSError) as exc:
@@ -2198,7 +2198,7 @@ class RunExpressionCache:
     def get_builder(self, config: AppConfig) -> ExpressionMatrixBuilder:
         signature = (
             Path(config.dataset.orthogroup_tpm.path).resolve(),
-            config.dataset.orthogroup_tpm.species_col,
+            config.dataset.orthogroup_tpm.sample_id_col,
             config.dataset.orthogroup_tpm.orthogroup_col,
             config.dataset.orthogroup_tpm.value_col,
             config.preprocess.expression.absent_feature_fill,
@@ -2366,7 +2366,7 @@ def _ranked_score_rows(
     score: np.ndarray,
     rank_by_local: np.ndarray,
     retained_local: set[int],
-    n_valid_contrast_pairs: int | None,
+    n_valid_contrast_groups: int | None,
     n_label0: int | None,
     n_label1: int | None,
     max_features_requested: int | None,
@@ -2403,7 +2403,7 @@ def _ranked_score_rows(
                 "score": _finite_or_none(float(score[local_idx])),
                 "rank": None if rank_value <= 0 or not direction_match else rank_value,
                 "retained": local_idx in retained_local,
-                "n_valid_contrast_pairs": n_valid_contrast_pairs,
+                "n_valid_contrast_groups": n_valid_contrast_groups,
                 "n_label0": n_label0,
                 "n_label1": n_label1,
                 "max_features_requested": max_features_requested,
@@ -2465,7 +2465,7 @@ def _apply_ranked_feature_filter(
             score=empty_values,
             rank_by_local=np.zeros(candidate_count, dtype=int),
             retained_local=set(range(candidate_count)),
-            n_valid_contrast_pairs=None,
+            n_valid_contrast_groups=None,
             n_label0=n_label0,
             n_label1=n_label1,
             max_features_requested=max_features_requested,
@@ -2481,33 +2481,35 @@ def _apply_ranked_feature_filter(
     effect = empty_values.copy()
     standard_error = empty_values.copy()
     score = empty_values.copy()
-    n_valid_contrast_pairs: int | None = None
+    n_valid_contrast_groups: int | None = None
     fallback_to_unstandardized_effect = False
 
-    if method == "pair_aware":
+    if method == "within_contrast_group":
         if y_train is None or groups_train is None:
             raise CVError(
-                "ranked_feature_filter method pair_aware requires y_train and groups_train"
+                "ranked_feature_filter method within_contrast_group requires "
+                "y_train and groups_train"
             )
         contrasts = _pair_group_contrasts(
             x_train_expr, y_train, groups_train, selected, train_rows=train_rows
         )
-        n_valid_contrast_pairs = int(contrasts.shape[0])
+        n_valid_contrast_groups = int(contrasts.shape[0])
         min_contrast_groups = int(filter_config.min_contrast_groups)
-        if n_valid_contrast_pairs < min_contrast_groups:
+        if n_valid_contrast_groups < min_contrast_groups:
             if higher_in_trait is not None:
                 raise CVError(
                     "ranked_feature_filter cannot enforce "
                     f"higher_in_trait={higher_in_trait} because too few valid contrast "
-                    "pairs were available in a split; "
-                    f"valid_contrast_pairs={n_valid_contrast_pairs}, "
+                    "groups were available in a split; "
+                    f"valid_contrast_groups={n_valid_contrast_groups}, "
                     f"min_contrast_groups={min_contrast_groups}"
                 )
             if warnings is not None:
                 warnings.append(
-                    "ranked_feature_filter method pair_aware skipped because too few valid "
-                    "contrast pairs were available in a split; "
-                    f"valid_contrast_pairs={n_valid_contrast_pairs}, "
+                    "ranked_feature_filter method within_contrast_group skipped "
+                    "because too few valid "
+                    "contrast groups were available in a split; "
+                    f"valid_contrast_groups={n_valid_contrast_groups}, "
                     f"min_contrast_groups={min_contrast_groups}"
                 )
             rows = _ranked_score_rows(
@@ -2520,19 +2522,19 @@ def _apply_ranked_feature_filter(
                 score=score,
                 rank_by_local=np.zeros(candidate_count, dtype=int),
                 retained_local=set(range(candidate_count)),
-                n_valid_contrast_pairs=n_valid_contrast_pairs,
+                n_valid_contrast_groups=n_valid_contrast_groups,
                 n_label0=n_label0,
                 n_label1=n_label1,
                 max_features_requested=max_features_requested,
                 max_features_effective=candidate_count,
                 applied=False,
-                skip_reason="too_few_valid_contrast_pairs",
+                skip_reason="too_few_valid_contrast_groups",
             ) if collect_score_rows else []
             return RankedFeatureFilterResult(
                 selected=selected, priority_scores=None, score_rows=rows
             )
         effect = _column_nan_mean(contrasts)
-        if n_valid_contrast_pairs > 1:
+        if n_valid_contrast_groups > 1:
             valid_contrast_counts = np.count_nonzero(np.isfinite(contrasts), axis=0)
             contrast_variance = _column_nan_variance(contrasts, ddof=1)
             standard_error = np.sqrt(
@@ -2587,7 +2589,7 @@ def _apply_ranked_feature_filter(
     else:  # pragma: no cover - guarded by config validation.
         raise CVError(f"Unsupported ranked_feature_filter method: {method}")
 
-    if method in {"pair_aware", "unpaired"}:
+    if method in {"within_contrast_group", "unpaired"}:
         positive_se = standard_error[np.isfinite(standard_error) & (standard_error > 0.0)]
         if positive_se.size == 0:
             fallback_to_unstandardized_effect = True
@@ -2622,7 +2624,7 @@ def _apply_ranked_feature_filter(
     )
     secondary = (
         np.abs(np.nan_to_num(effect, nan=0.0))
-        if method in {"pair_aware", "unpaired"}
+        if method in {"within_contrast_group", "unpaired"}
         else np.zeros(candidate_count, dtype=float)
     )
     if higher_in_trait is not None:
@@ -2655,7 +2657,7 @@ def _apply_ranked_feature_filter(
             score=score,
             rank_by_local=rank_by_local,
             retained_local=set(range(candidate_count)),
-            n_valid_contrast_pairs=n_valid_contrast_pairs,
+            n_valid_contrast_groups=n_valid_contrast_groups,
             n_label0=n_label0,
             n_label1=n_label1,
             max_features_requested=max_features_requested,
@@ -2678,7 +2680,7 @@ def _apply_ranked_feature_filter(
         score=score,
         rank_by_local=rank_by_local,
         retained_local=set(kept_local.tolist()),
-        n_valid_contrast_pairs=n_valid_contrast_pairs,
+        n_valid_contrast_groups=n_valid_contrast_groups,
         n_label0=n_label0,
         n_label1=n_label1,
         max_features_requested=max_features_requested,
@@ -2730,7 +2732,7 @@ def _build_inner_sparse_count_cache(
     sparse_filter = config.preprocess.expression.sparse_feature_filter
     # Pooled counts cannot recover prevalence within individual split groups.
     if (
-        not sparse_filter.enabled or sparse_filter.weighting == "block_equal"
+        not sparse_filter.enabled or sparse_filter.weighting == "split_group_equal"
         or len(splits) <= 3 or sparse_filter.min_nonzero_fraction is None
     ):
         return None
@@ -2805,23 +2807,23 @@ def _build_inner_sparse_count_cache(
     return _InnerSparseCountCache(selections)
 
 
-def _block_equal_nonzero_mask(
-    nonzero: np.ndarray, blocks: list[np.ndarray], minimum: float,
+def _split_group_equal_nonzero_mask(
+    nonzero: np.ndarray, groups: list[np.ndarray], minimum: float,
 ) -> np.ndarray:
-    sizes = [rows.size for rows in blocks]
-    counts = np.stack([np.count_nonzero(nonzero[rows], axis=0) for rows in blocks])
+    sizes = [rows.size for rows in groups]
+    counts = np.stack([np.count_nonzero(nonzero[rows], axis=0) for rows in groups])
     if minimum == 1.0:
         return np.asarray(np.all(counts == np.asarray(sizes)[:, None], axis=0), dtype=bool)
     prevalence = np.mean(counts / np.asarray(sizes)[:, None], axis=0)
     keep = np.asarray(prevalence >= minimum, dtype=bool)
 
-    # Resolve roundoff at inclusive thresholds using the exact block denominators.
-    rounding_error = (len(blocks) + 2) * np.finfo(float).eps
+    # Resolve roundoff at inclusive thresholds using the exact group denominators.
+    rounding_error = (len(groups) + 2) * np.finfo(float).eps
     borderline = np.flatnonzero(np.abs(prevalence - minimum) <= rounding_error)
     if borderline.size:
         denominator = lcm(*sizes)
         weights = [denominator // size for size in sizes]
-        denominator *= len(blocks)
+        denominator *= len(groups)
         for column in borderline:
             numerator = sum(
                 int(count) * weight
@@ -2872,8 +2874,8 @@ def _sparse_feature_indices(
             trait_values = np.asarray([target_trait], dtype=int)
         trait_masks = [labels == value for value in trait_values]
 
-    blocks_by_trait: list[list[np.ndarray]] = []
-    if filter_config.weighting == "block_equal":
+    groups_by_trait: list[list[np.ndarray]] = []
+    if filter_config.weighting == "split_group_equal":
         if split_groups_train is None or split_groups_train.shape != (n_samples,):
             raise CVError("Block-equal filtering requires a split group for each training row")
         if min_fraction == 0.0:
@@ -2884,7 +2886,7 @@ def _sparse_feature_indices(
                 split_groups_train[rows], return_inverse=True, return_counts=True,
             )
             ordered_rows = rows[np.argsort(group_indices, kind="stable")]
-            blocks_by_trait.append(np.split(ordered_rows, np.cumsum(sizes)[:-1]))
+            groups_by_trait.append(np.split(ordered_rows, np.cumsum(sizes)[:-1]))
 
     keep = np.empty(n_features, dtype=bool)
     block_size = max(1, _SPARSE_FILTER_BLOCK_CELLS // n_samples)
@@ -2897,10 +2899,10 @@ def _sparse_feature_indices(
         )
         nonzero = values > _NONZERO_TOLERANCE
         del values
-        if blocks_by_trait:
+        if groups_by_trait:
             keep[start:stop] = np.logical_or.reduce([
-                _block_equal_nonzero_mask(nonzero, blocks, min_fraction)
-                for blocks in blocks_by_trait
+                _split_group_equal_nonzero_mask(nonzero, groups, min_fraction)
+                for groups in groups_by_trait
             ])
             continue
         if scope == "all_samples":
@@ -2968,7 +2970,7 @@ def _select_feature_indices_with_counts(
     if (
         config.preprocess.expression.missing_expression.method == "neutral"
         and y_train is not None
-        and config.preprocess.expression.ranked_feature_filter.method == "pair_aware"
+        and config.preprocess.expression.ranked_feature_filter.method == "within_contrast_group"
         and groups_train is None
     ):
         raise CVError("Pair-aware neutral preprocessing requires contrast groups")
@@ -2998,7 +3000,7 @@ def _select_feature_indices_with_counts(
                 y_train is not None
                 and config.preprocess.expression.ranked_feature_filter.method
                 in {
-                    "pair_aware",
+                    "within_contrast_group",
                     "unpaired",
                 }
             ):
@@ -3015,7 +3017,7 @@ def _select_feature_indices_with_counts(
         selected = selected[eligible]
         if (
             y_train is not None
-            and config.preprocess.expression.ranked_feature_filter.method == "pair_aware"
+            and config.preprocess.expression.ranked_feature_filter.method == "within_contrast_group"
         ):
             if groups_train is None:
                 raise CVError("Pair-aware neutral preprocessing requires contrast groups")
@@ -3306,7 +3308,7 @@ def _select_training_groups(
     scope: str,
     fold_id: str,
 ) -> TrainingGroupSelection:
-    """Select a reproducible nested subset of ``split.group_col`` training groups."""
+    """Select a reproducible nested subset of the configured split groups."""
     if y_train.shape[0] != groups_train.shape[0]:
         raise CVError("Training labels and groups have different row counts")
 
@@ -3351,7 +3353,7 @@ def _select_training_groups(
             {
                 "scope": scope,
                 "fold_id": fold_id,
-                "group_col": config.split.group_col,
+                "group_col": config.dataset.metadata.split_group_col,
                 "group_subsample_repeat_index": repeat_index,
                 "training_group_count_requested": (None if requested is None else int(requested)),
                 "n_training_groups_available": len(ordered_groups),
@@ -3402,14 +3404,14 @@ def _sample_training_sets(
                 f"group_balanced sampling requires both labels per group; offending group={group}"
             )
 
-        if config.sampling.max_samples_per_label_per_group is None:
+        if config.sampling.max_samples_per_trait_state_per_group is None:
             k_value = int(min(label0_idx.size, label1_idx.size))
         else:
             k_value = int(
                 min(
                     label0_idx.size,
                     label1_idx.size,
-                    config.sampling.max_samples_per_label_per_group,
+                    config.sampling.max_samples_per_trait_state_per_group,
                 )
             )
         if k_value < 1:
@@ -3457,13 +3459,13 @@ def _sample_training_sets(
     return sampled_sets
 
 
-def _group_label_inverse_weights(y: np.ndarray, groups: np.ndarray) -> np.ndarray:
-    """Give each observed group-label cell equal total weight, with mean-one weights."""
-    group_label_counts = Counter((groups[idx], int(y[idx])) for idx in range(y.shape[0]))
+def _split_group_trait_state_equal_weights(y: np.ndarray, groups: np.ndarray) -> np.ndarray:
+    """Give each split-group/trait-state combination equal total weight, with mean-one weights."""
+    group_state_counts = Counter((groups[idx], int(y[idx])) for idx in range(y.shape[0]))
 
     raw = np.array(
         [
-            1.0 / group_label_counts[(groups[idx], int(y[idx]))]
+            1.0 / group_state_counts[(groups[idx], int(y[idx]))]
             for idx in range(y.shape[0])
         ],
         dtype=float,
@@ -3477,7 +3479,7 @@ def _group_label_inverse_weights(y: np.ndarray, groups: np.ndarray) -> np.ndarra
 def _fit_sample_weights(config: AppConfig, y: np.ndarray, groups: np.ndarray) -> np.ndarray | None:
     if config.model.weighting == "none":
         return None
-    return _group_label_inverse_weights(y, groups)
+    return _split_group_trait_state_equal_weights(y, groups)
 
 
 def _validate_model_params(model_name: str, model_params: dict[str, Any]) -> None:
@@ -4939,10 +4941,10 @@ def _fold_ids(split_manifest: pl.DataFrame) -> list[str]:
 def _with_contrast_group_column(config: AppConfig, split_manifest: pl.DataFrame) -> pl.DataFrame:
     if "contrast_group_id" in split_manifest.columns:
         return split_manifest
-    if config.preprocess.expression.ranked_feature_filter.method == "pair_aware":
+    if config.preprocess.expression.ranked_feature_filter.method == "within_contrast_group":
         raise CVError(
             "split_manifest is missing contrast_group_id required by "
-            "ranked_feature_filter method pair_aware"
+            "ranked_feature_filter method within_contrast_group"
         )
     return split_manifest.with_columns(pl.lit(None, dtype=pl.String).alias("contrast_group_id"))
 
@@ -6124,7 +6126,7 @@ def _run_final_refit_impl(
     contrast_groups_train: np.ndarray | None = None
     if (
         config.dataset.metadata.contrast_group_col is not None
-        or config.preprocess.expression.ranked_feature_filter.method == "pair_aware"
+        or config.preprocess.expression.ranked_feature_filter.method == "within_contrast_group"
     ):
         contrast_values = train_pool.select("contrast_group_id").to_series().to_list()
         contrast_groups_train = np.array(contrast_values, dtype=object)
@@ -6718,7 +6720,7 @@ def _run_outer_fold(
     contrast_groups_train: np.ndarray | None = None
     if (
         config.dataset.metadata.contrast_group_col is not None
-        or config.preprocess.expression.ranked_feature_filter.method == "pair_aware"
+        or config.preprocess.expression.ranked_feature_filter.method == "within_contrast_group"
     ):
         contrast_values = train_df.select("contrast_group_id").to_series().to_list()
         contrast_groups_train = np.array(contrast_values, dtype=object)

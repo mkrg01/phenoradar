@@ -16,7 +16,7 @@ from phenoradar.glmnet import fit_glmnet_path
 
 
 @pytest.mark.parametrize("aggregation", ["best_covered", "aa_frequency", "tpm_weighted_frequency"])
-@pytest.mark.parametrize("method", ["none", "unpaired", "pair_aware"])
+@pytest.mark.parametrize("method", ["none", "unpaired", "within_contrast_group"])
 @pytest.mark.parametrize("jobs", [1, 3])
 @pytest.mark.parametrize("cache_frequencies", [False, True])
 def test_sparse_encoding_preserves_filters_missing_novel_and_duplicate_rows(

@@ -12,7 +12,7 @@ from phenoradar.amino_acid_composition import (
     build_group_trait_composition,
     write_group_trait_composition,
 )
-from phenoradar.figure_runtime import use_trait_labels
+from phenoradar.figure_runtime import use_trait_state_labels
 
 pytestmark = pytest.mark.usefixtures("svg_figures")
 
@@ -76,7 +76,7 @@ def test_full_labels_grouped_legend_and_accepted_population(tmp_path: Path) -> N
     assert accepted["A"][0] == pytest.approx(.9)
     assert accepted["n_species"][0] == 2 and accepted["n_observed_species"][0] == 1
     assert (root / "figures/accepted_only/amino_acid_composition_by_group_trait.svg").exists()
-    with use_trait_labels({0: "C₃", 1: "C₄"}):
+    with use_trait_state_labels({0: "C₃", 1: "C₄"}):
         fig = _composition_figure(full)
     canvas = FigureCanvasAgg(fig)
     canvas.draw()

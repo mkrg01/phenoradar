@@ -27,7 +27,6 @@ from phenoradar.cv import (
     _build_prediction_table,
     _compute_fold_metrics,
     _fit_estimator,
-    _group_label_inverse_weights,
     _inner_cv_splits,
     _predict_positive_probability,
     _prepare_source_selection,
@@ -35,6 +34,7 @@ from phenoradar.cv import (
     _preprocess_fold,
     _preprocess_train_and_target,
     _select_feature_indices,
+    _split_group_trait_state_equal_weights,
     apply_expression_transform,
     run_final_refit,
     run_outer_cv,
@@ -380,7 +380,7 @@ def test_run_outer_cv_random_forest_preserves_absent_coordinates_as_nan(
                 extra="""
 sampling:
   strategy: all_samples
-  max_samples_per_label_per_group: null
+  max_samples_per_trait_state_per_group: null
   sampled_set_count: 1
 preprocess:
   expression:
@@ -657,7 +657,7 @@ dataset:
     path: {tpm}
 sampling:
   strategy: all_samples
-  max_samples_per_label_per_group: null
+  max_samples_per_trait_state_per_group: null
   sampled_set_count: 1
 """.strip()
         + "\n",
@@ -862,7 +862,7 @@ def test_outer_cv_emits_ensemble_artifacts_when_ensemble_size_gt_one(tmp_path: P
                 extra="""
 sampling:
   strategy: group_balanced
-  max_samples_per_label_per_group: 1
+  max_samples_per_trait_state_per_group: 1
   sampled_set_count: 2
 """.strip(),
             )
@@ -1451,11 +1451,11 @@ def test_summarize_retained_features_aggregates_count_and_rate() -> None:
     ]
 
 
-def test_group_label_inverse_weights_are_normalized_and_group_label_balanced() -> None:
+def test_split_group_trait_state_equal_weights_are_normalized_and_group_label_balanced() -> None:
     y = np.array([1, 1, 0, 0, 1, 0, 0, 0], dtype=int)
     groups = np.array(["g1", "g1", "g1", "g2", "g2", "g2", "g2", "g2"], dtype=str)
 
-    weights = _group_label_inverse_weights(y, groups)
+    weights = _split_group_trait_state_equal_weights(y, groups)
 
     assert weights.shape == (8,)
     assert np.mean(weights) == pytest.approx(1.0)
@@ -1472,13 +1472,13 @@ def test_group_label_inverse_weights_are_normalized_and_group_label_balanced() -
 
 
 @pytest.mark.parametrize("single_label", [0, 1])
-def test_group_label_inverse_weights_balance_observed_cells_with_single_label_groups(
+def test_split_group_trait_state_equal_weights_balance_observed_cells_with_single_label_groups(
     single_label: int,
 ) -> None:
     y = np.array([0, 1, 1, single_label, single_label, single_label, single_label])
     groups = np.array(["both"] * 3 + ["single"] * 4)
 
-    weights = _group_label_inverse_weights(y, groups)
+    weights = _split_group_trait_state_equal_weights(y, groups)
 
     assert np.mean(weights) == pytest.approx(1.0)
     cell_weight = len(y) / 3  # Three observed group-label cells.
@@ -1550,7 +1550,7 @@ def test_outer_cv_selection_runs_per_sample_set(
                 extra="""
 sampling:
   strategy: group_balanced
-  max_samples_per_label_per_group: 1
+  max_samples_per_trait_state_per_group: 1
   sampled_set_count: 2
 model_selection:
   search_strategy: grid
@@ -1651,7 +1651,7 @@ def test_outer_cv_selection_can_reuse_first_sample_set(
                 extra="""
 sampling:
   strategy: group_balanced
-  max_samples_per_label_per_group: 1
+  max_samples_per_trait_state_per_group: 1
   sampled_set_count: 2
 model_selection:
   search_strategy: grid
@@ -4622,7 +4622,7 @@ preprocess:
     assert selected.tolist() == [1]
 
 
-def test_select_feature_indices_pair_aware_filter_prefers_consistent_signal(
+def test_select_feature_indices_within_contrast_group_filter_prefers_consistent_signal(
     tmp_path: Path,
 ) -> None:
     metadata, tpm = _write_fixture(tmp_path)
@@ -4638,7 +4638,7 @@ preprocess:
     sparse_feature_filter:
       enabled: false
     ranked_feature_filter:
-      method: pair_aware
+      method: within_contrast_group
       max_features: 1
 """.strip(),
             )
@@ -4671,7 +4671,7 @@ preprocess:
     assert warnings == []
 
 
-def test_pair_aware_filter_higher_in_trait_1_excludes_trait_0_signal(
+def test_within_contrast_group_filter_higher_in_trait_1_excludes_trait_0_signal(
     tmp_path: Path,
 ) -> None:
     metadata, tpm = _write_fixture(tmp_path)
@@ -4687,7 +4687,7 @@ preprocess:
     sparse_feature_filter:
       enabled: false
     ranked_feature_filter:
-      method: pair_aware
+      method: within_contrast_group
       max_features: 2
       higher_in_trait: 1
 """.strip(),
@@ -4715,7 +4715,7 @@ preprocess:
     assert selected.tolist() == [1]
 
 
-def test_pair_aware_filter_breaks_score_ties_by_feature_name(
+def test_within_contrast_group_filter_breaks_score_ties_by_feature_name(
     tmp_path: Path,
 ) -> None:
     metadata, tpm = _write_fixture(tmp_path)
@@ -4731,7 +4731,7 @@ preprocess:
     sparse_feature_filter:
       enabled: false
     ranked_feature_filter:
-      method: pair_aware
+      method: within_contrast_group
       max_features: 2
 """.strip(),
             )
@@ -4750,7 +4750,7 @@ preprocess:
     assert selected.tolist() == [1, 2]
 
 
-def test_select_feature_indices_pair_aware_filter_uses_available_valid_contrast_pairs(
+def test_select_feature_indices_within_contrast_group_filter_uses_available_valid_contrast_groups(
     tmp_path: Path,
 ) -> None:
     metadata, tpm = _write_fixture(tmp_path)
@@ -4766,7 +4766,7 @@ preprocess:
     sparse_feature_filter:
       enabled: false
     ranked_feature_filter:
-      method: pair_aware
+      method: within_contrast_group
       max_features: 1
       min_contrast_groups: 2
 """.strip(),
@@ -4798,7 +4798,7 @@ preprocess:
     assert warnings == []
 
 
-def test_select_feature_indices_pair_aware_filter_uses_single_valid_pair_by_default(
+def test_select_feature_indices_within_contrast_group_filter_uses_single_valid_pair_by_default(
     tmp_path: Path,
 ) -> None:
     metadata, tpm = _write_fixture(tmp_path)
@@ -4814,7 +4814,7 @@ preprocess:
     sparse_feature_filter:
       enabled: false
     ranked_feature_filter:
-      method: pair_aware
+      method: within_contrast_group
       max_features: 1
 """.strip(),
             )
@@ -4841,7 +4841,7 @@ preprocess:
     assert any("standard errors were unavailable" in item for item in warnings)
 
 
-def test_select_feature_indices_pair_aware_filter_skips_when_too_few_groups(
+def test_select_feature_indices_within_contrast_group_filter_skips_when_too_few_groups(
     tmp_path: Path,
 ) -> None:
     metadata, tpm = _write_fixture(tmp_path)
@@ -4857,7 +4857,7 @@ preprocess:
     sparse_feature_filter:
       enabled: false
     ranked_feature_filter:
-      method: pair_aware
+      method: within_contrast_group
       max_features: 1
       min_contrast_groups: 2
 """.strip(),
@@ -4882,10 +4882,10 @@ preprocess:
     )
 
     assert selected.tolist() == [0, 1]
-    assert any("too few valid contrast pairs" in item for item in warnings)
+    assert any("too few valid contrast groups" in item for item in warnings)
 
 
-def test_pair_aware_higher_in_trait_fails_closed_when_too_few_groups(
+def test_within_contrast_group_higher_in_trait_fails_closed_when_too_few_groups(
     tmp_path: Path,
 ) -> None:
     metadata, tpm = _write_fixture(tmp_path)
@@ -4901,7 +4901,7 @@ preprocess:
     sparse_feature_filter:
       enabled: false
     ranked_feature_filter:
-      method: pair_aware
+      method: within_contrast_group
       max_features: 1
       min_contrast_groups: 2
       higher_in_trait: 1
@@ -5268,7 +5268,7 @@ preprocess:
     assert selected.tolist() == [1]
 
 
-def test_apply_correlation_filter_prefers_pair_aware_priority_when_provided(
+def test_apply_correlation_filter_prefers_within_contrast_group_priority_when_provided(
     tmp_path: Path,
 ) -> None:
     metadata, tpm = _write_fixture(tmp_path)
@@ -5476,7 +5476,7 @@ def test_sample_training_sets_uses_only_selected_groups(tmp_path: Path) -> None:
                 extra="""
 sampling:
   strategy: all_samples
-  max_samples_per_label_per_group: null
+  max_samples_per_trait_state_per_group: null
   sampled_set_count: 1
   training_group_count: 1
 """.strip(),
@@ -5508,7 +5508,7 @@ def test_sample_training_sets_rejects_k_zero_when_mutated(tmp_path: Path) -> Non
                 extra="""
 sampling:
   strategy: group_balanced
-  max_samples_per_label_per_group: 1
+  max_samples_per_trait_state_per_group: 1
 """.strip(),
             )
         ]
@@ -5516,7 +5516,7 @@ sampling:
     config_bad = config.model_copy(
         update={
             "sampling": config.sampling.model_copy(
-                update={"strategy": "group_balanced", "max_samples_per_label_per_group": 0}
+                update={"strategy": "group_balanced", "max_samples_per_trait_state_per_group": 0}
             )
         }
     )
@@ -5549,7 +5549,7 @@ def test_sample_training_sets_rejects_when_unique_generation_does_not_progress(
                 extra="""
 sampling:
   strategy: group_balanced
-  max_samples_per_label_per_group: 1
+  max_samples_per_trait_state_per_group: 1
   sampled_set_count: 2
 """.strip(),
             )
@@ -5567,19 +5567,19 @@ sampling:
         )
 
 
-def test_group_label_inverse_weights_rejects_non_positive_mean(
+def test_split_group_trait_state_equal_weights_rejects_non_positive_mean(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(cv_mod.np, "mean", lambda _values: 0.0)
 
     with pytest.raises(CVError, match="non-positive mean"):
-        _group_label_inverse_weights(
+        _split_group_trait_state_equal_weights(
             np.array([0, 1, 0, 1], dtype=int),
             np.array(["g1", "g1", "g2", "g2"], dtype=str),
         )
 
 
-def test_fit_sample_weights_returns_group_label_inverse_weights(tmp_path: Path) -> None:
+def test_fit_sample_weights_returns_split_group_trait_state_equal_weights(tmp_path: Path) -> None:
     metadata, tpm = _write_fixture(tmp_path)
     config = load_and_resolve_config(
         [
@@ -5589,7 +5589,7 @@ def test_fit_sample_weights_returns_group_label_inverse_weights(tmp_path: Path) 
                 tpm,
                 extra="""
 model:
-  weighting: group_label_inverse
+  weighting: split_group_trait_state_equal
 """.strip(),
             )
         ]

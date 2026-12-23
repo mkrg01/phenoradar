@@ -834,7 +834,7 @@ def run_amino_acid(
     manifest = splits.split_manifest
     metadata = pl.read_csv(config.dataset.metadata.path, separator="\t")
     all_species = (
-        metadata[config.dataset.metadata.species_col].cast(pl.String).str.strip_chars().to_list()
+        metadata[config.dataset.metadata.sample_id_col].cast(pl.String).str.strip_chars().to_list()
     )
     training_species = sorted(
         manifest.filter(pl.col("pool").is_in(["train", "validation"]))["species"].unique().to_list()
@@ -865,7 +865,9 @@ def run_amino_acid(
     weighted = config.preprocess.amino_acid.aggregation == "tpm_weighted_frequency"
     tpm_path = sequence.sequence_tpm_path if weighted else None
     with (
-        use_figure_settings(config.report.figures, group_col=config.split.group_col),
+        use_figure_settings(
+            config.report.figures, group_col=config.dataset.metadata.split_group_col,
+        ),
         ExitStack() as stack,
     ):
         reports = stack.enter_context(AAReportWriter(tables))
@@ -977,7 +979,7 @@ def run_amino_acid(
             boot = run_oof_group_bootstrap(
                 oof_predictions=predictions,
                 split_manifest=manifest,
-                group_col=config.split.group_col,
+                group_col=config.dataset.metadata.split_group_col,
                 n_resamples=config.report.group_bootstrap.n_resamples,
                 confidence_level=config.report.group_bootstrap.confidence_level,
                 runtime_seed=config.runtime.seed,
@@ -1117,8 +1119,8 @@ def run_amino_acid(
         contract = {
             "evaluation_contract_version": 1,
             "label_unit": "species",
-            "trait_col": config.dataset.metadata.trait_col,
-            "group_col": config.split.group_col,
+            "trait_state_col": config.dataset.metadata.trait_state_col,
+            "group_col": config.dataset.metadata.split_group_col,
             "metric_contract": evaluation_metric_contract(),
         }
         input_hashes = {
@@ -1260,13 +1262,12 @@ def predict_amino_acid(
     sequence_tpm_path: Path | None = None,
     n_jobs: int | None = None,
     tpm_path: Path | None = None,
-    summary_group_col: str | None = None,
     warning_messages: list[str] | None = None,
     tree_path: Path | None = None,
     figure_formats: Sequence[FigureFormat] = DEFAULT_FIGURE_FORMATS,
-    trait_labels: dict[int, str] | None = None,
-    group_label: str | None = None,
-    group_short_label: str | None = None,
+    trait_state_labels: dict[int, str] | None = None,
+    group_display_name: str | None = None,
+    group_short_display_name: str | None = None,
     prediction_dataset: PredictDatasetConfig | None = None,
 ) -> Path:
     from phenoradar.config import load_and_resolve_config
@@ -1285,12 +1286,12 @@ def predict_amino_acid(
             raise AlignmentError(f"Bundle checksum mismatch: {name}")
     config = load_and_resolve_config([bundle / "resolved_config.yml"])
     config.report.figures.formats = list(figure_formats)
-    if trait_labels is not None:
-        config.report.figures.trait_labels = trait_labels
-    if group_label is not None:
-        config.report.figures.group_label = group_label
-    if group_short_label is not None:
-        config.report.figures.group_short_label = group_short_label
+    if trait_state_labels is not None:
+        config.report.figures.trait_state_labels = trait_state_labels
+    if group_display_name is not None:
+        config.report.figures.group_display_name = group_display_name
+    if group_short_display_name is not None:
+        config.report.figures.group_short_display_name = group_short_display_name
     if prediction_dataset is not None:
         config.dataset.metadata = config.dataset.metadata.model_copy(
             update=prediction_dataset.metadata.model_dump(exclude={"path"}, exclude_unset=True)
@@ -1327,7 +1328,7 @@ def predict_amino_acid(
     targets = (
         species
         if metadata_path is None
-        else pl.read_csv(metadata_path, separator="\t")[config.dataset.metadata.species_col]
+        else pl.read_csv(metadata_path, separator="\t")[config.dataset.metadata.sample_id_col]
         .cast(pl.String)
         .str.strip_chars()
         .to_list()
@@ -1339,7 +1340,9 @@ def predict_amino_acid(
             "Initial sequence prediction requires species in the frozen alignments"
         )
     with (
-        use_figure_settings(config.report.figures, group_col=config.split.group_col),
+        use_figure_settings(
+            config.report.figures, group_col=config.dataset.metadata.split_group_col,
+        ),
         ExitStack() as stack,
     ):
         expression = (
@@ -1391,8 +1394,6 @@ def predict_amino_acid(
         summary_config = config.model_copy(deep=True)
         if metadata_path is not None:
             summary_config.dataset.metadata.path = str(metadata_path)
-        if summary_group_col is not None:
-            summary_config.report.summary.group_col = summary_group_col
         summary_warnings = write_group_summary_artifacts(
             run_dir=destination, stage="predict", predictions=predictions,
             source_table_name="pred_predict.tsv", config=summary_config,

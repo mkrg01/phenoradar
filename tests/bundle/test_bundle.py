@@ -460,7 +460,7 @@ preprocess:
     expression_transform:
       method: {rank_method}
     ranked_feature_filter:
-      method: pair_aware
+      method: within_contrast_group
       max_features: 1
     feature_scaling:
       method: none
@@ -1075,7 +1075,7 @@ def test_load_model_bundle_rejects_invalid_probability_aggregation(tmp_path: Pat
         load_model_bundle(bundle.bundle_dir)
 
 
-def test_predict_with_bundle_rejects_missing_species_column(tmp_path: Path) -> None:
+def test_predict_with_bundle_rejects_missing_sample_id_column(tmp_path: Path) -> None:
     metadata, tpm = _fixture_data(tmp_path)
     _resolved, bundle = _export_and_load_bundle(tmp_path, metadata, tpm)
     bad_metadata = _write(

@@ -43,11 +43,11 @@ def test_selected_reader_custom_columns_gzip_duplicates_and_explicit_zero(tmp_pa
         "dataset": {
             "orthogroup_tpm": {
                 "path": str(path),
-                "species_col": "sample",
+                "sample_id_col": "sample",
                 "orthogroup_col": "og",
                 "value_col": "value",
             },
-            "metadata": {"species_col": "sample"},
+            "metadata": {"sample_id_col": "sample"},
         },
     })
     values = read_og_expression(config, ["s0", "s1", "s2"], ["OG1"])

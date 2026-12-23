@@ -43,11 +43,13 @@ def test_full_run_and_predict_phylogeny_leave_model_predictions_unchanged(
     tree.write_text("((a,c,u),(b,d,e));")
     config = {
         "dataset": {
-            "metadata": {"path": str(metadata), "trait_col": "phenotype"},
+            "metadata": {
+                "split_group_col": "contrast_pair_id", "path": str(metadata),
+                "trait_state_col": "phenotype",
+            },
             "orthogroup_tpm": {"path": str(tpm)},
             "tree_path": str(tree),
         },
-        "split": {"group_col": "contrast_pair_id"},
         "runtime": {"execution_stage": "full_run", "n_jobs": 2},
         "report": {
             "figures": {"formats": ["pdf", "svg"]},
@@ -169,10 +171,9 @@ def test_cv_only_does_not_invoke_imputation_or_require_a_tree(
         yaml.safe_dump(
             {
                 "dataset": {
-                    "metadata": {"path": str(metadata)},
+                    "metadata": {"split_group_col": "contrast_pair_id", "path": str(metadata)},
                     "orthogroup_tpm": {"path": str(tpm)},
                 },
-                "split": {"group_col": "contrast_pair_id"},
                 "report": {"phylogenetic_imputation": {"enabled": True}},
             }
         )

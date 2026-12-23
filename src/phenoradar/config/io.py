@@ -79,7 +79,7 @@ def load_and_resolve_config(
     execution_stage_override: ExecutionStage | None = None,
     *,
     allow_empty: bool = False,
-    require_group_col: bool = False,
+    require_split_group_col: bool = False,
 ) -> AppConfig:
     """Load one or more YAML files, deep merge them, and validate with Pydantic."""
     if not config_paths and not allow_empty:
@@ -101,15 +101,15 @@ def load_and_resolve_config(
         resolved = AppConfig.model_validate(merged)
     except ValidationError as exc:
         raise ConfigError(str(exc)) from exc
-    if require_group_col:
-        _require_group_col(resolved)
+    if require_split_group_col:
+        _require_split_group_col(resolved)
     return resolved
 
 
-def _require_group_col(config: AppConfig) -> None:
-    if "group_col" not in config.split.model_fields_set:
+def _require_split_group_col(config: AppConfig) -> None:
+    if "split_group_col" not in config.dataset.metadata.model_fields_set:
         raise ConfigError(
-            "Specify split.group_col explicitly in the run configuration "
+            "Specify dataset.metadata.split_group_col explicitly in the run configuration "
             "(for example, phylogenetic_block_id or contrast_pair_id)."
         )
 

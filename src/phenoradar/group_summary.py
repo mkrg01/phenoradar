@@ -22,7 +22,7 @@ class GroupSummaryArtifacts:
     summary: pl.DataFrame
     predictions: pl.DataFrame
     suffix: str
-    group_label: str
+    group_display_name: str
 
 
 def group_summary_suffix(group_col: str) -> str:
@@ -38,7 +38,7 @@ def build_group_summary_artifacts(
     *,
     predictions: pl.DataFrame,
     metadata_path: Path,
-    species_col: str,
+    sample_id_col: str,
     group_col: str,
     source_table_name: str,
 ) -> GroupSummaryArtifacts:
@@ -60,7 +60,7 @@ def build_group_summary_artifacts(
             f"Failed to read metadata TSV for group summary: {metadata_path}: {exc}"
         ) from exc
 
-    missing = sorted({species_col, group_col} - set(metadata.columns))
+    missing = sorted({sample_id_col, group_col} - set(metadata.columns))
     if missing:
         raise GroupSummaryError(
             "Skipped group summary because metadata is missing required column(s): "
@@ -70,7 +70,7 @@ def build_group_summary_artifacts(
     group_metadata = (
         metadata.select(
             [
-                pl.col(species_col)
+                pl.col(sample_id_col)
                 .cast(pl.String, strict=False)
                 .str.strip_chars()
                 .alias("species"),
@@ -115,7 +115,7 @@ def build_group_summary_artifacts(
         summary=summary,
         predictions=joined.sort(["group_id", "species"]),
         suffix=suffix,
-        group_label=group_col,
+        group_display_name=group_col,
     )
 
 

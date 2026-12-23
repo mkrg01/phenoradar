@@ -50,13 +50,13 @@ def test_build_group_summary_artifacts_joins_metadata_and_summarizes(
     artifacts = build_group_summary_artifacts(
         predictions=predictions,
         metadata_path=metadata,
-        species_col="species",
+        sample_id_col="species",
         group_col=group_col,
         source_table_name="prediction_inference.tsv",
     )
 
     assert artifacts.suffix == group_col
-    assert artifacts.group_label == group_col
+    assert artifacts.group_display_name == group_col
     rows = artifacts.summary.sort("group_id").to_dicts()
     assert rows[0]["group_id"] == "Family 1"
     assert rows[0]["n_species"] == 2
@@ -78,7 +78,7 @@ def test_build_group_summary_normalizes_names_and_missing_values(tmp_path: Path)
             {"species": ["sp1", "sp2", "sp3", "sp4", "sp5"], "prob": [0.8] * 5}
         ),
         metadata_path=metadata,
-        species_col="species",
+        sample_id_col="species",
         group_col="family",
         source_table_name="prediction_inference.tsv",
     )
@@ -100,7 +100,7 @@ def test_build_group_summary_artifacts_skips_missing_group_column(tmp_path: Path
         build_group_summary_artifacts(
             predictions=pl.DataFrame({"species": ["sp1"], "prob": [0.8]}),
             metadata_path=metadata,
-            species_col="species",
+            sample_id_col="species",
             group_col="family",
             source_table_name="prediction_inference.tsv",
         )

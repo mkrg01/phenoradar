@@ -79,7 +79,7 @@ def test_reference_preserves_literal_names_and_excludes_flagged_species(tmp_path
     metadata = tmp_path / "metadata.tsv"
     metadata.write_text("id\ttrait\texclude\n001\t1\tno\nNA\t0\t\nunknown\t\tno\nskip\t1\tyes\n")
     result = read_observed_traits(
-        str(metadata), species_col="id", trait_col="trait", exclude_col="exclude"
+        str(metadata), sample_id_col="id", trait_state_col="trait", exclude_col="exclude"
     )
     assert result.rows() == [("001", 1), ("NA", 0)]
     assert merge_observed_traits(result, result).rows() == result.rows()

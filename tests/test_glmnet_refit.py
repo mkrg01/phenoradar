@@ -178,7 +178,7 @@ def test_sample_set_refits_rebuild_paths_using_own_preprocessing_and_weights(
 ) -> None:
     config = AppConfig.model_validate(
         {"runtime": {"n_jobs": 1}, "model": {
-            "weighting": "group_label_inverse", "coefficient_constraint": constraint,
+            "weighting": "split_group_trait_state_equal", "coefficient_constraint": constraint,
         }}
     )
     x, y, _ = _weighted_problem()

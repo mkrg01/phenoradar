@@ -25,7 +25,7 @@ def _config(*, neutral: bool = False, **preprocess: Any) -> AppConfig:
 @pytest.mark.parametrize("neutral", [False, True])
 @pytest.mark.parametrize(
     ("method", "direction"),
-    [("pair_aware", None), ("pair_aware", 0), ("pair_aware", 1),
+    [("within_contrast_group", None), ("within_contrast_group", 0), ("within_contrast_group", 1),
      ("unpaired", 1), ("variance", None)],
 )
 def test_null_ranked_limit_matches_disabled_filter_and_preserves_other_filters(
@@ -77,7 +77,7 @@ def test_null_ranked_limit_matches_disabled_filter_and_preserves_other_filters(
 
 @pytest.mark.parametrize("order", ["C", "F"])
 @pytest.mark.parametrize("zero_as_missing", [False, True])
-@pytest.mark.parametrize("method", ["none", "unpaired", "pair_aware"])
+@pytest.mark.parametrize("method", ["none", "unpaired", "within_contrast_group"])
 @pytest.mark.parametrize("min_fraction", [0.0, 2 / 3, 1.0])
 @pytest.mark.parametrize("scope", ["all_samples", "any_trait", "trait_0", "trait_1"])
 def test_sparse_and_neutral_intersection_preserves_candidates_and_stage_counts(
@@ -124,10 +124,10 @@ def test_sparse_and_neutral_intersection_preserves_candidates_and_stage_counts(
     eligible = {
         (False, "none"): [0, 1, 2, 3, 4, 9, 10, 11],
         (False, "unpaired"): [0, 1, 2, 3, 9, 10, 11],
-        (False, "pair_aware"): [0, 1, 2, 3, 9],
+        (False, "within_contrast_group"): [0, 1, 2, 3, 9],
         (True, "none"): [0, 1, 2, 3, 4, 9, 10, 11],
         (True, "unpaired"): [0, 3, 9, 10, 11],
-        (True, "pair_aware"): [0, 3, 9],
+        (True, "within_contrast_group"): [0, 3, 9],
     }[zero_as_missing, method]
     trait0 = np.array([1, 1, 0, 2 / 3, 1, 1, 0, 0, 0, 0, 1 / 3, 2 / 3])
     trait1 = np.array([1, 0, 1, 2 / 3, 0, 1, 1 / 3, 0, 0, 2 / 3, 1 / 3, 2 / 3])
@@ -332,15 +332,18 @@ def test_direct_feature_indexing_preserves_values_order_and_layout(
 
 @pytest.mark.parametrize(
     "case",
-    ["none", "insufficient_pairs", "zero_scores", "variance", "unpaired", "pair_aware", "fallback"],
+    [
+        "none", "insufficient_pairs", "zero_scores", "variance", "unpaired",
+        "within_contrast_group", "fallback",
+    ],
 )
 def test_skipping_diagnostic_rows_preserves_ranking_priorities_and_warnings(
     case: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     method = {
-        "insufficient_pairs": "pair_aware",
+        "insufficient_pairs": "within_contrast_group",
         "zero_scores": "variance",
-        "fallback": "pair_aware",
+        "fallback": "within_contrast_group",
     }.get(case, case)
     config = _config(
         ranked_feature_filter={

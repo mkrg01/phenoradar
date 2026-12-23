@@ -265,7 +265,7 @@ def test_sequence_context_trees_fall_back_to_split_group_without_contrast_pairs(
     raw["report"]["figures"] = {"formats": ["svg"]}
     raw['runtime']['execution_stage'] = 'cv_only'
     raw['dataset']['metadata']['contrast_group_col'] = None
-    raw['split'] = {'group_col': 'family'}
+    raw['dataset']['metadata']['split_group_col'] = 'family'
     raw['preprocess']['amino_acid']['ranked_site_filter']['method'] = 'none'
     metadata = pl.read_csv(raw['dataset']['metadata']['path'], separator='\t')
     tree = tmp_path / 'tree.nwk'

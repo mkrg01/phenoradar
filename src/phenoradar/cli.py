@@ -169,8 +169,8 @@ def _build_run_fingerprint_metadata(
     evaluation_contract = {
         "evaluation_contract_version": _EVALUATION_CONTRACT_VERSION,
         "label_unit": "species",
-        "trait_col": config.dataset.metadata.trait_col,
-        "group_col": config.split.group_col,
+        "trait_state_col": config.dataset.metadata.trait_state_col,
+        "group_col": config.dataset.metadata.split_group_col,
         "metric_contract": evaluation_metric_contract(),
     }
     experiment_sha256 = experiment_fingerprint(
@@ -893,7 +893,7 @@ def _run_single(
                 config_paths,
                 execution_stage_override=execution_stage,
                 allow_empty=False,
-                require_group_col=True,
+                require_split_group_col=True,
             )
         except ConfigError as exc:
             raise typer.BadParameter(str(exc)) from exc
@@ -1053,7 +1053,7 @@ def _run_single(
         if group_bootstrap_config.enabled:
             _log(
                 "Run OOF group bootstrap "
-                f"(group_col={resolved.split.group_col}, "
+                f"(group_col={resolved.dataset.metadata.split_group_col}, "
                 f"n_resamples={group_bootstrap_config.n_resamples})."
             )
             group_bootstrap_started = timing_recorder.start()
@@ -1061,7 +1061,7 @@ def _run_single(
                 group_bootstrap_artifacts = run_oof_group_bootstrap(
                     oof_predictions=cv_artifacts.oof_predictions,
                     split_manifest=split_artifacts.split_manifest,
-                    group_col=resolved.split.group_col,
+                    group_col=resolved.dataset.metadata.split_group_col,
                     n_resamples=int(group_bootstrap_config.n_resamples),
                     confidence_level=float(group_bootstrap_config.confidence_level),
                     runtime_seed=int(resolved.runtime.seed),
@@ -1711,7 +1711,9 @@ def _run_single(
 
     figure_generation_started = timing_recorder.start()
     with (
-        use_figure_settings(resolved.report.figures, group_col=resolved.split.group_col),
+        use_figure_settings(
+            resolved.report.figures, group_col=resolved.dataset.metadata.split_group_col,
+        ),
         FigureWorkers(_artifact_parallel_workers(resolved)) as figure_workers,
     ):
         figure_warnings: list[str] = []
@@ -1807,7 +1809,7 @@ def _run_single(
                         else final_refit_artifacts.pred_inference
                     ),
                     classification_summary=classification_summary,
-                    trait_name=resolved.dataset.metadata.trait_col,
+                    trait_name=resolved.dataset.metadata.trait_state_col,
                     feature_filter_counts_summary=feature_filter_counts_summary_table,
                     feature_filter_funnel_stage_order=_feature_filter_funnel_stage_order(resolved),
                     model_sparsity=model_sparsity_table,
@@ -1902,7 +1904,7 @@ def _run_single(
                             features=cv_species_feature_evidence,
                             reference_expression=cv_species_reference_expression,
                             ensemble_model_probs=cv_artifacts.ensemble_model_probs,
-                            trait_name=resolved.dataset.metadata.trait_col,
+                            trait_name=resolved.dataset.metadata.trait_state_col,
                             orthogroup_annotations=orthogroup_annotations,
                             model_input_standardized=(
                                 resolved.preprocess.expression.feature_scaling.method == "standard"
@@ -1929,7 +1931,7 @@ def _run_single(
                         features=evidence_artifacts.features,
                         reference_expression=evidence_artifacts.reference_expression,
                         cross_fold_predictions=evidence_artifacts.cross_fold_predictions,
-                        trait_name=resolved.dataset.metadata.trait_col,
+                        trait_name=resolved.dataset.metadata.trait_state_col,
                         orthogroup_annotations=orthogroup_annotations,
                         parallel_workers=resolved.runtime.n_jobs,
                         timing_recorder=timing_recorder,
@@ -1953,12 +1955,12 @@ def _run_single(
                         tree_path=Path(tree_path),
                         metadata_path=Path(resolved.dataset.metadata.path),
                         tpm_path=Path(resolved.dataset.orthogroup_tpm.path),
-                        species_col=resolved.dataset.metadata.species_col,
-                        tpm_species_col=resolved.dataset.orthogroup_tpm.species_col,
+                        sample_id_col=resolved.dataset.metadata.sample_id_col,
+                        tpm_sample_id_col=resolved.dataset.orthogroup_tpm.sample_id_col,
                         feature_col=resolved.dataset.orthogroup_tpm.orthogroup_col,
                         value_col=resolved.dataset.orthogroup_tpm.value_col,
-                        trait_col=resolved.dataset.metadata.trait_col,
-                        group_col=resolved.split.group_col,
+                        trait_state_col=resolved.dataset.metadata.trait_state_col,
+                        group_col=resolved.dataset.metadata.split_group_col,
                         oof_predictions=cv_artifacts.oof_predictions,
                         thresholds=cv_artifacts.thresholds,
                         feature_importance=cv_artifacts.feature_importance,
@@ -2099,7 +2101,7 @@ def _run_single(
         metadata_payload["model_bundle_manifest_sha256"] = bundle_export_result.manifest_sha256
     if group_bootstrap_artifacts is not None:
         metadata_payload["group_bootstrap"] = {
-            "group_col": resolved.split.group_col,
+            "group_col": resolved.dataset.metadata.split_group_col,
             "n_groups": group_bootstrap_artifacts.n_groups,
             "n_resamples": int(group_bootstrap_config.n_resamples),
             "confidence_level": float(group_bootstrap_config.confidence_level),
@@ -2326,7 +2328,7 @@ def _run_condition_study(
     try:
         with use_figure_settings(
             condition_set.conditions[0].config.report.figures,
-            group_col=condition_set.conditions[0].config.split.group_col,
+            group_col=condition_set.conditions[0].config.dataset.metadata.split_group_col,
         ):
             report_artifacts = generate_study_report(study_dir, manifest_rows)
     except Exception as exc:
@@ -2382,14 +2384,14 @@ def run(
             condition_set = load_config_conditions(
                 config_paths,
                 execution_stage_override=execution_stage,
-                require_group_col=True,
+                require_split_group_col=True,
             )
         else:
             resolved = load_and_resolve_config(
                 config_paths,
                 execution_stage_override=execution_stage,
                 allow_empty=False,
-                require_group_col=True,
+                require_split_group_col=True,
             )
     except ConfigError as exc:
         raise typer.BadParameter(str(exc)) from exc
@@ -2516,7 +2518,7 @@ def config_command(
     config_paths = _normalize_config_paths(config)
     try:
         resolved = load_and_resolve_config(
-            config_paths, allow_empty=True, require_group_col=bool(config_paths)
+            config_paths, allow_empty=True, require_split_group_col=bool(config_paths)
         )
     except ConfigError as exc:
         raise typer.BadParameter(str(exc)) from exc
@@ -2721,19 +2723,15 @@ def predict(
                     else sequence_tpm_path
                 ),
                 n_jobs=sequence_inputs.runtime.n_jobs,
-                summary_group_col=(
-                    sequence_inputs.report.summary.group_col
-                    if "summary" in sequence_inputs.report.model_fields_set else None
-                ),
                 warning_messages=sequence_warnings,
                 tree_path=(Path(sequence_inputs.dataset.tree_path)
                            if sequence_inputs.dataset.tree_path else None),
                 tpm_path=(Path(sequence_inputs.dataset.orthogroup_tpm.path)
                           if combined and sequence_inputs.dataset.orthogroup_tpm.path else None),
                 figure_formats=sequence_inputs.report.figures.formats,
-                trait_labels=sequence_inputs.report.figures.trait_labels,
-                group_label=sequence_inputs.report.figures.group_label,
-                group_short_label=sequence_inputs.report.figures.group_short_label,
+                trait_state_labels=sequence_inputs.report.figures.trait_state_labels,
+                group_display_name=sequence_inputs.report.figures.group_display_name,
+                group_short_display_name=sequence_inputs.report.figures.group_short_display_name,
                 prediction_dataset=sequence_inputs.dataset,
             )
         except (AlignmentError, CVError, OSError, ValueError) as exc:
@@ -2821,7 +2819,7 @@ def predict(
                 resolved, predictions=pred_predict, run_dir=run_dir,
                 bundled_traits=bundle.observed_traits,
                 trait_name=str(bundle.manifest.get(
-                    "trait_name", resolved.dataset.metadata.trait_col,
+                    "trait_name", resolved.dataset.metadata.trait_state_col,
                 )),
             )
     except (ValueError, OSError, pl.exceptions.PolarsError) as exc:
@@ -2895,9 +2893,9 @@ def predict(
                         if resolved.dataset.metadata.path is not None
                         else None
                     ),
-                    species_col=resolved.dataset.metadata.species_col,
-                    tpm_species_col=resolved.dataset.orthogroup_tpm.species_col,
-                    trait_col=resolved.dataset.metadata.trait_col,
+                    sample_id_col=resolved.dataset.metadata.sample_id_col,
+                    tpm_sample_id_col=resolved.dataset.orthogroup_tpm.sample_id_col,
+                    trait_state_col=resolved.dataset.metadata.trait_state_col,
                     group_col=contrast_group_col or "group_id",
                     pred_predict=pred_predict,
                     tpm_path=Path(resolved.dataset.orthogroup_tpm.path),

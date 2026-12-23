@@ -63,7 +63,7 @@ def _config(tmp_path: Path) -> AppConfig:
             "sampling": {
                     "strategy": "all_samples",
                     "sampled_set_count": 1,
-                    "max_samples_per_label_per_group": None,
+                    "max_samples_per_trait_state_per_group": None,
                 },
             "model_selection": {
                     "selected_candidate_count": 1,
@@ -514,7 +514,7 @@ def test_deferred_inference_matches_eager_full_matrix(
                 if species.startswith("s"):
                     out.write(f"{species}_copy\t{feature}\t{float(value) * 1.1}\n")
         config.sampling.strategy = "group_balanced"
-        config.sampling.max_samples_per_label_per_group = 1
+        config.sampling.max_samples_per_trait_state_per_group = 1
         config.sampling.sampled_set_count = 2
     split = build_split_artifacts(config).split_manifest
     with monkeypatch.context() as reference:

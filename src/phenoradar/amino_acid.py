@@ -1099,9 +1099,11 @@ def fit_amino_acid(
                 difference -= np.nansum(q[y == 0], axis=0) / np.maximum(n0[:, None], 1)
                 scores = np.linalg.norm(difference, axis=1)
                 eligible &= both
-            elif ranked.method == "pair_aware":
+            elif ranked.method == "within_contrast_group":
                 if contrast_groups is None:
-                    raise AlignmentError("pair_aware AA ranking requires contrast groups")
+                    raise AlignmentError(
+                        "within_contrast_group AA ranking requires contrast groups"
+                    )
                 sums = np.zeros((len(selected), 20))
                 n_pairs = np.zeros(len(selected), dtype=int)
                 for group in sorted(set(contrast_groups.astype(str)) - {"", "None"}):

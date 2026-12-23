@@ -109,7 +109,7 @@ def _comparison_scatter(artifacts: PhylogeneticImputationArtifacts, path: Path) 
 
 
 
-def _species_display_names(metadata_path: str | None, species_col: str) -> dict[str, str]:
+def _species_display_names(metadata_path: str | None, sample_id_col: str) -> dict[str, str]:
     if metadata_path is None:
         return {}
     metadata = pl.read_csv(metadata_path, separator="\t", infer_schema=False)
@@ -119,7 +119,7 @@ def _species_display_names(metadata_path: str | None, species_col: str) -> dict[
     if name_col is None:
         return {}
     return dict(metadata.select(
-        pl.col(species_col).str.strip_chars().alias("species"),
+        pl.col(sample_id_col).str.strip_chars().alias("species"),
         pl.col(name_col).str.strip_chars().alias("name"),
     ).drop_nulls().iter_rows())
 
@@ -477,7 +477,7 @@ def write_phylogenetic_figures(
     run_dir: Path,
     branch_length_mode: str,
     metadata_path: str | None = None,
-    species_col: str = "species",
+    sample_id_col: str = "species",
     fold_predictions: pl.DataFrame | None = None,
     external_test_predictions: pl.DataFrame | None = None,
 ) -> None:
@@ -486,7 +486,7 @@ def write_phylogenetic_figures(
     directory = run_dir / "inference" / "figures"
     directory.mkdir(parents=True, exist_ok=True)
     _comparison_scatter(artifacts, directory / "model_vs_phylogenetic_probability.svg")
-    names = _species_display_names(metadata_path, species_col)
+    names = _species_display_names(metadata_path, sample_id_col)
     _candidate_scatter(artifacts, directory / "phylogenetic_positive_candidates.svg", names)
     if fold_predictions is not None:
         _candidate_prediction_stability(

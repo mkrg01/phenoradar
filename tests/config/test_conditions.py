@@ -37,7 +37,7 @@ def test_single_varying_list_preserves_order_with_fixed_singleton_lists(tmp_path
 preprocess:
   expression:
     ranked_feature_filter:
-      method: [pair_aware]
+      method: [within_contrast_group]
       max_features: [100, 50]
     feature_scaling:
       method: [standard]
@@ -48,7 +48,7 @@ preprocess:
 
     assert [condition.values for condition in condition_set.conditions] == [
         (
-            ("preprocess.expression.ranked_feature_filter.method", "pair_aware"),
+            ("preprocess.expression.ranked_feature_filter.method", "within_contrast_group"),
             ("preprocess.expression.ranked_feature_filter.max_features", count),
             ("preprocess.expression.feature_scaling.method", "standard"),
         )
@@ -65,7 +65,7 @@ preprocess:
             """preprocess:
   expression:
     ranked_feature_filter:
-      method: pair_aware
+      method: within_contrast_group
       max_features: [100, 50]
     feature_scaling:
       method: [standard, none]
@@ -79,7 +79,7 @@ preprocess:
             """preprocess:
   expression:
     ranked_feature_filter:
-      method: [none, pair_aware]
+      method: [none, within_contrast_group]
       max_features: [100, 50]
 """,
             [
@@ -125,7 +125,7 @@ preprocess:
     sparse_feature_filter:
       scope: any_trait
     ranked_feature_filter:
-      method: pair_aware
+      method: within_contrast_group
       max_features: 100
       higher_in_trait: [null, 1]
 """.lstrip(),
@@ -145,7 +145,7 @@ def test_none_method_normalizes_fixed_max_features(tmp_path: Path) -> None:
 preprocess:
   expression:
     ranked_feature_filter:
-      method: [none, pair_aware]
+      method: [none, within_contrast_group]
       max_features: [100]
 """.lstrip(),
     )
@@ -161,7 +161,7 @@ preprocess:
     )
 
 
-@pytest.mark.parametrize("method", ["pair_aware", "unpaired", "variance"])
+@pytest.mark.parametrize("method", ["within_contrast_group", "unpaired", "variance"])
 @pytest.mark.parametrize("singleton_method", [False, True])
 def test_null_ranked_limit_adds_disabled_condition_in_order(
     tmp_path: Path, method: str, singleton_method: bool,
@@ -196,7 +196,7 @@ def test_null_ranked_limit_adds_disabled_condition_in_order(
     assert conditions[0].label.endswith("max_features=null")
 
 
-@pytest.mark.parametrize("method", ["pair_aware", "unpaired"])
+@pytest.mark.parametrize("method", ["within_contrast_group", "unpaired"])
 @pytest.mark.parametrize("direction", [0, 1])
 def test_null_ranked_limit_disables_direction_only_for_null_condition(
     tmp_path: Path, method: str, direction: int,
@@ -271,7 +271,7 @@ def test_invalid_generated_combination_is_rejected(tmp_path: Path) -> None:
         """
 sampling:
   strategy: [all_samples, group_balanced]
-  max_samples_per_label_per_group: 1
+  max_samples_per_trait_state_per_group: 1
   sampled_set_count: 10
 """.lstrip(),
     )
@@ -284,14 +284,15 @@ def test_split_and_runtime_condition_lists_are_rejected(tmp_path: Path) -> None:
     config_path = _write(
         tmp_path / "config.yml",
         """
-split:
-  group_col: [contrast_pair_id, family]
+dataset:
+  metadata:
+    split_group_col: [contrast_pair_id, family]
 runtime:
   seed: [42, 43]
 """.lstrip(),
     )
 
-    with pytest.raises(ConfigError, match="split.group_col, runtime.seed"):
+    with pytest.raises(ConfigError, match="dataset.metadata.split_group_col, runtime.seed"):
         load_config_conditions([config_path])
 
 
@@ -318,7 +319,7 @@ def test_duplicate_condition_values_are_rejected(tmp_path: Path) -> None:
 preprocess:
   expression:
     ranked_feature_filter:
-      method: pair_aware
+      method: within_contrast_group
       max_features: [100, 100]
 """.lstrip(),
     )

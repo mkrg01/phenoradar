@@ -29,7 +29,7 @@ FigureFormat = Literal["svg", "pdf"]
 TreeAxis = Literal["default", "age"]
 OuterCvStrategy = Literal["logo", "group_kfold", "stratified_group_kfold"]
 SamplingStrategy = Literal["all_samples", "group_balanced"]
-WeightingMode = Literal["none", "group_label_inverse"]
+WeightingMode = Literal["none", "split_group_trait_state_equal"]
 ModelName = Literal["logistic_elasticnet", "linear_svm", "random_forest"]
 CoefficientConstraint = Literal["none", "nonnegative", "nonpositive"]
 CoefficientGroup = Literal["positive", "negative", "all"]
@@ -44,10 +44,10 @@ ExpressionPseudocount = Annotated[float, Field(strict=True, gt=0, allow_inf_nan=
     "auto"
 ]
 FeatureScalingMethod = Literal["none", "standard"]
-RankedFeatureFilterMethod = Literal["none", "pair_aware", "unpaired", "variance"]
+RankedFeatureFilterMethod = Literal["none", "within_contrast_group", "unpaired", "variance"]
 AbsentFeatureFill = Literal[0, "nan"]
 SparseFeatureScope = Literal["all_samples", "any_trait", "trait_0", "trait_1"]
-SparseFeatureWeighting = Literal["species", "block_equal"]
+SparseFeatureWeighting = Literal["species", "split_group_equal"]
 
 DEFAULT_TOP_FEATURES = 20
 DEFAULT_FIGURE_FORMATS: tuple[FigureFormat, ...] = ("pdf",)
@@ -65,7 +65,7 @@ class StrictModel(BaseModel):
         """Keep configuration objects in earlier model bundles readable."""
         state = dict(state)
         values = canonical_config_fields(state["__dict__"])
-        for key in ("contrast_group_col", "group_col"):
+        for key in ("contrast_group_col", "split_group_col", "summary_group_col"):
             if isinstance(values.get(key), str):
                 values[key] = canonical_column(values[key])
         state["__dict__"] = values
@@ -178,19 +178,26 @@ class CellTypeAtlasConfig(StrictModel):
 class MetadataColumns(StrictModel):
     """Column names in the species metadata table."""
 
-    species_col: str = Field(default="species", min_length=1)
-    trait_col: str = Field(default="C4", min_length=1)
+    sample_id_col: str = Field(default="species", min_length=1)
+    trait_state_col: str = Field(default="C4", min_length=1)
+    split_group_col: str = Field(default="contrast_pair_id", min_length=1)
     contrast_group_col: str | None = "contrast_pair_id"
+    summary_group_col: str = Field(default="family", min_length=1)
+    exclude_col: str | None = None
 
     @model_validator(mode="before")
     @classmethod
     def accept_legacy_names(cls, value: Any) -> Any:
         return canonical_config_fields(value)
 
-    @field_validator("contrast_group_col")
+    @field_validator("split_group_col", "contrast_group_col", "summary_group_col")
     @classmethod
-    def normalize_contrast_column(cls, value: str | None) -> str | None:
-        return canonical_column(value) if value is not None else None
+    def normalize_group_column(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if not value.strip():
+            raise ValueError("Group column names must be nonempty")
+        return canonical_column(value)
 
 
 class MetadataConfig(MetadataColumns):
@@ -201,7 +208,7 @@ class OrthogroupTPMConfig(StrictModel):
     """Long-form expression input and its column names."""
 
     path: str = "testdata/c4_tiny/tpm.tsv"
-    species_col: str = Field(default="species", min_length=1)
+    sample_id_col: str = Field(default="species", min_length=1)
     orthogroup_col: str = Field(default="orthogroup", min_length=1)
     value_col: str = Field(default="tpm", min_length=1)
 
@@ -237,18 +244,9 @@ class DatasetConfig(OrthogroupAnnotationConfig):
 class SplitConfig(StrictModel):
     """Data split and CV controls."""
 
-    group_col: str = Field(default="contrast_pair_id", min_length=1)
-    exclude_col: str | None = None
-    require_both_labels_per_group: bool = False
+    require_both_trait_states_per_group: bool = False
     outer_cv_strategy: OuterCvStrategy = "logo"
     outer_cv_n_splits: PositiveInt | None = None
-
-    @field_validator("group_col")
-    @classmethod
-    def validate_group_col(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("split.group_col must be a non-empty metadata column name")
-        return canonical_column(value)
 
     @model_validator(mode="after")
     def validate_group_kfold_args(self) -> SplitConfig:
@@ -362,11 +360,11 @@ class RankedFeatureFilterConfig(StrictModel):
     def validate_method_args(self) -> RankedFeatureFilterConfig:
         if (
             self.higher_in_trait is not None
-            and self.method not in {"pair_aware", "unpaired"}
+            and self.method not in {"within_contrast_group", "unpaired"}
         ):
             raise ValueError(
                 "preprocess.expression.ranked_feature_filter.higher_in_trait is only configurable "
-                "for method=pair_aware|unpaired"
+                "for method=within_contrast_group|unpaired"
             )
         if self.max_features is None:
             # Resolve a null limit to the existing disabled path, including
@@ -490,7 +488,7 @@ class SamplingConfig(StrictModel):
     """Sample-set construction."""
 
     strategy: SamplingStrategy = "all_samples"
-    max_samples_per_label_per_group: PositiveInt | None = None
+    max_samples_per_trait_state_per_group: PositiveInt | None = None
     sampled_set_count: PositiveInt = 1
     training_group_count: PositiveInt | None = None
     group_subsample_repeats: PositiveInt = 1
@@ -500,15 +498,15 @@ class SamplingConfig(StrictModel):
     @classmethod
     def apply_group_balanced_defaults(cls, value: Any) -> Any:
         if isinstance(value, Mapping) and value.get("strategy") == "group_balanced":
-            return {"max_samples_per_label_per_group": 1, "sampled_set_count": 10, **value}
+            return {"max_samples_per_trait_state_per_group": 1, "sampled_set_count": 10, **value}
         return value
 
     @model_validator(mode="after")
     def validate_sampling_compatibility(self) -> SamplingConfig:
         if self.strategy == "all_samples":
-            if self.max_samples_per_label_per_group is not None:
+            if self.max_samples_per_trait_state_per_group is not None:
                 raise ValueError(
-                    "sampling.max_samples_per_label_per_group must be null "
+                    "sampling.max_samples_per_trait_state_per_group must be null "
                     "when sampling.strategy=all_samples"
                 )
             if self.sampled_set_count != 1:
@@ -656,17 +654,6 @@ class GroupBootstrapConfig(StrictModel):
     confidence_level: float = Field(default=0.95, gt=0.0, lt=1.0)
 
 
-class SummaryConfig(StrictModel):
-    """Stage-level grouped summary controls."""
-
-    group_col: str = Field(default="family", min_length=1)
-
-    @field_validator("group_col")
-    @classmethod
-    def normalize_group_column(cls, value: str) -> str:
-        return canonical_column(value)
-
-
 HexColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
 
 
@@ -763,13 +750,13 @@ class FiguresConfig(StrictModel):
         default_factory=lambda: list(DEFAULT_FIGURE_FORMATS), min_length=1,
     )
 
-    trait_labels: dict[int, str] | None = None
-    group_label: str | None = None
-    group_short_label: str | None = None
+    trait_state_labels: dict[int, str] | None = None
+    group_display_name: str | None = None
+    group_short_display_name: str | None = None
     tree_axis: TreeAxis = "default"
     colors: FigureColorsConfig = Field(default_factory=FigureColorsConfig)
 
-    @field_validator("group_label", "group_short_label")
+    @field_validator("group_display_name", "group_short_display_name")
     @classmethod
     def validate_group_label(cls, label: str | None) -> str | None:
         if label is not None:
@@ -778,15 +765,15 @@ class FiguresConfig(StrictModel):
                 raise ValueError("figure group labels must be nonempty")
         return label
 
-    @field_validator("trait_labels")
+    @field_validator("trait_state_labels")
     @classmethod
-    def validate_trait_labels(cls, labels: dict[int, str] | None) -> dict[int, str] | None:
+    def validate_trait_state_labels(cls, labels: dict[int, str] | None) -> dict[int, str] | None:
         if labels is None:
             return None
         labels = {state: label.strip() for state, label in labels.items()}
         if set(labels) != {0, 1} or not all(labels.values()) or len(set(labels.values())) != 2:
             raise ValueError(
-                "trait_labels must provide distinct, nonempty labels for states 0 and 1"
+                "trait_state_labels must provide distinct, nonempty labels for states 0 and 1"
             )
         return labels
 
@@ -825,7 +812,6 @@ class PhylogeneticImputationConfig(StrictModel):
 class PredictReportConfig(StrictModel):
     """Reports available from saved-model prediction."""
 
-    summary: SummaryConfig = Field(default_factory=SummaryConfig)
     figures: FiguresConfig = Field(default_factory=FiguresConfig)
     phylogenetic_imputation: PhylogeneticImputationConfig = Field(
         default_factory=PhylogeneticImputationConfig
@@ -894,7 +880,7 @@ class AminoAcidSiteFilter(StrictModel):
 
 
 class AminoAcidRankedFilter(StrictModel):
-    method: Literal["none", "pair_aware", "unpaired"] = "none"
+    method: Literal["none", "within_contrast_group", "unpaired"] = "none"
     max_sites: PositiveInt = 2000
     min_contrast_groups: PositiveInt = 2
 
@@ -940,7 +926,7 @@ class AppConfig(StrictModel):
     @model_validator(mode="after")
     def resolve_phylogenetic_block_column(self) -> AppConfig:
         if (
-            self.split.group_col == _PHYLOGENETIC_BLOCK_COL
+            self.dataset.metadata.split_group_col == _PHYLOGENETIC_BLOCK_COL
             and "contrast_group_col" not in self.dataset.metadata.model_fields_set
         ):
             self.dataset.metadata.contrast_group_col = _PHYLOGENETIC_BLOCK_COL
@@ -1012,11 +998,12 @@ class AppConfig(StrictModel):
             if self.model.name != "logistic_elasticnet":
                 raise ValueError("amino_acid mode requires model.name=logistic_elasticnet")
             if (
-                self.preprocess.amino_acid.ranked_site_filter.method == "pair_aware"
+                self.preprocess.amino_acid.ranked_site_filter.method == "within_contrast_group"
                 and self.dataset.metadata.contrast_group_col is None
             ):
                 raise ValueError(
-                    "amino_acid pair_aware ranking requires dataset.metadata.contrast_group_col"
+                    "amino_acid within_contrast_group ranking requires "
+                    "dataset.metadata.contrast_group_col"
                 )
         missing = self.preprocess.expression.missing_expression
         if self.feature_mode == "amino_acid":
@@ -1048,12 +1035,12 @@ class AppConfig(StrictModel):
                 "model.name=random_forest"
             )
         if (
-            self.preprocess.expression.ranked_feature_filter.method == "pair_aware"
+            self.preprocess.expression.ranked_feature_filter.method == "within_contrast_group"
             and self.feature_mode != "amino_acid"
             and self.dataset.metadata.contrast_group_col is None
         ):
             raise ValueError(
-                "preprocess.expression.ranked_feature_filter.method=pair_aware requires "
+                "preprocess.expression.ranked_feature_filter.method=within_contrast_group requires "
                 "dataset.metadata.contrast_group_col"
             )
         selection_active = (

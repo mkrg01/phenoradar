@@ -272,9 +272,9 @@ def test_generate_study_report_preserves_order_and_uses_paired_replicates(
         ),
         (
             (
-                'preprocess.expression.ranked_feature_filter.method="pair_aware"; '
+                'preprocess.expression.ranked_feature_filter.method="within_contrast_group"; '
                 "preprocess.expression.ranked_feature_filter.max_features=100",
-                'preprocess.expression.ranked_feature_filter.method="pair_aware"; '
+                'preprocess.expression.ranked_feature_filter.method="within_contrast_group"; '
                 "preprocess.expression.ranked_feature_filter.max_features=50",
             ),
             "max_features",
@@ -284,11 +284,11 @@ def test_generate_study_report_preserves_order_and_uses_paired_replicates(
             (
                 'preprocess.expression.ranked_feature_filter.method="none"; '
                 "preprocess.expression.ranked_feature_filter.max_features=null",
-                'preprocess.expression.ranked_feature_filter.method="pair_aware"; '
+                'preprocess.expression.ranked_feature_filter.method="within_contrast_group"; '
                 "preprocess.expression.ranked_feature_filter.max_features=100",
             ),
             "ranked_feature_filter.method",
-            ("none", "pair_aware"),
+            ("none", "within_contrast_group"),
         ),
         (
             (
@@ -308,14 +308,14 @@ def test_generate_study_report_preserves_order_and_uses_paired_replicates(
         ),
         (
             (
-                'preprocess.expression.ranked_feature_filter.method="pair_aware"; '
+                'preprocess.expression.ranked_feature_filter.method="within_contrast_group"; '
                 'preprocess.expression.expression_transform.method="log1p"',
                 'preprocess.expression.ranked_feature_filter.method="unpaired"; '
                 'preprocess.expression.expression_transform.method="none"',
             ),
             "Condition settings",
             (
-                "Expression / ranked feature filter / method: pair_aware "
+                "Expression / ranked feature filter / method: within_contrast_group "
                 "Expression / expression transform / method: log1p",
                 "Expression / ranked feature filter / method: unpaired "
                 "Expression / expression transform / method: none",
@@ -388,8 +388,8 @@ def test_ranked_feature_sensitivity_figures_use_matched_feature_counts(
     tmp_path: Path,
 ) -> None:
     condition_specs = [
-        (1, "pair_50", "pair_aware", 50, 0.70),
-        (2, "pair_100", "pair_aware", 100, 0.72),
+        (1, "pair_50", "within_contrast_group", 50, 0.70),
+        (2, "pair_100", "within_contrast_group", 100, 0.72),
         (3, "unpaired_50", "unpaired", 50, 0.80),
         (4, "unpaired_100", "unpaired", 100, 0.84),
     ]
@@ -451,9 +451,9 @@ def test_ranked_feature_sensitivity_figures_use_matched_feature_counts(
     difference_svg = (
         output_dir / "ranked_feature_method_difference.svg"
     ).read_text(encoding="utf-8")
-    assert "pair_aware" in sensitivity_svg
+    assert "within_contrast_group" in sensitivity_svg
     assert "unpaired" in sensitivity_svg
-    assert "unpaired improvement over pair_aware" in difference_svg
+    assert "unpaired improvement over within_contrast_group" in difference_svg
 
 
 def test_ranked_sensitivity_metadata_rejects_additional_direction_axis() -> None:
@@ -470,8 +470,8 @@ def test_ranked_sensitivity_metadata_rejects_additional_direction_axis() -> None
         }
         for index, (method, max_features, direction) in enumerate(
             [
-                ("pair_aware", 50, None),
-                ("pair_aware", 50, 1),
+                ("within_contrast_group", 50, None),
+                ("within_contrast_group", 50, 1),
                 ("unpaired", 50, None),
                 ("unpaired", 50, 1),
             ],

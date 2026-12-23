@@ -195,8 +195,8 @@ def write_amino_acid_figures(
     assert oof is not None
     oof = with_cv_groups(
         oof, metadata_path=Path(config.dataset.metadata.path),
-        species_col=config.dataset.metadata.species_col,
-        group_col=config.split.group_col,
+        sample_id_col=config.dataset.metadata.sample_id_col,
+        group_col=config.dataset.metadata.split_group_col,
     )
     sparsity = _read(cv, "model_sparsity")
     counts = _selection(cv, "model_selection_selected")
@@ -245,7 +245,7 @@ def write_amino_acid_figures(
         group_bootstrap_metrics=_read(cv, "group_bootstrap_metrics"),
         pred_external_test=external,
         pred_inference=inference,
-        trait_name=config.dataset.metadata.trait_col,
+        trait_name=config.dataset.metadata.trait_state_col,
         top_features=limit,
         orthogroup_annotations=annotations,
     )
@@ -309,12 +309,12 @@ def write_amino_acid_figures(
             tree_path=Path(config.dataset.tree_path) if config.dataset.tree_path else None,
             metadata_path=Path(config.dataset.metadata.path),
             tpm_path=Path(config.dataset.orthogroup_tpm.path),
-            species_col=config.dataset.metadata.species_col,
-            tpm_species_col=config.dataset.orthogroup_tpm.species_col,
+            sample_id_col=config.dataset.metadata.sample_id_col,
+            tpm_sample_id_col=config.dataset.orthogroup_tpm.sample_id_col,
             feature_col=config.dataset.orthogroup_tpm.orthogroup_col,
             value_col=config.dataset.orthogroup_tpm.value_col,
-            trait_col=config.dataset.metadata.trait_col,
-            group_col=config.split.group_col,
+            trait_state_col=config.dataset.metadata.trait_state_col,
+            group_col=config.dataset.metadata.split_group_col,
             oof_predictions=oof,
             thresholds=pl.DataFrame(
                 {
@@ -341,14 +341,14 @@ def write_amino_acid_figures(
                 oof,
                 aggregation=config.preprocess.amino_acid.aggregation,
                 annotations=annotations,
-                trait_name=config.dataset.metadata.trait_col,
+                trait_name=config.dataset.metadata.trait_state_col,
             )
         )
         warnings.extend(write_group_trait_composition(
             run_dir, store, top_sites, oof,
             aggregation=config.preprocess.amino_acid.aggregation,
             annotations=annotations,
-            trait_name=config.dataset.metadata.trait_col,
+            trait_name=config.dataset.metadata.trait_state_col,
         ))
     _frequency_by_confusion(run_dir, oof, limit, annotations)
     _site_filter_funnel(

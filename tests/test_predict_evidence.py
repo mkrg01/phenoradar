@@ -108,7 +108,7 @@ def _fixture(tmp_path: Path, transform: str = "log1p") -> tuple[PredictConfig, L
     directory = tmp_path / "model_bundle"
     directory.mkdir()
     (directory / "resolved_config.yml").write_text(
-        "dataset:\n  metadata:\n    trait_col: OtherTrait\n"
+        "dataset:\n  metadata:\n    trait_state_col: OtherTrait\n"
     )
     features = ["OG1", "OG2"]
     bundle = LoadedBundle(

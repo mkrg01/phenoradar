@@ -187,8 +187,10 @@ def test_full_run_writes_external_and_inference_model_input_evidence(
         "external_tn\tOG1\t0\nexternal_tp\tOG1\t80\nunknown\tOG1\t100\n"
     )
     config = {
-        "dataset": {"metadata": {"path": "metadata.tsv"}, "orthogroup_tpm": {"path": "tpm.tsv"}},
-        "split": {"group_col": "contrast_pair_id"},
+        "dataset": {
+            "metadata": {"split_group_col": "contrast_pair_id", "path": "metadata.tsv"},
+            "orthogroup_tpm": {"path": "tpm.tsv"},
+        },
         "preprocess": {"expression": {
             "feature_scaling": {"method": "standard", "clip_to_training_range": True},
             "expression_transform": {"method": "log1p", "pseudocount": "auto"},
@@ -357,11 +359,11 @@ def test_predict_accepts_custom_columns_with_explicit_null_metadata(
                 "dataset": {
                     "orthogroup_tpm": {
                         "path": str(tpm),
-                        "species_col": "taxon",
+                        "sample_id_col": "taxon",
                         "orthogroup_col": "og",
                         "value_col": "expression",
                     },
-                    "metadata": {"path": None, "species_col": "taxon"},
+                    "metadata": {"path": None, "sample_id_col": "taxon"},
                 },
             }
         )
@@ -461,13 +463,13 @@ def test_predict_tree_accepts_missing_metadata_and_species_only_metadata(
         target_tpm, separator="\t",
     )
     dataset = {
-        "orthogroup_tpm": {"path": str(target_tpm), "species_col": "expression_species"},
+        "orthogroup_tpm": {"path": str(target_tpm), "sample_id_col": "expression_species"},
         "tree_path": str(tree),
     }
     if with_metadata:
         metadata = tmp_path / "metadata.tsv"
         metadata.write_text("metadata_species\nnovel\n")
-        dataset["metadata"] = {"path": str(metadata), "species_col": "metadata_species"}
+        dataset["metadata"] = {"path": str(metadata), "sample_id_col": "metadata_species"}
     config = tmp_path / "predict.yml"
     config.write_text(yaml.safe_dump({"dataset": dataset}))
     result = CliRunner().invoke(

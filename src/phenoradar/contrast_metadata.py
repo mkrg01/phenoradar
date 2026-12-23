@@ -53,7 +53,7 @@ def canonical_config_tree(value: Any) -> Any:
     if isinstance(value, Mapping):
         return {
             key: _column_values(canonical_config_tree(item))
-            if key in {"contrast_group_col", "group_col"}
+            if key in {"contrast_group_col", "split_group_col", "summary_group_col"}
             else canonical_config_tree(item)
             for key, item in canonical_config_fields(value).items()
         }

@@ -89,7 +89,7 @@ def test_probability_axis_uses_actual_group_ids_and_freezes_population_mapping(
     pl.DataFrame({"species": frame["species"], "family": ["Alpha", "Beta", "Gamma", "Gamma"]}
                  ).write_csv(metadata, separator="\t")
     grouped = with_cv_groups(
-        frame, metadata_path=metadata, species_col="species", group_col="family")
+        frame, metadata_path=metadata, sample_id_col="species", group_col="family")
     figures._cv_fold_trait_probability(grouped, tmp_path / "nonlogo.svg")
     assert "CV fold" in visible(tmp_path / "nonlogo.svg")
     assert "CV fold" in visible(tmp_path / "accepted_only/nonlogo.svg")

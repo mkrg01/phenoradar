@@ -4,30 +4,31 @@ feature_mode: amino_acid
 dataset:
   metadata:
     path: c4_dataset/metadata/species_metadata.tsv
-    species_col: species
-    trait_col: C4
+    sample_id_col: species
+    trait_state_col: C4
+    split_group_col: phylogenetic_block_id  # CV, sampling and weighting.
     contrast_group_col: phylogenetic_block_id  # Use phylogenetic_block_id_all for multi-tree outputs.
+    summary_group_col: family
+    exclude_col: null  # type: string or null
   amino_acid:
     alignment_dir: c4_dataset/orthogroups/alignments  # One aligned protein FASTA per OG.
     sequence_tpm_path: c4_dataset/expression/sequence_tpm.tsv.gz  # Required for TPM weighting.
   orthogroup_tpm:  # Optional OG expression plots.
     path: c4_dataset/orthogroups/expression/tpm.tsv.gz
-    species_col: species
+    sample_id_col: species
     orthogroup_col: orthogroup
     value_col: tpm
   tree_path: c4_dataset/phylogeny/all/dating/species_tree.dated.nwk  # Set to null without a tree.
   orthodb_release: v12.2  # Match the release used to assign the input OG IDs.
 
 split:
-  group_col: phylogenetic_block_id  # Use the same all-tree metadata column as above.
-  exclude_col: null  # type: string or null
-  require_both_labels_per_group: false  # choices: true, false
+  require_both_trait_states_per_group: false  # choices: true, false
   outer_cv_strategy: logo  # choices: logo, group_kfold, stratified_group_kfold
   outer_cv_n_splits: null  # type: integer or null
 
 sampling:
   strategy: all_samples  # choices: all_samples, group_balanced
-  max_samples_per_label_per_group: null  # type: integer or null
+  max_samples_per_trait_state_per_group: null  # type: integer or null
   sampled_set_count: 1
   training_group_count: null  # type: integer or null
   group_subsample_repeats: 1
@@ -39,13 +40,13 @@ preprocess:
       min_sample_fraction: 0.8  # Minimum callable fraction of the training samples.
       min_residue_states: 2
     ranked_site_filter:
-      method: none  # choices: none, pair_aware, unpaired
+      method: none  # choices: none, within_contrast_group, unpaired
       max_sites: 2000  # Ignored when method is none.
-      min_contrast_groups: 2  # Used only by pair_aware.
+      min_contrast_groups: 2  # Used only by within_contrast_group.
 
 model:
   name: logistic_elasticnet  # choices: logistic_elasticnet; required for amino-acid features.
-  weighting: group_label_inverse  # choices: none, group_label_inverse
+  weighting: split_group_trait_state_equal  # choices: none, split_group_trait_state_equal
   probability_aggregation: mean  # choices: mean, median
 
 model_selection:
@@ -75,14 +76,12 @@ abstention:
   threshold: 0.8  # Minimum observed coefficient fraction.
 
 report:
-  summary:
-    group_col: family
   figures:
     top_features: 20  # 1 to 100
     formats: [pdf]  # choices: [pdf], [svg], [pdf, svg]
-    trait_labels: null  # Optional display names, e.g. {0: "C₃", 1: "C₄"}.
-    group_label: null  # Auto: Phylogenetic block or Sister-clade pair from split.group_col.
-    group_short_label: null  # Optional short display name for panel titles and tree columns.
+    trait_state_labels: null  # Optional display names, e.g. {0: "C₃", 1: "C₄"}.
+    group_display_name: null  # Auto: Phylogenetic block or Sister-clade pair from dataset.metadata.split_group_col.
+    group_short_display_name: null  # Optional short display name for panel titles and tree columns.
     tree_axis: default  # choices: default, age; age requires a dated tree in Ma.
     colors:  # RGB hex codes; keep the quotes around #RRGGBB values.
       trait_0: "#293449"

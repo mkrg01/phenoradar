@@ -119,7 +119,7 @@ mean positive prevalence of eligible folds as its baseline. Each curve weights
 folds containing both labels equally and reports their mean AUC or AP.
 
 Bootstrap tables require `report.group_bootstrap.enabled: true`. Each
-replicate draws G groups with replacement from the G unique `split.group_col`
+replicate draws G groups with replacement from the G unique `dataset.metadata.split_group_col`
 values, retaining every species and repeated-group multiplicity. Models are not
 refitted. Check `n_valid_resamples` and `valid_resample_fraction`: single-label
 replicates cannot support all metrics.
@@ -493,7 +493,7 @@ species or candidate manifest with relative paths and probability summaries.
 
 `<stage>/tables/group_summary_<group>.tsv` reports species/label counts, positive
 decision rates, probability quantiles, uncertainty, and top species. Group names
-come directly from `report.summary.group_col` in every feature mode. The matching figure
+come directly from `dataset.metadata.summary_group_col` in every feature mode. The matching figure
 is `probability_by_<group>.pdf`; for example, `order` produces
 `probability_by_order.pdf`. Filename suffixes are normalized to lowercase with
 underscores for punctuation.

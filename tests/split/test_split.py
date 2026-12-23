@@ -94,13 +94,13 @@ def test_explicit_group_column_selects_cv_grouping(tmp_path: Path, group_col: st
     )
     config = AppConfig.model_validate({
         "dataset": {
-            "metadata": {"path": str(metadata)},
+            "metadata": {"split_group_col": group_col, "path": str(metadata)},
             "orthogroup_tpm": {"path": str(tpm)},
         },
-        "split": {"group_col": group_col},
     })
 
-    assert config.split.group_col == config.dataset.metadata.contrast_group_col == group_col
+    assert config.dataset.metadata.split_group_col == group_col
+    assert config.dataset.metadata.contrast_group_col == group_col
     split = build_split_artifacts(config)
     expanded = group_col == "phylogenetic_block_id"
     assert split.fold_count == 2
@@ -141,12 +141,11 @@ def test_split_group_col_can_differ_from_contrast_group_col(tmp_path: Path) -> N
         f"""
 dataset:
   metadata:
+    split_group_col: family
     path: {metadata}
     contrast_group_col: contrast_pair_id
   orthogroup_tpm:
     path: {tpm}
-split:
-  group_col: family
 """.strip()
         + "\n",
     )
@@ -172,7 +171,7 @@ split:
     ]
 
 
-def test_pair_aware_filter_allows_missing_contrast_pairs_for_rank_split(
+def test_within_contrast_group_filter_allows_missing_contrast_pairs_for_rank_split(
     tmp_path: Path,
 ) -> None:
     metadata = _write(
@@ -206,16 +205,15 @@ def test_pair_aware_filter_allows_missing_contrast_pairs_for_rank_split(
         f"""
 dataset:
   metadata:
+    split_group_col: order
     path: {metadata}
     contrast_group_col: contrast_pair_id
   orthogroup_tpm:
     path: {tpm}
-split:
-  group_col: order
 preprocess:
   expression:
     ranked_feature_filter:
-      method: pair_aware
+      method: within_contrast_group
       max_features: 1
 """.strip()
         + "\n",
@@ -270,24 +268,24 @@ def _both_label_groups_config(
     enabled_line = (
         ""
         if require_both_labels is None
-        else f"  require_both_labels_per_group: {str(require_both_labels).lower()}\n"
+        else f"  require_both_trait_states_per_group: {str(require_both_labels).lower()}\n"
     )
     config_path = _write(
         tmp_path / "config.yml",
         f"""dataset:
   metadata:
+    split_group_col: family
+    exclude_col: exclude
     path: {metadata}
     contrast_group_col: contrast_pair_id
   orthogroup_tpm:
     path: {tpm}
 split:
-  group_col: family
-  exclude_col: exclude
   outer_cv_strategy: {outer_cv_strategy}
   outer_cv_n_splits: {outer_cv_n_splits or "null"}
 {enabled_line}sampling:
   strategy: {sampling_strategy}
-  max_samples_per_label_per_group: null
+  max_samples_per_trait_state_per_group: null
   sampled_set_count: 1
 """,
     )
@@ -358,7 +356,7 @@ def test_family_split_allows_single_label_validation_groups_by_default(
     disabled_config = _both_label_groups_config(tmp_path, require_both_labels=False)
     disabled_artifacts = build_split_artifacts(disabled_config)
 
-    assert default_config.split.require_both_labels_per_group is False
+    assert default_config.split.require_both_trait_states_per_group is False
     assert default_artifacts.split_manifest.equals(disabled_artifacts.split_manifest)
     assert default_artifacts.fold_count == 6
     assert default_artifacts.pool_counts["training_validation"] == 11
@@ -373,7 +371,7 @@ def test_family_split_allows_single_label_validation_groups_by_default(
 
 @pytest.mark.parametrize(
     ("remaining_mixed_groups", "message"),
-    [(0, "require_both_labels_per_group"), (1, "at least two split groups"), (2, "n_splits")],
+    [(0, "require_both_trait_states_per_group"), (1, "at least two split groups"), (2, "n_splits")],
 )
 def test_require_both_labels_rejects_insufficient_remaining_cv_groups(
     tmp_path: Path, remaining_mixed_groups: int, message: str
@@ -448,12 +446,11 @@ def test_null_contrast_group_col_uses_split_group_without_contrast_column(
         f"""
 dataset:
   metadata:
+    split_group_col: family
     path: {metadata}
     contrast_group_col: null
   orthogroup_tpm:
     path: {tpm}
-split:
-  group_col: family
 """.strip()
         + "\n",
     )
@@ -535,8 +532,8 @@ def test_unpaired_labeled_species_are_automatically_external_test(
     table.write_csv(metadata, separator="\t")
     config = load_and_resolve_config([_write_config(tmp_path, metadata, tpm)])
     config.dataset.metadata.contrast_group_col = contrast_group_col
-    config.split.group_col = contrast_group_col
-    config.split.require_both_labels_per_group = require_both_labels
+    config.dataset.metadata.split_group_col = contrast_group_col
+    config.split.require_both_trait_states_per_group = require_both_labels
 
     artifacts = build_split_artifacts(config)
 
@@ -590,11 +587,10 @@ def test_exclude_col_removes_species_from_all_pools_and_expression_requirements(
         f"""
 dataset:
   metadata:
+    exclude_col: taxon_exclude
     path: {metadata}
   orthogroup_tpm:
     path: {tpm}
-split:
-  exclude_col: taxon_exclude
 """.strip()
         + "\n",
     )
@@ -634,11 +630,10 @@ def test_invalid_exclude_col_values_are_rejected(tmp_path: Path) -> None:
         f"""
 dataset:
   metadata:
+    exclude_col: taxon_exclude
     path: {metadata}
   orthogroup_tpm:
     path: {tpm}
-split:
-  exclude_col: taxon_exclude
 """.strip()
         + "\n",
     )
@@ -804,7 +799,7 @@ dataset:
     path: {tpm}
 sampling:
   strategy: all_samples
-  max_samples_per_label_per_group: null
+  max_samples_per_trait_state_per_group: null
   sampled_set_count: 1
 """.strip()
         + "\n",
@@ -857,7 +852,7 @@ dataset:
     path: {tpm}
 sampling:
   strategy: all_samples
-  max_samples_per_label_per_group: null
+  max_samples_per_trait_state_per_group: null
   sampled_set_count: 1
 """.strip()
         + "\n",
@@ -900,7 +895,7 @@ split:
   outer_cv_n_splits: 5
 sampling:
   strategy: all_samples
-  max_samples_per_label_per_group: null
+  max_samples_per_trait_state_per_group: null
   sampled_set_count: 1
 """.strip()
         + "\n",
@@ -1109,7 +1104,7 @@ def test_missing_required_metadata_columns_are_rejected(tmp_path: Path) -> None:
         build_split_artifacts(config)
 
 
-def test_missing_required_expression_species_column_is_rejected(tmp_path: Path) -> None:
+def test_missing_required_expression_sample_id_column_is_rejected(tmp_path: Path) -> None:
     metadata, _tpm = _fixture_data(tmp_path)
     tpm = _write(
         tmp_path / "tpm.tsv",

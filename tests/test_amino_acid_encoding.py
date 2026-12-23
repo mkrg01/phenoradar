@@ -10,7 +10,7 @@ from phenoradar.amino_acid_encoding import fit_encoded
 
 @pytest.mark.parametrize("disk", [False, True])
 @pytest.mark.parametrize("aggregation", ["best_covered", "aa_frequency", "tpm_weighted_frequency"])
-@pytest.mark.parametrize("method", ["none", "unpaired", "pair_aware"])
+@pytest.mark.parametrize("method", ["none", "unpaired", "within_contrast_group"])
 def test_fused_encoding_is_exact_and_validation_does_not_fit_sites(
     tmp_path: Path, monkeypatch, disk: bool, aggregation: str, method: str,
 ) -> None:

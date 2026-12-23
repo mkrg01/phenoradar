@@ -35,8 +35,8 @@ def test_unknown_prediction_context_uses_no_synthetic_traits_groups_or_folds(
     path.write_text("species\nx\ny\n")
     predictions = pl.DataFrame({"species": ["x", "y"], "prob": [.1, .9],
                                 "fold_id": ["bad", "bad"]})
-    context = with_prediction_context(predictions, metadata_path=path, species_col="species",
-                                      group_col="family", trait_col="trait")
+    context = with_prediction_context(predictions, metadata_path=path, sample_id_col="species",
+                                      group_col="family", trait_state_col="trait")
     assert context["group_id"].null_count() == 2 and context["true_label"].null_count() == 2
     assert "fold_id" not in context.columns
     assert context["prob"].to_list() == [.1, .9]

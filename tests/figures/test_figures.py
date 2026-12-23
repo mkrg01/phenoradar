@@ -1420,7 +1420,7 @@ def test_species_probability_by_trait_rejects_invalid_schema(tmp_path: Path) -> 
     with pytest.raises(FigureError, match="schema is invalid"):
         figures_mod._species_probability_by_trait(
             predictions=pl.DataFrame({"species": ["sp1"], "prob": [0.2]}),
-            trait_col="label",
+            trait_state_col="label",
             out_path=tmp_path / "species_probability_by_trait.svg",
             title="CV Species Probability by Trait",
             subtitle="test",
@@ -1456,7 +1456,7 @@ def test_species_probability_by_trait_writes_svg(tmp_path: Path) -> None:
                 "prob": [0.2, 0.4, 0.7, 0.9],
             }
         ),
-        trait_col="label",
+        trait_state_col="label",
         out_path=out_path,
         title="CV Species Probability by Trait",
         subtitle="test",
@@ -1515,7 +1515,7 @@ def test_group_probability_figure_writes_all_groups(tmp_path: Path) -> None:
     figures_mod.write_group_probability_figure(
         grouped_predictions=pl.DataFrame(rows),
         out_path=out_path,
-        group_label="family",
+        group_display_name="family",
         source_table_name="prediction_inference.tsv",
         figure_name="probability_by_family.svg",
     )

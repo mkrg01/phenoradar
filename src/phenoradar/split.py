@@ -87,13 +87,13 @@ def _normalize_metadata(config: AppConfig) -> pl.DataFrame:
         metadata = canonical_metadata(_load_tsv(Path(config.dataset.metadata.path)))
     except ValueError as exc:
         raise SplitError(str(exc)) from exc
-    species_col = config.dataset.metadata.species_col
-    trait_col = config.dataset.metadata.trait_col
-    split_group_col = config.split.group_col
+    sample_id_col = config.dataset.metadata.sample_id_col
+    trait_state_col = config.dataset.metadata.trait_state_col
+    split_group_col = config.dataset.metadata.split_group_col
     contrast_group_col = config.dataset.metadata.contrast_group_col
-    exclude_col = config.split.exclude_col
+    exclude_col = config.dataset.metadata.exclude_col
 
-    required = [species_col, trait_col, split_group_col]
+    required = [sample_id_col, trait_state_col, split_group_col]
     if contrast_group_col is not None:
         required.append(contrast_group_col)
     if exclude_col is not None:
@@ -101,8 +101,8 @@ def _normalize_metadata(config: AppConfig) -> pl.DataFrame:
     _require_columns(metadata, required, "metadata")
 
     columns = [
-        _normalized_string_expr(species_col, "__species"),
-        _normalized_string_expr(trait_col, "__trait_raw"),
+        _normalized_string_expr(sample_id_col, "__species"),
+        _normalized_string_expr(trait_state_col, "__trait_raw"),
         _normalized_string_expr(split_group_col, "__group_raw"),
     ]
     if contrast_group_col is None:
@@ -169,7 +169,7 @@ def _normalize_metadata(config: AppConfig) -> pl.DataFrame:
     )
     if invalid_exclude_values:
         invalid = ", ".join(str(v) for v in invalid_exclude_values)
-        exclude_name = "split.exclude_col" if exclude_col is None else exclude_col
+        exclude_name = "dataset.metadata.exclude_col" if exclude_col is None else exclude_col
         raise SplitError(
             f"Exclude column {exclude_name} must contain yes/no, true/false, 1/0, "
             f"or null/empty values; offending values: {invalid}"
@@ -225,7 +225,7 @@ def _normalize_metadata(config: AppConfig) -> pl.DataFrame:
             f"offending species: {species_str}"
         )
 
-    if config.split.require_both_labels_per_group:
+    if config.split.require_both_trait_states_per_group:
         normalized = _hold_out_single_label_groups(normalized)
 
     return normalized.with_columns(
@@ -244,18 +244,18 @@ def _expression_species_and_excluded_rows(
     config: AppConfig, metadata_species: list[str]
 ) -> tuple[set[str], int]:
     expression_path = Path(config.dataset.orthogroup_tpm.path)
-    species_col = config.dataset.orthogroup_tpm.species_col
+    sample_id_col = config.dataset.orthogroup_tpm.sample_id_col
     try:
         scan = pl.scan_csv(expression_path, separator="\t")
     except FileNotFoundError as exc:
         raise SplitError(f"Input file not found: {expression_path}") from exc
 
     columns = scan.collect_schema().names()
-    if species_col not in columns:
-        raise SplitError(f"Missing required column in expression data: {species_col}")
+    if sample_id_col not in columns:
+        raise SplitError(f"Missing required column in expression data: {sample_id_col}")
 
     species_expr = (
-        pl.col(species_col).cast(pl.String, strict=False).str.strip_chars().alias("__species")
+        pl.col(sample_id_col).cast(pl.String, strict=False).str.strip_chars().alias("__species")
     )
     # Reduce to one row per species before collecting. Mixing row-wise masks
     # with unique().implode() otherwise retains the full expression species
@@ -306,21 +306,21 @@ def _validate_expression_coverage(metadata: pl.DataFrame, expression_species: se
 
 def _preflight_training_pool(config: AppConfig, training_df: pl.DataFrame) -> None:
     if training_df.height == 0:
-        if config.split.require_both_labels_per_group:
+        if config.split.require_both_trait_states_per_group:
             raise SplitError(
                 "No species available in training and validation pool after applying "
-                "split.require_both_labels_per_group=true; no non-excluded "
+                "split.require_both_trait_states_per_group=true; no non-excluded "
                 "split group contains both labels"
             )
         raise SplitError("No species available in training and validation pool")
 
     if (
-        config.split.require_both_labels_per_group
+        config.split.require_both_trait_states_per_group
         and training_df.get_column("__group").n_unique() < 2
     ):
         raise SplitError(
             "CV requires at least two split groups containing both labels after applying "
-            "split.require_both_labels_per_group=true and exclusions"
+            "split.require_both_trait_states_per_group=true and exclusions"
         )
 
     if training_df.select(pl.col("__label").n_unique()).item() < 2:

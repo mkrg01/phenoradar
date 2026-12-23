@@ -283,7 +283,7 @@ def test_combined_cli_run_tpe_and_no_selection(tmp_path: Path, monkeypatch) -> N
     path = combined_config(tmp_path)
     raw = yaml.safe_load(path.read_text())
     raw["runtime"]["execution_stage"] = "cv_only"
-    raw["preprocess"]["expression"]["sparse_feature_filter"] = {"weighting": "block_equal"}
+    raw["preprocess"]["expression"]["sparse_feature_filter"] = {"weighting": "split_group_equal"}
     raw["model_selection"].update({
         "search_strategy": "tpe", "trial_count": 2, "selection_rule": "one_se",
     })

@@ -96,7 +96,7 @@ def _stub_resolved_config(
 ) -> SimpleNamespace:
     return SimpleNamespace(
         runtime=SimpleNamespace(execution_stage=execution_stage, seed=42, n_jobs=1),
-        split=SimpleNamespace(group_col="contrast_pair_id"),
+        split=SimpleNamespace(),
         report=SimpleNamespace(
             group_bootstrap=SimpleNamespace(
                 enabled=False,
@@ -107,7 +107,6 @@ def _stub_resolved_config(
             go_enrichment=GOEnrichmentConfig(),
             kegg_enrichment=KEGGEnrichmentConfig(),
             mapman_enrichment=MapManEnrichmentConfig(),
-            summary=SimpleNamespace(group_col="family"),
             figures=SimpleNamespace(top_features=top_features, formats=["pdf"]),
             phylogenetic_imputation=SimpleNamespace(enabled=False),
         ),
@@ -122,11 +121,12 @@ def _stub_resolved_config(
         )),
         dataset=DatasetConfig(
             metadata=MetadataConfig(
-                path="metadata.tsv", species_col="species", trait_col="C4",
+                path="metadata.tsv", sample_id_col="species", trait_state_col="C4",
                 contrast_group_col="contrast_pair_id",
             ),
             orthogroup_tpm=OrthogroupTPMConfig(
-                path="tpm.tsv", species_col="species", orthogroup_col="orthogroup", value_col="tpm",
+                path="tpm.tsv", sample_id_col="species",
+                orthogroup_col="orthogroup", value_col="tpm",
             ),
             tree_path=tree_path,
         ),
@@ -477,12 +477,13 @@ def test_config_writes_resolved_yaml(tmp_path: Path) -> None:
     config = _write(
         tmp_path / "config.yml",
         """
+dataset:
+  metadata:
+    split_group_col: contrast_pair_id
 runtime:
   seed: 123
-split:
-  group_col: contrast_pair_id
 model:
-  weighting: group_label_inverse
+  weighting: split_group_trait_state_equal
 """.strip()
         + "\n",
     )
@@ -503,10 +504,13 @@ model:
     assert out.exists()
     rendered = out.read_text(encoding="utf-8")
     payload = yaml.safe_load(rendered)
-    assert "weighting: group_label_inverse  # choices: none, group_label_inverse" in rendered
+    assert (
+        "weighting: split_group_trait_state_equal  # choices: none, split_group_trait_state_equal"
+        in rendered
+    )
     assert payload["runtime"]["seed"] == 123
     assert "search_seed" not in payload["model_selection"]
-    assert payload["model"]["weighting"] == "group_label_inverse"
+    assert payload["model"]["weighting"] == "split_group_trait_state_equal"
     assert "group_subsample_repeat_index" not in payload["sampling"]
     assert "max_pivot_cells" not in payload["preprocess"]
 
@@ -557,8 +561,8 @@ def test_config_without_config_writes_default_yaml(
     [
         "{}\n",
         "runtime:\n  seed: 42\n",
-        "split:\n  group_col: null\n",
-        "split:\n  group_col: '   '\n",
+        "dataset:\n  metadata:\n    split_group_col: null\n",
+        "dataset:\n  metadata:\n    split_group_col: '   '\n",
         "preprocess:\n  expression:\n    sparse_feature_filter:\n"
         "      min_nonzero_fraction: [0.9, 1.0]\n",
     ],
@@ -570,7 +574,7 @@ def test_run_rejects_unspecified_group_column(
     config = _write(tmp_path / "config.yml", settings)
     result = CliRunner().invoke(app, ["run", "-c", str(config)])
     assert result.exit_code != 0
-    assert "split.group_col" in _plain_output(result.output)
+    assert "dataset.metadata.split_group_col" in _plain_output(result.output)
     assert not (tmp_path / "runs").exists()
 
 
@@ -742,10 +746,9 @@ def test_run_respects_execution_stage_override(
     config = _write(
         tmp_path / "config.yml",
         f"""
-split:
-  group_col: contrast_pair_id
 dataset:
   metadata:
+    split_group_col: contrast_pair_id
     path: {metadata}
   orthogroup_tpm:
     path: {tpm}
@@ -1132,7 +1135,7 @@ report:
     assert len(run_metadata["dataset_fingerprint"]) == 64
     assert len(run_metadata["split_fingerprint"]) == 64
     assert len(run_metadata["experiment_fingerprint"]) == 64
-    assert run_metadata["evaluation_contract"]["trait_col"] == "C4"
+    assert run_metadata["evaluation_contract"]["trait_state_col"] == "C4"
     metric_contract = run_metadata["evaluation_contract"]["metric_contract"]
     assert metric_contract["classification_threshold"]["threshold_value"] == 0.5
     assert metric_contract["classification_threshold"]["derived_from_cv"] is False
@@ -1148,10 +1151,9 @@ def test_run_cv_only_does_not_emit_final_prediction_tables(
     config = _write(
         tmp_path / "config.yml",
         f"""
-split:
-  group_col: contrast_pair_id
 dataset:
   metadata:
+    split_group_col: contrast_pair_id
     path: {metadata}
   orthogroup_tpm:
     path: {tpm}
@@ -1240,10 +1242,9 @@ def test_run_default_progress_is_compact_without_stage_level_logs(
     config = _write(
         tmp_path / "config.yml",
         f"""
-split:
-  group_col: contrast_pair_id
 dataset:
   metadata:
+    split_group_col: contrast_pair_id
     path: {metadata}
   orthogroup_tpm:
     path: {tpm}
@@ -1331,11 +1332,11 @@ def test_run_emits_model_selection_artifacts_when_selection_active(
         f"""
 dataset:
   metadata:
+    split_group_col: contrast_pair_id
     path: {metadata}
   orthogroup_tpm:
     path: {tpm}
 split:
-  group_col: contrast_pair_id
   outer_cv_strategy: group_kfold
   outer_cv_n_splits: 2
 model_selection:
@@ -1488,10 +1489,9 @@ def test_run_rejects_verbose_and_quiet_together(
     config = _write(
         tmp_path / "config.yml",
         f"""
-split:
-  group_col: contrast_pair_id
 dataset:
   metadata:
+    split_group_col: contrast_pair_id
     path: {metadata}
   orthogroup_tpm:
     path: {tpm}
@@ -1516,10 +1516,9 @@ def test_predict_uses_model_bundle_and_emits_predict_artifacts(
     config = _write(
         tmp_path / "config.yml",
         f"""
-split:
-  group_col: contrast_pair_id
 dataset:
   metadata:
+    split_group_col: contrast_pair_id
     path: {metadata}
   orthogroup_tpm:
     path: {tpm}
@@ -1610,10 +1609,9 @@ def test_report_aggregates_run_and_predict_outputs(
     config = _write(
         tmp_path / "config.yml",
         f"""
-split:
-  group_col: contrast_pair_id
 dataset:
   metadata:
+    split_group_col: contrast_pair_id
     path: {metadata}
   orthogroup_tpm:
     path: {tpm}
@@ -2034,9 +2032,9 @@ def test_run_rejects_multiple_condition_variables_before_creating_run(
 @pytest.mark.parametrize(
     ("ranked_settings", "varying_field", "expected_values"),
     [
-        ("method: [none, pair_aware]\n      max_features: 100", "method",
-         ["none", "pair_aware"]),
-        ("method: pair_aware\n      max_features: [null, 1000, 100]", "max_features",
+        ("method: [none, within_contrast_group]\n      max_features: 100", "method",
+         ["none", "within_contrast_group"]),
+        ("method: within_contrast_group\n      max_features: [null, 1000, 100]", "max_features",
          [None, 1000, 100]),
     ],
 )
@@ -2049,15 +2047,16 @@ def test_run_expands_scalar_lists_into_ordered_study_and_resumes(
     config = _write(
         tmp_path / "config.yml",
         f"""
-split:
-  group_col: contrast_pair_id
+dataset:
+  metadata:
+    split_group_col: contrast_pair_id
 preprocess:
   expression:
     ranked_feature_filter:
       {ranked_settings}
 sampling:
   strategy: all_samples
-  max_samples_per_label_per_group: null
+  max_samples_per_trait_state_per_group: null
   sampled_set_count: 1
 """.lstrip(),
     )
@@ -2611,10 +2610,9 @@ def test_predict_reuses_bundle_without_invoking_training_paths(
     config = _write(
         tmp_path / "config.yml",
         f"""
-split:
-  group_col: contrast_pair_id
 dataset:
   metadata:
+    split_group_col: contrast_pair_id
     path: {metadata}
   orthogroup_tpm:
     path: {tpm}

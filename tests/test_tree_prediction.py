@@ -9,7 +9,7 @@ import pytest
 
 from phenoradar.colors import use_figure_colors
 from phenoradar.config.schema import FigureColorsConfig
-from phenoradar.figure_runtime import use_trait_labels, use_tree_axis
+from phenoradar.figure_runtime import use_trait_state_labels, use_tree_axis
 from phenoradar.timing import TimingRecorder
 from phenoradar.tree_prediction import (
     TreePredictionError,
@@ -198,7 +198,7 @@ def test_load_expression_for_heatmap_rejects_invalid_tpm(
             tpm_path=tpm_path,
             species=["sp1"],
             features=["OG1"],
-            species_col="species",
+            sample_id_col="species",
             feature_col="orthogroup",
             value_col="tpm",
         )
@@ -222,7 +222,7 @@ def test_load_expression_for_heatmap_sums_valid_duplicate_rows(tmp_path: Path) -
         tpm_path=tpm_path,
         species=["sp1"],
         features=["OG1"],
-        species_col="species",
+        sample_id_col="species",
         feature_col="orthogroup",
         value_col="tpm",
     )
@@ -254,7 +254,7 @@ def test_load_expression_for_heatmap_rejects_non_finite_duplicate_sum(
             tpm_path=tpm_path,
             species=["sp1"],
             features=["OG1"],
-            species_col="species",
+            sample_id_col="species",
             feature_col="orthogroup",
             value_col="tpm",
         )
@@ -272,7 +272,7 @@ def test_load_expression_for_heatmap_wraps_ragged_expression_row(tmp_path: Path)
             tpm_path=tpm_path,
             species=["sp1"],
             features=["OG1"],
-            species_col="species",
+            sample_id_col="species",
             feature_col="orthogroup",
             value_col="tpm",
         )
@@ -331,7 +331,7 @@ def test_build_tree_feature_heatmap_annotation_outputs_log2_and_zscore(tmp_path:
     annotation = build_tree_feature_heatmap_annotation(
         metadata=metadata,
         tpm_path=tpm_path,
-        species_col="species",
+        sample_id_col="species",
         feature_col="orthogroup",
         value_col="tpm",
         group_col="contrast_pair_id",
@@ -365,7 +365,7 @@ def test_build_tree_feature_heatmap_annotation_reuses_complete_expression_cache(
     expected = build_tree_feature_heatmap_annotation(
         metadata=metadata,
         tpm_path=tpm_path,
-        species_col="species",
+        sample_id_col="species",
         feature_col="orthogroup",
         value_col="tpm",
         group_col="contrast_pair_id",
@@ -384,7 +384,7 @@ def test_build_tree_feature_heatmap_annotation_reuses_complete_expression_cache(
     cached = build_tree_feature_heatmap_annotation(
         metadata=metadata,
         tpm_path=tmp_path / "not_read.tsv",
-        species_col="species",
+        sample_id_col="species",
         feature_col="orthogroup",
         value_col="tpm",
         group_col="contrast_pair_id",
@@ -407,7 +407,7 @@ def test_build_tree_feature_heatmap_annotation_falls_back_for_incomplete_cache(
     annotation = build_tree_feature_heatmap_annotation(
         metadata=metadata,
         tpm_path=tpm_path,
-        species_col="species",
+        sample_id_col="species",
         feature_col="orthogroup",
         value_col="tpm",
         group_col="contrast_pair_id",
@@ -435,7 +435,7 @@ def test_build_tree_feature_heatmap_annotation_joins_orthogroup_annotations(
     annotation = build_tree_feature_heatmap_annotation(
         metadata=metadata,
         tpm_path=tpm_path,
-        species_col="species",
+        sample_id_col="species",
         feature_col="orthogroup",
         value_col="tpm",
         group_col="contrast_pair_id",
@@ -574,10 +574,10 @@ def test_write_run_tree_prediction_artifacts_writes_annotation_without_tree_extr
         tree_path=tree_path,
         metadata_path=metadata_path,
         tpm_path=tpm_path,
-        species_col="species",
+        sample_id_col="species",
         feature_col="orthogroup",
         value_col="tpm",
-        trait_col="C4",
+        trait_state_col="C4",
         group_col="contrast_pair_id",
         oof_predictions=pl.DataFrame(
             {
@@ -662,17 +662,17 @@ def test_write_run_tree_prediction_artifacts_parallel_workers_write_outputs(
     with (
         use_tree_axis("age"),
         use_figure_colors(FigureColorsConfig(trait_0="#330099", trait_1="#996600")),
-        use_trait_labels({0: "C₃", 1: "C₄"}),
+        use_trait_state_labels({0: "C₃", 1: "C₄"}),
     ):
         warnings = write_run_tree_prediction_artifacts(
             run_dir=tmp_path / "run",
             tree_path=tree_path,
             metadata_path=metadata_path,
             tpm_path=tpm_path,
-            species_col="species",
+            sample_id_col="species",
             feature_col="orthogroup",
             value_col="tpm",
-            trait_col="C4",
+            trait_state_col="C4",
             group_col="contrast_pair_id",
             oof_predictions=pl.DataFrame(
                 {
@@ -758,10 +758,10 @@ def test_write_run_tree_prediction_artifacts_uses_requested_feature_limit(
         tree_path=tree_path,
         metadata_path=metadata_path,
         tpm_path=tpm_path,
-        species_col="species",
+        sample_id_col="species",
         feature_col="orthogroup",
         value_col="tpm",
-        trait_col="C4",
+        trait_state_col="C4",
         group_col="contrast_pair_id",
         oof_predictions=pl.DataFrame(
             {
@@ -801,10 +801,10 @@ def test_write_run_tree_prediction_artifacts_uses_annotations_in_standard_heatma
         tree_path=tree_path,
         metadata_path=metadata_path,
         tpm_path=tpm_path,
-        species_col="species",
+        sample_id_col="species",
         feature_col="orthogroup",
         value_col="tpm",
-        trait_col="C4",
+        trait_state_col="C4",
         group_col="contrast_pair_id",
         oof_predictions=pl.DataFrame(
             {

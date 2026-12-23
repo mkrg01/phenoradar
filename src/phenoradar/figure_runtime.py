@@ -28,8 +28,8 @@ def use_figure_formats(formats: Sequence[FigureFormat]) -> Iterator[None]:
         figure_formats.reset(token)
 
 
-figure_trait_labels: ContextVar[dict[int, str] | None] = ContextVar(
-    "figure_trait_labels", default=None,
+figure_trait_state_labels: ContextVar[dict[int, str] | None] = ContextVar(
+    "figure_trait_state_labels", default=None,
 )
 
 figure_group_labels: ContextVar[tuple[str, str]] = ContextVar(
@@ -54,12 +54,12 @@ def split_group_label(*, short: bool = False, held_out: bool = False) -> str:
 
 
 @contextmanager
-def use_trait_labels(labels: dict[int, str] | None) -> Iterator[None]:
-    token = figure_trait_labels.set(labels)
+def use_trait_state_labels(labels: dict[int, str] | None) -> Iterator[None]:
+    token = figure_trait_state_labels.set(labels)
     try:
         yield
     finally:
-        figure_trait_labels.reset(token)
+        figure_trait_state_labels.reset(token)
 
 
 figure_tree_axis: ContextVar[TreeAxis] = ContextVar("figure_tree_axis", default="default")
@@ -86,12 +86,12 @@ def use_figure_settings(
         labels = ("Sister-clade pair", "Pair")
     else:
         labels = ("Group", "Group")
-    long_label = getattr(settings, "group_label", None)
-    short_label = getattr(settings, "group_short_label", None)
+    long_label = getattr(settings, "group_display_name", None)
+    short_label = getattr(settings, "group_short_display_name", None)
     labels = (long_label or labels[0], short_label or long_label or labels[1])
     with (
         use_figure_formats(settings.formats),
-        use_trait_labels(getattr(settings, "trait_labels", None)),
+        use_trait_state_labels(getattr(settings, "trait_state_labels", None)),
         use_group_labels(labels),
         use_tree_axis(getattr(settings, "tree_axis", "default")),
         use_figure_colors(getattr(settings, "colors", None)),
@@ -101,14 +101,14 @@ def use_figure_settings(
 
 def trait_label(state: int, fallback: str | None = None) -> str:
     """Return the display name for a binary state, retaining the default wording if unset."""
-    labels = figure_trait_labels.get()
+    labels = figure_trait_state_labels.get()
     return labels.get(state, str(state)) if labels is not None else (
         str(state) if fallback is None else fallback
     )
 
 
 def trait_heading(default: str, named: str = "Trait") -> str:
-    return named if figure_trait_labels.get() is not None else default
+    return named if figure_trait_state_labels.get() is not None else default
 
 
 def probability_heading() -> str:

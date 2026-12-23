@@ -106,7 +106,7 @@ def test_histogram_and_group_counts_exclude_abstained_species(tmp_path: Path) ->
     figures.write_group_probability_figure(
         grouped_predictions=frame,
         out_path=tmp_path / "group.svg",
-        group_label="Family",
+        group_display_name="Family",
         source_table_name="prediction.tsv",
         figure_name="group.svg",
     )

@@ -382,7 +382,9 @@ def write_group_trait_expression(
         return []
     if "group_id" not in predictions.columns:
         predictions = with_cv_groups(predictions, metadata_path=Path(config.dataset.metadata.path),
-            species_col=config.dataset.metadata.species_col, group_col=config.split.group_col)
+            sample_id_col=config.dataset.metadata.sample_id_col,
+            group_col=config.dataset.metadata.split_group_col,
+        )
     try:
         values = read_og_expression(config, predictions["species"].to_list(), orthogroups)
     except (CVError, OSError, pl.exceptions.PolarsError) as exc:
@@ -431,7 +433,7 @@ def render_group_trait_expression(
     og_dir.mkdir(parents=True, exist_ok=True)
     formats = tuple(config.report.figures.formats)
     with use_figure_settings(
-        config.report.figures, group_col=config.split.group_col,
+        config.report.figures, group_col=config.dataset.metadata.split_group_col,
     ), plt.rc_context({
         "font.family": "DejaVu Sans", "font.size": 8, "svg.fonttype": "none",
         "pdf.fonttype": 42, "axes.spines.top": False,
@@ -441,15 +443,15 @@ def render_group_trait_expression(
         rank_width = max(2, len(str(ranked_ogs.height)))
         for rank, orthogroup in ranked_ogs.iter_rows():
             fig = _distribution_figure(
-                summary, points, rank, trait_name=config.dataset.metadata.trait_col,
+                summary, points, rank, trait_name=config.dataset.metadata.trait_state_col,
             )
             og_id = quote(orthogroup, safe="")
             _save_figure(
                 fig, og_dir / f"{rank:0{rank_width}d}_{og_id}.svg",
                 formats=formats, layout=False,
             )
-        fig = _heatmap_figure(summary, trait_name=config.dataset.metadata.trait_col)
+        fig = _heatmap_figure(summary, trait_name=config.dataset.metadata.trait_state_col)
         _save_figure(fig, figure_dir / f"{_HEATMAP}.svg", formats=formats, layout=False)
-        fig = _contrast_heatmap(summary, trait_name=config.dataset.metadata.trait_col)
+        fig = _contrast_heatmap(summary, trait_name=config.dataset.metadata.trait_state_col)
         _save_figure(fig, figure_dir / f"{_CONTRAST_HEATMAP}.svg",
                      formats=formats, layout=False)

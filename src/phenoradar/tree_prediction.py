@@ -46,7 +46,7 @@ from phenoradar.figure_runtime import (
     FigureWorkers,
     figure_formats,
     figure_group_labels,
-    figure_trait_labels,
+    figure_trait_state_labels,
     figure_tree_axis,
     probability_heading,
     split_group_label,
@@ -54,7 +54,7 @@ from phenoradar.figure_runtime import (
     trait_label,
     use_figure_formats,
     use_group_labels,
-    use_trait_labels,
+    use_trait_state_labels,
     use_tree_axis,
 )
 from phenoradar.metrics import (
@@ -142,7 +142,7 @@ def _execute_tree_svg_job(
 ) -> tuple[str, list[str], float, float]:
     started = perf_counter()
     with (
-        use_figure_formats(formats), use_trait_labels(labels), use_group_labels(group_labels),
+        use_figure_formats(formats), use_trait_state_labels(labels), use_group_labels(group_labels),
         use_tree_axis(tree_axis), use_figure_colors(colors),
     ):
         warnings = func(**kwargs)
@@ -159,7 +159,7 @@ def _run_tree_svg_jobs(
     if not jobs:
         return []
     formats = figure_formats.get()
-    labels = figure_trait_labels.get()
+    labels = figure_trait_state_labels.get()
     group_labels = figure_group_labels.get()
     tree_axis = figure_tree_axis.get()
     colors = figure_colors()
@@ -202,7 +202,7 @@ def _run_tree_svg_jobs(
 def write_expression_tree_heatmaps(
     *, run_dir: Path, stage: str, tree_path: Path | None, predictions: pl.DataFrame,
     feature_importance: pl.DataFrame, coefficients: pl.DataFrame, tpm_path: Path,
-    species_col: str, feature_col: str, value_col: str,
+    sample_id_col: str, feature_col: str, value_col: str,
     trait_name: str = "trait",
     top_feature_expression: pl.DataFrame | None = None,
     feature_limit: int = DEFAULT_TOP_FEATURES,
@@ -217,7 +217,8 @@ def write_expression_tree_heatmaps(
     annotation = build_tree_feature_heatmap_annotation(
         metadata=predictions.select("species", "true_label", "group_id"),
         group_col="group_id", oof_predictions=predictions,
-        tpm_path=tpm_path, species_col=species_col, feature_col=feature_col, value_col=value_col,
+        tpm_path=tpm_path, sample_id_col=sample_id_col, feature_col=feature_col,
+        value_col=value_col,
         feature_importance=feature_importance, coefficients=coefficients,
         top_feature_expression=top_feature_expression, feature_limit=feature_limit,
         orthogroup_annotations=orthogroup_annotations, require_groups=False,
@@ -245,17 +246,17 @@ def write_run_tree_prediction_artifacts(
     tree_path: Path | None,
     metadata_path: Path,
     tpm_path: Path,
-    species_col: str,
+    sample_id_col: str,
     feature_col: str,
     value_col: str,
-    trait_col: str,
+    trait_state_col: str,
     group_col: str,
     oof_predictions: pl.DataFrame,
     thresholds: pl.DataFrame,
     feature_importance: pl.DataFrame,
     coefficients: pl.DataFrame,
     pred_external_test: pl.DataFrame | None,
-    tpm_species_col: str | None = None,
+    tpm_sample_id_col: str | None = None,
     include_feature_heatmaps: bool = True,
     top_feature_expression: pl.DataFrame | None = None,
     feature_limit: int = DEFAULT_TOP_FEATURES,
@@ -276,8 +277,8 @@ def write_run_tree_prediction_artifacts(
     _require_tree(tree_path)
     metadata = _load_metadata(
         metadata_path,
-        species_col=species_col,
-        trait_col=trait_col,
+        sample_id_col=sample_id_col,
+        trait_state_col=trait_state_col,
         group_col=group_col,
     )
     tip_groups = _tip_group_ids(metadata, group_col)
@@ -315,7 +316,7 @@ def write_run_tree_prediction_artifacts(
         feature_annotation = build_tree_feature_heatmap_annotation(
             metadata=metadata,
             tpm_path=tpm_path,
-            species_col=tpm_species_col or species_col,
+            sample_id_col=tpm_sample_id_col or sample_id_col,
             feature_col=feature_col,
             value_col=value_col,
             group_col=group_col,
@@ -348,7 +349,7 @@ def write_run_tree_prediction_artifacts(
                     "title": "",
                     "cmap_name": "coolwarm",
                     "annotate_features": orthogroup_annotations is not None,
-                    "trait_name": trait_col,
+                    "trait_name": trait_state_col,
                     "tip_groups": tip_groups,
                 },
             )
@@ -363,7 +364,7 @@ def write_run_tree_prediction_artifacts(
                     "title": "",
                     "cmap_name": "viridis",
                     "annotate_features": orthogroup_annotations is not None,
-                    "trait_name": trait_col,
+                    "trait_name": trait_state_col,
                     "tip_groups": tip_groups,
                 },
             )
@@ -408,15 +409,15 @@ def write_run_tree_prediction_artifacts(
                                    ("inference", pred_inference)]:
             if predictions is not None:
                 context = with_prediction_context(
-                    predictions, metadata_path=metadata_path, species_col=species_col,
-                    trait_col=trait_col, group_col=group_col,
+                    predictions, metadata_path=metadata_path, sample_id_col=sample_id_col,
+                    trait_state_col=trait_state_col, group_col=group_col,
                 )
                 target_warnings.extend(write_expression_tree_heatmaps(
                     run_dir=run_dir, stage=stage, tree_path=tree_path, predictions=context,
-                    tpm_path=tpm_path, species_col=tpm_species_col or species_col,
+                    tpm_path=tpm_path, sample_id_col=tpm_sample_id_col or sample_id_col,
                     feature_col=feature_col,
                     value_col=value_col, feature_importance=final_feature_importance,
-                    trait_name=trait_col,
+                    trait_name=trait_state_col,
                     coefficients=final_coefficients, feature_limit=feature_limit,
                     orthogroup_annotations=orthogroup_annotations,
                     preserve_missing=preserve_missing,
@@ -457,12 +458,12 @@ def write_predict_tree_prediction_artifacts(
     run_dir: Path,
     tree_path: Path | None,
     metadata_path: Path | None,
-    species_col: str,
-    trait_col: str,
+    sample_id_col: str,
+    trait_state_col: str,
     group_col: str,
     pred_predict: pl.DataFrame,
     tpm_path: Path | None = None,
-    tpm_species_col: str | None = None,
+    tpm_sample_id_col: str | None = None,
     feature_importance: pl.DataFrame | None = None,
     coefficients: pl.DataFrame | None = None,
     feature_col: str = "orthogroup", value_col: str = "tpm",
@@ -483,8 +484,8 @@ def write_predict_tree_prediction_artifacts(
     else:
         metadata = _load_metadata(
             metadata_path,
-            species_col=species_col,
-            trait_col=trait_col,
+            sample_id_col=sample_id_col,
+            trait_state_col=trait_state_col,
             group_col=group_col,
             require_trait=False,
         )
@@ -504,10 +505,10 @@ def write_predict_tree_prediction_artifacts(
         return []
     return write_expression_tree_heatmaps(
         run_dir=run_dir, stage="inference", tree_path=tree_path, predictions=annotation,
-        tpm_path=tpm_path, species_col=tpm_species_col or species_col,
+        tpm_path=tpm_path, sample_id_col=tpm_sample_id_col or sample_id_col,
         feature_col=feature_col, value_col=value_col,
         feature_importance=feature_importance, coefficients=coefficients,
-        trait_name=trait_col,
+        trait_name=trait_state_col,
         feature_limit=feature_limit,
         orthogroup_annotations=orthogroup_annotations, preserve_missing=preserve_missing,
         zero_as_missing=zero_as_missing, tip_groups=_tip_group_ids(metadata, group_col),
@@ -538,7 +539,7 @@ def build_tree_feature_heatmap_annotation(
     *,
     metadata: pl.DataFrame,
     tpm_path: Path,
-    species_col: str,
+    sample_id_col: str,
     feature_col: str,
     value_col: str,
     group_col: str,
@@ -637,7 +638,7 @@ def build_tree_feature_heatmap_annotation(
             tpm_path=tpm_path,
             species=requested_species,
             features=requested_features,
-            species_col=species_col,
+            sample_id_col=sample_id_col,
             feature_col=feature_col,
             value_col=value_col,
         )
@@ -867,8 +868,8 @@ def build_predict_tree_prediction_annotation(
 def _load_metadata(
     path: Path,
     *,
-    species_col: str,
-    trait_col: str,
+    sample_id_col: str,
+    trait_state_col: str,
     group_col: str,
     require_trait: bool = True,
 ) -> pl.DataFrame:
@@ -879,19 +880,19 @@ def _load_metadata(
     except Exception as exc:
         raise TreePredictionError(f"Failed to read metadata TSV: {path}: {exc}") from exc
 
-    required = {species_col}
+    required = {sample_id_col}
     if require_trait:
-        required.update({trait_col, group_col})
+        required.update({trait_state_col, group_col})
     _require_columns(metadata, required, "metadata TSV")
     if group_col not in metadata.columns:
         metadata = metadata.with_columns(pl.lit(None, dtype=pl.String).alias(group_col))
     normalized = metadata.with_columns(
-        pl.col(species_col).cast(pl.String, strict=False).str.strip_chars().alias("species"),
+        pl.col(sample_id_col).cast(pl.String, strict=False).str.strip_chars().alias("species"),
         pl.col(group_col).cast(pl.String, strict=False).str.strip_chars().alias(group_col),
     )
-    if trait_col in normalized.columns:
+    if trait_state_col in normalized.columns:
         normalized = normalized.with_columns(
-            pl.col(trait_col).cast(pl.Int8, strict=False).alias("true_label")
+            pl.col(trait_state_col).cast(pl.Int8, strict=False).alias("true_label")
         )
     return normalized
 
@@ -961,7 +962,7 @@ def _load_expression_for_heatmap(
     tpm_path: Path,
     species: list[str],
     features: list[str],
-    species_col: str,
+    sample_id_col: str,
     feature_col: str,
     value_col: str,
 ) -> pl.DataFrame:
@@ -972,7 +973,7 @@ def _load_expression_for_heatmap(
         raise TreePredictionError(f"Expression file not found: {tpm_path}") from exc
     except (OSError, pl.exceptions.PolarsError) as exc:
         raise TreePredictionError(f"Failed to read expression TSV: {tpm_path}") from exc
-    required = {species_col, feature_col, value_col}
+    required = {sample_id_col, feature_col, value_col}
     missing = sorted(required - schema_columns)
     if missing:
         raise TreePredictionError(
@@ -995,7 +996,7 @@ def _load_expression_for_heatmap(
     except (OSError, pl.exceptions.PolarsError) as exc:
         raise TreePredictionError(f"Failed to read expression TSV: {tpm_path}") from exc
 
-    species_value = pl.col(species_col).cast(pl.String, strict=False).str.strip_chars()
+    species_value = pl.col(sample_id_col).cast(pl.String, strict=False).str.strip_chars()
     feature_value = pl.col(feature_col).cast(pl.String, strict=False).str.strip_chars()
     raw_value = pl.col(value_col).cast(pl.String, strict=False).str.strip_chars()
     parsed_value = raw_value.cast(pl.Float64, strict=False)

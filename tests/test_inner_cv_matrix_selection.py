@@ -34,7 +34,7 @@ def _assert_same_preprocessing(expected: tuple[Any, ...], actual: tuple[Any, ...
 @pytest.mark.parametrize("scaling", ["none", "standard"])
 @pytest.mark.parametrize("transform", ["none", "log1p", "sample_rank", "sample_percentile_rank"])
 @pytest.mark.parametrize("indexed_train", [False, True])
-@pytest.mark.parametrize("rank_method", ["none", "variance", "unpaired", "pair_aware"])
+@pytest.mark.parametrize("rank_method", ["none", "variance", "unpaired", "within_contrast_group"])
 def test_delayed_validation_gather_preserves_preprocessing(
     layout: str, scaling: str, transform: str, indexed_train: bool, rank_method: str
 ) -> None:
@@ -113,7 +113,7 @@ def test_indexed_filters_use_only_training_rows(
                 "missing_expression": {"method": "neutral" if neutral else "none"},
                 "sparse_feature_filter": {"scope": scope, "min_nonzero_fraction": 0.5},
                 "low_variance_filter": {"enabled": True, "min_variance": 0.001},
-                "ranked_feature_filter": {"method": "pair_aware", "max_features": 6},
+                "ranked_feature_filter": {"method": "within_contrast_group", "max_features": 6},
                 "correlation_filter": {
                     "enabled": correlation != "none",
                     "method": "pearson" if correlation == "none" else correlation,
@@ -238,7 +238,7 @@ def test_inner_fold_builder_never_materializes_all_columns_before_selection(
                 "absent_feature_fill": "nan",
                 "missing_expression": {"method": "neutral"},
                 "sparse_feature_filter": {"min_nonzero_fraction": 1.0},
-                "ranked_feature_filter": {"method": "pair_aware", "max_features": 2},
+                "ranked_feature_filter": {"method": "within_contrast_group", "max_features": 2},
             }},
             "model_selection": {"selected_candidate_count": 1, "inner_cv_strategy": "logo"},
         }

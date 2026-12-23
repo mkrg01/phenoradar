@@ -39,7 +39,7 @@ def neutral_config(**updates: object) -> AppConfig:
         "sampling": {
             "strategy": "all_samples",
             "sampled_set_count": 1,
-            "max_samples_per_label_per_group": None,
+            "max_samples_per_trait_state_per_group": None,
         },
     }
     data.update(updates)
@@ -157,7 +157,7 @@ def test_neutral_mode_contract() -> None:
             neutral_config(**{key: value})
 
 
-@pytest.mark.parametrize("method", ["pair_aware", "unpaired"])
+@pytest.mark.parametrize("method", ["within_contrast_group", "unpaired"])
 def test_supervised_filtering_does_not_treat_missing_label_as_low_expression(method: str) -> None:
     config = neutral_config()
     config.preprocess.expression.ranked_feature_filter.method = method
@@ -301,12 +301,12 @@ def test_cli_run_and_predict_preserve_abstention_and_missing_evidence(
     tree_path.write_text("(" + ",".join(f"{s}:1" for s in species_names) + ");\n")
     config = neutral_config(
         dataset={
-            "metadata": {"path": str(metadata_path)},
+            "metadata": {"path": str(metadata_path), "summary_group_col": "contrast_pair_id"},
             "orthogroup_tpm": {"path": str(tpm_path)},
             "tree_path": str(tree_path),
         },
         runtime={"execution_stage": "full_run"},
-        report={"figures": {"top_features": 2}, "summary": {"group_col": "contrast_pair_id"}},
+        report={"figures": {"top_features": 2}},
     )
     config_path = tmp_path / "config.yml"
     write_resolved_config(config, config_path)

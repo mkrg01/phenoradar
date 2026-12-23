@@ -61,14 +61,14 @@ from phenoradar.figure_runtime import (
     candidate_pdf_worker_count,
     figure_formats,
     figure_group_labels,
-    figure_trait_labels,
+    figure_trait_state_labels,
     probability_axis_label,
     split_group_label,
     trait_heading,
     trait_label,
     use_figure_formats,
     use_group_labels,
-    use_trait_labels,
+    use_trait_state_labels,
 )
 from phenoradar.group_summary import GroupSummaryError, finite_group_probabilities
 from phenoradar.metrics import (
@@ -536,7 +536,8 @@ def _execute_figure_job(
     started = perf_counter()
     try:
         with (
-            use_figure_formats(formats), use_trait_labels(labels), use_group_labels(group_labels),
+            use_figure_formats(formats), use_trait_state_labels(labels),
+            use_group_labels(group_labels),
             use_figure_colors(colors),
         ):
             func(*args, **kwargs)
@@ -555,7 +556,7 @@ def _run_figure_jobs(
     if not jobs:
         return []
     formats = figure_formats.get()
-    labels = figure_trait_labels.get()
+    labels = figure_trait_state_labels.get()
     group_labels = figure_group_labels.get()
     colors = figure_colors()
     worker_count = max(1, min(int(parallel_workers), len(jobs)))
@@ -2341,7 +2342,7 @@ def _binary_trait_color_map(
 def _species_probability_by_trait(
     *,
     predictions: pl.DataFrame,
-    trait_col: str,
+    trait_state_col: str,
     trait_name: str = "trait",
     out_path: Path,
     title: str,
@@ -2349,14 +2350,14 @@ def _species_probability_by_trait(
     source_table_name: str,
     figure_name: str,
 ) -> None:
-    required = {"species", trait_col, "prob"}
+    required = {"species", trait_state_col, "prob"}
     if not required.issubset(predictions.columns):
         raise FigureError(f"{source_table_name} schema is invalid for {figure_name}")
 
     data = (
         predictions.select(
             pl.col("species").cast(pl.String, strict=False).alias("__species"),
-            pl.col(trait_col).cast(pl.Int64, strict=False).alias("__trait"),
+            pl.col(trait_state_col).cast(pl.Int64, strict=False).alias("__trait"),
             pl.col("prob").cast(pl.Float64, strict=False).alias("__prob"),
         )
         .filter(
@@ -2660,7 +2661,7 @@ def write_group_probability_figure(
     *,
     grouped_predictions: pl.DataFrame,
     out_path: Path,
-    group_label: str,
+    group_display_name: str,
     source_table_name: str,
     figure_name: str,
 ) -> None:
@@ -2773,7 +2774,7 @@ def write_group_probability_figure(
     ax.set_yticklabels(labels, fontsize=_MONO_FONTSIZE, fontfamily="monospace")
     ax.set_ylim(len(groups) - 0.5, -0.5)
     ax.set_xlabel(probability_axis_label(), fontsize=_LABEL_FONTSIZE)
-    ax.set_ylabel(group_label, fontsize=_LABEL_FONTSIZE)
+    ax.set_ylabel(group_display_name, fontsize=_LABEL_FONTSIZE)
     ax.grid(axis="x", color=figure_colors().grid, linewidth=0.5)
     ax.set_axisbelow(True)
     legend_handles = [
@@ -4794,7 +4795,7 @@ def write_run_figures(
         _species_probability_by_trait,
         kwargs={
             "predictions": oof_predictions,
-            "trait_col": "label",
+            "trait_state_col": "label",
             "trait_name": trait_name,
             "out_path": cv_dir / "species_probability_by_trait.svg",
             "title": "CV Species Probability by Trait",
@@ -4931,7 +4932,7 @@ def write_run_figures(
             _species_probability_by_trait,
             kwargs={
                 "predictions": pred_external_test,
-                "trait_col": "true_label",
+                "trait_state_col": "true_label",
                 "trait_name": trait_name,
                 "out_path": external_test_dir / "species_probability_by_trait.svg",
                 "title": "External Test Species Probability by Trait",
@@ -5186,11 +5187,12 @@ def _draw_evidence_expression(
             capprops={"color": color, "linewidth": 0.50},
             medianprops={"color": color, "linewidth": 0.75},
         )
-        group_label = trait_label(
+        group_display_name = trait_label(
             label, ("Non-C4", "C4")[label] if trait_name == "C4" else f"Known {label}"
         )
         handles.append(Line2D(
-            [], [], marker=marker, markersize=3, color=color, linestyle="none", label=group_label,
+            [], [], marker=marker, markersize=3, color=color, linestyle="none",
+            label=group_display_name,
         ))
 
     valid = np.isfinite(target)

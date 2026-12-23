@@ -30,7 +30,7 @@ def test_process_outer_folds_match_serial_and_render_common_figures(
     # Noncontiguous numeric IDs exercise seed-ID transport into spawned workers.
     metadata_path = Path(config.dataset.metadata.path)
     pl.read_csv(metadata_path, separator="\t").with_columns(
-        pl.col(config.split.group_col).replace_strict(
+        pl.col(config.dataset.metadata.split_group_col).replace_strict(
             {"g0": "0", "g1": "2", "g2": "10", "g3": "20"}, default=None,
         )
     ).write_csv(metadata_path, separator="\t")

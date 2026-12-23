@@ -223,8 +223,8 @@ def _candidate_family_metadata(
             f"Failed to read metadata TSV for candidate evidence: {config.dataset.metadata.path}"
         ) from exc
 
-    species_col = config.dataset.metadata.species_col
-    _require_columns(metadata, {species_col}, "metadata TSV")
+    sample_id_col = config.dataset.metadata.sample_id_col
+    _require_columns(metadata, {sample_id_col}, "metadata TSV")
     if "family" not in metadata.columns:
         warnings.append(
             "Candidate evidence metadata has no family column; "
@@ -236,7 +236,7 @@ def _candidate_family_metadata(
 
     family = (
         metadata.select(
-            pl.col(species_col).cast(pl.String, strict=False).str.strip_chars().alias("species"),
+            pl.col(sample_id_col).cast(pl.String, strict=False).str.strip_chars().alias("species"),
             family_expr,
         )
         .unique("species")

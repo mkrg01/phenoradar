@@ -69,7 +69,7 @@ def _load_interpretation_context(
     dataset = saved.get("dataset", {})
     metadata = dataset.get("metadata", {})
     artifacts.trait_name = str(
-        bundle.manifest.get("trait_name") or metadata.get("trait_col", "trait")
+        bundle.manifest.get("trait_name") or metadata.get("trait_state_col", "trait")
     )
     features = artifacts.features["feature"].unique().to_list()
     reference = bundle.reference_expression
@@ -213,7 +213,7 @@ def build_predict_evidence_artifacts(
         if "family" in metadata.columns:
             candidates = candidates.join(
                 metadata.select(
-                    pl.col(config.dataset.metadata.species_col)
+                    pl.col(config.dataset.metadata.sample_id_col)
                     .cast(pl.String)
                     .str.strip_chars()
                     .alias("species"),

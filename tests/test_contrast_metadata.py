@@ -21,8 +21,10 @@ from phenoradar.split import SplitError, build_split_artifacts
 def test_legacy_settings_resolve_to_canonical_configuration() -> None:
     legacy = AppConfig.model_validate(
         {
-            "dataset": {"metadata": {"contrast_pair_col": "expanded_pair_clade_id"}},
-            "split": {"group_col": "expanded_pair_clade_id"},
+            "dataset": {"metadata": {
+                "split_group_col": "expanded_pair_clade_id",
+                "contrast_pair_col": "expanded_pair_clade_id",
+            }},
             "preprocess": {
                 "amino_acid": {"ranked_site_filter": {"min_contrast_pairs": 4}},
                 "expression": {"ranked_feature_filter": {"min_contrast_pairs": 3}},
@@ -31,8 +33,10 @@ def test_legacy_settings_resolve_to_canonical_configuration() -> None:
     )
     canonical = AppConfig.model_validate(
         {
-            "dataset": {"metadata": {"contrast_group_col": "phylogenetic_block_id"}},
-            "split": {"group_col": "phylogenetic_block_id"},
+            "dataset": {"metadata": {
+                "split_group_col": "phylogenetic_block_id",
+                "contrast_group_col": "phylogenetic_block_id",
+            }},
             "preprocess": {
                 "amino_acid": {"ranked_site_filter": {"min_contrast_groups": 4}},
                 "expression": {"ranked_feature_filter": {"min_contrast_groups": 3}},
@@ -53,8 +57,10 @@ def test_legacy_settings_resolve_to_canonical_configuration() -> None:
 def test_legacy_configuration_objects_in_model_bundles_remain_readable() -> None:
     config = AppConfig.model_validate(
         {
-            "dataset": {"metadata": {"contrast_group_col": "phylogenetic_block_id"}},
-            "split": {"group_col": "phylogenetic_block_id"},
+            "dataset": {"metadata": {
+                "split_group_col": "phylogenetic_block_id",
+                "contrast_group_col": "phylogenetic_block_id",
+            }},
             "preprocess": {
                 "expression": {"ranked_feature_filter": {"min_contrast_groups": 3}},
             },
@@ -63,14 +69,14 @@ def test_legacy_configuration_objects_in_model_bundles_remain_readable() -> None
     expected = config.model_dump()
     config.dataset.metadata.__dict__["contrast_pair_col"] = "expanded_pair_clade_id"
     del config.dataset.metadata.__dict__["contrast_group_col"]
-    config.dataset.metadata.__pydantic_fields_set__ = {"contrast_pair_col"}
-    config.split.__dict__["group_col"] = "expanded_pair_clade_id"
+    config.dataset.metadata.__pydantic_fields_set__ = {"contrast_pair_col", "split_group_col"}
+    config.dataset.metadata.__dict__["split_group_col"] = "expanded_pair_clade_id"
     ranked = config.preprocess.expression.ranked_feature_filter
     ranked.__dict__["min_contrast_pairs"] = ranked.__dict__.pop("min_contrast_groups")
     ranked.__pydantic_fields_set__ = {"min_contrast_pairs"}
     restored = pickle.loads(pickle.dumps(config))
     assert restored.model_dump() == expected
-    assert restored.dataset.metadata.model_fields_set == {"contrast_group_col"}
+    assert restored.dataset.metadata.model_fields_set == {"contrast_group_col", "split_group_col"}
 
 
 @pytest.mark.parametrize("section", ["data", "expression", "amino_acid"])
@@ -153,12 +159,12 @@ def test_condition_ids_agree_for_legacy_and_canonical_group_columns(tmp_path: Pa
     old, new = tmp_path / "old.yml", tmp_path / "new.yml"
     old.write_text(
         "dataset:\n  metadata:\n    contrast_pair_col: expanded_pair_clade_id\n"
-        "split:\n  group_col: expanded_pair_clade_id\n"
+        "    split_group_col: expanded_pair_clade_id\n"
         "preprocess:\n  expression:\n    ranked_feature_filter:\n      min_contrast_pairs: [1, 2]\n"
     )
     new.write_text(
         "dataset:\n  metadata:\n    contrast_group_col: phylogenetic_block_id\n"
-        "split:\n  group_col: phylogenetic_block_id\n"
+        "    split_group_col: phylogenetic_block_id\n"
         "preprocess:\n  expression:\n    ranked_feature_filter:\n"
         "      min_contrast_groups: [1, 2]\n"
     )
@@ -190,10 +196,9 @@ def test_old_and_new_metadata_produce_identical_folds_and_pools(tmp_path: Path) 
         config = AppConfig.model_validate(
             {
                 "dataset": {
-                    "metadata": {"path": str(path)},
+                    "metadata": {"split_group_col": column, "path": str(path)},
                     "orthogroup_tpm": {"path": str(expression)},
                 },
-                "split": {"group_col": column},
             }
         )
         results.append(build_split_artifacts(config))
@@ -210,10 +215,9 @@ def test_old_and_new_metadata_produce_identical_folds_and_pools(tmp_path: Path) 
             AppConfig.model_validate(
                 {
                     "dataset": {
-                        "metadata": {"path": str(old)},
+                        "metadata": {"split_group_col": "phylogenetic_block_id", "path": str(old)},
                         "orthogroup_tpm": {"path": str(expression)},
                     },
-                    "split": {"group_col": "phylogenetic_block_id"},
                 }
             )
         )

@@ -19,7 +19,7 @@ from phenoradar.figure_runtime import (
     split_group_label,
     use_figure_formats,
     use_figure_settings,
-    use_trait_labels,
+    use_trait_state_labels,
 )
 from phenoradar.phylogenetic_figures import (
     _candidate_scatter,
@@ -266,7 +266,7 @@ def test_positive_candidate_labels_stay_near_right_of_points(
     with use_figure_formats(("svg", "pdf")):
         write_phylogenetic_figures(
             artifacts, run_dir=tmp_path, branch_length_mode="unit",
-            metadata_path=str(metadata_path), species_col="sample",
+            metadata_path=str(metadata_path), sample_id_col="sample",
         )
     assert path.with_name("model_vs_phylogenetic_probability.pdf").exists()
     assert not list(path.parent.glob("phylogenetic_comparison.*"))
@@ -334,11 +334,11 @@ def test_probability_axes_identify_configured_positive_trait(
         "species": ["a", "b"], "phylo_prob": [0.1, 0.9], "prob": [0.8, 0.9],
         "prob_difference": [0.7, 0.0],
     }))
-    with use_trait_labels({0: "C₃", 1: "C₄"}):
+    with use_trait_state_labels({0: "C₃", 1: "C₄"}):
         known = pl.DataFrame({"species": ["a", "b"], "label": [0, 1], "prob": [0.1, 0.9]})
         unknown = pl.DataFrame({"species": ["c"], "prob": [0.8]})
         figures._species_probability_by_trait(
-            predictions=known, trait_col="label", trait_name="C4",
+            predictions=known, trait_state_col="label", trait_name="C4",
             out_path=tmp_path / "by_trait.svg", title="", subtitle="",
             source_table_name="prediction_cv.tsv", figure_name="by_trait.svg",
         )
@@ -367,7 +367,7 @@ def test_compact_confusion_matrix_and_square_curve_panels(
         "fold_id": ["1", "1", "2", "2"],
         "label": [0, 1, 0, 1], "prob": [0.1, 0.9, 0.2, 0.8],
     })
-    with use_trait_labels({0: "C₃", 1: "C₄"}):
+    with use_trait_state_labels({0: "C₃", 1: "C₄"}):
         figures._prediction_confusion_matrix(predictions, tmp_path / "matrix.svg")
         matrix = rendered[-1]
         assert_text_inside_canvas(matrix)
@@ -651,8 +651,10 @@ def test_group_display_names_follow_split_column_and_overrides() -> None:
     with use_figure_settings(FiguresConfig(), group_col="phylogenetic_block_id"):
         assert split_group_label() == "Phylogenetic block"
         assert split_group_label(short=True) == "Block"
-    with use_figure_settings(FiguresConfig(group_label="Study site", group_short_label="Site"),
-                             group_col="phylogenetic_block_id"):
+    with use_figure_settings(
+        FiguresConfig(group_display_name="Study site", group_short_display_name="Site"),
+        group_col="phylogenetic_block_id",
+    ):
         assert split_group_label() == "Study site"
         assert split_group_label(held_out=True) == "Held-out site"
     assert split_group_label() == "Group"

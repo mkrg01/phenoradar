@@ -16,7 +16,11 @@ from phenoradar.colors import (
     trait_probability_colormap,
 )
 from phenoradar.config.schema import FigureColorsConfig, FiguresConfig
-from phenoradar.figure_runtime import use_figure_formats, use_figure_settings, use_trait_labels
+from phenoradar.figure_runtime import (
+    use_figure_formats,
+    use_figure_settings,
+    use_trait_state_labels,
+)
 
 
 @pytest.mark.usefixtures("svg_figures")
@@ -146,7 +150,7 @@ def test_distribution_artwork_shares_layout_without_caption_sidecars(
     assert path.with_suffix(".pdf").exists()
 
 @pytest.mark.usefixtures("svg_figures")
-def test_custom_trait_labels_reach_parallel_confusion_figures(tmp_path: Path) -> None:
+def test_custom_trait_state_labels_reach_parallel_confusion_figures(tmp_path: Path) -> None:
     predictions = pl.DataFrame({
         "species": ["a", "b"], "label": [0, 1], "prob": [0.1, 0.9],
     })
@@ -155,7 +159,7 @@ def test_custom_trait_labels_reach_parallel_confusion_figures(tmp_path: Path) ->
          (predictions, tmp_path / f"{name}.svg"), {"label_col": "label"}, False)
         for name in ("cv", "test")
     ]
-    with use_trait_labels({0: "C₃", 1: "C₄"}):
+    with use_trait_state_labels({0: "C₃", 1: "C₄"}):
         assert not figures._run_figure_jobs(jobs, parallel_workers=2)
     for name in ("cv", "test"):
         svg = (tmp_path / f"{name}.svg").read_text()
@@ -175,7 +179,7 @@ def test_custom_group_labels_and_colors_reach_parallel_fold_figures(tmp_path: Pa
         for name in ("first", "second")
     ]
     settings = FiguresConfig(
-        formats=["svg"], group_label="Study site", group_short_label="Site",
+        formats=["svg"], group_display_name="Study site", group_short_display_name="Site",
         colors=FigureColorsConfig(trait_0="#440099", trait_1="#995500"),
     )
     with use_figure_settings(settings, group_col="phylogenetic_block_id"):

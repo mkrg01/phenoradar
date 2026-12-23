@@ -39,13 +39,12 @@ analysis. See [data format](data-format.md) for required columns.
 dataset:
   metadata:
     path: c4_dataset/metadata/species_metadata.tsv
+    split_group_col: phylogenetic_block_id
     contrast_group_col: phylogenetic_block_id
   orthogroup_tpm:
     path: c4_dataset/orthogroups/expression/tpm.tsv.gz
   tree_path: c4_dataset/phylogeny/all/dating/species_tree.dated.nwk
 
-split:
-  group_col: phylogenetic_block_id
 report:
   phylogenetic_imputation:
     branch_length_mode: input
@@ -101,7 +100,7 @@ list in your config:
 preprocess:
   expression:
     ranked_feature_filter:
-      method: [none, pair_aware, unpaired, variance]
+      method: [none, within_contrast_group, unpaired, variance]
       max_features: 100
 ```
 

@@ -3,27 +3,28 @@ feature_mode: expression
 dataset:
   metadata:
     path: c4_dataset/metadata/species_metadata.tsv
-    species_col: species
-    trait_col: C4
+    sample_id_col: species
+    trait_state_col: C4
+    split_group_col: phylogenetic_block_id  # CV, sampling and weighting.
     contrast_group_col: phylogenetic_block_id  # Use phylogenetic_block_id_all for multi-tree prep outputs.
+    summary_group_col: family
+    exclude_col: null  # type: string or null
   orthogroup_tpm:
     path: c4_dataset/orthogroups/expression/tpm.tsv.gz
-    species_col: species
+    sample_id_col: species
     orthogroup_col: orthogroup
     value_col: tpm
   tree_path: c4_dataset/phylogeny/all/dating/species_tree.dated.nwk
   orthodb_release: v12.2  # Exact OrthoDB release used to assign the input orthogroup IDs.
 
 split:
-  group_col: phylogenetic_block_id  # Use the same all-tree metadata column as above.
-  exclude_col: null  # type: string or null
-  require_both_labels_per_group: false  # choices: true, false
+  require_both_trait_states_per_group: false  # choices: true, false
   outer_cv_strategy: logo  # choices: logo, group_kfold, stratified_group_kfold
   outer_cv_n_splits: null  # type: integer or null
 
 sampling:
   strategy: all_samples  # choices: all_samples, group_balanced
-  max_samples_per_label_per_group: null  # type: integer or null
+  max_samples_per_trait_state_per_group: null  # type: integer or null
   sampled_set_count: 1
   training_group_count: null  # type: integer or null
   group_subsample_repeats: 1
@@ -41,12 +42,12 @@ preprocess:
       enabled: true  # choices: true, false
       min_nonzero_fraction: 0.8  # type: number or null
       scope: any_trait  # choices: all_samples, any_trait, trait_0, trait_1
-      weighting: block_equal  # choices: species, block_equal
+      weighting: split_group_equal  # choices: species, split_group_equal
     low_variance_filter:
       enabled: false  # choices: true, false
       min_variance: null  # type: number or null
     ranked_feature_filter:
-      method: none  # choices: none, pair_aware, unpaired, variance
+      method: none  # choices: none, within_contrast_group, unpaired, variance
       max_features: null  # type: integer or null
       min_contrast_groups: 1
       higher_in_trait: null  # choices: 0, 1, null; null keeps either direction
@@ -61,7 +62,7 @@ preprocess:
 model:
   name: logistic_elasticnet  # choices: logistic_elasticnet, linear_svm, random_forest
   coefficient_constraint: none  # choices: none, nonnegative, nonpositive
-  weighting: group_label_inverse  # choices: none, group_label_inverse
+  weighting: split_group_trait_state_equal  # choices: none, split_group_trait_state_equal
   probability_aggregation: mean  # choices: mean, median
 
 model_selection:
@@ -91,14 +92,12 @@ abstention:
   threshold: 0.8  # fixed observed coefficient fraction; not a probability threshold
 
 report:
-  summary:
-    group_col: family
   figures:
     top_features: 20  # 1 to 100
     formats: [pdf]  # choices: [pdf], [svg], [pdf, svg]
-    trait_labels: null  # Optional display names, e.g. {0: "C₃", 1: "C₄"}.
-    group_label: null  # Auto: Phylogenetic block or Sister-clade pair from split.group_col.
-    group_short_label: null  # Optional short display name for panel titles and tree columns.
+    trait_state_labels: null  # Optional display names, e.g. {0: "C₃", 1: "C₄"}.
+    group_display_name: null  # Auto: Phylogenetic block or Sister-clade pair from dataset.metadata.split_group_col.
+    group_short_display_name: null  # Optional short display name for panel titles and tree columns.
     tree_axis: default  # choices: default, age; age requires a dated tree in Ma.
     colors:  # RGB hex codes; keep the quotes around #RRGGBB values.
       trait_0: "#293449"

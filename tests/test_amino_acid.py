@@ -258,7 +258,7 @@ def test_representatives_are_frozen_before_ranking_and_ignore_held_out(tmp_path:
                 settings(
                     "best_covered",
                     ranked_site_filter={
-                        "method": "pair_aware",
+                        "method": "within_contrast_group",
                         "max_sites": 1,
                         "min_contrast_groups": 2,
                     },
@@ -337,7 +337,7 @@ def fixture_config(tmp_path: Path, aggregation: str, *, full: bool = True) -> Pa
     config = {
         "feature_mode": "amino_acid",
         "dataset": {
-            "metadata": {"path": str(metadata)},
+            "metadata": {"split_group_col": "contrast_pair_id", "path": str(metadata)},
             "amino_acid": {"alignment_dir": str(aa)},
         },
         "preprocess": {
@@ -345,7 +345,7 @@ def fixture_config(tmp_path: Path, aggregation: str, *, full: bool = True) -> Pa
                 "aggregation": aggregation,
                 "site_filter": {"min_sample_fraction": 0.5},
                 "ranked_site_filter": {
-                        "method": "pair_aware",
+                        "method": "within_contrast_group",
                         "max_sites": 10,
                         "min_contrast_groups": 1,
                     },
@@ -354,14 +354,13 @@ def fixture_config(tmp_path: Path, aggregation: str, *, full: bool = True) -> Pa
         "sampling": {
                 "strategy": "all_samples",
                 "sampled_set_count": 1,
-                "max_samples_per_label_per_group": None,
+                "max_samples_per_trait_state_per_group": None,
             },
         "model_selection": {
                 "selected_candidate_count": 1,
                 "inner_cv_strategy": "logo",
                 "search_space": {"lambda": [0.01, 0.1], "alpha": [0.95]},
             },
-        "split": {"group_col": "contrast_pair_id"},
         "runtime": {
             "execution_stage": "full_run" if full else "cv_only",
             "n_jobs": 1,
