@@ -410,6 +410,8 @@ def test_write_candidate_evidence_figures_writes_probability_bin_pdf_and_manifes
         canvas = FigureCanvasAgg(fig)
         canvas.draw()
         renderer = canvas.get_renderer()
+        title_box = fig.artists[0]
+        assert title_box.get_window_extent(renderer).y0 > equation.get_window_extent(renderer).y1
         equation_bottom = equation.get_window_extent(renderer).y0
         for panel in (probability, expression):
             label = panel.get_legend().get_texts()[0]

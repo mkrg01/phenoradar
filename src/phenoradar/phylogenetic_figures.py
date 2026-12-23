@@ -2,20 +2,19 @@
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 from typing import Any, cast
 
 import matplotlib.pyplot as plt
 import numpy as np
 import polars as pl
-from matplotlib.artist import Artist
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.cm import ScalarMappable
-from matplotlib.collections import LineCollection
-from matplotlib.colors import ListedColormap, Normalize
+from matplotlib.collections import LineCollection, PolyCollection
+from matplotlib.colors import Normalize, to_hex
+from matplotlib.font_manager import FontProperties
 from matplotlib.lines import Line2D
-from matplotlib.offsetbox import AnnotationBbox, HPacker, OffsetBox, TextArea
+from matplotlib.offsetbox import AnnotationBbox
 from matplotlib.patches import Patch
 from matplotlib.path import Path as MplPath
 from matplotlib.ticker import FuncFormatter, NullLocator
@@ -28,8 +27,9 @@ from phenoradar.colors import (
     trait_probability_colormap,
 )
 from phenoradar.figure_runtime import probability_axis_label, trait_label
-from phenoradar.figures import _fold_distribution_boxplot, _save_figure
+from phenoradar.figures import _fold_distribution_boxplot, _save_figure, _species_label
 from phenoradar.phylogenetic_imputation import PhylogeneticImputationArtifacts
+from phenoradar.tree_prediction import _cell_text_color
 
 
 def _comparable_rows(artifacts: PhylogeneticImputationArtifacts) -> list[dict[str, Any]]:
@@ -122,19 +122,6 @@ def _species_display_names(metadata_path: str | None, species_col: str) -> dict[
         pl.col(species_col).str.strip_chars().alias("species"),
         pl.col(name_col).str.strip_chars().alias("name"),
     ).drop_nulls().iter_rows())
-
-
-def _species_label(species: str, names: dict[str, str]) -> OffsetBox:
-    name = names.get(species) or re.sub(r"[_ ](?:SRR|ERR|DRR)\d+$", "", species)
-    name = name.replace("_", " ")
-    name = re.sub(r"[- ](subsp|var|f)\.?[- ]", r" \1. ", name)
-    parts = re.split(r"(\b(?:subsp|var|f)\. )", name)
-    labels: list[Artist] = [
-        TextArea(part, textprops={
-            "fontsize": 8, "fontstyle": "normal" if i % 2 else "italic", "color": "#222222",
-        }) for i, part in enumerate(parts) if part
-    ]
-    return HPacker(children=labels, align="baseline", pad=0, sep=0)
 
 
 def _candidate_scatter(
@@ -280,14 +267,29 @@ def _tree_comparison(
         tree = tree.copy()
         tree.prune(retained, preserve_branch_length=True)
     tips, x, y = _tree_coordinates(tree)
-    names_width = max(1.8, min(7, max(len(str(tip.name)) for tip in tips) * 0.065))
-    fig, axes = plt.subplots(
-        1,
-        7,
-        figsize=(8.5 + names_width, max(3.8, len(tips) * 0.19 + 1.8)),
-        gridspec_kw={"width_ratios": [3.2, names_width, 0.75, 0.85, 0.85, 0.85, 1.8]},
-        layout="constrained",
-    )
+    # Physical widths keep the columns tight even on trees with thousands of tips.
+    fig = plt.figure(figsize=(1, 1))
+    renderer = cast(Any, FigureCanvasAgg(fig)).get_renderer()
+    name_fonts = {weight: FontProperties(size=6, weight=weight) for weight in ("normal", "bold")}
+    rows = [by_species[tip.name] for tip in tips]
+    weights = ["bold" if row.get("observed_trait") in (0, 1) else "normal" for row in rows]
+    names_width = max(
+        renderer.get_text_width_height_descent(str(tip.name), name_fonts[weight], False)[0]
+        for tip, weight in zip(tips, weights, strict=True)
+    ) / fig.dpi + 0.07
+    left, right, gap = 0.34, 0.12, 0.045
+    widths = [3.2, max(0.6, names_width), 0.62, 0.62]
+    body_height = max(2.5, len(tips) * 0.135)
+    bottom, top = 0.65, 0.42
+    width = left + sum(widths) + gap * (len(widths) - 1) + right
+    height = bottom + body_height + top
+    fig.set_size_inches(width, height)
+    axes = []
+    cursor = left
+    for panel_width in widths:
+        axes.append(fig.add_axes((cursor / width, bottom / height,
+                                 panel_width / width, body_height / height)))
+        cursor += panel_width + gap
     tree_ax, names_ax, *tracks = axes
     probability_cmap = trait_probability_colormap()
     posterior = {row["branch_id"]: row["p_1"] for row in artifacts.nodes.iter_rows(named=True)}
@@ -317,92 +319,76 @@ def _tree_comparison(
         )
     tree_ax.set_xlabel("Branch count" if branch_length_mode == "unit" else "Input branch length")
     depth = max(max(x.values()), 0.1)
-    tree_ax.set_xlim(-0.02 * depth, depth * 1.04)
+    tree_ax.set_xlim(-0.02 * depth, depth * 1.005)
     tree_ax.tick_params(axis="y", left=False, labelleft=False)
     for spine in ["top", "left", "right"]:
         tree_ax.spines[spine].set_visible(False)
-    names_ax.set_title("Species", fontsize=7)
-    for tip in tips:
-        row = by_species[tip.name]
-        names_ax.text(
-            0,
-            y[tip],
-            tip.name,
-            va="center",
-            fontsize=6,
-            fontweight="bold" if row["is_prediction_target"] else "normal",
-        )
+    for tip, row, weight in zip(tips, rows, weights, strict=True):
+        observed = row.get("observed_trait")
+        probability = row.get("phylo_prob")
+        if observed in (0, 1):
+            color = BINARY_TRAIT_COLORS[int(observed)]
+        elif probability is not None and np.isfinite(probability) and 0 <= probability <= 1:
+            color = BINARY_TRAIT_COLORS[int(probability >= 0.5)]
+        else:
+            color = MISSING_TRAIT_EDGE_COLOR
+        names_ax.text(0, y[tip], tip.name, va="center", fontsize=6,
+                      fontweight=weight, color=color, parse_math=False)
     names_ax.set_axis_off()
-    observed_cmap = ListedColormap(
-        [BINARY_TRAIT_COLORS[0], BINARY_TRAIT_COLORS[1]]
-    ).with_extremes(bad=MISSING_TRAIT_COLOR)
-    difference_cmap = plt.get_cmap("RdBu_r").with_extremes(bad=MISSING_TRAIT_COLOR)
-    for ax, column, title, domain, cmap in zip(
-        tracks[:4],
-        ["observed_trait", "prob", "phylo_prob", "prob_difference"],
-        ["Observed", "Expression", "Phylogenetic", "Difference"],
-        [(0, 1), (0, 1), (0, 1), (-1, 1)],
-        [observed_cmap, probability_cmap, probability_cmap, difference_cmap],
-        strict=True,
+    cells = [
+        [(0, y[tip] - .5), (1, y[tip] - .5), (1, y[tip] + .5), (0, y[tip] + .5)]
+        for tip in tips
+    ]
+    for ax, column, title in zip(
+        tracks, ("phylo_prob", "prob"), ("Phylogeny", "Expression"), strict=True,
     ):
-        values = np.array(
-            [
-                np.nan if by_species[tip.name].get(column) is None else by_species[tip.name][column]
-                for tip in tips
-            ],
-            dtype=float,
-        ).reshape(-1, 1)
-        ax.imshow(
-            values, vmin=domain[0], vmax=domain[1], cmap=cmap, aspect="auto", interpolation="none"
-        )
-        ax.set_title(title, fontsize=7)
+        values = np.array([row.get(column) for row in rows], dtype=float)
+        values[~np.isfinite(values) | (values < 0) | (values > 1)] = np.nan
+        # Vector cells keep adjacent probabilities visually distinct in PDF viewers.
+        ax.add_collection(PolyCollection(cells, facecolors=probability_cmap(values),
+                                         edgecolors="none", antialiased=False), autolim=False)
+        ax.set_xlim(0, 1)
+        for tip, row, value in zip(tips, rows, values, strict=True):
+            available = np.isfinite(value)
+            label = f"{value:.3f}" if available else "NA"
+            if column == "prob" and row.get("decision_status") == "abstained":
+                label += "*"
+            background = to_hex(probability_cmap(value)) if available else MISSING_TRAIT_COLOR
+            ax.text(.5, y[tip], label, ha="center", va="center", fontsize=5.5,
+                    color=_cell_text_color(background))
+        ax.set_title(title, fontsize=7, pad=3)
         ax.set_xticks([])
         ax.set_yticks([])
-    status_ax = tracks[4]
-    status_ax.set_title("Status", fontsize=7)
-    status_ax.set_axis_off()
-    for tip in tips:
-        row = by_species[tip.name]
-        status = "reference" if not row["is_prediction_target"] else row["phylo_status"]
-        if row.get("decision_status") == "abstained":
-            status += "; abstained"
-        status_ax.text(0, y[tip], status, fontsize=7, va="center")
+        for spine in ax.spines.values():
+            spine.set_visible(False)
     for ax in axes:
         ax.set_ylim(len(tips) - 0.5, -0.5)
-    # Colorbar spacing is a fraction of the parent axes height. Use a
-    # point-sized gap so it does not grow with the number of tree tips.
-    colorbar_pad = 8 / (72 * fig.get_figheight())
-    fig.colorbar(
+
+    # One shared probability scale serves the two columns and the ancestral nodes.
+    bar_width = min(2.0, width - widths[0] - left - right)
+    cax = fig.add_axes(((width - right - bar_width) / width, 0.34 / height,
+                        bar_width / width, 0.09 / height))
+    colorbar = fig.colorbar(
         ScalarMappable(norm=Normalize(0, 1), cmap=probability_cmap),
-        ax=list(axes[:5]),
-        location="bottom",
-        shrink=0.4,
-        label=f"Probability of {trait_label(1, 'trait 1')} (including ancestral nodes)",
-        pad=colorbar_pad,
+        cax=cax, orientation="horizontal", ticks=[0, 0.5, 1],
     )
-    fig.colorbar(
-        ScalarMappable(norm=Normalize(-1, 1), cmap=difference_cmap),
-        ax=list(axes[5:]),
-        location="bottom",
-        shrink=0.7,
-        label="Expression minus phylogenetic",
-        pad=colorbar_pad,
-    )
+    colorbar.ax.tick_params(labelsize=6, length=2, pad=2)
+    colorbar.set_label(f"Probability of {trait_label(1, 'trait 1')}", fontsize=7, labelpad=2)
     tree_ax.legend(
         handles=[
-            Patch(facecolor=BINARY_TRAIT_COLORS[0], label=f"Observed {trait_label(0)}"),
-            Patch(facecolor=BINARY_TRAIT_COLORS[1], label=f"Observed {trait_label(1)}"),
+            Patch(facecolor=BINARY_TRAIT_COLORS[0], label=trait_label(0, "Trait 0")),
+            Patch(facecolor=BINARY_TRAIT_COLORS[1], label=trait_label(1, "Trait 1")),
             Patch(facecolor=MISSING_TRAIT_COLOR, edgecolor=MISSING_TRAIT_EDGE_COLOR,
                   linewidth=0.65, label="Unavailable"),
         ],
-        loc="lower left",
-        bbox_to_anchor=(0, 1),
-        frameon=False,
-        ncol=3,
-        fontsize=6,
+        loc="lower left", bbox_to_anchor=(0, 1 + 0.035 / body_height),
+        frameon=False, ncol=3, fontsize=6.5, borderaxespad=0,
     )
-    # The figure already has constrained layout. Avoid rasterizing the very
-    # tall tree once in Agg before the vector export.
+    style_note = "Tip labels: bold = observed; regular = phylogenetically inferred"
+    if any(row.get("decision_status") == "abstained" for row in rows):
+        style_note += "; * abstained"
+    fig.text(left / width, 1 - 0.075 / height, style_note, fontsize=6.5, va="top")
+    # Export the measured layout directly; a full-height Agg canvas would be large.
     _save_figure(fig, path, layout=False)
 
 

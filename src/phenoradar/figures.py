@@ -21,12 +21,14 @@ from typing import Any, Literal, cast
 import matplotlib
 import numpy as np
 import polars as pl
+from matplotlib.artist import Artist
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.colors import LinearSegmentedColormap, to_rgba
 from matplotlib.figure import Figure
 from matplotlib.font_manager import FontProperties
 from matplotlib.layout_engine import ConstrainedLayoutEngine
 from matplotlib.lines import Line2D
+from matplotlib.offsetbox import AnnotationBbox, HPacker, OffsetBox, TextArea
 from matplotlib.patches import Patch
 from matplotlib.textpath import TextToPath
 from matplotlib.ticker import MaxNLocator
@@ -5212,6 +5214,43 @@ def _evidence_score_equation(
     return f"{intercept_text} (intercept) {terms} = {total_text}" + (" (mean)" if mean else "")
 
 
+def _species_label(
+    species: str, names: dict[str, str], *, include_run: bool = False, fontsize: float = 8,
+) -> OffsetBox:
+    """Format a species identifier, retaining an upright accession and rank markers."""
+    accession = re.search(r"[_ ]((?:SRR|ERR|DRR)\d+)$", species)
+    name = names.get(species) or (species[:accession.start()] if accession else species)
+    name = name.replace("_", " ")
+    name = re.sub(r"[- ](subsp|var|f)\.?[- ]", r" \1. ", name)
+    parts = re.split(r"(\b(?:subsp|var|f)\. )", name)
+    labels: list[Artist] = [
+        TextArea(part, textprops={
+            "fontsize": fontsize, "fontstyle": "normal" if i % 2 else "italic",
+            "color": "#222222",
+        }) for i, part in enumerate(parts) if part
+    ]
+    if include_run and accession:
+        labels.append(TextArea(f" ({accession.group(1)})", textprops={
+            "fontsize": fontsize, "color": "#222222",
+        }))
+    return HPacker(children=labels, align="baseline", pad=0, sep=0)
+
+
+def _draw_evidence_title(fig: Figure, species: str) -> None:
+    label = _species_label(species, {}, include_run=True, fontsize=9)
+    label.set_figure(fig)
+    renderer = cast(Any, FigureCanvasAgg(fig)).get_renderer()
+    margin = 8 * fig.dpi / 72
+    label_width = label.get_bbox(renderer).width
+    if label_width + 2 * margin > fig.bbox.width:
+        fig.set_figwidth((label_width + 2 * margin) / fig.dpi)
+    fig.add_artist(AnnotationBbox(
+        label, (margin / fig.bbox.width, 1 - margin / fig.bbox.height),
+        xycoords=fig.transFigure, box_alignment=(0, 1),
+        frameon=False, pad=0, annotation_clip=False,
+    ))
+
+
 def _candidate_evidence_figure(
     *,
     candidate: dict[str, Any],
@@ -5236,10 +5275,14 @@ def _candidate_evidence_figure(
     title = f"{title_prefix}: {candidate['species']}"
     model_label, model_rows = _evidence_model_rows(cross_fold_predictions, evidence_context)
     if is_external_error and candidate_features.is_empty():
+        body_height = max(2.4, 0.114 * len(model_rows) + 0.9)
+        height = body_height + 7 / 25.4
         fig, axis = plt.subplots(
-            figsize=(3.1, max(2.4, 0.114 * len(model_rows) + 0.9)), dpi=_FIG_DPI,
+            figsize=(3.1, height), dpi=_FIG_DPI,
         )
-        fig.subplots_adjust(left=0.25, bottom=0.19, top=0.83)
+        fig.subplots_adjust(left=0.25, bottom=0.19 * body_height / height,
+                            top=0.83 * body_height / height)
+        _draw_evidence_title(fig, str(candidate["species"]))
         _draw_evidence_probabilities(
             axis, candidate, model_label, model_rows, evidence_context, trait_name,
             probability_threshold,
@@ -5296,9 +5339,10 @@ def _candidate_evidence_figure(
     )
     max_lines = max(len(label.splitlines()) for label in labels)
     row_height_mm = max(6.65, (6 * max_lines + 1) * 25.4 / 72)
-    height_mm = max(95, 22 + max(row_height_mm * len(features), 2.9 * len(model_rows)))
+    height_mm = 7 + max(95, 22 + max(row_height_mm * len(features), 2.9 * len(model_rows)))
     fig.set_size_inches(width_mm / 25.4, height_mm / 25.4)
-    grid.update(top=1 - 10 / height_mm, bottom=12 / height_mm)
+    grid.update(top=1 - 17 / height_mm, bottom=12 / height_mm)
+    _draw_evidence_title(fig, str(candidate["species"]))
 
     _draw_evidence_probabilities(
         ax_stability, candidate, model_label, model_rows, evidence_context, trait_name,
@@ -5306,7 +5350,7 @@ def _candidate_evidence_figure(
     )
 
     positions = np.arange(len(features))
-    panel_height_pt = (height_mm - 22) * 72 / 25.4
+    panel_height_pt = (height_mm - 29) * 72 / 25.4
     contribution_height = min(0.56, 6 * len(features) / panel_height_pt)
     ax_contribution.barh(positions, contributions, height=contribution_height, color="#4d4d4d")
     ax_contribution.axvline(0, color=_AXIS_COLOR, linewidth=0.65)

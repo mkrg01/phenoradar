@@ -388,8 +388,9 @@ def test_tall_phylogenetic_tree_uses_fixed_legend_and_colorbar_spacing(
     artifacts = PhylogeneticImputationArtifacts(
         tree=tree,
         annotation=pl.DataFrame({
-            "species": species, "observed_trait": [0, 1] * 50,
-            "prob": [.1, .9] * 50, "phylo_prob": [.2, .8] * 50,
+            "species": species, "observed_trait": [0, 1, None, None, None] + [0, 1] * 47 + [0],
+            "prob": [None, None, .8, .1, None] + [.1, .9] * 47 + [.1],
+            "phylo_prob": [0.0, 1.0, .7, .2, None] + [.2, .8] * 47 + [.2],
             "prob_difference": [-.1, .1] * 50, "is_prediction_target": [False] * 100,
         }),
         nodes=pl.DataFrame({
@@ -405,7 +406,39 @@ def test_tall_phylogenetic_tree_uses_fixed_legend_and_colorbar_spacing(
     legend = ax.get_legend()
     gap = legend.get_window_extent(canvas.get_renderer()).y0 - ax.bbox.y1
     assert 0 <= gap * 72 / fig.dpi < 10
-    assert (ax.bbox.y0 - fig.axes[7].bbox.y1) * 72 / fig.dpi < 45
+    assert (ax.bbox.y0 - fig.axes[4].bbox.y1) * 72 / fig.dpi < 45
+    assert [axis.get_title() for axis in fig.axes[1:4]] == ["", "Phylogeny", "Expression"]
+    labels = {label.get_text(): label for label in fig.axes[1].texts}
+    assert labels["species0"].get_fontweight() == labels["species1"].get_fontweight() == "bold"
+    assert labels["species0"].get_color() == "#293449"
+    assert labels["species1"].get_color() == "#00865F"
+    assert labels["species2"].get_fontweight() == labels["species3"].get_fontweight() == "normal"
+    assert labels["species2"].get_color() == "#00865F"
+    assert labels["species3"].get_color() == "#293449"
+    assert labels["species4"].get_color() == "#737D89"
+    assert [text.get_text() for text in fig.axes[2].texts[:5]] == [
+        "0.000", "1.000", "0.700", "0.200", "NA",
+    ]
+    assert [text.get_text() for text in fig.axes[3].texts[:5]] == [
+        "NA", "NA", "0.800", "0.100", "NA",
+    ]
+    assert fig.axes[3].bbox.width * 72 / fig.dpi < 50
+
+
+def test_evidence_title_preserves_species_format_and_run_accession() -> None:
+    fig = Figure(figsize=(4, 2))
+    figures._draw_evidence_title(fig, "Triticum_turgidum-subsp-dicoccum_SRR1234")
+    canvas = FigureCanvasAgg(fig)
+    canvas.draw()
+    title = fig.artists[0]
+    assert isinstance(title, AnnotationBbox)
+    parts = [child.get_children()[0] for child in title.offsetbox.get_children()]
+    assert [part.get_text() for part in parts] == [
+        "Triticum turgidum ", "subsp. ", "dicoccum", " (SRR1234)",
+    ]
+    assert [part.get_fontstyle() for part in parts] == ["italic", "normal", "italic", "normal"]
+    box = title.get_window_extent(canvas.get_renderer())
+    assert fig.bbox.contains(box.x0, box.y0) and fig.bbox.contains(box.x1, box.y1)
 
 def test_fold_boxplot_uses_tukey_whiskers_and_retains_all_points() -> None:
     from matplotlib import pyplot as plt
