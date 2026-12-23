@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import importlib
 import math
+import re
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from contextlib import nullcontext
@@ -1541,7 +1542,9 @@ def _draw_toytree_feature_heatmap(
         style={"font-family": "Helvetica", "font-size": "9px", "text-anchor": "start"},
     )
     species_width = max(80, math.ceil(float(max(right - left))) + 16)
-    trait_legend = [html.escape(trait_label(value, f"{trait_name}: {value}")) for value in [0, 1]]
+    trait_legend = [
+        _toyplot_trait_text(trait_label(value, f"{trait_name}: {value}")) for value in [0, 1]
+    ]
     left, right, _, _ = text.extents(trait_legend, angle=0, style={"font-size": "9px"})
     sidebar_width = max(270, math.ceil(2 * (float(max(right - left)) + 32) + 35))
     canvas, axes, headers, width, tree_axes = _tree_table_canvas(
@@ -1986,6 +1989,17 @@ def _has_text(value: object) -> bool:
     return value is not None and str(value).strip() != ""
 
 
+def _toyplot_trait_text(value: str) -> str:
+    # Toyplot's PDF backend uses Helvetica, which lacks Unicode subscript digits.
+    return re.sub(
+        r"[₀₁₂₃₄₅₆₇₈₉]+",
+        lambda match: "<sub>" + match[0].translate(
+            str.maketrans("₀₁₂₃₄₅₆₇₈₉", "0123456789")
+        ) + "</sub>",
+        html.escape(value),
+    )
+
+
 def _format_cell_value(track: str, value: object) -> str:
     if value is None:
         return "NA"
@@ -1993,7 +2007,7 @@ def _format_cell_value(track: str, value: object) -> str:
         if value == "abstained":
             return "abstained"
         label_value = _int_or_none(value)
-        return "NA" if label_value is None else html.escape(trait_label(label_value))
+        return "NA" if label_value is None else _toyplot_trait_text(trait_label(label_value))
     if track in {"prob", "uncertainty_std"}:
         try:
             numeric = float(value)  # type: ignore[arg-type]
@@ -2008,7 +2022,10 @@ def _format_cell_value(track: str, value: object) -> str:
 def _text_column_width_px(
     values: Iterable[str], *, min_width: int = 42, padding: int = 18
 ) -> int:
-    max_chars = max((len(value) for value in values), default=0)
+    max_chars = max(
+        (len(html.unescape(value.replace("<sub>", "").replace("</sub>", ""))) for value in values),
+        default=0,
+    )
     return max(min_width, padding + 7 * max_chars)
 
 
