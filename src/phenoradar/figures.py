@@ -798,7 +798,7 @@ def _performance_value_marker(
     if value is None or not np.isfinite(value):
         ax.text(0.5, position, "NA", transform=ax.get_yaxis_transform(),
                 ha="center", va="center", fontsize=_ANNOTATION_FONTSIZE,
-                color=figure_colors().neutral)
+                color=figure_colors().base)
         return
     ax.scatter(value, position, marker=marker, s=16,
                facecolor=figure_colors().foreground if filled else "white",
@@ -857,7 +857,7 @@ def _cv_metrics_overview(
         for pos in positions[~finite]:
             ax.text(0.5, pos, "NA", transform=ax.get_yaxis_transform(),
                     ha="center", va="center", fontsize=_ANNOTATION_FONTSIZE,
-                    color=figure_colors().neutral)
+                    color=figure_colors().base)
         aggregate_lookup = dict(aggregate.filter(pl.col("metric") == metric).select(
             "aggregate_scope", "metric_value"
         ).iter_rows())
@@ -977,8 +977,8 @@ def _group_bootstrap_metrics_figure(
         dpi=_FIG_DPI,
     )
     fig.patch.set_facecolor("white")
-    ax.hlines(y_pos, ci_lower, ci_upper, color=figure_colors().accent_sky, linewidth=1.4)
-    ax.scatter(point_estimates, y_pos, color=figure_colors().accent_blue, s=18, zorder=3)
+    ax.hlines(y_pos, ci_lower, ci_upper, color=figure_colors().base, linewidth=1.4)
+    ax.scatter(point_estimates, y_pos, color=figure_colors().base, s=18, zorder=3)
     ax.set_yticks(y_pos)
     ax.set_yticklabels(labels, fontsize=_TICK_FONTSIZE)
     ax.invert_yaxis()
@@ -989,7 +989,7 @@ def _group_bootstrap_metrics_figure(
     )
     ax.set_xlim(x_min, x_max)
     if x_min <= 0.0 <= x_max:
-        ax.axvline(0.0, color=figure_colors().neutral, linewidth=0.7)
+        ax.axvline(0.0, color=figure_colors().base, linewidth=0.7)
     ax.set_xlabel("Metric value", fontsize=_LABEL_FONTSIZE)
     ax.grid(axis="x", color=figure_colors().grid, linewidth=0.5)
     ax.set_axisbelow(True)
@@ -1063,7 +1063,7 @@ def _cv_loss_by_split(
                 linewidth=1.0,
                 marker="o" if split == "train" else "s",
                 markersize=3.0,
-                color=figure_colors().neutral if split == "train" else figure_colors().foreground,
+                color=figure_colors().base if split == "train" else figure_colors().foreground,
                 linestyle="-" if split == "train" else "--",
                 label=split,
             )
@@ -1142,7 +1142,7 @@ def _final_refit_loss_by_split(loss_by_split_final_refit: pl.DataFrame, out_path
         labels=labels,
         values=values,
         out_path=out_path,
-        color=figure_colors().neutral,
+        color=figure_colors().base,
         width_px=_NATURE_ONE_AND_HALF_COLUMN_WIDTH_PX,
         min_height_px=170,
         row_height_px=26,
@@ -1263,11 +1263,11 @@ def _feature_importance_top(
                 showmeans=True,
                 boxprops={
                     "facecolor": figure_colors().distribution_fill,
-                    "edgecolor": figure_colors().neutral,
+                    "edgecolor": figure_colors().base,
                     "linewidth": 0.8,
                 },
-                whiskerprops={"color": figure_colors().neutral, "linewidth": 0.8},
-                capprops={"color": figure_colors().neutral, "linewidth": 0.8},
+                whiskerprops={"color": figure_colors().base, "linewidth": 0.8},
+                capprops={"color": figure_colors().base, "linewidth": 0.8},
                 medianprops={"color": figure_colors().summary_marker, "linewidth": 0.9},
                 meanprops={
                     "marker": "D",
@@ -1288,7 +1288,7 @@ def _feature_importance_top(
                     y + offsets,
                     s=12,
                     facecolors="white",
-                    edgecolors=figure_colors().neutral,
+                    edgecolors=figure_colors().base,
                     linewidths=0.5,
                     alpha=0.78,
                     zorder=4,
@@ -1332,7 +1332,7 @@ def _feature_importance_top(
     fig.patch.set_facecolor("white")
 
     y_pos = np.arange(len(features), dtype=float)
-    bars = ax.barh(y_pos, values, color=figure_colors().neutral, height=0.65)
+    bars = ax.barh(y_pos, values, color=figure_colors().base, height=0.65)
     ax.set_yticks(y_pos)
     ax.set_yticklabels(feature_labels, fontsize=_MONO_FONTSIZE, fontfamily="monospace")
     ax.set_ylabel(feature_axis_title, fontsize=_FEATURE_IMPORTANCE_AXIS_LABEL_FONTSIZE)
@@ -1399,7 +1399,7 @@ def _feature_importance_and_coefficients(
                 if multiple_models:
                     _fold_distribution_boxplot(ax, values, y)
                 else:
-                    ax.barh(y, values[0], color=figure_colors().neutral, height=0.65)
+                    ax.barh(y, values[0], color=figure_colors().base, height=0.65)
             mean = mean_lookup.get(feature)
             if multiple_models and mean is not None and np.isfinite(mean):
                 ax.scatter(mean, y, marker="D", s=23, color=figure_colors().foreground,
@@ -1708,11 +1708,11 @@ def _coefficients_signed_top(
                 showmeans=True,
                 boxprops={
                     "facecolor": figure_colors().distribution_fill,
-                    "edgecolor": figure_colors().neutral,
+                    "edgecolor": figure_colors().base,
                     "linewidth": 0.8,
                 },
-                whiskerprops={"color": figure_colors().neutral, "linewidth": 0.8},
-                capprops={"color": figure_colors().neutral, "linewidth": 0.8},
+                whiskerprops={"color": figure_colors().base, "linewidth": 0.8},
+                capprops={"color": figure_colors().base, "linewidth": 0.8},
                 medianprops={"color": figure_colors().summary_marker, "linewidth": 0.9},
                 meanprops={
                     "marker": "D",
@@ -1733,7 +1733,7 @@ def _coefficients_signed_top(
                     y + offsets,
                     s=12,
                     facecolors="white",
-                    edgecolors=figure_colors().neutral,
+                    edgecolors=figure_colors().base,
                     linewidths=0.5,
                     alpha=0.78,
                     zorder=4,
@@ -1747,7 +1747,7 @@ def _coefficients_signed_top(
             ax.set_xlabel(x_label, fontsize=_COEFFICIENTS_AXIS_LABEL_FONTSIZE)
             ax.grid(axis="x", color=figure_colors().grid, linewidth=0.5)
             ax.set_axisbelow(True)
-            ax.axvline(0.0, color=figure_colors().neutral, linewidth=0.8)
+            ax.axvline(0.0, color=figure_colors().base, linewidth=0.8)
             fig.subplots_adjust(
                 left=left_margin,
                 right=right_margin,
@@ -1776,7 +1776,7 @@ def _coefficients_signed_top(
     fig.patch.set_facecolor("white")
 
     y_pos = np.arange(len(features), dtype=float)
-    bars = ax.barh(y_pos, values, color=figure_colors().neutral, height=0.65)
+    bars = ax.barh(y_pos, values, color=figure_colors().base, height=0.65)
     ax.set_yticks(y_pos)
     ax.set_yticklabels(feature_labels, fontsize=_MONO_FONTSIZE, fontfamily="monospace")
     ax.set_ylabel(feature_axis_title, fontsize=_COEFFICIENTS_AXIS_LABEL_FONTSIZE)
@@ -1787,7 +1787,7 @@ def _coefficients_signed_top(
     ax.set_xlabel(x_label, fontsize=_COEFFICIENTS_AXIS_LABEL_FONTSIZE)
     ax.grid(axis="x", color=figure_colors().grid, linewidth=0.5)
     ax.set_axisbelow(True)
-    ax.axvline(0.0, color=figure_colors().neutral, linewidth=0.8)
+    ax.axvline(0.0, color=figure_colors().base, linewidth=0.8)
     value_offset = limit * 0.03
     for bar, value in zip(bars, values, strict=True):
         y = bar.get_y() + bar.get_height() / 2
@@ -2228,7 +2228,7 @@ def _predict_uncertainty(pred_predict: pl.DataFrame, out_path: Path, *, required
     fig.patch.set_facecolor("white")
 
     y_pos = np.arange(len(species), dtype=float)
-    bars = ax.barh(y_pos, values, color=figure_colors().accent_purple, height=0.65)
+    bars = ax.barh(y_pos, values, color=figure_colors().base, height=0.65)
     ax.set_yticks(y_pos)
     ax.set_yticklabels(species, fontsize=_MONO_FONTSIZE, fontfamily="monospace")
     ax.invert_yaxis()
@@ -2284,10 +2284,10 @@ def _fold_distribution_boxplot(ax: Any, values: np.ndarray, y: int) -> None:
         showfliers=False,
         boxprops={
             "facecolor": figure_colors().distribution_fill,
-            "edgecolor": figure_colors().neutral, "linewidth": 0.8,
+            "edgecolor": figure_colors().base, "linewidth": 0.8,
         },
-        whiskerprops={"color": figure_colors().neutral, "linewidth": 0.8},
-        capprops={"color": figure_colors().neutral, "linewidth": 0.8},
+        whiskerprops={"color": figure_colors().base, "linewidth": 0.8},
+        capprops={"color": figure_colors().base, "linewidth": 0.8},
         medianprops={"color": figure_colors().foreground, "linewidth": 1.0},
     )
     ax.scatter(values, y + _deterministic_offsets(values.size, 0.17), s=8,
@@ -2387,8 +2387,8 @@ def _species_probability_by_trait(
             "markersize": 3.0,
         },
         medianprops={"linewidth": 0.9, "color": figure_colors().foreground},
-        whiskerprops={"linewidth": 0.8, "color": figure_colors().neutral},
-        capprops={"linewidth": 0.8, "color": figure_colors().neutral},
+        whiskerprops={"linewidth": 0.8, "color": figure_colors().base},
+        capprops={"linewidth": 0.8, "color": figure_colors().base},
     )
     for idx, patch in enumerate(box["boxes"]):
         color = trait_to_color[traits[idx]]
@@ -2422,7 +2422,7 @@ def _species_probability_by_trait(
             ha="center",
             va="bottom",
             fontsize=_ANNOTATION_FONTSIZE,
-            color=figure_colors().neutral,
+            color=figure_colors().base,
             clip_on=False,
         )
 
@@ -2559,8 +2559,8 @@ def _species_probability_cv_and_inference(
             "markersize": 3.0,
         },
         medianprops={"linewidth": 0.9, "color": figure_colors().foreground},
-        whiskerprops={"linewidth": 0.8, "color": figure_colors().neutral},
-        capprops={"linewidth": 0.8, "color": figure_colors().neutral},
+        whiskerprops={"linewidth": 0.8, "color": figure_colors().base},
+        capprops={"linewidth": 0.8, "color": figure_colors().base},
     )
     for patch, color in zip(box["boxes"], box_colors, strict=True):
         unannotated = color == figure_colors().unclassified
@@ -2595,7 +2595,7 @@ def _species_probability_cv_and_inference(
             ha="center",
             va="bottom",
             fontsize=_ANNOTATION_FONTSIZE,
-            color=figure_colors().neutral,
+            color=figure_colors().base,
             clip_on=False,
         )
 
@@ -2688,10 +2688,10 @@ def write_group_probability_figure(
         manage_ticks=False,
         boxprops={
             "facecolor": figure_colors().distribution_fill,
-            "edgecolor": figure_colors().neutral, "linewidth": 0.8,
+            "edgecolor": figure_colors().base, "linewidth": 0.8,
         },
-        whiskerprops={"color": figure_colors().neutral, "linewidth": 0.8},
-        capprops={"color": figure_colors().neutral, "linewidth": 0.8},
+        whiskerprops={"color": figure_colors().base, "linewidth": 0.8},
+        capprops={"color": figure_colors().base, "linewidth": 0.8},
         medianprops={"color": figure_colors().summary_marker, "linewidth": 0.9},
         meanprops={
             "marker": "D",
@@ -2910,8 +2910,8 @@ def _cv_fold_trait_probability(
                 "markersize": 3.0,
             },
             medianprops={"linewidth": 0.9, "color": figure_colors().foreground},
-            whiskerprops={"linewidth": 0.8, "color": figure_colors().neutral},
-            capprops={"linewidth": 0.8, "color": figure_colors().neutral},
+            whiskerprops={"linewidth": 0.8, "color": figure_colors().base},
+            capprops={"linewidth": 0.8, "color": figure_colors().base},
         )
         for patch in box["boxes"]:
             patch.set_facecolor(trait_to_color[trait])
@@ -3391,7 +3391,7 @@ def _report_metric_ranking(report_ranking: pl.DataFrame, out_path: Path) -> None
         labels=run_ids,
         values=values,
         out_path=out_path,
-        color=figure_colors().accent_blue,
+        color=figure_colors().base,
         width_px=_NATURE_DOUBLE_COLUMN_WIDTH_PX,
         min_height_px=260,
         row_height_px=24,
@@ -3452,7 +3452,7 @@ def _report_metric_comparison(report_runs: pl.DataFrame, out_path: Path) -> None
         labels=run_ids,
         values=values,
         out_path=out_path,
-        color=figure_colors().accent_orange,
+        color=figure_colors().base,
         width_px=_NATURE_DOUBLE_COLUMN_WIDTH_PX,
         min_height_px=260,
         row_height_px=24,
@@ -3492,7 +3492,7 @@ def _report_stage_breakdown(report_runs: pl.DataFrame, out_path: Path) -> None:
         labels=stages,
         values=values,
         out_path=out_path,
-        color=figure_colors().accent_green,
+        color=figure_colors().base,
         width_px=_NATURE_ONE_AND_HALF_COLUMN_WIDTH_PX,
         min_height_px=220,
         row_height_px=40,
@@ -3895,13 +3895,13 @@ def _model_selection_curve(
         ses = np.asarray(panel["ses"], dtype=float)
         eligible = np.asarray(panel["eligible"], dtype=bool)
         candidate_indices = [int(value) for value in panel["candidate_indices"]]
-        ax.plot(x_values, means, color=figure_colors().accent_blue, linewidth=0.8, alpha=0.75)
+        ax.plot(x_values, means, color=figure_colors().base, linewidth=0.8, alpha=0.75)
         ax.errorbar(
             x_values,
             means,
             yerr=ses,
             fmt="none",
-            ecolor=figure_colors().accent_sky,
+            ecolor=figure_colors().base,
             elinewidth=0.8,
             capsize=2.2,
             zorder=1,
@@ -3910,7 +3910,7 @@ def _model_selection_curve(
             x_values[~eligible],
             means[~eligible],
             s=18,
-            color=figure_colors().accent_blue,
+            color=figure_colors().base,
             edgecolor="white",
             linewidth=0.4,
             zorder=2,
@@ -3921,15 +3921,15 @@ def _model_selection_curve(
                 x_values[eligible],
                 means[eligible],
                 s=24,
-                color=figure_colors().accent_green,
-                edgecolor="white",
-                linewidth=0.4,
+                facecolor="white",
+                edgecolor=figure_colors().base,
+                linewidth=0.8,
                 zorder=3,
                 label="Within one-SE",
             )
             ax.axhline(
                 float(panel["threshold"]),
-                color=figure_colors().accent_orange,
+                color=figure_colors().threshold,
                 linewidth=0.9,
                 linestyle="--",
                 label="one-SE threshold",
@@ -3943,7 +3943,7 @@ def _model_selection_curve(
                 [means[best_offset]],
                 marker="D",
                 s=28,
-                color=figure_colors().accent_purple,
+                color=figure_colors().base,
                 edgecolor="white",
                 linewidth=0.4,
                 zorder=4,
@@ -3993,20 +3993,22 @@ def _model_selection_curve(
 
     legend_handles = [
         Line2D(
-            [0], [0], marker="o", color=figure_colors().accent_blue, linewidth=0.8,
-            markerfacecolor=figure_colors().accent_blue, label="Candidate mean ± SE",
+            [0], [0], marker="o", color=figure_colors().base, linewidth=0.8,
+            markerfacecolor=figure_colors().base, label="Candidate mean ± SE",
         ),
     ]
     if show_one_se:
         legend_handles.extend([
             Line2D(
-                [0], [0], marker="o", color="none", markerfacecolor=figure_colors().accent_green,
-                label="Within one-SE",
+                [0], [0], marker="o", color="none", markerfacecolor="white",
+                markeredgecolor=figure_colors().base, label="Within one-SE",
             ),
-            Line2D([0], [0],
-            color=figure_colors().accent_orange, linestyle="--", label="one-SE threshold"),
             Line2D(
-                [0], [0], marker="D", color="none", markerfacecolor=figure_colors().accent_purple,
+                [0], [0], color=figure_colors().threshold, linestyle="--",
+                label="one-SE threshold",
+            ),
+            Line2D(
+                [0], [0], marker="D", color="none", markerfacecolor=figure_colors().base,
                 label="Best mean",
             ),
         ])
@@ -4071,7 +4073,7 @@ def _feature_filter_funnel(
     fig.patch.set_facecolor("white")
 
     palette = figure_colors()
-    colors = [palette.neutral, palette.accent_orange,
+    colors = [palette.base, palette.accent_orange,
               palette.accent_green, palette.accent_purple]
     for scope_index, scope in enumerate(scopes):
         scope_rows = data.filter(pl.col("scope") == scope)
@@ -4284,7 +4286,7 @@ def _non_zero_feature_count_by_fold(
     single_model = all(values.size == 1 for values in values_by_fold)
     if single_model:
         ax.bar(fold_centers, [values[0] for values in values_by_fold], width=0.65,
-               color=figure_colors().neutral, linewidth=0, zorder=3)
+               color=figure_colors().base, linewidth=0, zorder=3)
     else:
         for fold_idx, center in enumerate(fold_centers):
             if fold_idx % 2 == 0:
@@ -4314,13 +4316,13 @@ def _non_zero_feature_count_by_fold(
                 "markersize": 3.0,
             },
             medianprops={"linewidth": 0.9, "color": figure_colors().foreground},
-            whiskerprops={"linewidth": 0.8, "color": figure_colors().neutral},
-            capprops={"linewidth": 0.8, "color": figure_colors().neutral},
+            whiskerprops={"linewidth": 0.8, "color": figure_colors().base},
+            capprops={"linewidth": 0.8, "color": figure_colors().base},
         )
         for patch in box["boxes"]:
-            patch.set_facecolor(figure_colors().neutral)
+            patch.set_facecolor(figure_colors().base)
             patch.set_alpha(0.22)
-            patch.set_edgecolor(figure_colors().neutral)
+            patch.set_edgecolor(figure_colors().base)
             patch.set_linewidth(0.8)
 
     for center, values in zip(fold_centers, values_by_fold, strict=True):
@@ -4331,7 +4333,7 @@ def _non_zero_feature_count_by_fold(
             np.full(values.shape[0], center, dtype=float) + offsets,
             values,
             s=18,
-            color=figure_colors().neutral,
+            color=figure_colors().base,
             edgecolors="white",
             linewidths=0.4,
             alpha=0.78,
@@ -4349,7 +4351,7 @@ def _non_zero_feature_count_by_fold(
             ha="center",
             va="bottom",
             fontsize=_ANNOTATION_FONTSIZE,
-            color=figure_colors().neutral,
+            color=figure_colors().base,
             clip_on=False,
         )
 
@@ -5168,7 +5170,7 @@ def _draw_evidence_expression(
         high = float(values.max(initial=0.0))
         padding = 0.04 * max(high - low, 1.0)
         ax.set_xlim(low - padding, high + padding)
-        ax.axvline(0, color=figure_colors().neutral, linewidth=0.55, zorder=0)
+        ax.axvline(0, color=figure_colors().base, linewidth=0.55, zorder=0)
         ax.set_xlabel(model_input_label)
     ax.xaxis.set_major_locator(MaxNLocator(nbins=5, min_n_ticks=3))
     ax.tick_params(axis="y", left=False, labelleft=False)

@@ -197,7 +197,7 @@ def _distribution_figure(
     for spine in ("top", "right"):
         ax.spines[spine].set_visible(False)
     for spine in ("bottom", "left"):
-        ax.spines[spine].set_color(figure_colors().neutral)
+        ax.spines[spine].set_color(figure_colors().base)
         ax.spines[spine].set_linewidth(.55)
     ticks = MaxNLocator(nbins=4, integer=True).tick_values(0, upper)
     ax.set_yticks([tick for tick in ticks if 0 <= tick <= upper])

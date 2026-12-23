@@ -106,7 +106,7 @@ report:
       trait_1: "#00865F"
       unclassified: "#CBD0D6"
       unclassified_edge: "#737D89"
-      neutral: "#666666"
+      base: "#666666"
       foreground: "#222222"
       grid: "#e6e6e6"
       threshold: "#999999"
@@ -115,8 +115,6 @@ report:
       false_negative: "#AE4980"
       false_positive: "#BE5A27"
       all_coefficients: "#11678D"
-      accent_blue: "#0072B2"
-      accent_sky: "#56B4E9"
       accent_green: "#009E73"
       accent_orange: "#E69F00"
       accent_purple: "#CC79A7"
@@ -134,8 +132,6 @@ report:
       null_distribution: "#CFD6DC"
       enrichment_significant: "#A5293A"
       missing_expression: "#dddddd"
-      study_point: "#1f77b4"
-      study_sensitivity: "#4C72B0"
       sequential_heatmap: ["#ffffff", "#deebf7", "#9ecae1", "#3182bd", "#08519c"]
       enrichment_pvalue_scale: ["#C4DCEB", "#73A8CB", "#3676A3", "#163F62"]
       cell_type_zscore_scale: ["#3565A5", "#F7F7F7", "#C06727"]

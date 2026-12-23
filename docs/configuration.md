@@ -475,6 +475,9 @@ on trees with ultrametric branch lengths in Ma. The `default` setting retains
 the standard axis display. Unit-length phylogenetic imputation uses branch counts.
 
 The shared palette is listed under `report.figures.colors` in each mode's config.
+Use `base: "#666666"` for the common color in single-series figures, including
+model-selection curves and their error bars. The selected candidate retains its
+gold star. Earlier configs using `neutral` are accepted as an alias for `base`.
 For example, set `trait_0: "#293449"` and `trait_1: "#00865F"` to control both
 trait labels and the corresponding colors in probability and coefficient figures.
 Unspecified colors retain their defaults. Continuous scales accept a list of two

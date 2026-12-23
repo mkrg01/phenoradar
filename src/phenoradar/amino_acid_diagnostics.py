@@ -98,7 +98,7 @@ def write_site_scores(
             values,
             index + figures._deterministic_offsets(len(values), 0.16),
             s=9,
-            color=figure_colors().accent_blue,
+            color=figure_colors().base,
             alpha=0.5,
             linewidths=0,
             zorder=2,
@@ -122,7 +122,7 @@ def write_site_scores(
                 [],
                 marker="o",
                 linestyle="none",
-                color=figure_colors().accent_blue,
+                color=figure_colors().base,
                 markersize=3,
                 label=f"{unit_label} mean",
             ),
@@ -166,7 +166,7 @@ def write_site_stability(
     eligible = (table["n_eligible_folds"] / table["n_outer_folds"]).to_numpy()
     selected = table["selection_frequency"].to_numpy()
     ax.barh(ys, eligible, height=0.65, color=figure_colors().model_input, label="Model input")
-    ax.barh(ys, selected, height=0.35, color=figure_colors().accent_blue, label="Selected")
+    ax.barh(ys, selected, height=0.35, color=figure_colors().base, label="Selected")
     ax.set_yticks(ys, labels)
     ax.invert_yaxis()
     ax.set_xlim(0, 1.02)

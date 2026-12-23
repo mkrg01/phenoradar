@@ -12,7 +12,7 @@ from yaml.nodes import MappingNode, ScalarNode, SequenceNode
 
 from phenoradar.contrast_metadata import canonical_config_fields, canonical_config_tree
 
-from .schema import AppConfig, ExecutionStage, canonical_model_config
+from .schema import AppConfig, ExecutionStage, FigureColorsConfig, canonical_model_config
 
 if TYPE_CHECKING:
     from .predict import PredictConfig
@@ -65,6 +65,10 @@ def _load_yaml_mapping(path: Path) -> dict[str, Any]:
         resolved = dict(canonical_config_tree(raw))
         if "model" in resolved:
             resolved["model"] = canonical_model_config(resolved["model"])
+        report = resolved.get("report")
+        figures = report.get("figures") if isinstance(report, dict) else None
+        if isinstance(figures, dict) and "colors" in figures:
+            figures["colors"] = FigureColorsConfig.migrate_legacy_colors(figures["colors"])
         return resolved
     except ValueError as exc:
         raise ConfigError(f"{path}: {exc}") from exc

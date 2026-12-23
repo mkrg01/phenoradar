@@ -681,7 +681,7 @@ class FigureColorsConfig(StrictModel):
     trait_1: HexColor = "#00865F"
     unclassified: HexColor = "#CBD0D6"
     unclassified_edge: HexColor = "#737D89"
-    neutral: HexColor = "#666666"
+    base: HexColor = "#666666"
     foreground: HexColor = "#222222"
     grid: HexColor = "#e6e6e6"
     threshold: HexColor = "#999999"
@@ -690,8 +690,6 @@ class FigureColorsConfig(StrictModel):
     false_negative: HexColor = "#AE4980"
     false_positive: HexColor = "#BE5A27"
     all_coefficients: HexColor = "#11678D"
-    accent_blue: HexColor = "#0072B2"
-    accent_sky: HexColor = "#56B4E9"
     accent_green: HexColor = "#009E73"
     accent_orange: HexColor = "#E69F00"
     accent_purple: HexColor = "#CC79A7"
@@ -707,11 +705,9 @@ class FigureColorsConfig(StrictModel):
     candidate_probability: HexColor = "#737373"
     summary_marker: HexColor = "#111111"
     null_distribution: HexColor = "#CFD6DC"
-    model_input: HexColor = "#dceaf3"
+    model_input: HexColor = "#dddddd"
     enrichment_significant: HexColor = "#A5293A"
     missing_expression: HexColor = "#dddddd"
-    study_point: HexColor = "#1f77b4"
-    study_sensitivity: HexColor = "#4C72B0"
     sequential_heatmap: ColorScale = Field(
         default_factory=lambda: ["#ffffff", "#deebf7", "#9ecae1", "#3182bd", "#08519c"],
     )
@@ -723,6 +719,29 @@ class FigureColorsConfig(StrictModel):
     )
     expression_scale: ColorScale | None = None
     zscore_scale: ColorScale | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def migrate_legacy_colors(cls, value: Any) -> Any:
+        if not isinstance(value, Mapping):
+            return value
+        colors = dict(value)
+        if "neutral" in colors:
+            legacy = colors.pop("neutral")
+            if "base" in colors and colors["base"] != legacy:
+                raise ValueError("conflicting figure colors: neutral and base")
+            colors["base"] = legacy
+        # These single-series colors are now governed by the shared base color.
+        for name in ("accent_blue", "accent_sky", "study_point", "study_sensitivity"):
+            colors.pop(name, None)
+        return colors
+
+    def __setstate__(self, state: dict[Any, Any]) -> None:
+        state = dict(state)
+        state["__dict__"] = self.migrate_legacy_colors(state["__dict__"])
+        fields = dict.fromkeys(state.get("__pydantic_fields_set__", set()))
+        state["__pydantic_fields_set__"] = set(self.migrate_legacy_colors(fields))
+        super().__setstate__(state)
 
 
 class FiguresConfig(StrictModel):

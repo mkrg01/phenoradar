@@ -533,13 +533,13 @@ def _condition_metric_figure(
                         [[point - lower[position]], [upper[position] - point]], dtype=float
                     ),
                     fmt="o",
-                    color=figure_colors().study_point,
+                    color=figure_colors().base,
                     capsize=2,
                     markersize=4,
                     linewidth=1,
                 )
             else:
-                axis.scatter(point, y[position], color=figure_colors().study_point, s=18)
+                axis.scatter(point, y[position], color=figure_colors().base, s=18)
         axis.set_yticks(y, labels=labels)
         axis.set_ylim(float(row_heights.sum()), 0)
         axis.set_xlabel(_METRIC_LABELS[metric])
@@ -554,7 +554,7 @@ def _condition_metric_figure(
             Line2D(
                 [],
                 [],
-                color=figure_colors().study_point,
+                color=figure_colors().base,
                 marker="o",
                 linestyle="none",
                 markersize=4,
@@ -563,7 +563,7 @@ def _condition_metric_figure(
         )
     if has_intervals:
         legend_handles.append(Line2D(
-            [], [], color=figure_colors().study_point, linewidth=1, label=confidence_label,
+            [], [], color=figure_colors().base, linewidth=1, label=confidence_label,
         ))
     if legend_handles:
         fig.legend(
@@ -732,7 +732,7 @@ def _ranked_feature_sensitivity_figures(
             x,
             points,
             yerr=yerr,
-            color=figure_colors().study_sensitivity,
+            color=figure_colors().base,
             marker="o",
             capsize=2,
             markersize=4,
@@ -965,7 +965,7 @@ def _training_group_sensitivity_figure(
                 markersize=4,
                 linewidth=1.2,
                 capsize=2,
-                color=figure_colors().study_sensitivity,
+                color=figure_colors().base,
             )
             interval = finite & np.isfinite(lower) & np.isfinite(upper)
             if np.any(interval):
@@ -973,7 +973,7 @@ def _training_group_sensitivity_figure(
                     x[interval],
                     lower[interval],
                     upper[interval],
-                    color=figure_colors().study_sensitivity,
+                    color=figure_colors().base,
                     alpha=0.18,
                     linewidth=0,
                 )

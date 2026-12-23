@@ -8,12 +8,13 @@ import numpy as np
 import polars as pl
 import pytest
 from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.colors import to_hex
 from matplotlib.figure import Figure
 from matplotlib.offsetbox import AnnotationBbox
 from matplotlib.text import Text
 
 from phenoradar import enrichment_figures, figures
-from phenoradar.config.schema import FiguresConfig
+from phenoradar.config.schema import FigureColorsConfig, FiguresConfig
 from phenoradar.figure_runtime import (
     split_group_label,
     use_figure_formats,
@@ -77,10 +78,16 @@ def test_model_selection_panels_have_separate_label_space(
          "params_json": '{"C":' + str(10 ** (candidate / 2 - 3)) + '}'}
         for fold in range(5) for candidate in range(4)
     ])
-    figures._model_selection_curve(
-        summary, None, tmp_path / "model_selection_curve.svg", max_sample_sets_per_fold=1,
-        selection_rule=selection_rule,
-    )
+    selected = pl.DataFrame({
+        "selection_scope": ["outer_fold"] * 5, "fold_id": [str(fold) for fold in range(5)],
+        "sample_set_id": [0] * 5, "candidate_index": [0] * 5, "rank": [1] * 5,
+    })
+    settings = FiguresConfig(formats=["svg"], colors=FigureColorsConfig(base="#555566"))
+    with use_figure_settings(settings):
+        figures._model_selection_curve(
+            summary, selected, tmp_path / "model_selection_curve.svg",
+            max_sample_sets_per_fold=1, selection_rule=selection_rule,
+        )
     fig = rendered[-1]
     assert_text_inside_canvas(fig)
     renderer = fig.canvas.get_renderer()
@@ -100,6 +107,9 @@ def test_model_selection_panels_have_separate_label_space(
     # Rule-specific artists, not just their legend text, must be absent for best.
     for ax in fig.axes:
         if ax.axison:
+            assert to_hex(ax.lines[0].get_color()) == "#555566"
+            star = next(mark for mark in ax.collections if mark.get_label() == "Selected candidate")
+            assert to_hex(star.get_facecolor()[0]) == "#e69f00"
             assert any(line.get_label() == "one-SE threshold" for line in ax.lines) == (
                 selection_rule == "one_se"
             )

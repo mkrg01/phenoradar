@@ -13,6 +13,7 @@ from phenoradar.config import (
     load_predict_config,
     serialize_resolved_config,
 )
+from phenoradar.config.schema import FigureColorsConfig
 
 
 def _write(path: Path, text: str) -> Path:
@@ -1578,3 +1579,36 @@ def test_figure_colors_roundtrip(tmp_path: Path) -> None:
     assert resolved["trait_0"] == colors["trait_0"]
     assert resolved["trait_1"] == "#00865F"
     assert resolved["expression_scale"] == colors["expression_scale"]
+
+
+def test_legacy_figure_colors_are_migrated_before_merging(tmp_path: Path) -> None:
+    base = _write(
+        tmp_path / "base.yml", "report:\n  figures:\n    colors:\n      base: '#666666'\n",
+    )
+    legacy = _write(tmp_path / "legacy.yml", """report:
+  figures:
+    colors:
+      neutral: '#444444'
+      accent_blue: '#0072B2'
+      accent_sky: '#56B4E9'
+      study_point: '#1f77b4'
+      study_sensitivity: '#4C72B0'
+""")
+    config = load_and_resolve_config([base, legacy])
+    assert config.report.figures.colors.base == "#444444"
+    resolved = yaml.safe_load(serialize_resolved_config(config))["report"]["figures"]["colors"]
+    assert resolved["base"] == "#444444"
+    retired = {"neutral", "accent_blue", "accent_sky", "study_point", "study_sensitivity"}
+    assert not retired & resolved.keys()
+
+
+def test_legacy_pickled_color_config_restores_base() -> None:
+    state = FigureColorsConfig(base="#444444").__getstate__()
+    state["__dict__"]["neutral"] = state["__dict__"].pop("base")
+    state["__dict__"]["study_point"] = "#1f77b4"
+    state["__pydantic_fields_set__"] = {"neutral", "study_point"}
+    restored = FigureColorsConfig.__new__(FigureColorsConfig)
+    restored.__setstate__(state)
+    assert restored.base == "#444444"
+    assert restored.model_fields_set == {"base"}
+    assert "study_point" not in restored.model_dump()
