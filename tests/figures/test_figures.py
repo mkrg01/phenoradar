@@ -1791,7 +1791,7 @@ def test_feature_importance_by_fold_heatmap_writes_annotation_labels(
 
 
 def test_feature_importance_by_fold_heatmap_colormap_starts_at_white() -> None:
-    cmap = figures_mod._FEATURE_IMPORTANCE_HEATMAP_CMAP
+    cmap = figures_mod.sequential_heatmap_colormap("phenoradar_feature_importance_blues")
 
     assert to_hex(cmap(0.0)) == "#ffffff"
     assert to_hex(cmap(0.5)) != "#ffffff"

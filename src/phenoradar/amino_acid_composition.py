@@ -15,7 +15,7 @@ from matplotlib.figure import Figure
 from matplotlib.patches import Patch, Rectangle
 
 from phenoradar.amino_acid import ALPHABET, PREDICTION_BATCH_SIZE, AlignmentStore
-from phenoradar.colors import BINARY_TRAIT_COLORS
+from phenoradar.colors import binary_trait_colors, trait_probability_colormap
 from phenoradar.cv_display import ordered_prediction_groups
 from phenoradar.figure_population import (
     population_figure_path,
@@ -26,7 +26,7 @@ from phenoradar.figure_runtime import split_group_label, trait_heading, trait_la
 from phenoradar.figures import _orthogroup_annotation_lookup, _save_figure
 from phenoradar.metrics import FIXED_PROBABILITY_THRESHOLD_VALUE
 from phenoradar.residue_colors import ZAPPO_GROUPS, residue_color
-from phenoradar.tree_prediction import _PROBABILITY_CMAP, _cell_text_color
+from phenoradar.tree_prediction import _cell_text_color
 
 _STEM = "amino_acid_group_trait_composition"
 
@@ -177,8 +177,9 @@ def _composition_figure(table: pl.DataFrame, *, trait_name: str = "Trait") -> Fi
         if start:
             for pane in [meta, ax]:
                 pane.axhline(start, color="#909090", linewidth=.65)
+    probability_cmap = trait_probability_colormap()
     for r, row in enumerate(context.iter_rows(named=True)):
-        color = BINARY_TRAIT_COLORS[row[label_col]]
+        color = binary_trait_colors()[row[label_col]]
         meta.add_patch(Rectangle(
             (trait_x - (.30 + trait_extra)/2, r + .14), .30 + trait_extra, .61,
             color=color, linewidth=0,
@@ -187,7 +188,7 @@ def _composition_figure(table: pl.DataFrame, *, trait_name: str = "Trait") -> Fi
                   va="center", fontsize=8, color=_cell_text_color(color))
         meta.text(n_x, r + .445, str(row["n_species"]), ha="center", va="center", fontsize=8)
         p = row[probability_col]
-        color = to_hex(_PROBABILITY_CMAP(p))
+        color = to_hex(probability_cmap(p))
         meta.add_patch(Rectangle((prob_x - .20, r + .14), .40, .61, color=color, linewidth=0))
         meta.text(prob_x, r + .445, f"{p:.2f}", ha="center", va="center", fontsize=7,
                   color=_cell_text_color(color))

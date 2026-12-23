@@ -14,6 +14,7 @@ import matplotlib
 import numpy as np
 import polars as pl
 
+from phenoradar.colors import figure_colors
 from phenoradar.config import ConfigConditionSet
 from phenoradar.figure_runtime import figure_formats
 from phenoradar.metrics import metric_higher_is_better
@@ -532,13 +533,13 @@ def _condition_metric_figure(
                         [[point - lower[position]], [upper[position] - point]], dtype=float
                     ),
                     fmt="o",
-                    color="C0",
+                    color=figure_colors().study_point,
                     capsize=2,
                     markersize=4,
                     linewidth=1,
                 )
             else:
-                axis.scatter(point, y[position], color="C0", s=18)
+                axis.scatter(point, y[position], color=figure_colors().study_point, s=18)
         axis.set_yticks(y, labels=labels)
         axis.set_ylim(float(row_heights.sum()), 0)
         axis.set_xlabel(_METRIC_LABELS[metric])
@@ -553,7 +554,7 @@ def _condition_metric_figure(
             Line2D(
                 [],
                 [],
-                color="C0",
+                color=figure_colors().study_point,
                 marker="o",
                 linestyle="none",
                 markersize=4,
@@ -561,7 +562,9 @@ def _condition_metric_figure(
             )
         )
     if has_intervals:
-        legend_handles.append(Line2D([], [], color="C0", linewidth=1, label=confidence_label))
+        legend_handles.append(Line2D(
+            [], [], color=figure_colors().study_point, linewidth=1, label=confidence_label,
+        ))
     if legend_handles:
         fig.legend(
             handles=legend_handles,
@@ -729,7 +732,7 @@ def _ranked_feature_sensitivity_figures(
             x,
             points,
             yerr=yerr,
-            color="#4C72B0",
+            color=figure_colors().study_sensitivity,
             marker="o",
             capsize=2,
             markersize=4,
@@ -962,7 +965,7 @@ def _training_group_sensitivity_figure(
                 markersize=4,
                 linewidth=1.2,
                 capsize=2,
-                color="#4C72B0",
+                color=figure_colors().study_sensitivity,
             )
             interval = finite & np.isfinite(lower) & np.isfinite(upper)
             if np.any(interval):
@@ -970,7 +973,7 @@ def _training_group_sensitivity_figure(
                     x[interval],
                     lower[interval],
                     upper[interval],
-                    color="#4C72B0",
+                    color=figure_colors().study_sensitivity,
                     alpha=0.18,
                     linewidth=0,
                 )

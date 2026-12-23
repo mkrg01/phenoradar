@@ -16,7 +16,7 @@ from matplotlib.patches import Patch
 from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
 
-from phenoradar.colors import COEFFICIENT_GROUP_COLORS
+from phenoradar.colors import coefficient_group_colors, figure_colors
 from phenoradar.config.schema import CoefficientGroup
 from phenoradar.figures import _save_figure
 
@@ -127,8 +127,8 @@ def _plot_null(
     n_cols = min(table.height, 3)
     n_rows = (table.height + n_cols - 1) // n_cols
     width, height = 2.55 * n_cols + 0.8, 1.68 * n_rows + 0.64
-    fill_color = "#CFD6DC"
-    observed_color = COEFFICIENT_GROUP_COLORS[group]
+    fill_color = figure_colors().null_distribution
+    observed_color = coefficient_group_colors()[group]
     observed_label = "All selected OGs" if group == "all" else f"{group.capitalize()} coefficients"
     with matplotlib.rc_context({"font.size": 8.5, "axes.linewidth": 0.65}):
         fig, axes = plt.subplots(

@@ -7,6 +7,8 @@ from xml.etree import ElementTree as ET
 import polars as pl
 import pytest
 
+from phenoradar.colors import use_figure_colors
+from phenoradar.config.schema import FigureColorsConfig
 from phenoradar.figure_runtime import use_tree_axis
 from phenoradar.timing import TimingRecorder
 from phenoradar.tree_prediction import (
@@ -657,7 +659,10 @@ def test_write_run_tree_prediction_artifacts_parallel_workers_write_outputs(
     tree_path.write_text("(sp1:80,sp2:80,sp3:80);\n", encoding="utf-8")
     timing = TimingRecorder()
 
-    with use_tree_axis("age"):
+    with (
+        use_tree_axis("age"),
+        use_figure_colors(FigureColorsConfig(trait_0="#330099", trait_1="#996600")),
+    ):
         warnings = write_run_tree_prediction_artifacts(
             run_dir=tmp_path / "run",
             tree_path=tree_path,
@@ -713,7 +718,10 @@ def test_write_run_tree_prediction_artifacts_parallel_workers_write_outputs(
         for path in (cv_figures_dir / "tree_feature_heatmap_zscore.svg",
                      external / "tree_feature_heatmap_log2_tpm.svg",
                      external / "accepted_only/tree_feature_heatmap_log2_tpm.svg"):
-            assert "Age (Ma)" in path.read_text()
+            svg = path.read_text()
+            assert "Age (Ma)" in svg
+            assert "rgb(20%,0%,60%)" in svg
+            assert "rgb(60%,40%,0%)" in svg
         full_tree = ET.parse(external / "tree_feature_heatmap_log2_tpm.svg").getroot()
         accepted_tree = ET.parse(
             external / "accepted_only" / "tree_feature_heatmap_log2_tpm.svg"

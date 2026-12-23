@@ -114,6 +114,8 @@ def _schema_variants(
 
 
 def _schema_value_comment(variants: list[dict[str, Any]]) -> str | None:
+    if any(variant.get("pattern") == r"^#[0-9a-fA-F]{6}$" for variant in variants):
+        return "quoted RGB hex color (#RRGGBB)"
     choices: list[str] = []
     types: list[str] = []
     for variant in variants:
@@ -160,12 +162,15 @@ def serialize_resolved_config(
             payload["dataset"].pop("amino_acid")
             payload["preprocess"].pop("amino_acid")
             payload["report"].pop("structure")
+            payload["report"]["figures"]["colors"].pop("model_input")
             payload["runtime"].pop("amino_acid_matrix")
         else:
             payload["model"].pop("coefficient_constraint")
             for name in ("phylogenetic_imputation", "go_enrichment", "kegg_enrichment",
                          "mapman_enrichment"):
                 payload["report"].pop(name)
+            for name in ("enrichment_significant", "enrichment_pvalue_scale"):
+                payload["report"]["figures"]["colors"].pop(name)
         if mode == "amino_acid":
             payload["preprocess"].pop("expression")
         if mode != "combined":
@@ -215,6 +220,10 @@ def serialize_resolved_config(
                     and config.feature_mode != "expression" and field_path == ("model", "name")
                 ):
                     comment = "choices: logistic_elasticnet"
+                if field_path == ("report", "figures", "colors", "expression_scale"):
+                    comment = "null: viridis; or a list of two or more RGB hex colors"
+                elif field_path == ("report", "figures", "colors", "zscore_scale"):
+                    comment = "null: coolwarm; or a list of two or more RGB hex colors"
                 if comment is not None:
                     if key.start_mark.line == value.end_mark.line:
                         inline_comments[key.start_mark.line] = comment

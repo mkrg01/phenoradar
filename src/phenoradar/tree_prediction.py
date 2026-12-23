@@ -23,12 +23,18 @@ from matplotlib.ticker import MaxNLocator
 
 from phenoradar.abstention import prediction_label_expr
 from phenoradar.colors import (
-    BINARY_TRAIT_COLORS,
-    MISSING_TRAIT_COLOR,
-    MISSING_TRAIT_EDGE_COLOR,
+    binary_trait_colors,
+    configured_colormap,
+    figure_colors,
     trait_probability_colormap,
+    use_figure_colors,
 )
-from phenoradar.config.schema import DEFAULT_TOP_FEATURES, FigureFormat, TreeAxis
+from phenoradar.config.schema import (
+    DEFAULT_TOP_FEATURES,
+    FigureColorsConfig,
+    FigureFormat,
+    TreeAxis,
+)
 from phenoradar.contrast_metadata import canonical_metadata
 from phenoradar.cv_display import tree_context_tracks
 from phenoradar.figure_population import (
@@ -64,7 +70,6 @@ class TreePredictionError(ValueError):
 
 
 _TEXT_COLOR = "#000000"
-_PROBABILITY_CMAP = trait_probability_colormap()
 _SVG_NS = "http://www.w3.org/2000/svg"
 _SVG_BACKGROUND_ID = "phenoradar-svg-background"
 _SVG_BACKGROUND_FILL = "#ffffff"
@@ -134,11 +139,12 @@ def _execute_tree_svg_job(
     labels: dict[int, str] | None = None,
     group_labels: tuple[str, str] = ("Group", "Group"),
     tree_axis: TreeAxis = "default",
+    colors: FigureColorsConfig | None = None,
 ) -> tuple[str, list[str], float, float]:
     started = perf_counter()
     with (
         use_figure_formats(formats), use_trait_labels(labels), use_group_labels(group_labels),
-        use_tree_axis(tree_axis),
+        use_tree_axis(tree_axis), use_figure_colors(colors),
     ):
         warnings = func(**kwargs)
     return name, warnings, started, perf_counter()
@@ -157,12 +163,13 @@ def _run_tree_svg_jobs(
     labels = figure_trait_labels.get()
     group_labels = figure_group_labels.get()
     tree_axis = figure_tree_axis.get()
+    colors = figure_colors()
     worker_count = max(1, min(int(parallel_workers), len(jobs)))
     if worker_count == 1:
         results = []
         for name, func, kwargs in jobs:
             _, warnings, started, ended = _execute_tree_svg_job(
-                name, func, kwargs, formats, labels, group_labels, tree_axis,
+                name, func, kwargs, formats, labels, group_labels, tree_axis, colors,
             )
             if timing_recorder is not None:
                 timing_recorder.record_interval(started, ended, scope="tree_figure_job", stage=name)
@@ -178,6 +185,7 @@ def _run_tree_svg_jobs(
         future_to_index = {
             executor.submit(
                 _execute_tree_svg_job, name, func, kwargs, formats, labels, group_labels, tree_axis,
+                colors,
             ): index
             for index, (name, func, kwargs) in enumerate(jobs)
         }
@@ -1383,8 +1391,12 @@ def _tree_table_canvas(
     if tree.ntips > 1:
         # Pruning can move a surviving child when its parent edge is contracted.
         fixed_order = tip_labels if tip_labels != tree.get_tip_labels() else None
+        edge_style = (
+            {} if figure_colors().tree_branch == FigureColorsConfig().tree_branch
+            else {"stroke": figure_colors().tree_branch}
+        )
         tree.draw(axes=tree_axes, layout="r", tip_labels=False, node_sizes=0, scale_bar=False,
-                  fixed_order=fixed_order)
+                  fixed_order=fixed_order, edge_style=edge_style)
     tree_axes.show = show_age
     if show_age:
         root_height = tree.treenode.height
@@ -1660,13 +1672,15 @@ def _draw_toytree_feature_heatmap(
                 f"status={row.get('residue_status')}"
             )
     residues = value_col == "residue"
+    heatmap_cmap = cmap_name if residues else configured_colormap(cmap_name)
+    probability_cmap = trait_probability_colormap()
     finite_values = [] if residues else _finite_values(annotation, value_col)
     vmin, vmax = (0.0, 1.0) if residues else _heatmap_domain(value_col, finite_values)
     for x, cell_width, track in zip(context_xs, context_widths, context_columns, strict=True):
         heading = trait_heading(trait_name) if track == "true_label" else _track_label(track)
         raw_values = [context_rows.get(s, {}).get(track) for s in tip_labels]
         cell_colors = ([_trait_color(v) for v in raw_values] if track == "true_label" else
-                  [_continuous_color(v, vmin=0, vmax=1, cmap_name=_PROBABILITY_CMAP)
+                  [_continuous_color(v, vmin=0, vmax=1, cmap_name=probability_cmap)
                    for v in raw_values] if track == "prob" else [])
         cell_titles = [f"{s} {heading}={_format_value(v)}"
                        for s, v in zip(tip_labels, raw_values, strict=True)]
@@ -1704,7 +1718,7 @@ def _draw_toytree_feature_heatmap(
         for species in tip_labels:
             value = value_lookup.get((species, feature))
             colors.append(residue_color(value) if residues else
-                          _continuous_color(value, vmin=vmin, vmax=vmax, cmap_name=cmap_name))
+                          _continuous_color(value, vmin=vmin, vmax=vmax, cmap_name=heatmap_cmap))
             titles.append(f"{species} {feature_title} {value_col}={_format_value(value)}"
                           + residue_details.get((species, feature), ""))
         axes.scatterplot(
@@ -1749,7 +1763,7 @@ def _draw_toytree_feature_heatmap(
     else:
         _draw_heatmap_legend(
             canvas=canvas, left=legend_left, right=legend_right, value_col=value_col,
-            vmin=vmin, vmax=vmax, cmap_name=cmap_name,
+            vmin=vmin, vmax=vmax, cmap_name=heatmap_cmap,
             y=feature_legend_y,
         )
     _draw_context_legend(canvas=canvas, left=legend_left, right=legend_right,
@@ -1823,8 +1837,9 @@ def _trait_color(value: object) -> str:
     try:
         numeric = float(value)  # type: ignore[arg-type]
     except (TypeError, ValueError):
-        return MISSING_TRAIT_COLOR
-    return BINARY_TRAIT_COLORS[int(numeric)] if numeric in {0, 1} else MISSING_TRAIT_COLOR
+        return figure_colors().unclassified
+    return (binary_trait_colors()[int(numeric)] if numeric in {0, 1}
+            else figure_colors().unclassified)
 
 
 def _cell_text_color(color: str) -> str:
@@ -1844,7 +1859,7 @@ def _draw_context_legend(
     for value, label in enumerate(labels):
         x = 4 + sum(trait_widths[:value]) if trait_rows == 1 else 4
         y = trait_rows - .5 if trait_rows == 1 else trait_rows - value - .5
-        legend.rectangle(x, x + 14, y - .27, y + .27, color=BINARY_TRAIT_COLORS[value],
+        legend.rectangle(x, x + 14, y - .27, y + .27, color=binary_trait_colors()[value],
                          style={"stroke": "none"})
         legend.text(x + 19, y, label, color=_TEXT_COLOR,
                     style={"font-size": "9px", "text-anchor": "start"})
@@ -1853,17 +1868,21 @@ def _draw_context_legend(
         canvas, left, right, probability_y, _toyplot_trait_text(probability_axis_label()),
     )
     canvas.color_scale(
-        _toyplot_linear_colormap(cmap_name=_PROBABILITY_CMAP, vmin=0, vmax=1),
+        _toyplot_linear_colormap(cmap_name=trait_probability_colormap(), vmin=0, vmax=1),
         x1=left + 4, x2=right - 15, y1=probability_y, y2=probability_y, width=10,
         min=0, max=1,
         ticklocator=locator.Explicit([0, .5, 1], ["0", "0.5", "1"]),
     )
 
 
-_BOUNDARY_STYLES = {
-    "group_id": {"stroke": "#B3261E", "stroke-width": 1.4, "stroke-dasharray": "4,3"},
-    "fold_id": {"stroke": "#555555", "stroke-width": 0.8, "stroke-dasharray": "5,3"},
-}
+def _boundary_styles() -> dict[str, dict[str, str | float]]:
+    palette = figure_colors()
+    return {
+        "group_id": {"stroke": palette.block_boundary, "stroke-width": 1.4,
+                     "stroke-dasharray": "4,3"},
+        "fold_id": {"stroke": palette.fold_boundary, "stroke-width": 0.8,
+                    "stroke-dasharray": "5,3"},
+    }
 
 
 def _draw_context_boundaries(
@@ -1878,9 +1897,9 @@ def _draw_context_boundaries(
                    and rows[species[i - 1]].get(track) != rows[species[i]].get(track)]
         if changed:
             track = "group_id" if "group_id" in changed else changed[0]
-            axes.plot([0, end_x], [i - .5, i - .5], style=_BOUNDARY_STYLES[track])
+            axes.plot([0, end_x], [i - .5, i - .5], style=_boundary_styles()[track])
             if tree_axes is not None:
-                tree_axes.hlines([i - .5], style=_BOUNDARY_STYLES[track])
+                tree_axes.hlines([i - .5], style=_boundary_styles()[track])
             used.add(track)
     return [track for track in tracks if track in used]
 
@@ -1895,7 +1914,7 @@ def _draw_boundary_legend(
                               ymin=0, ymax=len(tracks))
     for i, track in enumerate(tracks):
         row = len(tracks) - .5 - i
-        legend.plot([4, 22], [row, row], style=_BOUNDARY_STYLES[track])
+        legend.plot([4, 22], [row, row], style=_boundary_styles()[track])
         legend.text(28, row, f"{_track_label(track).capitalize()} boundary",
                     color=_TEXT_COLOR, style={"font-size": "9px", "text-anchor": "start"})
 
@@ -1908,7 +1927,7 @@ def _draw_heatmap_legend(
     value_col: str,
     vmin: float,
     vmax: float,
-    cmap_name: str,
+    cmap_name: str | matplotlib.colors.Colormap,
     y: int,
 ) -> None:
     toyplot_locator = importlib.import_module("toyplot.locator")
@@ -1925,9 +1944,10 @@ def _draw_heatmap_legend(
         bounds=(right - 45, right, y - 9, y + 9), show=False, padding=0,
         xmin=0, xmax=45, ymin=0, ymax=1,
     )
-    missing_axes.rectangle(3, 15, .2, .8, color=MISSING_TRAIT_COLOR,
+    missing_axes.rectangle(3, 15, .2, .8, color=figure_colors().unclassified,
                            title="Missing value",
-                           style={"stroke": MISSING_TRAIT_EDGE_COLOR, "stroke-width": 0.65})
+                           style={"stroke": figure_colors().unclassified_edge,
+                                  "stroke-width": 0.65})
     missing_axes.text(20, .5, "NA", color=_TEXT_COLOR,
                       style={"font-size": "9px", "text-anchor": "start"})
 
@@ -1982,7 +2002,7 @@ def _toyplot_linear_colormap(
     *, cmap_name: str | matplotlib.colors.Colormap, vmin: float, vmax: float,
 ) -> Any:
     toyplot_color = importlib.import_module("toyplot.color")
-    cmap = matplotlib.colormaps[cmap_name] if isinstance(cmap_name, str) else cmap_name
+    cmap = configured_colormap(cmap_name) if isinstance(cmap_name, str) else cmap_name
     colors = [matplotlib.colors.to_hex(cmap(index / 255.0)) for index in range(256)]
     palette = toyplot_color.Palette(colors)
     return toyplot_color.LinearMap(
@@ -1999,11 +2019,11 @@ def _continuous_color(
     try:
         numeric = float(value)  # type: ignore[arg-type]
     except (TypeError, ValueError):
-        return MISSING_TRAIT_COLOR
+        return figure_colors().unclassified
     if not math.isfinite(numeric):
-        return MISSING_TRAIT_COLOR
+        return figure_colors().unclassified
     ratio = 0.0 if vmax <= vmin else min(max((numeric - vmin) / (vmax - vmin), 0.0), 1.0)
-    cmap = matplotlib.colormaps[cmap_name] if isinstance(cmap_name, str) else cmap_name
+    cmap = configured_colormap(cmap_name) if isinstance(cmap_name, str) else cmap_name
     return matplotlib.colors.to_hex(cmap(ratio))
 
 

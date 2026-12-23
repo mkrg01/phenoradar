@@ -7,6 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from phenoradar.config.schema import AppConfig
+from phenoradar.figure_runtime import use_figure_settings
 from phenoradar.go_ontology import (
     fetch_go_ontology,
     ontology_url,
@@ -58,19 +59,20 @@ def write_go_enrichment(
     out = run_dir / "go_enrichment"
     out.mkdir(exist_ok=True)
     (out / "metadata.json").unlink(missing_ok=True)
-    write_enrichment_report(
-        run_dir,
-        out,
-        scopes,
-        {og: terms & terms_to_test for og, terms in annotations.items()},
-        {term: info.name for term, info in ontology.terms.items()},
-        id_column="go_id",
-        term_kind="GO terms",
-        fdr=settings.fdr,
-        formats=config.report.figures.formats,
-        coefficient_groups=settings.coefficient_groups,
-        namespaces={term: info.namespace for term, info in ontology.terms.items()},
-    )
+    with use_figure_settings(config.report.figures):
+        write_enrichment_report(
+            run_dir,
+            out,
+            scopes,
+            {og: terms & terms_to_test for og, terms in annotations.items()},
+            {term: info.name for term, info in ontology.terms.items()},
+            id_column="go_id",
+            term_kind="GO terms",
+            fdr=settings.fdr,
+            formats=config.report.figures.formats,
+            coefficient_groups=settings.coefficient_groups,
+            namespaces={term: info.namespace for term, info in ontology.terms.items()},
+        )
 
     metadata = {
         "orthodb_release": release,

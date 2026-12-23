@@ -85,6 +85,45 @@ report:
     group_label: null  # Auto: Phylogenetic block or Sister-clade pair from split.group_col.
     group_short_label: null  # Optional short display name for panel titles and tree columns.
     tree_axis: default  # choices: default, age; age requires a dated tree in Ma.
+    colors:  # RGB hex codes; keep the quotes around #RRGGBB values.
+      trait_0: "#293449"
+      trait_1: "#00865F"
+      unclassified: "#CBD0D6"
+      unclassified_edge: "#737D89"
+      neutral: "#666666"
+      foreground: "#222222"
+      grid: "#e6e6e6"
+      threshold: "#999999"
+      block_boundary: "#B3261E"
+      fold_boundary: "#555555"
+      false_negative: "#AE4980"
+      false_positive: "#BE5A27"
+      all_coefficients: "#11678D"
+      accent_blue: "#0072B2"
+      accent_sky: "#56B4E9"
+      accent_green: "#009E73"
+      accent_orange: "#E69F00"
+      accent_purple: "#CC79A7"
+      accent_red: "#B3261E"
+      probability_midpoint: "#ffffff"
+      fold_point: "#888888"
+      fold_curve: "#a7a7a7"
+      curve_baseline: "#878787"
+      distribution_fill: "#eeeeee"
+      histogram: "#777777"
+      tree_branch: "#777777"
+      candidate_contribution: "#4d4d4d"
+      candidate_probability: "#737373"
+      summary_marker: "#111111"
+      null_distribution: "#CFD6DC"
+      model_input: "#dceaf3"
+      missing_expression: "#dddddd"
+      study_point: "#1f77b4"
+      study_sensitivity: "#4C72B0"
+      sequential_heatmap: ["#ffffff", "#deebf7", "#9ecae1", "#3182bd", "#08519c"]
+      cell_type_zscore_scale: ["#3565A5", "#F7F7F7", "#C06727"]
+      expression_scale: null  # null: viridis; or a list of two or more hex colors.
+      zscore_scale: null  # null: coolwarm; or a list of two or more hex colors.
   structure:
     enabled: false  # choices: true, false
     top_orthogroups: 20

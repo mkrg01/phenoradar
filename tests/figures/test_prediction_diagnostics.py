@@ -3,11 +3,20 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 import pytest
+from matplotlib.colors import to_hex
 from matplotlib.figure import Figure
 
 from phenoradar import figures
 from phenoradar.amino_acid_diagnostics import write_frequency_by_confusion
-from phenoradar.config.schema import FiguresConfig
+from phenoradar.colors import (
+    binary_trait_colors,
+    coefficient_group_colors,
+    configured_colormap,
+    confusion_group_colors,
+    figure_colors,
+    trait_probability_colormap,
+)
+from phenoradar.config.schema import FigureColorsConfig, FiguresConfig
 from phenoradar.figure_runtime import use_figure_formats, use_figure_settings, use_trait_labels
 
 
@@ -156,7 +165,7 @@ def test_custom_trait_labels_reach_parallel_confusion_figures(tmp_path: Path) ->
     assert "C₃" not in (tmp_path / "default.svg").read_text()
 
 
-def test_custom_group_labels_reach_parallel_fold_figures(tmp_path: Path) -> None:
+def test_custom_group_labels_and_colors_reach_parallel_fold_figures(tmp_path: Path) -> None:
     predictions = pl.DataFrame({
         "species": ["a", "b", "c", "d"], "label": [0, 1, 0, 1],
         "prob": [0.1, 0.9, 0.2, 0.8], "fold_id": ["0", "0", "1", "1"],
@@ -166,8 +175,31 @@ def test_custom_group_labels_reach_parallel_fold_figures(tmp_path: Path) -> None
          (predictions, tmp_path / f"{name}.svg"), {"fold_groups": {"0": "A", "1": "B"}}, False)
         for name in ("first", "second")
     ]
-    settings = FiguresConfig(formats=["svg"], group_label="Study site", group_short_label="Site")
+    settings = FiguresConfig(
+        formats=["svg"], group_label="Study site", group_short_label="Site",
+        colors=FigureColorsConfig(trait_0="#440099", trait_1="#995500"),
+    )
     with use_figure_settings(settings, group_col="phylogenetic_block_id"):
         assert not figures._run_figure_jobs(jobs, parallel_workers=2)
     for name in ("first", "second"):
-        assert "Study site" in (tmp_path / f"{name}.svg").read_text()
+        svg = (tmp_path / f"{name}.svg").read_text()
+        assert "Study site" in svg
+        assert "#440099" in svg and "#995500" in svg
+
+
+def test_figure_palette_tracks_traits_and_restores_defaults() -> None:
+    defaults = figure_colors()
+    settings = FiguresConfig(colors=FigureColorsConfig(
+        trait_0="#440099", trait_1="#995500", unclassified="#123456",
+        expression_scale=["#ffffff", "#222222"],
+    ))
+    with use_figure_settings(settings):
+        assert binary_trait_colors() == {0: "#440099", 1: "#995500"}
+        assert coefficient_group_colors()["positive"] == "#995500"
+        assert confusion_group_colors()["TN"] == "#440099"
+        cmap = trait_probability_colormap()
+        assert to_hex(cmap(0.0)) == "#440099"
+        assert to_hex(cmap(1.0)) == "#995500"
+        assert to_hex(cmap(float("nan"))) == "#123456"
+        assert to_hex(configured_colormap("viridis")(1.0)) == "#222222"
+    assert figure_colors() == defaults

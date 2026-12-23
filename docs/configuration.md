@@ -441,6 +441,7 @@ reach either endpoint when deciding whether to expand the range.
 | `report.figures.trait_labels` | `null` | Optional distinct display names for states 0 and 1 |
 | `report.figures.group_label` | `null` (auto) | Display name of the CV split group |
 | `report.figures.group_short_label` | `null` (auto) | Short display name for panel titles and compact columns |
+| `report.figures.colors` | Standard PhenoRadar palette | Figure colors as quoted six-digit RGB hex codes |
 | `report.phylogenetic_imputation` | Enabled for expression inference | [Dated-tree trait inference and comparison](phylogenetic-imputation.md) |
 
 The group bootstrap resamples `split.group_col` from pooled out-of-fold (OOF)
@@ -472,6 +473,14 @@ the separate `report.summary.group_col` remain governed by their own settings.
 Set `report.figures.tree_axis: age` to show a present-at-zero age axis (Ma)
 on trees with ultrametric branch lengths in Ma. The `default` setting retains
 the standard axis display. Unit-length phylogenetic imputation uses branch counts.
+
+The shared palette is listed under `report.figures.colors` in each mode's config.
+For example, set `trait_0: "#293449"` and `trait_1: "#00865F"` to control both
+trait labels and the corresponding colors in probability and coefficient figures.
+Unspecified colors retain their defaults. Continuous scales accept a list of two
+or more hex colors in increasing value order. A null `expression_scale` or
+`zscore_scale` uses the standard viridis or coolwarm scale, respectively.
+Amino acid residue colors retain their standard Zappo palette.
 
 Figures use the same layout and basename in both formats. OG expression
 distributions are saved one file per OG and format under

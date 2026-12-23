@@ -9,6 +9,7 @@ from contextvars import ContextVar
 from multiprocessing import get_context
 from typing import Literal
 
+from phenoradar.colors import use_figure_colors
 from phenoradar.config.schema import DEFAULT_FIGURE_FORMATS, FigureFormat, FiguresConfig, TreeAxis
 from phenoradar.resource_budget import memory_budget
 
@@ -93,6 +94,7 @@ def use_figure_settings(
         use_trait_labels(getattr(settings, "trait_labels", None)),
         use_group_labels(labels),
         use_tree_axis(getattr(settings, "tree_axis", "default")),
+        use_figure_colors(getattr(settings, "colors", None)),
     ):
         yield
 

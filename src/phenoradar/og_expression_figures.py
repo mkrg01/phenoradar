@@ -21,7 +21,12 @@ from matplotlib.textpath import TextToPath
 from matplotlib.ticker import MaxNLocator
 from matplotlib.transforms import offset_copy
 
-from phenoradar.colors import BINARY_TRAIT_COLORS, trait_probability_colormap
+from phenoradar.colors import (
+    binary_trait_colors,
+    configured_colormap,
+    figure_colors,
+    trait_probability_colormap,
+)
 from phenoradar.config import AppConfig
 from phenoradar.config.schema import FigureFormat
 from phenoradar.cv import CVError, ExpressionMatrixBuilder
@@ -169,7 +174,7 @@ def _distribution_figure(
     height = .13 + header_height + plot_height + .52
     fig = plt.figure(figsize=(width, height), facecolor="white")
     handles = [
-        Line2D([], [], marker="o", ms=4, lw=0, color=BINARY_TRAIT_COLORS[trait],
+        Line2D([], [], marker="o", ms=4, lw=0, color=binary_trait_colors()[trait],
                markeredgecolor="none", label=label)
         for trait, label in enumerate(legend_labels)
     ]
@@ -178,7 +183,7 @@ def _distribution_figure(
                bbox_to_anchor=(1 - right/width, top/height), borderaxespad=0,
                fontsize=7, handlelength=.8, handletextpad=.4, columnspacing=.9)
     fig.text(left/width, top/height, title, fontproperties=name_font, va="top",
-             color="#222222")
+             color=figure_colors().foreground)
     bottom = top - header_height - plot_height
     ax = fig.add_axes((left/width, bottom/height, plot_width/width, plot_height/height))
     values = points.filter(pl.col("orthogroup") == og["orthogroup"])
@@ -192,7 +197,7 @@ def _distribution_figure(
     for spine in ("top", "right"):
         ax.spines[spine].set_visible(False)
     for spine in ("bottom", "left"):
-        ax.spines[spine].set_color("#666666")
+        ax.spines[spine].set_color(figure_colors().neutral)
         ax.spines[spine].set_linewidth(.55)
     ticks = MaxNLocator(nbins=4, integer=True).tick_values(0, upper)
     ax.set_yticks([tick for tick in ticks if 0 <= tick <= upper])
@@ -203,7 +208,7 @@ def _distribution_figure(
 
     strata = values.partition_by(["group_index", "label"], as_dict=True)
     for trait, offset in [(0, -.19), (1, .19)]:
-        color = BINARY_TRAIT_COLORS[trait]
+        color = binary_trait_colors()[trait]
         count_color = color
         count_y = 13 - trait * 8
         count_transform = offset_copy(ax.get_xaxis_transform(), fig=fig,
@@ -215,7 +220,7 @@ def _distribution_figure(
             part = strata.get((i, trait))
             n = part.height if part is not None else 0
             ax.text(i, 1, str(n), transform=count_transform, ha="center", va="bottom",
-                    fontsize=6.5, color=count_color if n else "#777777")
+                    fontsize=6.5, color=count_color if n else figure_colors().histogram)
             if part is None:
                 continue
             y = part["log2_tpm_plus1"].to_numpy()
@@ -225,7 +230,8 @@ def _distribution_figure(
                            patch_artist=True, showfliers=False, zorder=2,
                            boxprops={"facecolor": to_rgba(color, .13), "edgecolor": color,
                                      "linewidth": .65},
-                           medianprops={"color": "#222222", "linewidth": .8, "zorder": 4},
+                           medianprops={"color": figure_colors().foreground,
+                                        "linewidth": .8, "zorder": 4},
                            whiskerprops=line, capprops=line)
             ax.scatter(part["plot_x"], y, s=6 if n < 45 else 4, color=color,
                        alpha=.69 if n < 45 else .48, edgecolors="none", zorder=3)
@@ -279,7 +285,9 @@ def _heatmap_figure(summary: pl.DataFrame, *, trait_name: str = "Trait") -> Figu
     meta.set(xlim=(0, metadata_width), xticks=[])
     matrix = summary.sort("group_index", "trait", "og_rank")[
         "median_log2_tpm_plus1"].to_numpy().reshape(context.height, ogs.height)
-    cmap = plt.get_cmap("viridis").with_extremes(bad="#dddddd")
+    cmap = configured_colormap("viridis").with_extremes(
+        bad=figure_colors().missing_expression,
+    )
     maximum = max(1, math.ceil(np.nanmax(matrix))) if np.isfinite(matrix).any() else 1
     image = ax.imshow(matrix, cmap=cmap, vmin=0, vmax=maximum,
         extent=(0, ogs.height, context.height, 0), aspect="auto", interpolation="nearest")
@@ -299,8 +307,8 @@ def _heatmap_figure(summary: pl.DataFrame, *, trait_name: str = "Trait") -> Figu
             meta.text(.02, r+1, row["group_id"], va="center", fontsize=8)
             if r:
                 for pane in [meta, ax]:
-                    pane.axhline(r, color="#777777", lw=.65)
-        color = BINARY_TRAIT_COLORS[row["trait"]]
+                    pane.axhline(r, color=figure_colors().histogram, lw=.65)
+        color = binary_trait_colors()[row["trait"]]
         meta.add_patch(Rectangle(
             (trait_x-(.3+trait_extra)/2, r+.15), .3+trait_extra, .7, facecolor=color, lw=0,
         ))
@@ -357,7 +365,7 @@ def _contrast_heatmap(summary: pl.DataFrame, *, trait_name: str) -> Figure:
     meta.tick_params(length=0, labelbottom=False)
     for row in context.iter_rows(named=True):
         meta.text(row["group_index"] + .5, row["trait"] + .5, str(row["n_total"]),
-                  ha="center", va="center", fontsize=7, color=BINARY_TRAIT_COLORS[row["trait"]])
+                  ha="center", va="center", fontsize=7, color=binary_trait_colors()[row["trait"]])
     for pane in (ax, meta):
         for spine in pane.spines.values():
             spine.set_visible(False)

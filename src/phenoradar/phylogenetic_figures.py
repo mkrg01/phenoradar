@@ -22,9 +22,8 @@ from matplotlib.ticker import FuncFormatter, NullLocator
 from matplotlib.transforms import Bbox
 
 from phenoradar.colors import (
-    BINARY_TRAIT_COLORS,
-    MISSING_TRAIT_COLOR,
-    MISSING_TRAIT_EDGE_COLOR,
+    binary_trait_colors,
+    figure_colors,
     trait_probability_colormap,
 )
 from phenoradar.figure_runtime import figure_tree_axis, probability_axis_label, trait_label
@@ -54,10 +53,10 @@ def _comparison_scatter(artifacts: PhylogeneticImputationArtifacts, path: Path) 
         y = np.array([row["prob"] for row in rows], dtype=float)
         abstained = np.array([row.get("decision_status") == "abstained" for row in rows])
         if (~abstained).any():
-            ax.scatter(x[~abstained], y[~abstained], s=3.6, color="#222222",
+            ax.scatter(x[~abstained], y[~abstained], s=3.6, color=figure_colors().foreground,
                        alpha=0.38, linewidths=0, label="Accepted")
         if abstained.any():
-            ax.scatter(x[abstained], y[abstained], s=8, color="#222222",
+            ax.scatter(x[abstained], y[abstained], s=8, color=figure_colors().foreground,
                        marker="x", alpha=0.65, linewidths=0.65, label="Abstained")
             legend_ax = fig.add_subplot(grid[0, 1])
             legend_ax.set_axis_off()
@@ -68,8 +67,8 @@ def _comparison_scatter(artifacts: PhylogeneticImputationArtifacts, path: Path) 
         # Log-count marginal histograms expose the dense probability tails while
         # the scatter retains individual predictions at their original positions.
         bins = np.linspace(0, 1, 51).tolist()
-        x_counts = top.hist(x, bins=bins, color="#777777", linewidth=0, log=True)[0]
-        y_counts = right.hist(y, bins=bins, color="#777777", linewidth=0,
+        x_counts = top.hist(x, bins=bins, color=figure_colors().histogram, linewidth=0, log=True)[0]
+        y_counts = right.hist(y, bins=bins, color=figure_colors().histogram, linewidth=0,
                               orientation="horizontal", log=True)[0]
         top.tick_params(axis="x", bottom=False, labelbottom=False)
         right.tick_params(axis="y", left=False, labelleft=False)
@@ -154,10 +153,12 @@ def _candidate_scatter(
     ax.tick_params(length=3, width=0.65, pad=3, labelsize=8)
     abstained = np.array([row.get("decision_status") == "abstained" for row in rows])
     if (~abstained).any():
-        ax.scatter(xy[~abstained, 0], xy[~abstained, 1], s=11, color="#222222", linewidths=0,
+        ax.scatter(xy[~abstained, 0], xy[~abstained, 1], s=11,
+                   color=figure_colors().foreground, linewidths=0,
                    zorder=3, label="Accepted", clip_on=False)
     if abstained.any():
-        ax.scatter(xy[abstained, 0], xy[abstained, 1], s=12, color="#222222", marker="x",
+        ax.scatter(xy[abstained, 0], xy[abstained, 1], s=12,
+                   color=figure_colors().foreground, marker="x",
                    linewidths=0.65, zorder=3, label="Abstained", clip_on=False)
         fig.legend(loc="lower left", bbox_to_anchor=(0.10, 0.005), ncol=2, frameon=False)
 
@@ -231,7 +232,7 @@ def _candidate_scatter(
         if distance > 5 * scale:
             end = anchor - delta / distance * 1.6 * scale
             start, finish = ax.transData.inverted().transform([points[i], end])
-            ax.plot([start[0], finish[0]], [start[1], finish[1]], color="#999999",
+            ax.plot([start[0], finish[0]], [start[1], finish[1]], color=figure_colors().threshold,
                     linewidth=0.55, zorder=2, solid_capstyle="round")
     if len(placed) < len(rows):
         fig.text(0.98, 0.015, f"Labels shown: {len(placed)} of {len(rows)} candidates",
@@ -320,7 +321,7 @@ def _tree_comparison(
                 ancestors.append((x[node], y[node], probability))
     tree_ax.add_collection(
         LineCollection(
-            branches, colors="#777777", linewidths=0.7,
+            branches, colors=figure_colors().tree_branch, linewidths=0.7,
             capstyle=plt.rcParams["lines.solid_capstyle"],
         ),
         autolim=False,
@@ -347,11 +348,11 @@ def _tree_comparison(
         observed = row.get("observed_trait")
         probability = row.get("phylo_prob")
         if observed in (0, 1):
-            color = BINARY_TRAIT_COLORS[int(observed)]
+            color = binary_trait_colors()[int(observed)]
         elif probability is not None and np.isfinite(probability) and 0 <= probability <= 1:
-            color = BINARY_TRAIT_COLORS[int(probability >= 0.5)]
+            color = binary_trait_colors()[int(probability >= 0.5)]
         else:
-            color = MISSING_TRAIT_EDGE_COLOR
+            color = figure_colors().unclassified_edge
         names_ax.text(0, y[tip], tip.name, va="center", fontsize=6,
                       fontweight=weight, color=color, parse_math=False)
     names_ax.set_axis_off()
@@ -373,7 +374,9 @@ def _tree_comparison(
             label = f"{value:.3f}" if available else "NA"
             if column == "prob" and row.get("decision_status") == "abstained":
                 label += "*"
-            background = to_hex(probability_cmap(value)) if available else MISSING_TRAIT_COLOR
+            background = (
+                to_hex(probability_cmap(value)) if available else figure_colors().unclassified
+            )
             ax.text(.5, y[tip], label, ha="center", va="center", fontsize=5.5,
                     color=_cell_text_color(background))
         ax.set_title(title, fontsize=7, pad=3)
@@ -395,8 +398,8 @@ def _tree_comparison(
     colorbar.ax.tick_params(labelsize=6, length=2, pad=2)
     colorbar.set_label(f"Probability of {trait_label(1, 'trait 1')}", fontsize=7, labelpad=2)
     legend_handles: list[Artist] = [
-        Patch(facecolor=BINARY_TRAIT_COLORS[0], label=trait_label(0, "Trait 0")),
-        Patch(facecolor=BINARY_TRAIT_COLORS[1], label=trait_label(1, "Trait 1")),
+        Patch(facecolor=binary_trait_colors()[0], label=trait_label(0, "Trait 0")),
+        Patch(facecolor=binary_trait_colors()[1], label=trait_label(1, "Trait 1")),
         Line2D([], [], linestyle="none", label="Bold: observed"),
         Line2D([], [], linestyle="none", label="Regular: inferred"),
     ]
@@ -441,8 +444,10 @@ def _candidate_prediction_stability(
         values = values[np.isfinite(values) & (values >= 0) & (values <= 1)]
         if values.size:
             _fold_distribution_boxplot(ax, values, y)
-        ax.scatter(row["phylo_prob"], y, s=28, facecolors="white", edgecolors="#222222", zorder=4)
-        ax.scatter(row["prob"], y, s=29, marker="D", color="#222222", edgecolors="white",
+        ax.scatter(row["phylo_prob"], y, s=28, facecolors="white",
+                   edgecolors=figure_colors().foreground, zorder=4)
+        ax.scatter(row["prob"], y, s=29, marker="D",
+                   color=figure_colors().foreground, edgecolors="white",
                    linewidths=.35, zorder=4)
         ax.add_artist(AnnotationBbox(label, (0, y), xycoords=("axes fraction", "data"),
                       xybox=(-5, 0), boxcoords="offset points", box_alignment=(1, .5),
@@ -451,14 +456,16 @@ def _candidate_prediction_stability(
     ax.set_xticks(np.linspace(0, 1, 6))
     ax.set_yticks([])
     ax.spines["left"].set_visible(False)
-    ax.axvline(.5, color="#888888", lw=.7, ls="--")
-    ax.grid(axis="x", color="#e6e6e6", lw=.55)
+    ax.axvline(.5, color=figure_colors().fold_point, lw=.7, ls="--")
+    ax.grid(axis="x", color=figure_colors().grid, lw=.55)
     ax.set_axisbelow(True)
     fig.legend(handles=[
-        Line2D([], [], marker="o", ls="none", color="#888888", markersize=3,
+        Line2D([], [], marker="o", ls="none", color=figure_colors().fold_point, markersize=3,
                label="Outer-fold models"),
-        Line2D([], [], marker="D", color="#222222", ls="none", markersize=4, label="Final model"),
-        Line2D([], [], marker="o", ls="none", markerfacecolor="white", markeredgecolor="#222222",
+        Line2D([], [], marker="D",
+               color=figure_colors().foreground, ls="none", markersize=4, label="Final model"),
+        Line2D([], [], marker="o", ls="none", markerfacecolor="white",
+               markeredgecolor=figure_colors().foreground,
                markersize=4, label="Phylogenetic imputation"),
     ], loc="upper right", bbox_to_anchor=(.98, .99), frameon=False, ncols=3)
     _save_figure(fig, path, layout=False)

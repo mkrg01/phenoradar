@@ -670,6 +670,61 @@ class SummaryConfig(StrictModel):
         return canonical_column(value)
 
 
+HexColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
+ColorScale = Annotated[list[HexColor], Field(min_length=2)]
+
+
+class FigureColorsConfig(StrictModel):
+    """Shared figure colors and continuous color scales."""
+
+    trait_0: HexColor = "#293449"
+    trait_1: HexColor = "#00865F"
+    unclassified: HexColor = "#CBD0D6"
+    unclassified_edge: HexColor = "#737D89"
+    neutral: HexColor = "#666666"
+    foreground: HexColor = "#222222"
+    grid: HexColor = "#e6e6e6"
+    threshold: HexColor = "#999999"
+    block_boundary: HexColor = "#B3261E"
+    fold_boundary: HexColor = "#555555"
+    false_negative: HexColor = "#AE4980"
+    false_positive: HexColor = "#BE5A27"
+    all_coefficients: HexColor = "#11678D"
+    accent_blue: HexColor = "#0072B2"
+    accent_sky: HexColor = "#56B4E9"
+    accent_green: HexColor = "#009E73"
+    accent_orange: HexColor = "#E69F00"
+    accent_purple: HexColor = "#CC79A7"
+    accent_red: HexColor = "#B3261E"
+    probability_midpoint: HexColor = "#ffffff"
+    fold_point: HexColor = "#888888"
+    fold_curve: HexColor = "#a7a7a7"
+    curve_baseline: HexColor = "#878787"
+    distribution_fill: HexColor = "#eeeeee"
+    histogram: HexColor = "#777777"
+    tree_branch: HexColor = "#777777"
+    candidate_contribution: HexColor = "#4d4d4d"
+    candidate_probability: HexColor = "#737373"
+    summary_marker: HexColor = "#111111"
+    null_distribution: HexColor = "#CFD6DC"
+    model_input: HexColor = "#dceaf3"
+    enrichment_significant: HexColor = "#A5293A"
+    missing_expression: HexColor = "#dddddd"
+    study_point: HexColor = "#1f77b4"
+    study_sensitivity: HexColor = "#4C72B0"
+    sequential_heatmap: ColorScale = Field(
+        default_factory=lambda: ["#ffffff", "#deebf7", "#9ecae1", "#3182bd", "#08519c"],
+    )
+    enrichment_pvalue_scale: ColorScale = Field(
+        default_factory=lambda: ["#C4DCEB", "#73A8CB", "#3676A3", "#163F62"],
+    )
+    cell_type_zscore_scale: ColorScale = Field(
+        default_factory=lambda: ["#3565A5", "#F7F7F7", "#C06727"],
+    )
+    expression_scale: ColorScale | None = None
+    zscore_scale: ColorScale | None = None
+
+
 class FiguresConfig(StrictModel):
     """Figure output controls."""
 
@@ -682,6 +737,7 @@ class FiguresConfig(StrictModel):
     group_label: str | None = None
     group_short_label: str | None = None
     tree_axis: TreeAxis = "default"
+    colors: FigureColorsConfig = Field(default_factory=FigureColorsConfig)
 
     @field_validator("group_label", "group_short_label")
     @classmethod

@@ -15,10 +15,10 @@ from numpy.typing import NDArray
 from scipy import sparse
 
 from phenoradar.cell_type_enrichment import write_cell_type_enrichment
-from phenoradar.colors import MISSING_TRAIT_COLOR
+from phenoradar.colors import configured_colormap, figure_colors
 from phenoradar.config import AppConfig
 from phenoradar.config.schema import CellTypeAtlasConfig
-from phenoradar.figure_runtime import use_figure_formats
+from phenoradar.figure_runtime import use_figure_settings
 from phenoradar.figures import FigureError, _feature_axis_labels, _save_figure
 from phenoradar.og_expression_figures import expression_orthogroups
 from phenoradar.orthogroup_annotation import load_orthogroup_annotations
@@ -183,10 +183,10 @@ def _plot(
             ncols=2, figsize=(width, height), width_ratios=[width - 3.4, 0.14],
         )
         palette = (LinearSegmentedColormap.from_list(
-            "cell_type_zscore", ["#3565A5", "#F7F7F7", "#C06727"],
-        ) if zscore else matplotlib.colormaps["viridis"])
+            "cell_type_zscore", figure_colors().cell_type_zscore_scale,
+        ) if zscore else configured_colormap("viridis"))
         mesh = ax.pcolormesh(
-            values, cmap=palette.with_extremes(bad=MISSING_TRAIT_COLOR),
+            values, cmap=palette.with_extremes(bad=figure_colors().unclassified),
             norm=norm, edgecolors="white", linewidth=0.4,
         )
         ax.invert_yaxis()
@@ -254,7 +254,7 @@ def write_cell_type_expression_figures(
         raise FigureError(f"Could not read cell-type expression inputs: {exc}") from exc
 
     out = run_dir / stage / "figures" / "cell_type"
-    with use_figure_formats(config.report.figures.formats):
+    with use_figure_settings(config.report.figures):
         if orthogroups:
             annotations = load_orthogroup_annotations(
                 config.dataset.resolve_annotation_path(),

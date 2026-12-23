@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from phenoradar.config.schema import AppConfig
+from phenoradar.figure_runtime import use_figure_settings
 from phenoradar.orthogroup_enrichment import read_enrichment_scopes, write_enrichment_report
 from phenoradar.provenance import file_identity
 
@@ -101,18 +102,19 @@ def write_kegg_enrichment(
         if progress is not None:
             groups = ", ".join(settings.coefficient_groups)
             progress(f"Test KEGG {collection}s for {groups} coefficients.")
-        write_enrichment_report(
-            run_dir,
-            out / collection,
-            scopes,
-            annotations,
-            term_names,
-            id_column=collection,
-            term_kind=f"KEGG {collection}s",
-            fdr=settings.fdr,
-            formats=config.report.figures.formats,
-            coefficient_groups=settings.coefficient_groups,
-        )
+        with use_figure_settings(config.report.figures):
+            write_enrichment_report(
+                run_dir,
+                out / collection,
+                scopes,
+                annotations,
+                term_names,
+                id_column=collection,
+                term_kind=f"KEGG {collection}s",
+                fdr=settings.fdr,
+                formats=config.report.figures.formats,
+                coefficient_groups=settings.coefficient_groups,
+            )
 
     reference_path = annotation_dir / "reference_qc.json"
     reference = {}

@@ -11,6 +11,7 @@ from matplotlib import pyplot as plt
 from matplotlib.lines import Line2D
 
 from phenoradar import figures
+from phenoradar.colors import figure_colors
 
 _SITE_KEYS = ["orthogroup", "alignment_pos_1based"]
 
@@ -97,12 +98,15 @@ def write_site_scores(
             values,
             index + figures._deterministic_offsets(len(values), 0.16),
             s=9,
-            color=figures._COLOR_BLUE,
+            color=figure_colors().accent_blue,
             alpha=0.5,
             linewidths=0,
             zorder=2,
         )
-    ax.scatter(top[metric], np.arange(top.height), marker="D", s=20, color="#222222", zorder=3)
+    ax.scatter(
+        top[metric], np.arange(top.height), marker="D", s=20,
+        color=figure_colors().foreground, zorder=3,
+    )
     ax.set_yticks(np.arange(len(labels)), labels)
     ax.invert_yaxis()
     ax.set_xlim(left=0)
@@ -118,7 +122,7 @@ def write_site_scores(
                 [],
                 marker="o",
                 linestyle="none",
-                color=figures._COLOR_BLUE,
+                color=figure_colors().accent_blue,
                 markersize=3,
                 label=f"{unit_label} mean",
             ),
@@ -127,7 +131,7 @@ def write_site_scores(
                 [],
                 marker="D",
                 linestyle="none",
-                color="#222222",
+                color=figure_colors().foreground,
                 markersize=3,
                 label="Overall mean",
             ),
@@ -161,8 +165,8 @@ def write_site_stability(
     ys = np.arange(table.height)
     eligible = (table["n_eligible_folds"] / table["n_outer_folds"]).to_numpy()
     selected = table["selection_frequency"].to_numpy()
-    ax.barh(ys, eligible, height=0.65, color="#dceaf3", label="Model input")
-    ax.barh(ys, selected, height=0.35, color=figures._COLOR_BLUE, label="Selected")
+    ax.barh(ys, eligible, height=0.65, color=figure_colors().model_input, label="Model input")
+    ax.barh(ys, selected, height=0.35, color=figure_colors().accent_blue, label="Selected")
     ax.set_yticks(ys, labels)
     ax.invert_yaxis()
     ax.set_xlim(0, 1.02)

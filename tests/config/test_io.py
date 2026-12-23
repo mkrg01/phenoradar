@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -1535,3 +1536,26 @@ def test_figure_trait_labels_reject_invalid_mappings(
     }}}))
     with pytest.raises(ConfigError, match="trait_labels"):
         load_and_resolve_config([path])
+
+
+@pytest.mark.parametrize("colors", [
+    {"trait_0": "red"}, {"trait_1": "#abc"}, {"expression_scale": ["#123456"]},
+])
+def test_figure_colors_reject_invalid_values(tmp_path: Path, colors: dict[str, Any]) -> None:
+    path = _write(tmp_path / "config.yml", yaml.safe_dump({"report": {"figures": {
+        "colors": colors,
+    }}}))
+    with pytest.raises(ConfigError, match="colors"):
+        load_and_resolve_config([path])
+
+
+def test_figure_colors_roundtrip(tmp_path: Path) -> None:
+    colors = {"trait_0": "#AA0088", "expression_scale": ["#ffffff", "#123456"]}
+    path = _write(tmp_path / "config.yml", yaml.safe_dump({"report": {"figures": {
+        "colors": colors,
+    }}}))
+    config = load_and_resolve_config([path])
+    resolved = yaml.safe_load(serialize_resolved_config(config))["report"]["figures"]["colors"]
+    assert resolved["trait_0"] == colors["trait_0"]
+    assert resolved["trait_1"] == "#00865F"
+    assert resolved["expression_scale"] == colors["expression_scale"]
