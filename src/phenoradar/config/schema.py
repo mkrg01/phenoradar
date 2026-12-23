@@ -720,6 +720,7 @@ class FigureColorsConfig(StrictModel):
     all_coefficients: ClassVar[str] = "#11678D"
     accent_green: ClassVar[str] = "#009E73"
     accent_orange: ClassVar[str] = "#E69F00"
+    selected_candidate: ClassVar[str] = "#74539C"
     accent_purple: ClassVar[str] = "#CC79A7"
     accent_red: ClassVar[str] = "#B3261E"
     probability_midpoint: ClassVar[str] = "#ffffff"

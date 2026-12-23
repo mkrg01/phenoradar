@@ -2136,11 +2136,10 @@ def test_performance_value_format_preserves_nonperfect_scores(value: float, expe
     assert figures_mod._format_performance_value(value) == expected
 
 
-def test_jitter_is_reproducible_and_unrelated_to_sorted_values() -> None:
+def test_distribution_offsets_preserve_sorted_point_order() -> None:
     offsets = figures_mod._deterministic_offsets(100, 0.18)
-    np.testing.assert_array_equal(offsets, figures_mod._deterministic_offsets(100, 0.18))
-    np.testing.assert_allclose(np.sort(offsets), np.linspace(-0.18, 0.18, 100))
-    assert abs(np.corrcoef(np.arange(100), offsets)[0, 1]) < 0.2
+    np.testing.assert_allclose(offsets, np.linspace(-0.18, 0.18, 100))
+    np.testing.assert_array_equal(figures_mod._deterministic_offsets(1, 0.18), [0.0])
 
 
 def test_mean_cv_curves_preserve_exact_fold_auc_and_ap() -> None:

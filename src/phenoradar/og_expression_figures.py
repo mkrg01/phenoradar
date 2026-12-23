@@ -43,7 +43,6 @@ from phenoradar.figure_runtime import (
 )
 from phenoradar.figures import (
     _LOG2_TPM_LABEL,
-    _deterministic_offsets,
     _feature_address,
     _orthogroup_annotation_lookup,
     _save_figure,
@@ -129,7 +128,7 @@ def expression_tables(
                     "q25_log2_tpm_plus1": quantiles[0], "median_log2_tpm_plus1": quantiles[1],
                     "q75_log2_tpm_plus1": quantiles[2]})
                 if n:
-                    dx = _deterministic_offsets(n, .115)
+                    dx = np.linspace(-.115, .115, n) if n > 1 else np.zeros(n)
                     points.append(part.with_row_index("within_stratum_rank", offset=1).with_columns(
                         pl.lit(rank).alias("og_rank"), pl.lit(group_index).alias("group_index"),
                         pl.Series("plot_x", group_index + offset + dx)))

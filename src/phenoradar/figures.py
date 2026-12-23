@@ -2277,8 +2277,7 @@ def _predict_uncertainty(pred_predict: pl.DataFrame, out_path: Path, *, required
 def _deterministic_offsets(count: int, spread: float) -> np.ndarray:
     if count <= 1:
         return np.array([0.0], dtype=float)
-    # Permute evenly spaced offsets so sorted values cannot create a false trend.
-    return np.random.default_rng(42).permutation(np.linspace(-spread, spread, num=count))
+    return np.linspace(-spread, spread, num=count, dtype=float)
 
 
 def _fold_distribution_boxplot(ax: Any, values: np.ndarray, y: int) -> None:
@@ -3973,7 +3972,7 @@ def _model_selection_curve(
                 [means[selected_offset]],
                 marker="*",
                 s=72,
-                color=figure_colors().accent_orange,
+                color=figure_colors().selected_candidate,
                 edgecolor=figure_colors().foreground,
                 linewidth=0.4,
                 zorder=5,
@@ -4030,7 +4029,7 @@ def _model_selection_curve(
         ])
     if any(panel["selected_candidate"] is not None for panel in panels):
         legend_handles.append(Line2D(
-            [0], [0], marker="*", color="none", markerfacecolor=figure_colors().accent_orange,
+            [0], [0], marker="*", color="none", markerfacecolor=figure_colors().selected_candidate,
             markeredgecolor=figure_colors().foreground, label="Selected candidate",
         ))
     fig.legend(

@@ -104,12 +104,15 @@ def test_model_selection_panels_have_separate_label_space(
     assert not fig._supxlabel.get_window_extent(renderer).overlaps(
         fig.legends[0].get_window_extent(renderer),
     )
+    selected = next(handle for handle in fig.legends[0].legend_handles
+                    if handle.get_label() == "Selected candidate")
+    assert to_hex(selected.get_markerfacecolor()) == "#74539c"
     # Rule-specific artists, not just their legend text, must be absent for best.
     for ax in fig.axes:
         if ax.axison:
             assert to_hex(ax.lines[0].get_color()) == "#555566"
             star = next(mark for mark in ax.collections if mark.get_label() == "Selected candidate")
-            assert to_hex(star.get_facecolor()[0]) == "#e69f00"
+            assert to_hex(star.get_facecolor()[0]) == "#74539c"
             assert any(line.get_label() == "one-SE threshold" for line in ax.lines) == (
                 selection_rule == "one_se"
             )

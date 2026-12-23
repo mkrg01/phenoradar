@@ -76,7 +76,7 @@ def test_equal_species_statistics_sorted_points_and_missing_counts() -> None:
     assert first["median_log2_tpm_plus1"] != pytest.approx(np.log2(first["median_tpm"]+1))
     ordered = points.filter(pl.col("label") == 0)
     assert ordered["species"].to_list() == ["s0", "s1"]
-    np.testing.assert_allclose(sorted(ordered["plot_x"]), [-.305, -.075])
+    assert np.all(np.diff(ordered["plot_x"]) > 0)
     assert summary["n_observed"].sum() == points.height == 3
     assert summary.filter(pl.col("orthogroup") == "MISSING")["n_observed"].sum() == 0
     assert summary.filter((pl.col("group_id") == "b") & (pl.col("trait") == 0))[
