@@ -90,7 +90,6 @@ report:
       trait_1: "#00865F"
       unclassified: "#CBD0D6"
       base: "#666666"
-      block_boundary: "#B3261E"
       false_negative: "#AE4980"
       false_positive: "#BE5A27"
   structure:

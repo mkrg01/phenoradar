@@ -1580,7 +1580,7 @@ def test_figure_colors_roundtrip(tmp_path: Path) -> None:
     assert resolved["trait_1"] == "#00865F"
     assert resolved["base"] == colors["base"]
     assert set(resolved) == {
-        "trait_0", "trait_1", "unclassified", "base", "block_boundary",
+        "trait_0", "trait_1", "unclassified", "base",
         "false_negative", "false_positive",
     }
 
@@ -1598,16 +1598,19 @@ def test_legacy_figure_colors_are_migrated_before_merging(tmp_path: Path) -> Non
       study_point: '#1f77b4'
       study_sensitivity: '#4C72B0'
       foreground: '#123456'
+      block_boundary: '#123456'
       expression_scale: ['#ffffff', '#222222']
 """)
     config = load_and_resolve_config([base, legacy])
     assert config.report.figures.colors.base == "#444444"
     assert config.report.figures.colors.foreground == "#222222"
+    assert config.report.figures.colors.block_boundary == "#B3261E"
     resolved = yaml.safe_load(serialize_resolved_config(config))["report"]["figures"]["colors"]
     assert resolved["base"] == "#444444"
     retired = {"neutral", "accent_blue", "accent_sky", "study_point", "study_sensitivity"}
     assert not retired & resolved.keys()
-    assert len(resolved) == 7
+    assert len(resolved) == 6
+    assert "block_boundary" not in resolved
 
 
 def test_legacy_pickled_color_config_restores_base() -> None:
@@ -1615,10 +1618,13 @@ def test_legacy_pickled_color_config_restores_base() -> None:
     state["__dict__"]["neutral"] = state["__dict__"].pop("base")
     state["__dict__"]["study_point"] = "#1f77b4"
     state["__dict__"]["foreground"] = "#123456"
-    state["__pydantic_fields_set__"] = {"neutral", "study_point", "foreground"}
+    state["__dict__"]["block_boundary"] = "#123456"
+    state["__pydantic_fields_set__"] = {"neutral", "study_point", "foreground", "block_boundary"}
     restored = FigureColorsConfig.__new__(FigureColorsConfig)
     restored.__setstate__(state)
     assert restored.base == "#444444"
     assert restored.foreground == "#222222"
+    assert restored.block_boundary == "#B3261E"
     assert restored.model_fields_set == {"base"}
     assert "study_point" not in restored.model_dump()
+    assert "block_boundary" not in restored.model_dump()

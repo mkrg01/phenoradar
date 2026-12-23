@@ -686,7 +686,7 @@ def canonical_figure_colors(value: Any) -> Any:
     # Historical palettes used configurable shades and heatmap stops for these
     # styles. They now use their standard colors.
     retired = (
-        "unclassified_edge", "foreground", "grid", "threshold", "fold_boundary",
+        "unclassified_edge", "foreground", "grid", "threshold", "block_boundary", "fold_boundary",
         "all_coefficients", "accent_green", "accent_orange", "accent_purple", "accent_red",
         "probability_midpoint", "fold_point", "fold_curve", "curve_baseline",
         "distribution_fill", "histogram", "tree_branch", "candidate_contribution",
@@ -707,7 +707,6 @@ class FigureColorsConfig(StrictModel):
     trait_1: HexColor = "#00865F"
     unclassified: HexColor = "#CBD0D6"
     base: HexColor = "#666666"
-    block_boundary: HexColor = "#B3261E"
     false_negative: HexColor = "#AE4980"
     false_positive: HexColor = "#BE5A27"
 
@@ -716,6 +715,7 @@ class FigureColorsConfig(StrictModel):
     foreground: ClassVar[str] = "#222222"
     grid: ClassVar[str] = "#e6e6e6"
     threshold: ClassVar[str] = "#999999"
+    block_boundary: ClassVar[str] = "#B3261E"
     fold_boundary: ClassVar[str] = "#555555"
     all_coefficients: ClassVar[str] = "#11678D"
     accent_green: ClassVar[str] = "#009E73"
