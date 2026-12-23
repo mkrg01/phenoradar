@@ -792,6 +792,17 @@ def _performance_axis(ax: Any, metric: str, values: Sequence[float]) -> None:
     ax.set_axisbelow(True)
 
 
+def _format_performance_value(value: float) -> str:
+    if 0 < abs(value) < 0.00005:
+        return f"{value:.2g}"
+    decimals = 4
+    label = f"{value:.{decimals}f}"
+    while abs(value) < 1 and abs(float(label)) == 1:
+        decimals += 1
+        label = f"{value:.{decimals}f}"
+    return label
+
+
 def _performance_value_marker(
     ax: Any, value: float | None, position: float, marker: str, *, filled: bool,
 ) -> None:
@@ -806,7 +817,7 @@ def _performance_value_marker(
                linewidth=0.7, zorder=3)
     lower, upper = ax.get_xlim()
     right_side = value < lower + (upper - lower) * 0.52
-    value_label = f"{value:.2g}" if 0 < abs(value) < 0.00005 else f"{value:.4f}"
+    value_label = _format_performance_value(value)
     ax.annotate(value_label, (value, position),
                 xytext=(4 if right_side else -4, 0), textcoords="offset points",
                 ha="left" if right_side else "right", va="center",
@@ -2266,7 +2277,8 @@ def _predict_uncertainty(pred_predict: pl.DataFrame, out_path: Path, *, required
 def _deterministic_offsets(count: int, spread: float) -> np.ndarray:
     if count <= 1:
         return np.array([0.0], dtype=float)
-    return np.linspace(-spread, spread, num=count, dtype=float)
+    # Permute evenly spaced offsets so sorted values cannot create a false trend.
+    return np.random.default_rng(42).permutation(np.linspace(-spread, spread, num=count))
 
 
 def _fold_distribution_boxplot(ax: Any, values: np.ndarray, y: int) -> None:
@@ -3062,7 +3074,7 @@ def _roc_curve_cv(y_true: np.ndarray, prob: np.ndarray, out_path: Path) -> None:
     roc_auc = float(roc_auc_score(y_true, prob))
     fig, ax = _performance_curve_axes(is_pr=False, baseline=None)
     ax.plot(fpr, tpr, color=figure_colors().foreground, linewidth=1.15,
-            label=f"ROC AUC = {roc_auc:.4f}", zorder=3)
+            label=f"ROC AUC = {_format_performance_value(roc_auc)}", zorder=3)
     _finish_performance_curve(fig, ax, out_path)
 
 
@@ -3073,7 +3085,7 @@ def _pr_curve_cv(y_true: np.ndarray, prob: np.ndarray, out_path: Path) -> None:
     fig, ax = _performance_curve_axes(is_pr=True, baseline=float(np.mean(y_true)))
     ax.plot(recall, precision,
     color=figure_colors().foreground, linewidth=1.15, drawstyle="steps-post",
-            label=f"Average precision = {average_precision:.4f}", zorder=3)
+            label=f"Average precision = {_format_performance_value(average_precision)}", zorder=3)
     _finish_performance_curve(fig, ax, out_path)
 
 
@@ -3158,8 +3170,10 @@ def _macro_roc_pr_curves_cv(
                     drawstyle="steps-post" if is_pr else "default",
                     label=f"Held-out folds (n = {count})" if index == 0 else None, zorder=2)
         x, y = points(curves)
-        label = (f"Mean average precision = {np.mean(ap_scores):.4f}" if is_pr
-                 else f"Mean ROC AUC = {np.mean(auc_scores):.4f}")
+        metric_label, scores = ("Mean average precision", ap_scores) if is_pr else (
+            "Mean ROC AUC", auc_scores,
+        )
+        label = f"{metric_label} = {_format_performance_value(float(np.mean(scores)))}"
         ax.plot(x, y, color=figure_colors().foreground, linewidth=1.25,
                 drawstyle="steps-pre" if is_pr else "default", label=label, zorder=3)
         _finish_performance_curve(fig, ax, path)
@@ -3300,11 +3314,15 @@ def _cv_external_comparison_by_population(
     )
     fig, axes = plt.subplots(
         1, len(_PERFORMANCE_METRICS), squeeze=False, sharey=True,
-        figsize=_figure_size_inches(_NATURE_DOUBLE_COLUMN_WIDTH_PX, 160), dpi=_FIG_DPI,
+        figsize=_figure_size_inches(_NATURE_DOUBLE_COLUMN_WIDTH_PX, 185), dpi=_FIG_DPI,
     )
     fig.patch.set_facecolor("white")
     positions = [0.0, 1.0, 2.3]
-    labels = ["CV (macro)", "CV (pooled)", "Test set"]
+    test_counts = Counter(pred_external_test["true_label"].to_list())
+    test_label = "Test set\n" + "\n".join(
+        f"{trait_label(state)} (n = {test_counts[state]:,})" for state in (0, 1)
+    )
+    labels = ["CV (macro)", "CV (pooled)", test_label]
     metric_axes = zip(axes.flat, _PERFORMANCE_METRICS, strict=True)
     for index, (ax, (metric, title)) in enumerate(metric_axes):
         values = [cv_scores[("macro", metric)], cv_scores[("micro", metric)], external[metric]]
@@ -4173,6 +4191,7 @@ def _feature_filter_funnel(
                 fontsize=_MONO_FONTSIZE,
                 fontfamily="monospace",
                 color=color,
+                bbox={"facecolor": "white", "edgecolor": "none", "pad": 0.5},
             )
 
     ax.set_xticks(x_positions)

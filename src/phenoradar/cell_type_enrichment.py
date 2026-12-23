@@ -168,7 +168,7 @@ def _plot_null(
         for axis in axes.flat[table.height:]:
             axis.set_visible(False)
         fig.text(0.28 / width, (bottom + top) / 2, "Density", rotation=90, ha="center", va="center")
-        fig.text((left + right) / 2, 0.185 / height, "Mean share of OG expression (%)", ha="center")
+        fig.text((left + right) / 2, 0.185 / height, "Mean OG expression fraction (%)", ha="center")
         _save_figure(fig, path, layout=False)
 
 

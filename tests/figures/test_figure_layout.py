@@ -522,6 +522,7 @@ def test_filter_funnel_width_follows_displayed_stages(
         bounds = annotation.get_window_extent(renderer)
         assert ax.bbox.contains(bounds.x0, bounds.y0)
         assert ax.bbox.contains(bounds.x1, bounds.y1)
+        assert to_hex(annotation.get_bbox_patch().get_facecolor()) == "#ffffff"
     assert len(boxes) == n
     assert not any(a.overlaps(b) for a, b in combinations(boxes, 2))
     legend = ax.get_legend()

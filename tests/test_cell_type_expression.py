@@ -289,7 +289,7 @@ def test_run_writes_atlas_figures(
         if "svg" in selected:
             root = ET.parse(figure_dir / f"cell_type_enrichment_null{suffix}.svg").getroot()
             labels = list(root.itertext())
-            assert "Null distribution" in labels and "Mean share of OG expression (%)" in labels
+            assert "Null distribution" in labels and "Mean OG expression fraction (%)" in labels
             assert "Type b" in labels and "Type a" in labels
             assert not any("selected OGs analyzed" in text or " mode" in text for text in labels)
         if "pdf" in selected:

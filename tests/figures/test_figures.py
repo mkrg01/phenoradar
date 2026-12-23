@@ -785,6 +785,8 @@ def test_write_run_figures_writes_external_trait_probability_when_available(tmp_
     assert "CV (macro)" in comparison_svg
     assert "Log loss" in comparison_svg
     assert "Test set" in comparison_svg
+    assert "0 (n = 1)" in comparison_svg
+    assert "1 (n = 1)" in comparison_svg
     assert "MCC" in comparison_svg
     assert (inference_figures_dir / "probability_distribution.svg").exists()
     cv_inference_path = inference_figures_dir / "species_probability_cv_and_inference.svg"
@@ -2124,6 +2126,21 @@ def test_predict_uncertainty_optional_empty_table_returns_without_writing(
     )
 
     assert not out_path.exists()
+
+
+@pytest.mark.parametrize(("value", "expected"), [
+    (1.0, "1.0000"), (0.99996032, "0.99996"), (-0.9999999, "-0.9999999"),
+    (0.95341111, "0.9534"), (0.00000034, "3.4e-07"),
+])
+def test_performance_value_format_preserves_nonperfect_scores(value: float, expected: str) -> None:
+    assert figures_mod._format_performance_value(value) == expected
+
+
+def test_jitter_is_reproducible_and_unrelated_to_sorted_values() -> None:
+    offsets = figures_mod._deterministic_offsets(100, 0.18)
+    np.testing.assert_array_equal(offsets, figures_mod._deterministic_offsets(100, 0.18))
+    np.testing.assert_allclose(np.sort(offsets), np.linspace(-0.18, 0.18, 100))
+    assert abs(np.corrcoef(np.arange(100), offsets)[0, 1]) < 0.2
 
 
 def test_mean_cv_curves_preserve_exact_fold_auc_and_ap() -> None:
