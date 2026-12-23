@@ -106,14 +106,14 @@ def test_model_selection_panels_have_separate_label_space(
     )
     selected = next(handle for handle in fig.legends[0].legend_handles
                     if handle.get_label() == "Selected setting")
-    assert to_hex(selected.get_markerfacecolor()) == "#222222"
+    assert to_hex(selected.get_markerfacecolor()) == "#d55e00"
     assert to_hex(selected.get_markeredgecolor()) == "#ffffff"
     # Rule-specific artists, not just their legend text, must be absent for best.
     for ax in fig.axes:
         if ax.axison:
             assert to_hex(ax.lines[0].get_color()) == "#555566"
             star = next(mark for mark in ax.collections if mark.get_label() == "Selected setting")
-            assert to_hex(star.get_facecolor()[0]) == "#222222"
+            assert to_hex(star.get_facecolor()[0]) == "#d55e00"
             assert to_hex(star.get_edgecolor()[0]) == "#ffffff"
             assert any(line.get_label() == "one-SE threshold" for line in ax.lines) == (
                 selection_rule == "one_se"
