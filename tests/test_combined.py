@@ -346,26 +346,23 @@ def test_joint_model_uses_both_independent_signals_and_preserves_aa_offsets(tmp_
 
 
 @pytest.mark.parametrize("strategy", ["grid", "random"])
-@pytest.mark.parametrize("mode,model,param,values", [
-    ("expression", "logistic_elasticnet", "lambda", [0.01, 0.1]),
-    ("amino_acid", "logistic_elasticnet", "lambda", [0.01, 0.1]),
-])
+@pytest.mark.parametrize("mode", ["expression", "amino_acid"])
 def test_inactive_ratio_never_changes_candidate_generation(
-    strategy: str, mode: str, model: str, param: str, values: list[float]
+    strategy: str, mode: str,
 ) -> None:
+    values = [0.01, 0.1]
     ratios = [0.1, 0.3, 1, 3, 10]
     raw = {
         "feature_mode": mode,
         "dataset": {"amino_acid": {"alignment_dir": "unused", "sequence_tpm_path": "unused.tsv"}},
-        "model": {"name": model},
         "model_selection": {
                 "search_strategy": strategy, "trial_count": 3 if strategy != "grid" else None,
-                "search_space": {param: values, "amino_acid_penalty_ratio": ratios},
+                "search_space": {"lambda": values, "amino_acid_penalty_ratio": ratios},
             },
     }
     with_ratio = AppConfig.model_validate(raw)
     assert with_ratio.model_selection.search_space["amino_acid_penalty_ratio"] == ratios
-    assert active_search_space(with_ratio) == {param: values}
+    assert active_search_space(with_ratio) == {"lambda": values}
     raw["model_selection"]["search_space"].pop("amino_acid_penalty_ratio")
     without = AppConfig.model_validate(raw)
     warnings_a, warnings_b = [], []
