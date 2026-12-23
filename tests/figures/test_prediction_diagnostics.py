@@ -27,9 +27,9 @@ def test_cv_and_external_diagnostics_share_populations_and_counts(
     rendered: dict[Path, Figure] = {}
     save = figures._save_figure
 
-    def record(fig: Figure, path: Path) -> None:
+    def record(fig: Figure, path: Path, **kwargs) -> None:
         rendered[path] = fig
-        save(fig, path)
+        save(fig, path, **kwargs)
 
     monkeypatch.setattr(figures, "_save_figure", record)
     for name, data, label in [

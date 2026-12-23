@@ -242,7 +242,7 @@ def plot_fold_summary(
             return
 
         labels, centers, height = _term_rows([row[0] for row in shown], terms)
-        fig = _figure(max(1.5, height + 0.44))
+        fig = _figure(height + 0.44)
         ax = fig.subplots()
         _set_term_axis(ax, labels, centers, height)
         ax.barh(

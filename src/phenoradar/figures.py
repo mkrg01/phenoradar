@@ -25,6 +25,7 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.colors import LinearSegmentedColormap, to_rgba
 from matplotlib.figure import Figure
 from matplotlib.font_manager import FontProperties
+from matplotlib.layout_engine import ConstrainedLayoutEngine
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 from matplotlib.ticker import MaxNLocator
@@ -352,6 +353,7 @@ def _compact_bottom_margin(height_px: int) -> float:
 def _save_figure(
     fig: Figure, out_path: Path, *,
     formats: tuple[FigureFormat, ...] | None = None, layout: bool = True,
+    compact: bool = False,
 ) -> None:
     try:
         if layout:
@@ -363,6 +365,8 @@ def _save_figure(
                 path,
                 format=extension,
                 dpi=_FIG_DPI if layout else "figure",
+                bbox_inches="tight" if compact else None,
+                pad_inches=6 / 72,
                 metadata={"Date": None} if extension == "svg" else {
                     "Creator": "PhenoRadar", "CreationDate": None, "ModDate": None,
                 },
@@ -2923,8 +2927,12 @@ def _binary_prediction_curve_inputs(
 def _performance_curve_axes(
     *, is_pr: bool, baseline: float | None, macro: bool = False,
 ) -> tuple[Figure, Any]:
+    # Allow for the two- or three-row legend above the square data panel.
+    height_px = _CURVE_PANEL_SIZE_PX + (40 if macro else 28)
     fig, ax = plt.subplots(
-        figsize=_figure_size_inches(_CURVE_PANEL_SIZE_PX, _CURVE_PANEL_SIZE_PX), dpi=_FIG_DPI,
+        figsize=_figure_size_inches(_CURVE_PANEL_SIZE_PX, height_px),
+        dpi=_FIG_DPI,
+        layout=ConstrainedLayoutEngine(w_pad=6 / 72, h_pad=6 / 72, compress=True),
     )
     fig.patch.set_facecolor("white")
     if is_pr:
@@ -2954,7 +2962,7 @@ def _finish_performance_curve(fig: Figure, ax: Any, path: Path) -> None:
               loc="lower left", bbox_to_anchor=(0.0, 1.02), ncol=1,
               frameon=False, borderaxespad=0.0, handlelength=2.0,
               labelspacing=0.35)
-    _save_figure(fig, path)
+    _save_figure(fig, path, compact=True)
 
 
 def _roc_curve_cv(y_true: np.ndarray, prob: np.ndarray, out_path: Path) -> None:
@@ -3128,8 +3136,9 @@ def _prediction_confusion_matrix(
     percentages = np.divide(100.0 * matrix, row_totals[:, None],
                             out=np.full((2, 2), np.nan), where=row_totals[:, None] > 0)
     fig, ax = plt.subplots(
-        figsize=_figure_size_inches(_NATURE_SINGLE_COLUMN_WIDTH_PX, 330),
+        figsize=_figure_size_inches(_NATURE_SINGLE_COLUMN_WIDTH_PX, 300),
         dpi=_FIG_DPI,
+        layout=ConstrainedLayoutEngine(w_pad=6 / 72, h_pad=6 / 72, compress=True),
     )
     fig.patch.set_facecolor("white")
 
@@ -3169,13 +3178,12 @@ def _prediction_confusion_matrix(
                 color=text_color,
             )
 
-    colorbar = fig.colorbar(image, ax=ax, use_gridspec=False, fraction=0.045, pad=0.04)
+    colorbar = fig.colorbar(image, ax=ax, fraction=0.05, pad=0.04)
     colorbar.set_label("Within-class percentage", rotation=90, fontsize=_LABEL_FONTSIZE)
     colorbar.set_ticks([0, 25, 50, 75, 100])
     colorbar.ax.tick_params(labelsize=_TICK_FONTSIZE)
 
-    fig.subplots_adjust(left=0.12, right=0.98, top=0.96, bottom=0.16)
-    _save_figure(fig, out_path)
+    _save_figure(fig, out_path, compact=True)
 
 
 @_prediction_population_figures("oof_predictions", "pred_external_test")

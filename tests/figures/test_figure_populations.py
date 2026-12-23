@@ -40,9 +40,9 @@ def test_confusion_and_comparison_evaluate_the_same_population(
     rendered: dict[Path, Figure] = {}
     save_svg = figures._save_figure
 
-    def capture(fig: Figure, path: Path) -> None:
+    def capture(fig: Figure, path: Path, **kwargs) -> None:
         rendered[path] = fig
-        save_svg(fig, path)
+        save_svg(fig, path, **kwargs)
 
     monkeypatch.setattr(figures, "_save_figure", capture)
     figures._prediction_confusion_matrix(

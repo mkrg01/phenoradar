@@ -2,6 +2,7 @@
 
 from itertools import combinations
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 import polars as pl
 import pytest
@@ -10,7 +11,7 @@ from matplotlib.figure import Figure
 from matplotlib.offsetbox import AnnotationBbox
 from matplotlib.text import Text
 
-from phenoradar import figures
+from phenoradar import enrichment_figures, figures
 from phenoradar.figure_runtime import use_figure_formats, use_trait_labels
 from phenoradar.phylogenetic_figures import (
     _candidate_scatter,
@@ -25,8 +26,8 @@ def rendered(monkeypatch: pytest.MonkeyPatch) -> list[Figure]:
     result: list[Figure] = []
     save = figures._save_figure
 
-    def capture(fig: Figure, path: Path, *, layout: bool = True) -> None:
-        save(fig, path, layout=layout)
+    def capture(fig: Figure, path: Path, **kwargs) -> None:
+        save(fig, path, **kwargs)
         result.append(fig)
 
     monkeypatch.setattr(figures, "_save_figure", capture)
@@ -298,3 +299,47 @@ def test_probability_axes_identify_configured_positive_trait(
             assert ax.get_xlabel() == "C₄ probability from phylogeny"
             assert ax.get_ylabel() == "C₄ probability from expression"
             assert_text_inside_canvas(rendered[-1])
+
+@pytest.mark.usefixtures("svg_figures")
+def test_compact_confusion_matrix_and_square_curve_panels(
+    tmp_path: Path, rendered: list[Figure],
+) -> None:
+    predictions = pl.DataFrame({"label": [0, 1, 0, 1], "prob": [0.1, 0.9, 0.2, 0.8]})
+    with use_trait_labels({0: "C₃", 1: "C₄"}):
+        figures._prediction_confusion_matrix(predictions, tmp_path / "matrix.svg")
+        matrix = rendered[-1]
+        assert_text_inside_canvas(matrix)
+        ax, colorbar = matrix.axes
+        assert ax.bbox.width == pytest.approx(ax.bbox.height)
+        assert ax.bbox.height == pytest.approx(colorbar.bbox.height, abs=3)
+        viewbox = ET.parse(tmp_path / "matrix.svg").getroot().get("viewBox", "")
+        _, _, width, height = map(float, viewbox.split())
+        assert height < width
+
+        figures._roc_pr_curves_cv(
+            predictions, roc_out_path=tmp_path / "roc.svg", pr_out_path=tmp_path / "pr.svg",
+        )
+        for fig in rendered[-2:]:
+            assert_text_inside_canvas(fig)
+            assert fig.axes[0].bbox.width == pytest.approx(fig.axes[0].bbox.height)
+
+def test_enrichment_summary_bar_height_tracks_number_of_terms(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bar_heights = []
+
+    def capture(fig: Figure, _destination: Path, _formats: list[str]) -> None:
+        canvas = FigureCanvasAgg(fig)
+        canvas.draw()
+        renderer = canvas.get_renderer()
+        bar_heights.append(fig.axes[0].patches[0].get_window_extent(renderer).height)
+
+    monkeypatch.setattr(enrichment_figures, "_save", capture)
+    for count in (1, 5):
+        rows = [(str(i), 5, 10, 1.5) for i in range(count)]
+        enrichment_figures.plot_fold_summary(
+            tmp_path / "summary.pdf", "positive", rows,
+            {term: f"Term {term}" for term, _, _, _ in rows}, 10, ["pdf"],
+            term_kind="MapMan bins",
+        )
+    assert bar_heights[0] == pytest.approx(bar_heights[1], abs=2)
