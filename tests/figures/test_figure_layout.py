@@ -406,6 +406,12 @@ def test_tall_phylogenetic_tree_uses_fixed_legend_and_colorbar_spacing(
     legend = ax.get_legend()
     gap = legend.get_window_extent(canvas.get_renderer()).y0 - ax.bbox.y1
     assert 0 <= gap * 72 / fig.dpi < 10
+    legend_labels = {text.get_text(): text for text in legend.get_texts()}
+    assert legend_labels["Bold: observed"].get_fontweight() == "bold"
+    assert legend_labels["Regular: inferred"].get_fontweight() == "normal"
+    assert not legend.get_window_extent(canvas.get_renderer()).overlaps(
+        fig.axes[2].title.get_window_extent(canvas.get_renderer()),
+    )
     assert (ax.bbox.y0 - fig.axes[4].bbox.y1) * 72 / fig.dpi < 45
     assert [axis.get_title() for axis in fig.axes[1:4]] == ["", "Phylogeny", "Expression"]
     labels = {label.get_text(): label for label in fig.axes[1].texts}

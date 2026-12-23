@@ -8,6 +8,7 @@ from typing import Any, cast
 import matplotlib.pyplot as plt
 import numpy as np
 import polars as pl
+from matplotlib.artist import Artist
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.cm import ScalarMappable
 from matplotlib.collections import LineCollection, PolyCollection
@@ -280,7 +281,7 @@ def _tree_comparison(
     left, right, gap = 0.34, 0.12, 0.045
     widths = [3.2, max(0.6, names_width), 0.62, 0.62]
     body_height = max(2.5, len(tips) * 0.135)
-    bottom, top = 0.65, 0.42
+    bottom, top = 0.65, 0.27
     width = left + sum(widths) + gap * (len(widths) - 1) + right
     height = bottom + body_height + top
     fig.set_size_inches(width, height)
@@ -321,8 +322,8 @@ def _tree_comparison(
     depth = max(max(x.values()), 0.1)
     tree_ax.set_xlim(-0.02 * depth, depth * 1.005)
     tree_ax.tick_params(axis="y", left=False, labelleft=False)
-    for spine in ["top", "left", "right"]:
-        tree_ax.spines[spine].set_visible(False)
+    for spine_name in ["top", "left", "right"]:
+        tree_ax.spines[spine_name].set_visible(False)
     for tip, row, weight in zip(tips, rows, weights, strict=True):
         observed = row.get("observed_trait")
         probability = row.get("phylo_prob")
@@ -374,20 +375,25 @@ def _tree_comparison(
     )
     colorbar.ax.tick_params(labelsize=6, length=2, pad=2)
     colorbar.set_label(f"Probability of {trait_label(1, 'trait 1')}", fontsize=7, labelpad=2)
-    tree_ax.legend(
-        handles=[
-            Patch(facecolor=BINARY_TRAIT_COLORS[0], label=trait_label(0, "Trait 0")),
-            Patch(facecolor=BINARY_TRAIT_COLORS[1], label=trait_label(1, "Trait 1")),
-            Patch(facecolor=MISSING_TRAIT_COLOR, edgecolor=MISSING_TRAIT_EDGE_COLOR,
-                  linewidth=0.65, label="Unavailable"),
-        ],
-        loc="lower left", bbox_to_anchor=(0, 1 + 0.035 / body_height),
-        frameon=False, ncol=3, fontsize=6.5, borderaxespad=0,
-    )
-    style_note = "Tip labels: bold = observed; regular = phylogenetically inferred"
+    legend_handles: list[Artist] = [
+        Patch(facecolor=BINARY_TRAIT_COLORS[0], label=trait_label(0, "Trait 0")),
+        Patch(facecolor=BINARY_TRAIT_COLORS[1], label=trait_label(1, "Trait 1")),
+        Patch(facecolor=MISSING_TRAIT_COLOR, edgecolor=MISSING_TRAIT_EDGE_COLOR,
+              linewidth=0.65, label="Unavailable"),
+        Line2D([], [], linestyle="none", label="Bold: observed"),
+        Line2D([], [], linestyle="none", label="Regular: inferred"),
+    ]
     if any(row.get("decision_status") == "abstained" for row in rows):
-        style_note += "; * abstained"
-    fig.text(left / width, 1 - 0.075 / height, style_note, fontsize=6.5, va="top")
+        legend_handles.append(Line2D([], [], linestyle="none", label="* Abstained"))
+    legend = tree_ax.legend(
+        handles=legend_handles,
+        loc="lower left", bbox_to_anchor=(0, 1 + 0.035 / body_height),
+        frameon=False, ncol=len(legend_handles), fontsize=6.5, borderaxespad=0,
+        handlelength=1.35, handletextpad=0.4, columnspacing=0.9,
+    )
+    for text in legend.get_texts():
+        if text.get_text() == "Bold: observed":
+            text.set_fontweight("bold")
     # Export the measured layout directly; a full-height Agg canvas would be large.
     _save_figure(fig, path, layout=False)
 

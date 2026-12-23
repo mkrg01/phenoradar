@@ -1347,20 +1347,20 @@ def _write_tree_feature_heatmap_svg(
 
 def _tree_table_canvas(
     tree: Any, tip_labels: list[str], *, table_width: int, header_height: int,
-    sidebar_width: int = 0, minimum_height: int = 0,
+    tree_width: int = 224,
 ) -> tuple[Any, Any, Any, int, Any]:
     """Use separate, aligned tree and table axes with dimensions in pixels.
 
-    Branch lengths must not control the space available to text or legends.
-    The right-hand sidebar is reserved exclusively for heatmap legends.
+    The header above the tree accommodates heatmap legends.
     """
     toyplot = importlib.import_module("toyplot")
-    width = 260 + table_width + sidebar_width
-    height = max(minimum_height, 280 if sidebar_width else 0,
-                 header_height + 18 * tree.ntips + 24)
+    tree_right = 12 + tree_width
+    table_left = tree_right + 12
+    width = table_left + table_width + 12
+    bottom = header_height + 18 * tree.ntips
+    height = bottom + 24
     canvas = toyplot.Canvas(width=width, height=height, style={"background-color": "white"})
-    bottom = min(height - 16, header_height + 18 * tree.ntips)
-    tree_axes = canvas.cartesian(bounds=(12, 236, header_height, bottom), padding=0)
+    tree_axes = canvas.cartesian(bounds=(12, tree_right, header_height, bottom), padding=0)
     if tree.ntips > 1:
         # Pruning can move a surviving child when its parent edge is contracted.
         fixed_order = tip_labels if tip_labels != tree.get_tip_labels() else None
@@ -1370,12 +1370,12 @@ def _tree_table_canvas(
     tree_axes.y.domain.min = -0.5
     tree_axes.y.domain.max = tree.ntips - 0.5
     axes = canvas.cartesian(
-        bounds=(248, 248 + table_width, header_height, bottom),
+        bounds=(table_left, table_left + table_width, header_height, bottom),
         padding=0, xmin=0, xmax=table_width, ymin=-0.5, ymax=tree.ntips - 0.5,
         show=False,
     )
     headers = canvas.cartesian(
-        bounds=(248, 248 + table_width, 12, header_height - 8),
+        bounds=(table_left, table_left + table_width, 12, header_height - 8),
         padding=0, xmin=0, xmax=table_width, ymin=0, ymax=1, show=False,
     )
     return canvas, axes, headers, width, tree_axes
@@ -1478,11 +1478,23 @@ def _feature_heatmap_title(feature: object, annotation: object) -> str:
 
 
 def _feature_label_depth_px(labels: list[str]) -> int:
-    longest_line = max(
-        (len(line) for label in labels for line in label.splitlines()),
-        default=0,
+    text = importlib.import_module("toyplot.text")
+    left, right, _, _ = text.extents(
+        labels, angle=0,
+        style={"font-family": "Helvetica", "font-size": "9px", "text-anchor": "start"},
     )
-    return max(0, math.ceil(5.5 * longest_line) + 10)
+    return math.ceil(float(max(right - left))) + 10
+
+
+def _feature_header_label(label: str) -> str:
+    """Fit a long rotated annotation into two lines without breaking words."""
+    words = label.split()
+    if len(label) <= 45 or len(words) < 2:
+        return html.escape(label)
+    split = min(range(1, len(words)), key=lambda i: abs(
+        len(" ".join(words[:i])) - len(" ".join(words[i:])),
+    ))
+    return "<br/>".join(html.escape(" ".join(part)) for part in (words[:split], words[split:]))
 
 
 def _draw_toytree_feature_heatmap(
@@ -1521,10 +1533,11 @@ def _draw_toytree_feature_heatmap(
         feature_titles = features
     if value_col == "residue":
         # Only descriptions may be shortened: the OG and original MSA site are essential.
-        feature_labels = [html.escape(_feature_heatmap_label(
+        feature_labels = [_feature_heatmap_label(
             row["feature"], row.get("orthogroup_annotation") if annotate_features else None,
             annotation_limit=80,
-        )) for row in feature_records]
+        ) for row in feature_records]
+    feature_labels = [_feature_header_label(label) for label in feature_labels]
     feature_step = 26.0
     context = annotation.unique("species")
     context_rows = {str(row["species"]): row for row in context.iter_rows(named=True)}
@@ -1546,7 +1559,11 @@ def _draw_toytree_feature_heatmap(
     ]
     heatmap_end_x = feature_xs[-1] + feature_step / 2.0
     species_x = heatmap_end_x + 12
-    feature_label_depth_px = _feature_label_depth_px([*feature_labels, trait_name])
+    context_headings = [trait_heading(trait_name) if track == "true_label" else _track_label(track)
+                        for track in context_columns]
+    feature_label_depth_px = _feature_label_depth_px(
+        [*feature_labels, *(html.escape(heading) for heading in context_headings)],
+    )
     text = importlib.import_module("toyplot.text")
     left, right, _, _ = text.extents(
         tip_labels, angle=0,
@@ -1557,11 +1574,39 @@ def _draw_toytree_feature_heatmap(
         _toyplot_trait_text(trait_label(value, f"{trait_name}: {value}")) for value in [0, 1]
     ]
     left, right, _, _ = text.extents(trait_legend, angle=0, style={"font-size": "9px"})
-    sidebar_width = max(270, math.ceil(2 * (float(max(right - left)) + 32) + 35))
-    canvas, axes, headers, width, tree_axes = _tree_table_canvas(
+    trait_widths = [float(w) + 26 for w in right - left]
+    tree_width = max(224, math.ceil(max(trait_widths)) + 8)
+    trait_rows = 1 if sum(trait_widths) + 8 <= tree_width else 2
+    legend_left, legend_right = 12, 12 + tree_width
+    probability_y = 10 + 18 * trait_rows + 24
+    feature_legend_y = probability_y + 55
+    residue_left, residue_right, residue_top = legend_left, legend_right, feature_legend_y - 10
+    if value_col == "residue":
+        from phenoradar.residue_colors import ZAPPO_GROUPS
+
+        residue_groups = [*ZAPPO_GROUPS, ("- .", "Gap", "#ffffff"),
+                          ("Other", "Unknown residue", "#dddddd"), ("?", "Unavailable", "#dddddd")]
+        residue_height = 16 + 15 * len(residue_groups)
+        lefts, rights, _, _ = text.extents(
+            [f"{letters}: {label}" for letters, label, _ in residue_groups],
+            angle=0, style={"font-size": "9px"},
+        )
+        if species_width >= math.ceil(float(max(rights - lefts))) + 30:
+            residue_left = 24 + tree_width + int(species_x)
+            residue_right = residue_left + species_width
+            residue_top = 10
+        boundary_y = probability_y + 40
+        if residue_left == legend_left:
+            boundary_y = residue_top + residue_height + 8
+        legend_height = max(residue_top + residue_height, boundary_y + 16 * len(tracks)) + 12
+    else:
+        residue_groups = []
+        boundary_y = feature_legend_y + 40
+        legend_height = boundary_y + 16 * len(tracks) + 12
+    canvas, axes, headers, _width, tree_axes = _tree_table_canvas(
         tree, tip_labels, table_width=int(species_x) + species_width,
-        header_height=max(64, feature_label_depth_px + 16), sidebar_width=sidebar_width,
-        minimum_height=530 if value_col == "residue" else 380,
+        header_height=max(64, feature_label_depth_px + 16, legend_height),
+        tree_width=tree_width,
     )
 
     from phenoradar.residue_colors import residue_color
@@ -1663,17 +1708,19 @@ def _draw_toytree_feature_heatmap(
     )
     if residues:
         _draw_residue_legend(
-            canvas=canvas, width=width, y_offset=170,
+            canvas=canvas, left=residue_left, right=residue_right, top=residue_top,
+            groups=residue_groups,
         )
     else:
         _draw_heatmap_legend(
-            canvas=canvas, width=width, value_col=value_col,
+            canvas=canvas, left=legend_left, right=legend_right, value_col=value_col,
             vmin=vmin, vmax=vmax, cmap_name=cmap_name,
-            y_offset=170,
+            y=feature_legend_y,
         )
-    _draw_context_legend(canvas=canvas, width=width, sidebar_width=sidebar_width,
-                         labels=trait_legend)
-    _draw_boundary_legend(canvas, width, boundaries, y=465 if residues else 310)
+    _draw_context_legend(canvas=canvas, left=legend_left, right=legend_right,
+                         labels=trait_legend, trait_widths=trait_widths,
+                         trait_rows=trait_rows, probability_y=probability_y)
+    _draw_boundary_legend(canvas, boundaries, left=legend_left, right=legend_right, y=boundary_y)
     _save_toytree_figure(canvas=canvas, out_path=out_path, toytree_module=toytree_module)
 
 
@@ -1752,22 +1799,28 @@ def _cell_text_color(color: str) -> str:
     return "#000000" if luminance > .179 else "#ffffff"
 
 
-def _draw_context_legend(*, canvas: Any, width: int, sidebar_width: int, labels: list[str]) -> None:
-    legend_width = sidebar_width - 35
-    sidebar_x = width - sidebar_width
-    legend = canvas.cartesian(bounds=(sidebar_x, width - 35, 25, 85),
-                              show=False, xmin=0, xmax=legend_width, ymin=0, ymax=1)
+def _draw_context_legend(
+    *, canvas: Any, left: int, right: int, labels: list[str], trait_widths: list[float],
+    trait_rows: int, probability_y: int,
+) -> None:
+    legend = canvas.cartesian(bounds=(left, right, 10, 10 + 18 * trait_rows),
+                              show=False, padding=0, xmin=0, xmax=right - left,
+                              ymin=0, ymax=trait_rows)
     for value, label in enumerate(labels):
-        x = 4 + value * legend_width/2
-        legend.rectangle(x, x + 16, .35, .65, color=BINARY_TRAIT_COLORS[value],
+        x = 4 + sum(trait_widths[:value]) if trait_rows == 1 else 4
+        y = trait_rows - .5 if trait_rows == 1 else trait_rows - value - .5
+        legend.rectangle(x, x + 14, y - .27, y + .27, color=BINARY_TRAIT_COLORS[value],
                          style={"stroke": "none"})
-        legend.text(x + 23, .5, label, color=_TEXT_COLOR,
+        legend.text(x + 19, y, label, color=_TEXT_COLOR,
                     style={"font-size": "9px", "text-anchor": "start"})
     locator = importlib.import_module("toyplot.locator")
+    _draw_scale_label(
+        canvas, left, right, probability_y, _toyplot_trait_text(probability_axis_label()),
+    )
     canvas.color_scale(
         _toyplot_linear_colormap(cmap_name=_PROBABILITY_CMAP, vmin=0, vmax=1),
-        x1=width - 270, x2=width - 80, y1=125, y2=125, width=12,
-        label=_toyplot_trait_text(probability_axis_label()), min=0, max=1,
+        x1=left + 4, x2=right - 15, y1=probability_y, y2=probability_y, width=10,
+        min=0, max=1,
         ticklocator=locator.Explicit([0, .5, 1], ["0", "0.5", "1"]),
     )
 
@@ -1797,84 +1850,74 @@ def _draw_context_boundaries(
     return [track for track in tracks if track in used]
 
 
-def _draw_boundary_legend(canvas: Any, width: int, tracks: list[str], *, y: int) -> None:
+def _draw_boundary_legend(
+    canvas: Any, tracks: list[str], *, left: int, right: int, y: int,
+) -> None:
     if not tracks:
         return
-    legend = canvas.cartesian(bounds=(width - 270, width - 35, y, y + 44),
-                              show=False, xmin=0, xmax=1, ymin=0, ymax=2)
+    legend = canvas.cartesian(bounds=(left, right, y, y + 16 * len(tracks)),
+                              show=False, padding=0, xmin=0, xmax=right - left,
+                              ymin=0, ymax=len(tracks))
     for i, track in enumerate(tracks):
-        legend.plot([.02, .18], [1.5 - i, 1.5 - i], style=_BOUNDARY_STYLES[track])
-        legend.text(.23, 1.5 - i, f"{_track_label(track).capitalize()} boundary",
+        row = len(tracks) - .5 - i
+        legend.plot([4, 22], [row, row], style=_BOUNDARY_STYLES[track])
+        legend.text(28, row, f"{_track_label(track).capitalize()} boundary",
                     color=_TEXT_COLOR, style={"font-size": "9px", "text-anchor": "start"})
 
 
 def _draw_heatmap_legend(
     *,
     canvas: Any,
-    width: int,
+    left: int,
+    right: int,
     value_col: str,
     vmin: float,
     vmax: float,
     cmap_name: str,
-    y_offset: int = 0,
+    y: int,
 ) -> None:
     toyplot_locator = importlib.import_module("toyplot.locator")
     tick_locations = [vmin] if vmin == vmax else [vmin, vmax]
     tick_labels = [_format_legend_value(value) for value in tick_locations]
+    _draw_scale_label(canvas, left, right, y, _heatmap_legend_label(value_col))
     canvas.color_scale(
         _toyplot_linear_colormap(cmap_name=cmap_name, vmin=vmin, vmax=vmax),
-        x1=width - 270,
-        y1=82 + y_offset,
-        x2=width - 105,
-        y2=82 + y_offset,
-        width=12,
-        label=_heatmap_legend_label(value_col),
-        min=vmin,
-        max=vmax,
+        x1=left + 4, y1=y, x2=right - 55, y2=y,
+        width=10, min=vmin, max=vmax,
         ticklocator=toyplot_locator.Explicit(tick_locations, tick_labels),
     )
     missing_axes = canvas.cartesian(
-        bounds=(width - 92, width - 35, 50 + y_offset, 112 + y_offset),
-        show=False,
-        xmin=0,
-        xmax=1,
-        ymin=0,
-        ymax=1,
+        bounds=(right - 45, right, y - 9, y + 9), show=False, padding=0,
+        xmin=0, xmax=45, ymin=0, ymax=1,
     )
-    missing_axes.show = False
-    missing_axes.rectangle(
-        [0.06],
-        [0.28],
-        [0.42],
-        [0.58],
-        color=[MISSING_TRAIT_COLOR],
-        title=["Missing value"],
-        style={"stroke": MISSING_TRAIT_EDGE_COLOR, "stroke-width": 0.65},
-    )
-    missing_axes.text(
-        0.36,
-        0.5,
-        "NA",
-        color=_TEXT_COLOR,
-        style={"font-size": "9px", "text-anchor": "start"},
-    )
+    missing_axes.rectangle(3, 15, .2, .8, color=MISSING_TRAIT_COLOR,
+                           title="Missing value",
+                           style={"stroke": MISSING_TRAIT_EDGE_COLOR, "stroke-width": 0.65})
+    missing_axes.text(20, .5, "NA", color=_TEXT_COLOR,
+                      style={"font-size": "9px", "text-anchor": "start"})
 
 
-def _draw_residue_legend(*, canvas: Any, width: int, y_offset: int = 0) -> None:
-    from phenoradar.residue_colors import ZAPPO_GROUPS
+def _draw_scale_label(canvas: Any, left: int, right: int, y: int, label: str) -> None:
+    heading = canvas.cartesian(bounds=(left, right, y - 21, y - 7), show=False, padding=0,
+                               xmin=0, xmax=right - left, ymin=0, ymax=1)
+    heading.text(4, .5, label, color=_TEXT_COLOR,
+                 style={"font-size": "9px", "text-anchor": "start"})
 
-    legend = canvas.cartesian(bounds=(width - 270, width - 20, 35 + y_offset, 270 + y_offset),
-                              show=False, xmin=0, xmax=1, ymin=0, ymax=11)
-    legend.text(.02, 10.6, "Residues (Zappo)", color=_TEXT_COLOR,
+
+def _draw_residue_legend(*, canvas: Any, left: int, right: int, top: int,
+                         groups: list[tuple[str, str, str]]) -> None:
+    height = 16 + 15 * len(groups)
+    legend = canvas.cartesian(bounds=(left, right, top, top + height),
+                              show=False, padding=0, xmin=0, xmax=right - left, ymin=0, ymax=height)
+    legend.text(4, height - 6, "Residues (Zappo)", color=_TEXT_COLOR,
                 style={"font-size": "10px", "font-weight": "bold", "text-anchor": "start"})
-    groups = [*ZAPPO_GROUPS, ("- .", "Gap", "#ffffff"),
-              ("Other", "Unknown residue", "#dddddd"), ("?", "Unavailable", "#dddddd")]
     for i, (letters, label, color) in enumerate(groups):
-        y = 9.5 - i
-        legend.rectangle(.02, .08, y - .25, y + .25, color=color,
-                         style={"stroke": "#999999", "stroke-width": 0.5})
-        legend.text(.12, y, f"{letters}: {label}", color=_TEXT_COLOR,
+        y = height - 20 - 15 * i
+        legend.rectangle(4, 16, y - 5, y + 5, color=color,
+                         style={"stroke": "#999999", "stroke-width": "0.5"})
+        legend.text(22, y, f"{letters}: {label}", color=_TEXT_COLOR,
                     style={"font-size": "9px", "text-anchor": "start"})
+
 
 def _oof_confusion_group(true_label: object, probability: object) -> str | None:
     try:

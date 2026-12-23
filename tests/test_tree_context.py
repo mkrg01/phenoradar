@@ -48,6 +48,8 @@ def test_tree_context_color_and_partition_identity(tmp_path: Path, shared: bool)
         trait_name="C4") == []
     assert annotation.equals(original)
     for path in [output, tmp_path / "accepted_only/heatmap.svg"]:
+        root = ET.parse(path).getroot()
+        assert float(root.attrib["width"].removesuffix("px")) < 600
         text = visible(path)
         assert "Classification outcome" not in text
         assert "OOF confusion group" not in path.read_text()
@@ -70,6 +72,8 @@ def test_tree_context_color_and_partition_identity(tmp_path: Path, shared: bool)
                     for e in root.iter()
                     if e.tag.endswith("}path") and "stroke-dasharray" in e.get("style", "")]
         lines = [tuple(map(float, match.groups())) for match in segments if match]
+        # The compact header legend also contains short dashed example segments.
+        lines = [line for line in lines if abs(line[2] - line[0]) > 50]
         start_x = min(line[0] for line in lines)
         table_ys = {line[1] for line in lines if line[0] == start_x and line[1] == line[3]}
         assert tree_ys and tree_ys == table_ys
