@@ -329,6 +329,32 @@ def test_evidence_score_equation_rounds_the_subtotals_to_the_displayed_total() -
     ) == "−4.97 (intercept) + 5.45 (shown OGs) − 0.20 (other OGs) = +0.28"
 
 
+def test_evidence_pdf_has_equal_horizontal_margins(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fig = Figure(figsize=(6, 3))
+    ax = fig.add_axes((0.18, 0.2, 0.78, 0.7))
+    ax.set_ylabel("Probability")
+    ax.plot([0, 1], [0, 1])
+    canvas = FigureCanvasAgg(fig)
+    canvas.draw()
+    content = fig.get_tightbbox(canvas.get_renderer())
+    savefig = fig.savefig
+
+    def verify_and_save(*args, **kwargs) -> None:
+        bounds = kwargs["bbox_inches"]
+        pad = 0.025 * fig.get_figwidth()
+        assert content.x0 - bounds.x0 == pytest.approx(pad)
+        assert bounds.x1 - content.x1 == pytest.approx(pad)
+        assert bounds.width < fig.get_figwidth()
+        savefig(*args, **kwargs)
+
+    monkeypatch.setattr(fig, "savefig", verify_and_save)
+    output = tmp_path / "evidence.pdf"
+    figures._save_pdf_figure(fig, output, title="Evidence")
+    assert output.read_bytes().startswith(b"%PDF")
+
+
 @pytest.mark.parametrize("context", ["candidate", "external_test"])
 def test_write_candidate_evidence_figures_writes_probability_bin_pdf_and_manifest(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, context: str,

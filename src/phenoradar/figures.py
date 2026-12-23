@@ -413,12 +413,16 @@ def _legend_above(
 def _save_pdf_figure(fig: Figure, out_path: Path, *, title: str) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     renderer = cast(Any, FigureCanvasAgg(fig)).get_renderer()
-    top = fig.get_tightbbox(renderer).y1 + 5 / 72
+    bounds = fig.get_tightbbox(renderer)
+    horizontal_pad = 0.025 * fig.get_figwidth()
     fig.savefig(
         out_path,
         format="pdf",
         dpi=_FIG_DPI,
-        bbox_inches=Bbox.from_extents(0, 0, fig.get_figwidth(), top),
+        bbox_inches=Bbox.from_extents(
+            bounds.x0 - horizontal_pad, 0,
+            bounds.x1 + horizontal_pad, bounds.y1 + 5 / 72,
+        ),
         metadata={
             "Title": title,
             "Creator": "PhenoRadar",
