@@ -44,8 +44,6 @@ def test_grid_queue_bounds_both_pools_and_falls_back_when_memory_is_small(monkey
     assert not queue.enabled(config)
     config.model_selection.selected_candidate_count = 1
     assert queue.enabled(config)
-    config.model_selection.search_strategy = "tpe"
-    assert not queue.enabled(config)
 
 
 @pytest.mark.parametrize("policy", ["per_sample_set", "reuse_first_sample_set"])

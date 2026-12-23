@@ -89,7 +89,6 @@ def _write_condition(
     run_dir: Path,
     *,
     points: dict[str, float],
-    replicates: dict[str, list[float]],
 ) -> None:
     cv_tables = run_dir / "cv" / "tables"
     split_tables = run_dir / "split" / "tables"
@@ -107,28 +106,6 @@ def _write_condition(
             ],
         }
     ).write_csv(cv_tables / "metrics_cv.tsv", separator="\t", null_value="NA")
-    pl.DataFrame(
-        {
-            "metric": list(_METRICS),
-            "point_estimate": [points[metric] for metric in _METRICS],
-            "ci_lower": [points[metric] - 0.1 for metric in _METRICS],
-            "ci_upper": [points[metric] + 0.1 for metric in _METRICS],
-            "confidence_level": [0.95] * len(_METRICS),
-        }
-    ).write_csv(cv_tables / "group_bootstrap_metrics.tsv", separator="\t")
-    replicate_rows = [
-        {
-            "resample_id": resample_id,
-            "metric": metric,
-            "metric_value": value,
-        }
-        for metric in _METRICS
-        for resample_id, value in enumerate(replicates[metric], start=1)
-    ]
-    pl.DataFrame(replicate_rows).write_csv(
-        cv_tables / "group_bootstrap_replicates.tsv",
-        separator="\t",
-    )
     pl.DataFrame(
         {
             "species": ["sp1"],
@@ -154,7 +131,7 @@ def _write_condition(
     )
 
 
-def test_generate_study_report_preserves_order_and_uses_paired_replicates(
+def test_generate_study_report_preserves_order_and_uses_pooled_metric_differences(
     tmp_path: Path,
 ) -> None:
     run_a = tmp_path / "conditions" / "a"
@@ -175,14 +152,8 @@ def test_generate_study_report_preserves_order_and_uses_paired_replicates(
         "brier": 0.3,
         "log_loss": 0.5,
     }
-    replicate_a = {
-        metric: [value - 0.02, value, value + 0.02] for metric, value in points_a.items()
-    }
-    replicate_b = {
-        metric: [value - 0.02, value, value + 0.02] for metric, value in points_b.items()
-    }
-    _write_condition(run_a, points=points_a, replicates=replicate_a)
-    _write_condition(run_b, points=points_b, replicates=replicate_b)
+    _write_condition(run_a, points=points_a)
+    _write_condition(run_b, points=points_b)
     manifest_rows = [
         {
             "condition_index": 1,
@@ -213,9 +184,6 @@ def test_generate_study_report_preserves_order_and_uses_paired_replicates(
     assert comparisons.get_column("condition_a_id").unique().to_list() == ["cond_a"]
     assert comparisons.get_column("condition_b_id").unique().to_list() == ["cond_b"]
     assert comparisons.filter(pl.col("improvement_a_over_b") <= 0).height == 0
-    assert comparisons.filter(pl.col("ci_lower") <= 0).height == 0
-    assert comparisons.get_column("probability_a_better").unique().to_list() == [1.0]
-    assert comparisons.get_column("n_valid_resamples").unique().to_list() == [3]
     assert artifacts.figure_paths == (tmp_path / "figures" / "condition_metrics.svg",)
     assert all(path.exists() for path in artifacts.figure_paths)
     assert not (tmp_path / "figures" / "pairwise_improvement.svg").exists()
@@ -257,10 +225,10 @@ def test_generate_study_report_preserves_order_and_uses_paired_replicates(
         (
             (
                 'preprocess.expression.expression_transform.method="log1p"',
-                'preprocess.expression.expression_transform.method="sample_rank"',
+                'preprocess.expression.expression_transform.method="none"',
             ),
             "expression_transform.method",
-            ("log1p", "sample_rank"),
+            ("log1p", "none"),
         ),
         (
             (
@@ -337,9 +305,6 @@ def test_condition_metric_figure_uses_conditions_on_y_axis(
             "condition_label": condition_label,
             "metric": metric,
             "point_estimate": point_estimate,
-            "ci_lower": point_estimate - 0.1,
-            "ci_upper": point_estimate + 0.1,
-            "confidence_level": 0.95,
         }
         for condition_index, condition_id, condition_label, point_estimate in (
             (1, "cond_a", condition_labels[0], 0.8),
@@ -365,8 +330,8 @@ def test_condition_metric_figure_uses_conditions_on_y_axis(
         expected_labels
     )
     assert axis.yaxis_inverted()
-    assert axis.lines[0].get_xdata().tolist() == [0.8]
-    assert axis.lines[0].get_ydata().tolist() == [axis.get_yticks()[0]]
+    assert axis.collections[0].get_offsets()[:, 0].tolist() == [0.8]
+    assert axis.collections[0].get_offsets()[:, 1].tolist() == [axis.get_yticks()[0]]
     assert not figure.axes[1].get_yticklabels()
     assert not figure.axes[2].get_yticklabels()
     assert [label.get_text() for label in figure.axes[3].get_yticklabels()] == [
@@ -379,7 +344,6 @@ def test_condition_metric_figure_uses_conditions_on_y_axis(
     assert all(panel.get_window_extent().width > 150 for panel in figure.axes)
     assert [text.get_text() for text in figure.legends[0].get_texts()] == [
         "OOF point estimate",
-        "95% group-bootstrap CI",
     ]
     study_module.plt.close(figure)
 
@@ -400,9 +364,6 @@ def test_ranked_feature_sensitivity_figures_use_matched_feature_counts(
             "condition_label": f"method={method}; max_features={max_features}",
             "metric": metric,
             "point_estimate": point,
-            "ci_lower": point - 0.05,
-            "ci_upper": point + 0.05,
-            "confidence_level": 0.95,
         }
         for index, condition_id, method, max_features, point in condition_specs
         for metric in _METRICS
@@ -413,8 +374,6 @@ def test_ranked_feature_sensitivity_figures_use_matched_feature_counts(
             "condition_b_id": f"unpaired_{max_features}",
             "metric": metric,
             "improvement_a_over_b": -0.1,
-            "ci_lower": -0.15,
-            "ci_upper": -0.05,
         }
         for max_features in (50, 100)
         for metric in _METRICS
@@ -494,8 +453,7 @@ def test_generate_study_report_aggregates_training_group_subsample_repeats(
     for index, condition_id, training_group_count, repeat, point in specs:
         run_dir = tmp_path / "conditions" / condition_id
         points = {metric: point for metric in _METRICS}
-        replicates = {metric: [point - 0.01, point, point + 0.01] for metric in _METRICS}
-        _write_condition(run_dir, points=points, replicates=replicates)
+        _write_condition(run_dir, points=points)
         model_tables = run_dir / "model" / "tables"
         model_tables.mkdir(parents=True)
         effective_count = 4 if training_group_count is None else training_group_count

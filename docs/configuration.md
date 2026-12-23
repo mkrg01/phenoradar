@@ -141,10 +141,8 @@ Expression processing runs in this order:
 
 1. Expression transform
 2. Sparse and missing-observation eligibility filters
-3. Low-variance filter
-4. Ranked feature filter
-5. Correlation filter
-6. Clipping to the training range and feature scaling
+3. Ranked feature filter
+4. Clipping to the training range and feature scaling
 
 Each model learns filters and scaling from its sampled training rows, including
 within inner CV. Validation and prediction rows never fit preprocessing.
@@ -153,7 +151,7 @@ Expression preprocessing is inactive in sequence-only mode.
 | Key | Default | Purpose / accepted values |
 | --- | --- | --- |
 | `absent_feature_fill` | `0` | `0` or `nan`; `nan` requires neutral logistic regression |
-| `expression_transform.method` | `log1p` | `none`, `log1p`, `sample_rank`, `sample_percentile_rank` |
+| `expression_transform.method` | `log1p` | `none`, `log1p` |
 | `expression_transform.pseudocount` | `1.0` | Positive, finite TPM scale or `auto` for `log1p` |
 | `feature_scaling.method` | `standard` | `standard` or `none` |
 | `feature_scaling.clip_to_training_range` | `true` | Clip transformed values to each OG's training minimum and maximum |
@@ -163,10 +161,7 @@ differences among low TPM values while observed zeros still transform to zero.
 The missing-expression policy is applied before transformation. For logistic
 regression with `missing_expression.method: none`, use
 `zero_as_missing: false` and `absent_feature_fill: 0`. The configured scale is
-saved in model bundles and reused at inference. Rank transforms rank positive
-features within each species and keep zeros at zero. Percentile ranks divide by
-the number of positive features, so the largest positive feature is 1. Ranking
-uses the full transform schema before feature filtering.
+saved in model bundles and reused at inference.
 
 For `pseudocount: auto`, each training split takes the median of
 `1,000,000 / OG count` across its training species. The count is the number of
@@ -213,16 +208,6 @@ Each inner fold, outer fold, and final refit uses its own training rows.
 For example, a feature observed in all five trait-1 species and one of five
 trait-0 species has prevalence 0.6 overall and 1.0 in trait 1. At a 0.8 threshold,
 `all_samples` removes it; `any_trait` and `trait_1` retain it.
-
-### Low-variance and correlation filters
-
-| Key | Default | Rule |
-| --- | --- | --- |
-| `low_variance_filter.enabled` | `false` | Enable variance filtering |
-| `low_variance_filter.min_variance` | `null` | Required value ≥ 0 when enabled |
-| `correlation_filter.enabled` | `false` | Enable correlated-feature removal |
-| `correlation_filter.method` | `pearson` | `pearson` or `spearman` |
-| `correlation_filter.max_abs_correlation` | `null` | Required value in `(0, 1]` when enabled |
 
 ### Ranked feature filter
 
@@ -323,7 +308,7 @@ The bundle freezes preprocessing, coverage policy, and threshold. See
 
 ## `model`
 
-`model.name` defaults to `logistic_elasticnet`. It uses native glmnet through
+Logistic regression uses native glmnet through
 `python-glmnet`, with an unpenalized intercept and no internal standardization.
 Scaling is controlled by `preprocess` in all feature modes.
 
@@ -331,7 +316,6 @@ Scaling is controlled by `preprocess` in all feature modes.
 | --- | --- | --- |
 | `coefficient_constraint` | `none` | Coefficient sign in expression-mode logistic regression (`none`, `nonnegative`, or `nonpositive`) |
 | `weighting` | `none` | Training sample weights, either `none` or `split_group_trait_state_equal` |
-| `probability_aggregation` | `mean` | `mean` or `median` of ensemble member probabilities |
 
 `nonnegative` constrains every feature coefficient to ≥ 0. `nonpositive`
 constrains every feature coefficient to ≤ 0. The constraint applies during
@@ -368,8 +352,8 @@ automatic; see [solver behavior](pipeline-details.md#solver-behavior).
 | `selected_candidate_count` | `null` | Positive number to retain per sampled set |
 | `selected_candidate_percent` | `null` | Percentage in `(0, 100]`; mutually exclusive with count |
 | `candidate_source_policy` | `per_sample_set` | Select independently, or `reuse_first_sample_set` (set 0) |
-| `search_strategy` | `grid` | `grid`, `random`, or `tpe` |
-| `trial_count` | `null` | Required positive count for `random` and `tpe` |
+| `search_strategy` | `grid` | `grid` or `random` |
+| `trial_count` | `null` | Required positive count for `random` |
 | `search_space` | `{}` | Parameter lists or range specifications |
 | `inner_cv_strategy` | `null` | `logo`, `group_kfold`, or `stratified_group_kfold` |
 | `inner_cv_n_splits` | `null` | Integer ≥ 2 for K-fold strategies; `null` otherwise |
@@ -419,7 +403,7 @@ larger counts retain multiple candidates in the rule's ranking order.
 
 Discrete ranges exclude the endpoint unless `inclusive_end: true`. Steps must be
 positive and bounds ordered; expansions must be non-empty. Log bases must be
-positive and differ from 1. Continuous ranges require `random` or `tpe`.
+positive and differ from 1. Continuous ranges require `random`.
 
 For example, this produces nine lambda values from `1e-5` through `0.1`:
 
@@ -444,9 +428,6 @@ reach either endpoint when deciding whether to expand the range.
 
 | Key | Default | Purpose / accepted values |
 | --- | --- | --- |
-| `report.group_bootstrap.enabled` | `false` | Group-resampled percentile intervals for pooled OOF metrics |
-| `report.group_bootstrap.n_resamples` | `2000` | Positive replicate count |
-| `report.group_bootstrap.confidence_level` | `0.95` | Value strictly between 0 and 1 |
 | `report.figures.top_features` | `20` | Number of displayed global or species-local features, from 1 to 100 |
 | `report.figures.formats` | `[pdf]` | Select `[pdf]`, `[svg]`, or `[pdf, svg]` |
 | `report.figures.trait_state_labels` | `null` | Optional distinct display names for states 0 and 1 |
@@ -454,9 +435,6 @@ reach either endpoint when deciding whether to expand the range.
 | `report.figures.group_short_display_name` | `null` (auto) | Short display name for panel titles and compact columns |
 | `report.figures.colors` | Standard PhenoRadar palette | Figure colors as quoted six-digit RGB hex codes |
 | `report.phylogenetic_imputation` | Enabled for expression inference | [Dated-tree trait inference and comparison](phylogenetic-imputation.md) |
-
-The group bootstrap resamples `dataset.metadata.split_group_col` from pooled out-of-fold (OOF)
-predictions without refitting. Its seed derives from the fixed seed of 42.
 
 Select output formats for figures from `run` (including studies) and `predict`:
 

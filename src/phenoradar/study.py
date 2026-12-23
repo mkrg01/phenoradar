@@ -232,7 +232,6 @@ def prepare_condition_attempt(row: dict[str, Any], *, study_dir: Path) -> Path:
 
 def _condition_metric_rows(row: dict[str, Any]) -> list[dict[str, Any]]:
     run_dir = Path(str(row["run_dir"]))
-    bootstrap_path = run_dir / "cv" / "tables" / "group_bootstrap_metrics.tsv"
     metrics_path = run_dir / "cv" / "tables" / "metrics_cv.tsv"
     if not metrics_path.exists():
         raise StudyError(f"Condition metrics were not found: {metrics_path}")
@@ -244,29 +243,8 @@ def _condition_metric_rows(row: dict[str, Any]) -> list[dict[str, Any]]:
         value = metric_row["metric_value"]
         point_by_metric[str(metric_row["metric"])] = None if value is None else float(value)
 
-    interval_by_metric: dict[str, tuple[float | None, float | None, float | None]] = {}
-    if bootstrap_path.exists():
-        bootstrap = pl.read_csv(bootstrap_path, separator="\t", null_values="NA")
-        for bootstrap_row in bootstrap.select(
-            "metric", "point_estimate", "ci_lower", "ci_upper", "confidence_level"
-        ).iter_rows(named=True):
-            metric = str(bootstrap_row["metric"])
-            point = bootstrap_row["point_estimate"]
-            if point is not None:
-                point_by_metric[metric] = float(point)
-            interval_by_metric[metric] = (
-                None if bootstrap_row["ci_lower"] is None else float(bootstrap_row["ci_lower"]),
-                None if bootstrap_row["ci_upper"] is None else float(bootstrap_row["ci_upper"]),
-                (
-                    None
-                    if bootstrap_row["confidence_level"] is None
-                    else float(bootstrap_row["confidence_level"])
-                ),
-            )
-
     output: list[dict[str, Any]] = []
     for metric in _METRIC_ORDER:
-        lower, upper, confidence_level = interval_by_metric.get(metric, (None, None, None))
         output.append(
             {
                 "condition_index": int(row["condition_index"]),
@@ -274,42 +252,15 @@ def _condition_metric_rows(row: dict[str, Any]) -> list[dict[str, Any]]:
                 "condition_label": str(row["condition_label"]),
                 "metric": metric,
                 "point_estimate": point_by_metric.get(metric),
-                "ci_lower": lower,
-                "ci_upper": upper,
-                "confidence_level": confidence_level,
             }
         )
     return output
-
-
-def _replicates_by_condition(
-    rows: Sequence[dict[str, Any]],
-) -> dict[str, pl.DataFrame]:
-    replicates: dict[str, pl.DataFrame] = {}
-    for row in rows:
-        path = Path(str(row["run_dir"])) / "cv" / "tables" / "group_bootstrap_replicates.tsv"
-        if not path.exists():
-            return {}
-        replicates[str(row["condition_id"])] = pl.read_csv(
-            path,
-            separator="\t",
-            null_values="NA",
-        ).select("resample_id", "metric", "metric_value")
-    return replicates
-
-
-def _finite_quantile(values: np.ndarray, probability: float) -> float | None:
-    finite = values[np.isfinite(values)]
-    if finite.size == 0:
-        return None
-    return float(np.quantile(finite, probability))
 
 
 def _pairwise_rows(
     manifest_rows: Sequence[dict[str, Any]],
     condition_metrics: pl.DataFrame,
 ) -> list[dict[str, Any]]:
-    replicates = _replicates_by_condition(manifest_rows)
     points = {
         (str(row["condition_id"]), str(row["metric"])): row["point_estimate"]
         for row in condition_metrics.iter_rows(named=True)
@@ -327,38 +278,6 @@ def _pairwise_rows(
                 raw_delta = float(point_a) - float(point_b)
                 improvement = raw_delta if metric_higher_is_better(metric) else -raw_delta
 
-            ci_lower: float | None = None
-            ci_upper: float | None = None
-            probability_a_better: float | None = None
-            n_valid_resamples = 0
-            if replicates:
-                joined = replicates[condition_a].filter(pl.col("metric") == metric).join(
-                    replicates[condition_b].filter(pl.col("metric") == metric),
-                    on=["resample_id", "metric"],
-                    how="inner",
-                    suffix="_b",
-                )
-                deltas = (
-                    joined.get_column("metric_value").to_numpy()
-                    - joined.get_column("metric_value_b").to_numpy()
-                ).astype(float)
-                if not metric_higher_is_better(metric):
-                    deltas = -deltas
-                finite = deltas[np.isfinite(deltas)]
-                n_valid_resamples = int(finite.size)
-                if finite.size:
-                    confidence_values = condition_metrics.filter(
-                        (pl.col("condition_id") == condition_a)
-                        & (pl.col("metric") == metric)
-                    ).get_column("confidence_level").drop_nulls()
-                    confidence_level = (
-                        float(confidence_values.item(0)) if confidence_values.len() else 0.95
-                    )
-                    alpha = (1.0 - confidence_level) / 2.0
-                    ci_lower = _finite_quantile(finite, alpha)
-                    ci_upper = _finite_quantile(finite, 1.0 - alpha)
-                    probability_a_better = float(np.mean(finite > 0.0))
-
             output.append(
                 {
                     "condition_a_index": int(row_a["condition_index"]),
@@ -370,10 +289,6 @@ def _pairwise_rows(
                     "metric": metric,
                     "raw_delta_a_minus_b": raw_delta,
                     "improvement_a_over_b": improvement,
-                    "ci_lower": ci_lower,
-                    "ci_upper": ci_upper,
-                    "probability_a_better": probability_a_better,
-                    "n_valid_resamples": n_valid_resamples,
                 }
             )
     return output
@@ -497,48 +412,20 @@ def _condition_metric_figure(
     axis_label, labels = _condition_axis_labels(
         [str(value) for value in condition_rows.get_column("condition_label")]
     )
-    confidence_levels = (
-        condition_metrics.get_column("confidence_level").drop_nulls().unique().to_list()
-    )
-    if len(confidence_levels) == 1:
-        confidence_label = f"{100.0 * float(confidence_levels[0]):g}% group-bootstrap CI"
-    elif confidence_levels:
-        confidence_label = "Group-bootstrap CI (confidence level varies)"
-    else:
-        confidence_label = "Group-bootstrap CI"
     # Allocate space for every wrapped line; the same rows align across metrics.
     row_heights = np.asarray([0.18 + 0.16 * len(label.splitlines()) for label in labels])
     y = np.cumsum(row_heights) - row_heights / 2
     figure_height = max(6.5, 2.2 + 2 * float(row_heights.sum()))
     fig, axes = plt.subplots(2, 3, figsize=(13.5, figure_height), sharey=True, squeeze=False)
     has_points = False
-    has_intervals = False
     for axis, metric in zip(axes.flat, _METRIC_ORDER, strict=True):
         metric_rows = condition_metrics.filter(pl.col("metric") == metric).sort(
             "condition_index"
         )
         points = np.asarray(metric_rows.get_column("point_estimate").to_list(), dtype=float)
-        lower = np.asarray(metric_rows.get_column("ci_lower").to_list(), dtype=float)
-        upper = np.asarray(metric_rows.get_column("ci_upper").to_list(), dtype=float)
         for position, point in enumerate(points):
-            if not np.isfinite(point):
-                continue
-            has_points = True
-            if np.isfinite(lower[position]) and np.isfinite(upper[position]):
-                has_intervals = True
-                axis.errorbar(
-                    point,
-                    y[position],
-                    xerr=np.asarray(
-                        [[point - lower[position]], [upper[position] - point]], dtype=float
-                    ),
-                    fmt="o",
-                    color=figure_colors().base,
-                    capsize=2,
-                    markersize=4,
-                    linewidth=1,
-                )
-            else:
+            if np.isfinite(point):
+                has_points = True
                 axis.scatter(point, y[position], color=figure_colors().base, s=18)
         axis.set_yticks(y, labels=labels)
         axis.set_ylim(float(row_heights.sum()), 0)
@@ -561,10 +448,6 @@ def _condition_metric_figure(
                 label="OOF point estimate",
             )
         )
-    if has_intervals:
-        legend_handles.append(Line2D(
-            [], [], color=figure_colors().base, linewidth=1, label=confidence_label,
-        ))
     if legend_handles:
         fig.legend(
             handles=legend_handles,
@@ -640,19 +523,7 @@ def _ranked_feature_sensitivity_figures(
             ).sort("max_features")
             x = np.asarray(rows.get_column("max_features").to_list(), dtype=float)
             points = np.asarray(rows.get_column("point_estimate").to_list(), dtype=float)
-            lower = np.asarray(rows.get_column("ci_lower").to_list(), dtype=float)
-            upper = np.asarray(rows.get_column("ci_upper").to_list(), dtype=float)
             axis.plot(x, points, marker="o", markersize=4, linewidth=1.2, color=color)
-            finite_interval = np.isfinite(lower) & np.isfinite(upper)
-            if np.any(finite_interval):
-                axis.fill_between(
-                    x[finite_interval],
-                    lower[finite_interval],
-                    upper[finite_interval],
-                    color=color,
-                    alpha=0.16,
-                    linewidth=0,
-                )
         axis.set_title(_METRIC_LABELS[metric])
         axis.set_xscale("log")
         axis.set_xticks(feature_counts, labels=[str(value) for value in feature_counts])
@@ -678,8 +549,6 @@ def _ranked_feature_sensitivity_figures(
     for axis, metric in zip(axes.flat, _METRIC_ORDER, strict=True):
         x_values: list[int] = []
         improvements: list[float] = []
-        lower_values: list[float] = []
-        upper_values: list[float] = []
         for max_features in feature_counts:
             condition_a = condition_ids[(method_a, int(max_features))]
             condition_b = condition_ids[(method_b, int(max_features))]
@@ -704,39 +573,12 @@ def _ranked_feature_sensitivity_figures(
                 continue
             stored_a = str(row["condition_a_id"])
             orientation = -1.0 if stored_a == condition_a else 1.0
-            lower = row["ci_lower"]
-            upper = row["ci_upper"]
             x_values.append(int(max_features))
             improvements.append(orientation * float(value))
-            if lower is None or upper is None:
-                lower_values.append(np.nan)
-                upper_values.append(np.nan)
-            elif orientation > 0:
-                lower_values.append(float(lower))
-                upper_values.append(float(upper))
-            else:
-                lower_values.append(-float(upper))
-                upper_values.append(-float(lower))
         x = np.asarray(x_values, dtype=float)
         points = np.asarray(improvements, dtype=float)
-        lower = np.asarray(lower_values, dtype=float)
-        upper = np.asarray(upper_values, dtype=float)
-        yerr = np.vstack(
-            (
-                np.maximum(0.0, points - lower),
-                np.maximum(0.0, upper - points),
-            )
-        )
-        yerr[:, ~(np.isfinite(lower) & np.isfinite(upper))] = 0.0
-        axis.errorbar(
-            x,
-            points,
-            yerr=yerr,
-            color=figure_colors().base,
-            marker="o",
-            capsize=2,
-            markersize=4,
-            linewidth=1.2,
+        axis.plot(
+            x, points, color=figure_colors().base, marker="o", markersize=4, linewidth=1.2,
         )
         axis.axhline(0.0, color="black", linewidth=0.8, linestyle="--")
         axis.set_title(_METRIC_LABELS[metric])

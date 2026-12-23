@@ -522,7 +522,7 @@ def test_single_model_feature_plots_and_filter_funnel(
 @pytest.mark.parametrize(("stages", "width"), [
     (["alignment_sites", "observed_sites", "variable_sites"], 3.5),
     (["alignment_sites", "observed_sites", "variable_sites", "retained_sites"], 4.5),
-    (list(figures._FEATURE_FILTER_FIGURE_DEFAULT_STAGE_ORDER), 6.5),
+    (list(figures._FEATURE_FILTER_FIGURE_DEFAULT_STAGE_ORDER), 4.5),
 ])
 def test_filter_funnel_width_follows_displayed_stages(
     tmp_path: Path, rendered: list[Figure], stages: list[str], width: float,

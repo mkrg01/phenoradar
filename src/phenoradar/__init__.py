@@ -11,6 +11,7 @@ __all__ = ["__version__"]
 
 # Base seed for all reproducible analysis operations.
 RANDOM_SEED = 42
+MODEL_NAME = "logistic_elasticnet"
 
 
 def _version_from_pyproject() -> str:

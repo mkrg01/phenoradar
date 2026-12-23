@@ -192,8 +192,8 @@ def test_macro_metrics_are_independent_of_fold_completion_order(
     [
         ("none", False),
         ("log1p", False),
-        ("sample_rank", False),
-        ("sample_percentile_rank", False),
+
+
         ("log1p", True),
     ],
 )
@@ -465,27 +465,35 @@ def test_run_cache_rejects_changed_input_settings(tmp_path: Path, setting: str) 
             cache.get_builder(config)
 
 
+def _run_eager_outer_cv(config, split, monkeypatch):
+    # The eager cache remains available to internal fold callers. Exercise it
+    # by bypassing the outer orchestration's initial deferred-inference choice.
+    original = cv_mod._outer_cv_inference_species
+    with monkeypatch.context() as reference:
+        def species(*args):
+            reference.setattr(cv_mod, "_outer_cv_inference_species", original)
+            return []
+
+        reference.setattr(cv_mod, "_outer_cv_inference_species", species)
+        return run_outer_cv(config, split)
+
+
 @pytest.mark.parametrize("n_jobs", [1, 2])
-@pytest.mark.parametrize("aggregation", ["mean", "median"])
-@pytest.mark.parametrize("mode", ["none", "log1p", "neutral", "rank", "sampled", "dense"])
+@pytest.mark.parametrize("mode", ["none", "log1p", "neutral", "sampled", "dense"])
 def test_deferred_inference_matches_eager_full_matrix(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     n_jobs: int,
-    aggregation: str,
     mode: str,
 ) -> None:
     config = _config(tmp_path)
     config.runtime.n_jobs = n_jobs
-    config.model.probability_aggregation = aggregation
     config.preprocess.expression.ranked_feature_filter.method = "variance"
     config.preprocess.expression.ranked_feature_filter.max_features = 1
     monkeypatch.setattr(cv_mod, "MAX_PIVOT_CELLS", 8)
     config.model_selection.selected_candidate_count = 2
     if mode in {"none", "log1p"}:
         config.preprocess.expression.expression_transform.method = mode
-    elif mode == "rank":
-        config.preprocess.expression.expression_transform.method = "sample_percentile_rank"
     elif mode == "neutral":
         config.preprocess.expression.absent_feature_fill = "nan"
         config.preprocess.expression.missing_expression.method = "neutral"
@@ -493,9 +501,7 @@ def test_deferred_inference_matches_eager_full_matrix(
         config.abstention.enabled = True
     elif mode == "dense":
         config.preprocess.expression.sparse_feature_filter.enabled = False
-        config.preprocess.expression.low_variance_filter.enabled = False
         config.preprocess.expression.ranked_feature_filter.method = "none"
-        config.preprocess.expression.correlation_filter.enabled = False
     elif mode == "sampled":
         metadata_path = Path(config.dataset.metadata.path)
         tpm_path = Path(config.dataset.orthogroup_tpm.path)
@@ -513,14 +519,12 @@ def test_deferred_inference_matches_eager_full_matrix(
         config.sampling.max_samples_per_trait_state_per_group = 1
         config.sampling.sampled_set_count = 2
     split = build_split_artifacts(config).split_manifest
-    with monkeypatch.context() as reference:
-        reference.setattr(cv_mod, "_can_defer_outer_inference", lambda _config: False)
-        expected = run_outer_cv(config, split)
+    expected = _run_eager_outer_cv(config, split, monkeypatch)
     actual = run_outer_cv(config, split)
     _assert_tables_equal(expected, actual)
     stages = set(actual.timing["stage"])
-    assert ("inference_matrix_build" in stages) == (mode != "rank")
-    assert ("deferred_inference" in stages) == (mode != "rank")
+    assert "inference_matrix_build" in stages
+    assert "deferred_inference" in stages
     assert "inference" in set(actual.top_feature_expression["species"])
     if mode == "sampled":
         assert set(actual.retained_features["sample_set_id"]) == {0, 1}
@@ -582,9 +586,7 @@ def test_deferred_inference_preserves_zero_coefficient_abstention(
     config.abstention.enabled = True
     config.model_selection.search_space = {"lambda": [1e6]}
     split = build_split_artifacts(config).split_manifest
-    with monkeypatch.context() as reference:
-        reference.setattr(cv_mod, "_can_defer_outer_inference", lambda _config: False)
-        expected = run_outer_cv(config, split)
+    expected = _run_eager_outer_cv(config, split, monkeypatch)
     actual = run_outer_cv(config, split)
     _assert_tables_equal(expected, actual)
     predictions = actual.inference_predictions_by_fold
@@ -615,13 +617,11 @@ def test_input_timing_separates_preparation_from_matrix_work(
 
 
 @pytest.mark.parametrize("intercept_only", [False, True])
-@pytest.mark.parametrize("aggregation", ["mean", "median"])
 def test_prediction_matrix_projection_and_reuse_match_full_schema(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, intercept_only: bool, aggregation: str,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, intercept_only: bool,
 ) -> None:
     config = _config(tmp_path)
     config.report.figures.top_features = 1
-    config.model.probability_aggregation = aggregation
     config.preprocess.expression.absent_feature_fill = "nan"
     config.preprocess.expression.missing_expression.method = "neutral"
     config.preprocess.expression.missing_expression.zero_as_missing = True

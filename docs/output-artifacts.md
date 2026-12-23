@@ -34,8 +34,7 @@ Stage directories may exist without data. Conditional tables and figures require
 the corresponding pool, model support, or enabled setting. Missing or degenerate
 plot inputs are recorded as warnings.
 
-`predict` writes `runs/<timestamp>_predict_<id>/`;
-`report` writes `reports/<timestamp>_report_<id>/`.
+`predict` writes `runs/<timestamp>_predict_<id>/`.
 For multi-condition runs, see [studies](#studies).
 
 ## Predictions
@@ -95,14 +94,12 @@ precision, recall, and F1. `full_run` adds pooled external-test results. Precisi
 positives; recall is `NA` without positive labels in the population; F1 is `NA`
 when precision/recall is undefined or both are zero.
 
-### Loss and group-bootstrap intervals
+### Loss
 
 | Table | Content / condition |
 | --- | --- |
 | `cv/tables/loss_by_split_cv.tsv` | `fold_id`, `split`, `metric`, `metric_value`; train vs validation log loss |
 | `external_test/tables/loss_by_split_final_refit.tsv` | Train vs external-test log loss in `full_run`; external row omitted if empty |
-| `cv/tables/group_bootstrap_metrics.tsv` | Pooled OOF estimates, percentile bounds, confidence level, valid replicate counts, group and seed metadata |
-| `cv/tables/group_bootstrap_replicates.tsv` | Per-replicate metric values, group counts, multiplicities, and label counts |
 
 Loss diagnostics average sampled-set ensemble losses when multiple sampled sets
 exist. Use the training/validation gap to inspect overfitting. The evaluation metrics
@@ -117,12 +114,6 @@ The macro ROC curve averages true-positive rates at common false-positive rates.
 The macro PR curve averages stepwise precision at common recall values, with the
 mean positive prevalence of eligible folds as its baseline. Each curve weights
 folds containing both labels equally and reports their mean AUC or AP.
-
-Bootstrap tables require `report.group_bootstrap.enabled: true`. Each
-replicate draws G groups with replacement from the G unique `dataset.metadata.split_group_col`
-values, retaining every species and repeated-group multiplicity. Models are not
-refitted. Check `n_valid_resamples` and `valid_resample_fraction`: single-label
-replicates cannot support all metrics.
 
 ## Abstention
 
@@ -163,7 +154,7 @@ Prediction/evaluation figures have all-species versions directly under
 `<stage>/figures/` and accepted-only versions with the same names under
 `<stage>/figures/accepted_only/`. These pairs are written even if nobody abstains;
 empty accepted sets receive explanatory figures. Model interpretation, selection,
-training loss, and bootstrap figures keep their original populations.
+and training loss figures keep their original populations.
 
 Neutral-expression evidence preserves raw TPM and adds `is_missing`. Missing
 plot values appear unavailable rather than as zero expression. Missing inputs
@@ -331,7 +322,7 @@ gray. In grouped probability plots, gray squares show abstained predictions.
 
 | Purpose | Figures under `cv/figures/` |
 | --- | --- |
-| Performance | `performance_metrics.pdf`, `confusion_matrix.pdf`, `roc_curve_pooled.pdf`, `pr_curve_pooled.pdf`, `roc_curve_macro.pdf`, `pr_curve_macro.pdf`, optional `performance_metrics_group_bootstrap.pdf` |
+| Performance | `performance_metrics.pdf`, `confusion_matrix.pdf`, `roc_curve_pooled.pdf`, `pr_curve_pooled.pdf`, `roc_curve_macro.pdf`, `pr_curve_macro.pdf` |
 | Training gap | `log_loss_by_split.pdf` |
 | Probability distributions | `species_probability_by_trait.pdf`, `species_probability_by_fold_and_trait.pdf`, `probability_by_<group>.pdf` |
 | Feature reliance | `feature_importance_top.pdf`, `feature_importance_by_fold_heatmap.pdf`, `feature_coefficients_signed_top.pdf`, `feature_importance_and_coefficients.pdf` (signed models with fold-level results) |
@@ -593,28 +584,13 @@ config, shared split, and full run artifacts under `conditions/`.
 | --- | --- |
 | `condition_manifest.tsv`, `config_differences.tsv` | Ordered conditions and changed settings |
 | `study_metadata.json` | Study status and provenance |
-| `tables/condition_metrics.tsv` | Absolute OOF metrics and available bootstrap intervals |
+| `tables/condition_metrics.tsv` | Pooled OOF metrics |
 | `tables/pairwise_comparisons.tsv` | Every unordered condition pair; positive `improvement_a_over_b` favors A, including losses |
 | `tables/training_group_sensitivity.tsv` | Group-count study summaries across subset repeats |
 | `figures/condition_metrics.pdf` | Metrics in configured condition order |
 | `figures/training_group_sensitivity.pdf` | Mean, IQR, and min–max across subset repeats |
 
-Pairwise intervals match bootstrap replicate IDs on the shared groups and seed.
 Sensitivity plots use effective mean training groups per fold.
-
-## `report` artifacts
-
-| File | Meaning |
-| --- | --- |
-| `report_manifest.json` | Selection, options, skipped runs, comparison compatibility, and report-generating build |
-| `report_runs.tsv` | Included runs, status/timing, software provenance, metric definitions/values, and fingerprints |
-| `report_ranking.tsv` | Runs with valid metrics, sorted by the selected better direction and assigned ranks |
-| `report_warnings.tsv` | `run_id`, `run_dir`, `warning_type`, `message` |
-| `report.md`, `report.html`, or `report.json` | Optional narrative selected by `--output-format` |
-| `figures/` | Metric ranking, comparison, and multi-stage breakdown in PDF by default |
-
-Unknown metric definitions are recorded as `NA`. The manifest records experiment
-compatibility and software version/build warnings. See [report controls](cli-reference.md#report).
 
 ## Model bundle
 
@@ -624,7 +600,7 @@ Expression `full_run` exports:
 | --- | --- |
 | `bundle_manifest.json` | Format, file inventory/checksums, threshold policy, exporting-build provenance |
 | `feature_schema.tsv` | Ordered union of model-consumed features |
-| `transform_feature_schema.tsv` | Complete raw schema required before rank transforms |
+| `transform_feature_schema.tsv` | Complete training input feature schema |
 | `preprocess_state.joblib` | Model-local selected features, transformations, scalers, missing/abstention policies |
 | `model_state.joblib` | Fitted models |
 | `thresholds.tsv`, `resolved_config.yml` | Saved decision contract and training settings |

@@ -362,7 +362,7 @@ def fixture_config(tmp_path: Path, aggregation: str, *, full: bool = True) -> Pa
             "execution_stage": "full_run" if full else "cv_only",
             "n_jobs": 1,
         },
-        "report": {"group_bootstrap": {"enabled": True, "n_resamples": 10}},
+        "report": {},
     }
     if aggregation == "tpm_weighted_frequency":
         tpm = tmp_path / "sequence_tpm.tsv.gz"
@@ -393,7 +393,6 @@ def test_nested_cv_refit_bundle_and_coordinates(
     assert oof.height == 8
     assert oof["prob"].is_finite().all()
     assert (destination / "cv/tables/model_selection_trials.tsv").exists()
-    assert (destination / "cv/tables/group_bootstrap_metrics.tsv").exists()
     assert (destination / "cv/tables/amino_acid_site_stability.tsv").exists()
     assert not (destination / "cv/figures/amino_acid_frequency_heatmap.svg").exists()
     assert (destination / "cv/tables/top_amino_acid_frequencies.tsv").exists()
@@ -449,7 +448,7 @@ def test_representative_bundle_and_coordinates_keep_pre_rank_gene_choices(tmp_pa
     config_path.write_text(yaml.safe_dump(payload))
     destination = run_amino_acid(load_and_resolve_config([config_path]), tmp_path / "run")
     manifest = json.loads((destination / "model_bundle/bundle_manifest.json").read_text())
-    assert manifest["bundle_format_version"] == "aa-4"
+    assert manifest["bundle_format_version"] == "aa-5"
     assert manifest["representative_selection"] == "quality_filtered_sites"
     subset = tmp_path / "subset.tsv"
     subset.write_text("species\nunknown\n")
@@ -731,7 +730,7 @@ def test_default_weighted_aggregation_requires_tpm_only_when_active(mode: str) -
     assert config.preprocess.amino_acid.aggregation == "tpm_weighted_frequency"
 
 
-@pytest.mark.parametrize("strategy", ["grid", "random", "tpe"])
+@pytest.mark.parametrize("strategy", ["grid", "random"])
 def test_shared_search_strategies(tmp_path: Path, strategy: str) -> None:
     config_path = fixture_config(tmp_path, "aa_frequency", full=False)
     payload = yaml.safe_load(config_path.read_text())

@@ -27,10 +27,9 @@ pytestmark = pytest.mark.usefixtures("svg_figures")
     ("aa_frequency", False), ("best_covered", False),
     ("tpm_weighted_frequency", False), ("tpm_weighted_frequency", True),
 ])
-@pytest.mark.parametrize("probability_aggregation", ["mean", "median"])
 def test_cv_losses_use_actual_sampled_species_and_frozen_model_predictions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-    aggregation: str, combined: bool, probability_aggregation: str,
+    aggregation: str, combined: bool,
 ) -> None:
     import phenoradar.amino_acid_run as run
 
@@ -38,7 +37,6 @@ def test_cv_losses_use_actual_sampled_species_and_frozen_model_predictions(
     config = load_and_resolve_config([combined_config(tmp_path, aggregation) if combined
                                      else fixture_config(tmp_path, aggregation)])
     config.preprocess.amino_acid.ranked_site_filter.method = "none"
-    config.model.probability_aggregation = probability_aggregation
     manifest = build_split_artifacts(config).split_manifest
     fold = _fold_ids(manifest)[0]
     train = manifest.filter((pl.col("fold_id") == fold) & (pl.col("pool") == "train")).sort(

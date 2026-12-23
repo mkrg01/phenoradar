@@ -12,7 +12,6 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    NonNegativeFloat,
     PositiveFloat,
     PositiveInt,
     PrivateAttr,
@@ -29,16 +28,13 @@ TreeAxis = Literal["default", "age"]
 OuterCvStrategy = Literal["logo", "group_kfold", "stratified_group_kfold"]
 SamplingStrategy = Literal["all_samples", "group_balanced"]
 WeightingMode = Literal["none", "split_group_trait_state_equal"]
-ModelName = Literal["logistic_elasticnet"]
 CoefficientConstraint = Literal["none", "nonnegative", "nonpositive"]
 CoefficientGroup = Literal["positive", "negative", "all"]
-ProbabilityAggregation = Literal["mean", "median"]
-SearchStrategy = Literal["grid", "random", "tpe"]
+SearchStrategy = Literal["grid", "random"]
 CandidateSourcePolicy = Literal["per_sample_set", "reuse_first_sample_set"]
 SelectionMetricName = Literal["mcc", "balanced_accuracy", "log_loss"]
 SelectionRule = Literal["best", "one_se"]
-CorrelationMethod = Literal["pearson", "spearman"]
-ExpressionTransformMethod = Literal["none", "log1p", "sample_rank", "sample_percentile_rank"]
+ExpressionTransformMethod = Literal["none", "log1p"]
 ExpressionPseudocount = Annotated[float, Field(strict=True, gt=0, allow_inf_nan=False)] | Literal[
     "auto"
 ]
@@ -288,43 +284,6 @@ class SparseFeatureFilterConfig(StrictModel):
             )
         return self
 
-class LowVarianceFilterConfig(StrictModel):
-    """Low variance feature filter settings."""
-
-    enabled: bool = False
-    min_variance: NonNegativeFloat | None = None
-
-    @model_validator(mode="after")
-    def validate_enabled_args(self) -> LowVarianceFilterConfig:
-        if self.enabled and self.min_variance is None:
-            raise ValueError(
-                "preprocess.expression.low_variance_filter.min_variance "
-                "is required when enabled=true"
-            )
-        return self
-
-
-class CorrelationFilterConfig(StrictModel):
-    """Feature correlation filter settings."""
-
-    enabled: bool = False
-    method: CorrelationMethod = "pearson"
-    max_abs_correlation: float | None = None
-
-    @model_validator(mode="after")
-    def validate_enabled_args(self) -> CorrelationFilterConfig:
-        if self.enabled and self.max_abs_correlation is None:
-            raise ValueError(
-                "preprocess.expression.correlation_filter.max_abs_correlation "
-                "is required when enabled=true"
-            )
-        if self.max_abs_correlation is not None and not (0 < self.max_abs_correlation <= 1):
-            raise ValueError(
-                "preprocess.expression.correlation_filter.max_abs_correlation must be in (0, 1]"
-            )
-        return self
-
-
 class RankedFeatureFilterConfig(StrictModel):
     """Train-only ranked feature filter settings."""
 
@@ -428,11 +387,9 @@ class ExpressionPreprocessConfig(StrictModel):
     sparse_feature_filter: SparseFeatureFilterConfig = Field(
         default_factory=SparseFeatureFilterConfig
     )
-    low_variance_filter: LowVarianceFilterConfig = Field(default_factory=LowVarianceFilterConfig)
     ranked_feature_filter: RankedFeatureFilterConfig = Field(
         default_factory=RankedFeatureFilterConfig
     )
-    correlation_filter: CorrelationFilterConfig = Field(default_factory=CorrelationFilterConfig)
     feature_scaling: FeatureScalingConfig = Field(default_factory=FeatureScalingConfig)
 
     @field_validator("absent_feature_fill", mode="before")
@@ -447,11 +404,9 @@ _BOOLEAN_CONFIG: TypeAdapter[bool] = TypeAdapter(bool)
 
 
 class ModelConfig(StrictModel):
-    """Model family, training weights, and probability aggregation."""
+    """Logistic regression settings."""
 
-    name: ModelName = "logistic_elasticnet"
     weighting: WeightingMode = "none"
-    probability_aggregation: ProbabilityAggregation = "mean"
     coefficient_constraint: CoefficientConstraint = "none"
 
 class SamplingConfig(StrictModel):
@@ -501,7 +456,7 @@ class ModelSelectionConfig(StrictModel):
     candidate_source_policy: CandidateSourcePolicy = "per_sample_set"
     search_strategy: SearchStrategy = "grid"
     trial_count: PositiveInt | None = Field(
-        default=None, description="Required for random or tpe search."
+        default=None, description="Required for random search."
     )
     search_space: dict[str, SearchSpaceValue] = Field(default_factory=dict)
     inner_cv_strategy: OuterCvStrategy | None = None
@@ -544,10 +499,10 @@ class ModelSelectionConfig(StrictModel):
         ):
             raise ValueError("model_selection.selected_candidate_percent must be <= 100")
 
-        if self.search_strategy in {"random", "tpe"} and self.trial_count is None:
+        if self.search_strategy == "random" and self.trial_count is None:
             raise ValueError(
                 "model_selection.trial_count is required when "
-                "search_strategy=random|tpe"
+                "search_strategy=random"
             )
 
         # The ratio is mode-specific; AppConfig checks it when combined is active.
@@ -632,14 +587,6 @@ class CellTypeExpressionConfig(CoefficientGroupConfig):
         if not labels or not all(labels) or len(set(labels)) != len(labels):
             raise ValueError("cell_types must contain unique, nonempty labels")
         return labels
-
-
-class GroupBootstrapConfig(StrictModel):
-    """OOF group-bootstrap confidence interval controls."""
-
-    enabled: bool = False
-    n_resamples: PositiveInt = 2000
-    confidence_level: float = Field(default=0.95, gt=0.0, lt=1.0)
 
 
 HexColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
@@ -841,7 +788,6 @@ class MapManEnrichmentConfig(CoefficientGroupConfig):
 class ReportConfig(PredictReportConfig):
     """Evaluation and interpretation outputs from model runs."""
 
-    group_bootstrap: GroupBootstrapConfig = Field(default_factory=GroupBootstrapConfig)
     structure: StructureReportConfig = Field(default_factory=StructureReportConfig)
     cell_type_expression: CellTypeExpressionConfig = Field(default_factory=CellTypeExpressionConfig)
     go_enrichment: GOEnrichmentConfig = Field(default_factory=GOEnrichmentConfig)

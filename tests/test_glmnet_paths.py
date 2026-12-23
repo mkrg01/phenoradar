@@ -131,13 +131,13 @@ def test_native_paths_are_batched_by_fold_and_alpha(
     assert all(lambdas == [0.1, 0.03, 0.01] for _, _, lambdas in calls)
     # An independently fitted candidate must reproduce each path score.
     for selected in result.selected_candidates:
-        score, rows = cv._score_candidate_inner_cv(
+        (score, rows), = cv._score_glmnet_paths(
             config=config,
             training_scope_id="outer_fold_1",
             source_sample_set_id=0,
-            candidate=selected.candidate,
+            candidates=[selected.candidate],
             preprocessed_folds=folds,
-            estimator_n_jobs=1,
+            progress_callback=None, timing_recorder=None, max_path_workers=1,
         )
         assert score == pytest.approx(selected.score, abs=1e-6)
         assert all(row["fit_diagnostic"].converged for row in rows)

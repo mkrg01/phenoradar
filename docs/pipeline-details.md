@@ -51,7 +51,7 @@ For each outer fold:
    candidates chosen from sampled set 0, not its fitted model state.
 4. Fit preprocessing and selected models on each sampled outer training set.
    Without selection, fit all generated candidates directly.
-5. Predict held-out species and aggregate member probabilities by mean or median.
+5. Predict held-out species and aggregate member probabilities by their arithmetic mean.
    Apply the fixed 0.5 classification threshold and optional information gate.
 
 Expression preprocessing follows the [configured transform/filter/scaling order](configuration.md#preprocess).
@@ -59,8 +59,7 @@ Sequence and combined modes use their [own fold-fitted preprocessing](amino-acid
 No learned means, filters, representatives, or coefficients cross a CV boundary.
 
 After outer CV, PhenoRadar pools out-of-fold (OOF) predictions, computes macro
-and micro metrics, and builds interpretation and stability diagnostics. Optional
-group-bootstrap intervals resample intact OOF groups without refitting models.
+and micro metrics, and builds interpretation and stability diagnostics.
 The probability threshold is fixed at 0.5 and is never chosen from OOF results.
 
 ### Final refit
@@ -90,7 +89,7 @@ For grid/random searches, candidates sharing `alpha`, `thresh`, and `maxit`
 within each inner fold. Positive lambda gaps are bridged with internal
 warm-start points no more than 0.05 decades apart. Only requested lambdas are
 scored, without interpolation. Single-lambda fits remain single; zero has no
-logarithmic bridge. TPE proposes candidates sequentially and uses individual fits.
+logarithmic bridge.
 
 Outer/final refits start new paths on their own training data, using matching
 stronger candidate lambdas when available and retaining only the selected model.
@@ -123,8 +122,7 @@ external/inference rows; invalid values in those pools can therefore fail before
 CV. `cv_only` prepares only the training/CV rows. Caches are removed after use
 or failure and are not reused between expression runs.
 
-For `none`/`log1p`, inference matrices use the union of retained model features.
-Rank transforms require the full original transform schema. Shared raw input
+Inference matrices use the union of retained model features. Shared raw input
 and row-local transforms avoid repeated scans; train-fitted statistics remain
 local to each model. Chunked statistics and local-contribution workspaces reduce
 temporary allocations but do not impose a total process-memory limit.
@@ -153,9 +151,7 @@ Expression bundle prediction:
 4. Aggregate probabilities and apply the saved threshold and abstention policy.
 5. Write predictions, evidence, figures, and provenance.
 
-For rank transforms, alignment uses the complete `transform_feature_schema.tsv`;
-extra features are removed before ranking. `none`/`log1p` can use only the
-model-feature union. Missing features use the saved zero/missing-value policy
+Prediction aligns inputs to the model-feature union. Missing features use the saved zero/missing-value policy
 and produce warnings; zero overlap with model features is an error.
 
 Prediction does not refit. Local contribution summaries include zero contribution
@@ -164,16 +160,3 @@ bundle members; `full_run` can additionally show unknown-species predictions
 from outer-fold models. Reference snapshots allow evidence figures after the
 source run has moved. Sequence bundles enforce
 [frozen alignment identity](amino-acid.md#prediction).
-
-## Report flow
-
-Reports select run directories, validate saved artifacts, load persisted metric
-contracts, and rank by the chosen metric and macro/micro scope. Ties use start
-time, then run ID. Different experiment fingerprints require explicit
-mixed-experiment opt-in for ranking.
-
-Non-strict ingestion records warnings and can leave runs unranked; strict mode
-fails on missing or invalid artifacts. Software-version/build warnings are
-reported separately from dataset/split compatibility. See the
-[report command](cli-reference.md#report) for controls and
-[report artifacts](output-artifacts.md#report-artifacts) for results.

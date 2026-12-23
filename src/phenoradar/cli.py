@@ -45,7 +45,6 @@ from phenoradar.config import (
     load_predict_config,
     write_resolved_config,
 )
-from phenoradar.config.schema import DEFAULT_FIGURE_FORMATS, FigureFormat
 from phenoradar.cv import (
     CVError,
     RunExpressionCache,
@@ -60,7 +59,7 @@ from phenoradar.expression_input_cache import (
     identify_source,
     source_signature,
 )
-from phenoradar.figure_runtime import FigureWorkers, use_figure_formats, use_figure_settings
+from phenoradar.figure_runtime import FigureWorkers, use_figure_settings
 from phenoradar.figures import (
     FigureError,
     figure_annotation_features,
@@ -68,11 +67,6 @@ from phenoradar.figures import (
     write_cv_species_evidence_figures,
     write_predict_figures,
     write_run_figures,
-)
-from phenoradar.group_bootstrap import (
-    GroupBootstrapArtifacts,
-    GroupBootstrapError,
-    run_oof_group_bootstrap,
 )
 from phenoradar.group_summary_outputs import (
     write_group_summary_artifacts as _write_group_summary_artifacts,
@@ -105,15 +99,6 @@ from phenoradar.provenance import (
     phenoradar_build_snapshot,
     runtime_environment_snapshot,
     split_fingerprint,
-)
-from phenoradar.reporting import (
-    AggregateScope,
-    IncludeStage,
-    OutputFormat,
-    PrimaryMetric,
-    ReportError,
-    ReportOptions,
-    generate_report,
 )
 from phenoradar.split import SplitArtifacts, SplitError, build_split_artifacts
 from phenoradar.study import (
@@ -261,12 +246,8 @@ def _feature_filter_funnel_stage_order(config: AppConfig) -> list[str]:
     stages = ["n_features_before"]
     if config.preprocess.expression.sparse_feature_filter.enabled:
         stages.append("n_features_after_sparse_feature_filter")
-    if config.preprocess.expression.low_variance_filter.enabled:
-        stages.append("n_features_after_low_variance")
     if config.preprocess.expression.ranked_feature_filter.method != "none":
         stages.append("n_features_after_ranked_feature_filter")
-    if config.preprocess.expression.correlation_filter.enabled:
-        stages.append("n_features_after_correlation")
     return stages
 
 
@@ -333,28 +314,7 @@ ModelBundleArg = Annotated[
         help="Path to exported model bundle directory.",
     ),
 ]
-ReportRunDirArg = Annotated[
-    list[Path] | None,
-    typer.Option(
-        "--run-dir",
-        exists=True,
-        file_okay=False,
-        dir_okay=True,
-        readable=True,
-        help="Explicit run directory. Can be specified multiple times.",
-    ),
-]
-ReportRunsRootArg = Annotated[
-    Path | None,
-    typer.Option(
-        "--runs-root",
-        exists=True,
-        file_okay=False,
-        dir_okay=True,
-        readable=True,
-        help="Root directory to scan for run directories.",
-    ),
-]
+
 VerboseArg = Annotated[
     bool,
     typer.Option(
@@ -414,12 +374,6 @@ def _build_run_dir(prefix: str) -> Path:
     run_dir = Path("runs") / f"{timestamp}_{prefix}_{shortid}"
     run_dir.mkdir(parents=True, exist_ok=False)
     return run_dir
-
-
-def _build_report_dir() -> Path:
-    timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    shortid = uuid4().hex[:8]
-    return Path("reports") / f"{timestamp}_report_{shortid}"
 
 
 def _write_metadata(run_dir: Path, payload: dict[str, Any]) -> None:
@@ -564,114 +518,6 @@ def _emit_predict_summary(
         message += f", n_abstained={n_abstained}"
     message += ")."
     _progress_log("predict", message, start_time=start_time, log_verbosity=log_verbosity)
-
-
-def _emit_report_summary(
-    *,
-    output_dir: Path,
-    start_time: datetime,
-    log_verbosity: LogVerbosity,
-) -> None:
-    manifest_path = output_dir / "report_manifest.json"
-    try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return
-    except json.JSONDecodeError:
-        return
-    if not isinstance(manifest, dict):
-        return
-    included = manifest.get("included_runs")
-    ranked = manifest.get("ranked_run_count")
-    included_count = len(included) if isinstance(included, list) else None
-    ranked_count = int(ranked) if isinstance(ranked, int) else None
-    parts: list[str] = []
-    if included_count is not None:
-        parts.append(f"included_runs={included_count}")
-    if ranked_count is not None:
-        parts.append(f"ranked_runs={ranked_count}")
-    if parts:
-        _progress_log(
-            "report",
-            f"Report summary ({', '.join(parts)}).",
-            start_time=start_time,
-            log_verbosity=log_verbosity,
-        )
-
-
-def _emit_report_warning_summary(
-    *,
-    output_dir: Path,
-    start_time: datetime,
-    max_types: int = 8,
-) -> None:
-    warning_path = output_dir / "report_warnings.tsv"
-    if not warning_path.exists():
-        return
-    try:
-        warning_rows = pl.read_csv(warning_path, separator="\t")
-    except Exception as exc:  # noqa: BLE001
-        _warning_log(
-            "report",
-            f"Failed to read report warnings from {warning_path}: {exc}",
-            start_time=start_time,
-        )
-        return
-    count = warning_rows.height
-    if count == 0:
-        return
-    _warning_log(
-        "report",
-        f"Recorded {count} warning row(s). See {warning_path} for the full list.",
-        start_time=start_time,
-    )
-    if "warning_type" not in warning_rows.columns:
-        _warning_log(
-            "report",
-            "report_warnings.tsv does not contain warning_type; skipped type summary.",
-            start_time=start_time,
-        )
-        return
-
-    if "run_id" in warning_rows.columns:
-        type_counts = warning_rows.group_by("warning_type").agg(
-            pl.len().alias("row_count"),
-            pl.col("run_id").n_unique().alias("run_count"),
-        )
-    else:
-        type_counts = warning_rows.group_by("warning_type").agg(pl.len().alias("row_count"))
-
-    type_counts = type_counts.sort(["row_count", "warning_type"], descending=[True, False])
-    type_total = type_counts.height
-    _warning_log(
-        "report",
-        f"Warning type summary ({type_total} type(s)).",
-        start_time=start_time,
-    )
-    for index, row in enumerate(type_counts.iter_rows(named=True), start=1):
-        if index > max_types:
-            break
-        warning_type = str(row.get("warning_type", "warning"))
-        row_count = int(row.get("row_count", 0))
-        if "run_count" in row:
-            run_count = int(row["run_count"])
-            _warning_log(
-                "report",
-                f"{index}/{type_total}: type={warning_type}, rows={row_count}, runs={run_count}",
-                start_time=start_time,
-            )
-        else:
-            _warning_log(
-                "report",
-                f"{index}/{type_total}: type={warning_type}, rows={row_count}",
-                start_time=start_time,
-            )
-    if type_total > max_types:
-        _warning_log(
-            "report",
-            f"... and {type_total - max_types} more warning type(s).",
-            start_time=start_time,
-        )
 
 
 def _normalize_config_paths(config: Sequence[Path] | None) -> list[Path]:
@@ -1048,40 +894,6 @@ def _run_single(
         )
 
         warnings = list(cv_artifacts.warnings)
-        group_bootstrap_artifacts: GroupBootstrapArtifacts | None = None
-        group_bootstrap_config = resolved.report.group_bootstrap
-        if group_bootstrap_config.enabled:
-            _log(
-                "Run OOF group bootstrap "
-                f"(group_col={resolved.dataset.metadata.split_group_col}, "
-                f"n_resamples={group_bootstrap_config.n_resamples})."
-            )
-            group_bootstrap_started = timing_recorder.start()
-            try:
-                group_bootstrap_artifacts = run_oof_group_bootstrap(
-                    oof_predictions=cv_artifacts.oof_predictions,
-                    split_manifest=split_artifacts.split_manifest,
-                    group_col=resolved.dataset.metadata.split_group_col,
-                    n_resamples=int(group_bootstrap_config.n_resamples),
-                    confidence_level=float(group_bootstrap_config.confidence_level),
-                    runtime_seed=RANDOM_SEED,
-                )
-            except GroupBootstrapError as exc:
-                raise typer.BadParameter(str(exc)) from exc
-            timing_recorder.record_since(
-                group_bootstrap_started,
-                scope="run",
-                stage="group_bootstrap",
-            )
-            warnings.extend(group_bootstrap_artifacts.warnings)
-            _log(
-                "OOF group bootstrap completed "
-                f"(n_groups={group_bootstrap_artifacts.n_groups}, "
-                f"seed={group_bootstrap_artifacts.seed})."
-            )
-        else:
-            _log("Skip OOF group bootstrap (report.group_bootstrap.enabled=false).")
-
         status = "cv_completed"
         final_refit_artifacts = None
         if resolved.runtime.execution_stage == "full_run":
@@ -1182,19 +994,6 @@ def _run_single(
     cv_artifacts.loss_by_split_cv.write_csv(
         cv_tables_dir / "loss_by_split_cv.tsv", separator="\t", float_precision=8, null_value="NA"
     )
-    if group_bootstrap_artifacts is not None:
-        group_bootstrap_artifacts.summary.write_csv(
-            cv_tables_dir / "group_bootstrap_metrics.tsv",
-            separator="\t",
-            float_precision=8,
-            null_value="NA",
-        )
-        group_bootstrap_artifacts.replicates.write_csv(
-            cv_tables_dir / "group_bootstrap_replicates.tsv",
-            separator="\t",
-            float_precision=8,
-            null_value="NA",
-        )
     cv_artifacts.thresholds.write_csv(
         model_tables_dir / "thresholds.tsv", separator="\t", float_precision=8, null_value="NA"
     )
@@ -1850,11 +1649,6 @@ def _run_single(
                     parallel_workers=_artifact_parallel_workers(resolved),
                     timing_recorder=timing_recorder,
                     workers=figure_workers,
-                    group_bootstrap_metrics=(
-                        None
-                        if group_bootstrap_artifacts is None
-                        else group_bootstrap_artifacts.summary
-                    ),
                 )
             except FigureError as exc:
                 raise typer.BadParameter(str(exc)) from exc
@@ -2096,16 +1890,6 @@ def _run_single(
     if bundle_export_result is not None:
         metadata_payload["model_bundle_dir"] = str(bundle_export_result.bundle_dir)
         metadata_payload["model_bundle_manifest_sha256"] = bundle_export_result.manifest_sha256
-    if group_bootstrap_artifacts is not None:
-        metadata_payload["group_bootstrap"] = {
-            "group_col": resolved.dataset.metadata.split_group_col,
-            "n_groups": group_bootstrap_artifacts.n_groups,
-            "n_resamples": int(group_bootstrap_config.n_resamples),
-            "confidence_level": float(group_bootstrap_config.confidence_level),
-            "bootstrap_method": "percentile_group",
-            "seed": group_bootstrap_artifacts.seed,
-        }
-
     metadata_path = run_dir / "run_metadata.json"
     _write_metadata(run_dir, payload=metadata_payload)
     _log(f"Metadata written: {metadata_path}.")
@@ -2982,138 +2766,6 @@ def predict(
         f"run_metadata.json; warnings={len(predict_warnings)}).",
     )
     _log("Completed.")
-
-
-@app.command()
-def report(
-    run_dir: ReportRunDirArg = None,
-    runs_root: ReportRunsRootArg = None,
-    glob_pattern: Annotated[
-        str,
-        typer.Option(
-            "--glob",
-            help="Glob pattern when scanning --runs-root.",
-        ),
-    ] = "*",
-    latest: Annotated[
-        int | None,
-        typer.Option(
-            "--latest",
-            min=1,
-            help="Include only latest N run directories after glob expansion.",
-        ),
-    ] = None,
-    primary_metric: Annotated[
-        PrimaryMetric,
-        typer.Option(
-            "--primary-metric",
-            help="Metric used for ranking.",
-        ),
-    ] = "mcc",
-    aggregate_scope: Annotated[
-        AggregateScope,
-        typer.Option(
-            "--aggregate-scope",
-            help="Aggregate scope in metrics_cv.tsv used for ranking.",
-        ),
-    ] = "macro",
-    include_stage: Annotated[
-        IncludeStage,
-        typer.Option(
-            "--include-stage",
-            help="Stage filter for selected runs.",
-        ),
-    ] = "all",
-    output_format: Annotated[
-        OutputFormat,
-        typer.Option(
-            "--output-format",
-            help="Report output format.",
-        ),
-    ] = "tsv",
-    figure_format: Annotated[
-        Literal["pdf", "svg", "both"],
-        typer.Option("--figure-format", help="Figure format."),
-    ] = DEFAULT_FIGURE_FORMATS[0],
-    strict: Annotated[
-        bool,
-        typer.Option(
-            "--strict",
-            help="Fail on missing/invalid run artifacts instead of warn-and-skip.",
-        ),
-    ] = False,
-    allow_mixed_experiments: Annotated[
-        bool,
-        typer.Option(
-            "--allow-mixed-experiments",
-            help="Allow ranking runs with different experiment fingerprints.",
-        ),
-    ] = False,
-    out: Annotated[
-        Path | None,
-        typer.Option(
-            "--out",
-            file_okay=False,
-            dir_okay=True,
-            help="Output directory for report artifacts.",
-        ),
-    ] = None,
-    verbose: VerboseArg = False,
-    quiet: QuietArg = False,
-) -> None:
-    """Generate cross-run comparison reports."""
-    start_time = datetime.now(UTC)
-    log_verbosity = _resolve_log_verbosity(verbose=verbose, quiet=quiet)
-    _progress_log(
-        "report",
-        "Start report generation.",
-        start_time=start_time,
-        log_verbosity=log_verbosity,
-    )
-    try:
-        run_dir_values = [] if run_dir is None else run_dir
-        output_dir = out if out is not None else _build_report_dir()
-        _progress_log(
-            "report",
-            f"Generate report artifacts into {output_dir}.",
-            start_time=start_time,
-            log_verbosity=log_verbosity,
-        )
-        formats: tuple[FigureFormat, ...] = (
-            ("pdf", "svg") if figure_format == "both" else (figure_format,)
-        )
-        with use_figure_formats(formats):
-            generate_report(
-                run_dirs=run_dir_values,
-                runs_root=runs_root,
-                run_glob=glob_pattern,
-                latest=latest,
-                options=ReportOptions(
-                    primary_metric=primary_metric,
-                    aggregate_scope=aggregate_scope,
-                    include_stage=include_stage,
-                    output_format=output_format,
-                    strict=strict,
-                    run_glob=glob_pattern,
-                    latest=latest,
-                    allow_mixed_experiments=allow_mixed_experiments,
-                ),
-                output_dir=output_dir,
-            )
-    except ReportError as exc:
-        raise typer.BadParameter(str(exc)) from exc
-    _emit_report_summary(output_dir=output_dir, start_time=start_time, log_verbosity=log_verbosity)
-    _emit_report_warning_summary(output_dir=output_dir, start_time=start_time)
-    typer.echo(
-        f"Wrote report artifacts at {output_dir} "
-        "(report_manifest.json, report_runs.tsv, report_ranking.tsv, report_warnings.tsv)."
-    )
-    _progress_log(
-        "report",
-        "Completed.",
-        start_time=start_time,
-        log_verbosity=log_verbosity,
-    )
 
 
 @app.command("prepare-site-references")

@@ -13,7 +13,6 @@ import phenoradar.figures as figures_mod
 from phenoradar.figures import (
     FigureError,
     write_predict_figures,
-    write_report_figures,
     write_run_figures,
 )
 
@@ -86,25 +85,6 @@ def _minimal_metrics_cv() -> pl.DataFrame:
                 "n_valid_folds": 1,
             },
         ]
-    )
-
-
-def _minimal_group_bootstrap_metrics() -> pl.DataFrame:
-    return pl.DataFrame(
-        {
-            "metric": ["roc_auc", "brier"],
-            "point_estimate": [0.8, 0.15],
-            "ci_lower": [0.65, 0.1],
-            "ci_upper": [0.9, 0.22],
-            "confidence_level": [0.95, 0.95],
-            "n_resamples": [2000, 2000],
-            "n_valid_resamples": [1980, 2000],
-            "valid_resample_fraction": [0.99, 1.0],
-            "n_groups": [20, 20],
-            "group_col": ["family", "family"],
-            "bootstrap_method": ["percentile_group", "percentile_group"],
-            "seed": [123, 123],
-        }
     )
 
 
@@ -290,8 +270,7 @@ def _minimal_feature_filter_counts() -> pl.DataFrame:
             "sample_set_id": [0, 1, 0, 1],
             "n_features_before": [100, 100, 100, 100],
             "n_features_after_sparse_feature_filter": [80, 82, 78, 79],
-            "n_features_after_low_variance": [60, 61, 59, 60],
-            "n_features_after_correlation": [52, 53, 50, 52],
+            "n_features_after_ranked_feature_filter": [52, 53, 50, 52],
             "n_features_after_all": [52, 53, 50, 52],
         }
     )
@@ -300,28 +279,26 @@ def _minimal_feature_filter_counts() -> pl.DataFrame:
 def _minimal_feature_filter_counts_summary() -> pl.DataFrame:
     return pl.DataFrame(
         {
-            "scope": ["outer_fold"] * 6,
+            "scope": ["outer_fold"] * 4,
             "stage": [
                 "n_features_before",
                 "n_features_after_sparse_feature_filter",
-                "n_features_after_low_variance",
                 "n_features_after_ranked_feature_filter",
-                "n_features_after_correlation",
                 "n_features_after_all",
             ],
-            "n_records": [4, 4, 4, 4, 4, 4],
-            "n_features_min": [100, 78, 59, 58, 50, 50],
-            "n_features_q1": [100.0, 78.75, 59.75, 58.5, 51.5, 51.5],
-            "n_features_median": [100.0, 79.5, 60.0, 59.0, 52.0, 52.0],
-            "n_features_mean": [100.0, 79.75, 60.0, 59.0, 51.75, 51.75],
-            "n_features_q3": [100.0, 80.5, 60.25, 59.5, 52.25, 52.25],
-            "n_features_max": [100, 82, 61, 60, 53, 53],
-            "retained_ratio_min": [1.0, 0.78, 0.59, 0.58, 0.50, 0.50],
-            "retained_ratio_q1": [1.0, 0.7875, 0.5975, 0.585, 0.515, 0.515],
-            "retained_ratio_median": [1.0, 0.795, 0.60, 0.59, 0.52, 0.52],
-            "retained_ratio_mean": [1.0, 0.7975, 0.60, 0.59, 0.5175, 0.5175],
-            "retained_ratio_q3": [1.0, 0.805, 0.6025, 0.595, 0.5225, 0.5225],
-            "retained_ratio_max": [1.0, 0.82, 0.61, 0.60, 0.53, 0.53],
+            "n_records": [4, 4, 4, 4],
+            "n_features_min": [100, 78, 58, 58],
+            "n_features_q1": [100.0, 78.75, 58.5, 58.5],
+            "n_features_median": [100.0, 79.5, 59.0, 59.0],
+            "n_features_mean": [100.0, 79.75, 59.0, 59.0],
+            "n_features_q3": [100.0, 80.5, 59.5, 59.5],
+            "n_features_max": [100, 82, 60, 60],
+            "retained_ratio_min": [1.0, 0.78, 0.58, 0.58],
+            "retained_ratio_q1": [1.0, 0.7875, 0.585, 0.585],
+            "retained_ratio_median": [1.0, 0.795, 0.59, 0.59],
+            "retained_ratio_mean": [1.0, 0.7975, 0.59, 0.59],
+            "retained_ratio_q3": [1.0, 0.805, 0.595, 0.595],
+            "retained_ratio_max": [1.0, 0.82, 0.6, 0.6],
         }
     )
 
@@ -329,28 +306,26 @@ def _minimal_feature_filter_counts_summary() -> pl.DataFrame:
 def _minimal_final_refit_feature_filter_counts_summary() -> pl.DataFrame:
     return pl.DataFrame(
         {
-            "scope": ["final_refit"] * 6,
+            "scope": ["final_refit"] * 4,
             "stage": [
                 "n_features_before",
                 "n_features_after_sparse_feature_filter",
-                "n_features_after_low_variance",
                 "n_features_after_ranked_feature_filter",
-                "n_features_after_correlation",
                 "n_features_after_all",
             ],
-            "n_records": [2, 2, 2, 2, 2, 2],
-            "n_features_min": [120, 90, 70, 52, 48, 48],
-            "n_features_q1": [122.0, 94.0, 73.0, 53.0, 49.0, 49.0],
-            "n_features_median": [123.4, 98.7, 75.5, 54.3, 50.5, 50.5],
-            "n_features_mean": [123.4, 98.7, 75.5, 54.3, 50.5, 50.5],
-            "n_features_q3": [125.0, 101.0, 78.0, 55.0, 52.0, 52.0],
-            "n_features_max": [127, 104, 81, 56, 53, 53],
-            "retained_ratio_min": [1.0, 0.75, 0.58, 0.43, 0.40, 0.40],
-            "retained_ratio_q1": [1.0, 0.77, 0.60, 0.44, 0.41, 0.41],
-            "retained_ratio_median": [1.0, 0.80, 0.61, 0.44, 0.41, 0.41],
-            "retained_ratio_mean": [1.0, 0.80, 0.61, 0.44, 0.41, 0.41],
-            "retained_ratio_q3": [1.0, 0.82, 0.63, 0.45, 0.42, 0.42],
-            "retained_ratio_max": [1.0, 0.84, 0.65, 0.46, 0.43, 0.43],
+            "n_records": [2, 2, 2, 2],
+            "n_features_min": [120, 90, 52, 52],
+            "n_features_q1": [122.0, 94.0, 53.0, 53.0],
+            "n_features_median": [123.4, 98.7, 54.3, 54.3],
+            "n_features_mean": [123.4, 98.7, 54.3, 54.3],
+            "n_features_q3": [125.0, 101.0, 55.0, 55.0],
+            "n_features_max": [127, 104, 56, 56],
+            "retained_ratio_min": [1.0, 0.75, 0.43, 0.43],
+            "retained_ratio_q1": [1.0, 0.77, 0.44, 0.44],
+            "retained_ratio_median": [1.0, 0.8, 0.44, 0.44],
+            "retained_ratio_mean": [1.0, 0.8, 0.44, 0.44],
+            "retained_ratio_q3": [1.0, 0.82, 0.45, 0.45],
+            "retained_ratio_max": [1.0, 0.84, 0.46, 0.46],
         }
     )
 
@@ -363,6 +338,7 @@ def _minimal_model_sparsity() -> pl.DataFrame:
             "sample_set_id": [0, 1, 0, 1],
             "model_index": [0, 1, 2, 3],
             "model_name": ["logistic_elasticnet"] * 4,
+            "n_features_after_ranked_feature_filter": [52, 53, 50, 52],
             "n_features_after_all": [52, 53, 50, 52],
             "n_nonzero_features": [24, 25, 21, 22],
             "nonzero_ratio": [24 / 52, 25 / 53, 21 / 50, 22 / 52],
@@ -541,32 +517,6 @@ def test_top_feature_expression_by_confusion_rejects_duplicate_cv_species(
             coefficients=_minimal_coefficients(),
             out_path=tmp_path / "figure.svg",
         )
-
-
-def test_write_run_figures_writes_group_bootstrap_confidence_intervals(
-    tmp_path: Path,
-) -> None:
-    warnings = write_run_figures(
-        run_dir=tmp_path / "run",
-        metrics_cv=_minimal_metrics_cv(),
-        oof_predictions=_minimal_oof(),
-        feature_importance=_minimal_feature_importance(),
-        feature_importance_by_fold=_minimal_feature_importance_by_fold(),
-        coefficients=_minimal_coefficients(),
-        ensemble_model_probs=None,
-        model_selection_trials=None,
-        group_bootstrap_metrics=_minimal_group_bootstrap_metrics(),
-    )
-
-    figure_path = tmp_path / "run" / "cv" / "figures" / "performance_metrics_group_bootstrap.svg"
-    assert figure_path.exists()
-    svg_text = figure_path.read_text(encoding="utf-8")
-    assert "OOF group-bootstrap confidence intervals" not in svg_text
-    assert "Metric value" in svg_text
-    assert not figure_path.with_suffix(".caption.txt").exists()
-    for metadata in ("group_col=", "groups=", "resamples=", "minimum valid"):
-        assert metadata not in svg_text
-    assert warnings == []
 
 
 def test_write_run_figures_parallel_workers_write_required_artifacts(tmp_path: Path) -> None:
@@ -794,105 +744,6 @@ def test_write_run_figures_writes_external_trait_probability_when_available(tmp_
     assert "n=3" in cv_inference_svg
     assert not (tmp_path / "run" / "figures" / "performance_metrics.svg").exists()
     assert warnings == []
-
-
-def test_write_report_figures_stage_breakdown_is_conditional(tmp_path: Path) -> None:
-    report_dir_single = tmp_path / "report_single"
-    write_report_figures(
-        report_dir=report_dir_single,
-        report_runs=pl.DataFrame(
-            {
-                "run_id": ["r1"],
-                "metric_value": [0.9],
-                "primary_metric": ["mcc"],
-                "start_time": ["2026-01-01T00:00:00+00:00"],
-                "execution_stage": ["full_run"],
-            }
-        ),
-        report_ranking=pl.DataFrame(
-            {
-                "rank": [1],
-                "run_id": ["r1"],
-                "metric_name": ["mcc"],
-                "metric_value": [0.9],
-            }
-        ),
-    )
-    assert not (report_dir_single / "figures" / "report_stage_breakdown.svg").exists()
-
-    report_dir_multi = tmp_path / "report_multi"
-    write_report_figures(
-        report_dir=report_dir_multi,
-        report_runs=pl.DataFrame(
-            {
-                "run_id": ["r1", "r2"],
-                "metric_value": [0.9, 0.8],
-                "primary_metric": ["mcc", "mcc"],
-                "start_time": ["2026-01-01T00:00:00+00:00", "2026-01-02T00:00:00+00:00"],
-                "execution_stage": ["full_run", "predict"],
-            }
-        ),
-        report_ranking=pl.DataFrame(
-            {
-                "rank": [1, 2],
-                "run_id": ["r1", "r2"],
-                "metric_name": ["mcc", "mcc"],
-                "metric_value": [0.9, 0.8],
-            }
-        ),
-    )
-    assert (report_dir_multi / "figures" / "report_stage_breakdown.svg").exists()
-
-
-def test_report_metric_comparison_sorts_brier_lower_values_first() -> None:
-    report_runs = pl.DataFrame(
-        {
-            "run_id": ["run_mid", "run_worst", "run_best"],
-            "metric_value": [0.20, 0.40, 0.05],
-            "primary_metric": ["brier", "brier", "brier"],
-            "start_time": [
-                "2026-01-02T00:00:00+00:00",
-                "2026-01-03T00:00:00+00:00",
-                "2026-01-01T00:00:00+00:00",
-            ],
-        }
-    )
-
-    comparable = figures_mod._sorted_report_metric_rows(report_runs)
-
-    assert comparable.select("run_id").to_series().to_list() == [
-        "run_best",
-        "run_mid",
-        "run_worst",
-    ]
-    assert comparable.select("metric_value").to_series().to_list() == [0.05, 0.20, 0.40]
-    assert figures_mod._report_metric_axis_label("brier") == "brier (lower is better)"
-    assert (
-        figures_mod._report_metric_axis_label("brier", "Brier score loss")
-        == "Brier score loss [brier] (lower is better)"
-    )
-
-
-def test_write_report_figures_rejects_invalid_ranking_schema(tmp_path: Path) -> None:
-    with pytest.raises(FigureError):
-        write_report_figures(
-            report_dir=tmp_path / "report",
-            report_runs=pl.DataFrame(
-                {
-                    "run_id": ["r1"],
-                    "metric_value": [0.9],
-                    "primary_metric": ["mcc"],
-                    "start_time": ["2026-01-01T00:00:00+00:00"],
-                    "execution_stage": ["full_run"],
-                }
-            ),
-            report_ranking=pl.DataFrame(
-                {
-                    "run_id": ["r1"],
-                    "metric_value": [0.9],
-                }
-            ),
-        )
 
 
 def test_write_run_figures_ignores_empty_model_selection_trials_when_provided(
@@ -1308,53 +1159,6 @@ def test_write_predict_figures_rejects_empty_prediction_table(tmp_path: Path) ->
                 }
             ),
             require_uncertainty=False,
-        )
-
-
-def test_write_report_figures_rejects_invalid_run_schema_for_metric_comparison(
-    tmp_path: Path,
-) -> None:
-    with pytest.raises(FigureError, match="report_runs.tsv schema is invalid"):
-        write_report_figures(
-            report_dir=tmp_path / "report",
-            report_runs=pl.DataFrame(
-                {
-                    "run_id": ["r1"],
-                    "start_time": ["2026-01-01T00:00:00+00:00"],
-                    "execution_stage": ["full_run"],
-                }
-            ),
-            report_ranking=pl.DataFrame(
-                {
-                    "rank": [1],
-                    "run_id": ["r1"],
-                    "metric_name": ["mcc"],
-                    "metric_value": [0.9],
-                }
-            ),
-        )
-
-
-def test_write_report_figures_rejects_missing_execution_stage_column(tmp_path: Path) -> None:
-    with pytest.raises(FigureError, match="report_stage_breakdown"):
-        write_report_figures(
-            report_dir=tmp_path / "report",
-            report_runs=pl.DataFrame(
-                {
-                    "run_id": ["r1"],
-                    "metric_value": [0.9],
-                    "primary_metric": ["mcc"],
-                    "start_time": ["2026-01-01T00:00:00+00:00"],
-                }
-            ),
-            report_ranking=pl.DataFrame(
-                {
-                    "rank": [1],
-                    "run_id": ["r1"],
-                    "metric_name": ["mcc"],
-                    "metric_value": [0.9],
-                }
-            ),
         )
 
 

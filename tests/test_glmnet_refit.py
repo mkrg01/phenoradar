@@ -209,7 +209,6 @@ def test_sample_set_refits_rebuild_paths_using_own_preprocessing_and_weights(
                 x_valid_raw=targets,
                 valid_species=["sp_a", "sp_b"],
                 x_inference_matrix=np.empty((0, len(feature_names))),
-                inference_transform_applied=False,
             )
             estimator = result.fold_models[0]
         else:

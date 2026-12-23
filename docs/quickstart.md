@@ -111,14 +111,4 @@ Run as usual. Results appear under `runs/<timestamp>_study_<id>/`, with one run
 per condition and comparison tables and figures. Only one setting may vary per
 study; see [multi-condition runs](configuration.md#ordered-multi-condition-runs).
 
-To summarize existing runs:
-
-```bash
-phenoradar report --runs-root runs
-```
-
-Reports appear under `reports/<timestamp>_report_<id>/`. Rankings require
-compatible datasets and splits; see the [CLI reference](cli-reference.md#report)
-for selection and comparison options.
-
 For other tasks, use the [documentation index](README.md).

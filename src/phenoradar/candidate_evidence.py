@@ -12,7 +12,6 @@ import polars as pl
 from phenoradar.abstention import prediction_label_expr
 from phenoradar.config import AppConfig
 from phenoradar.cv import (
-    _CONTEXTUAL_EXPRESSION_TRANSFORMS,
     CVError,
     ExpressionMatrixBuilder,
     FinalModelEntry,
@@ -286,7 +285,6 @@ def _reference_expression(
     matrix_builder: ExpressionMatrixBuilder,
     known: pl.DataFrame,
     features: list[str],
-    transform_features: list[str],
 ) -> pl.DataFrame:
     if not features or known.height == 0:
         return pl.DataFrame(schema=_REFERENCE_SCHEMA)
@@ -306,20 +304,6 @@ def _reference_expression(
         table = mark_expression_observations(
             table, zero_as_missing=config.preprocess.expression.missing_expression.zero_as_missing
         )
-    transform_method = config.preprocess.expression.expression_transform.method
-    if transform_method in _CONTEXTUAL_EXPRESSION_TRANSFORMS:
-        try:
-            complete, _ = matrix_builder.build_matrix(species, feature_order=transform_features)
-            transformed = _apply_expression_transform_for_config(config, complete)
-        except CVError as exc:
-            raise CandidateEvidenceError(str(exc)) from exc
-        index = {name: i for i, name in enumerate(transform_features)}
-        values = pl.DataFrame({
-            "species": np.repeat(species, len(features)),
-            "feature": np.tile(features, len(species)),
-            "transformed_expression": transformed[:, [index[name] for name in features]].ravel(),
-        })
-        table = table.join(values, on=["species", "feature"], maintain_order="left")
     return table
 
 
@@ -365,13 +349,6 @@ def _reference_model_inputs(
     subset = reference.filter(pl.col("feature").is_in(features))
     if subset.is_empty():
         return reference
-    if "transformed_expression" in reference.columns:
-        value_col = "transformed_expression"
-    elif expression_transform in {"none", "log1p"}:
-        value_col = "tpm"
-    else:
-        # Older bundles may only contain a projection of the raw rank-transform input.
-        return reference
     plotted = subset["feature"].unique(maintain_order=True).to_list()
     species = subset["species"].unique(maintain_order=True).to_list()
     rows = {name: row for row, name in enumerate(species)}
@@ -380,12 +357,11 @@ def _reference_model_inputs(
     transformed = np.full((len(rows), len(columns)), np.nan)
     transformed[
         [rows[name] for name, _ in coordinates], [columns[name] for _, name in coordinates],
-    ] = subset.get_column(value_col).cast(pl.Float64).to_numpy()
-    if value_col == "tpm":
-        transformed = apply_expression_transform(
-            transformed, expression_transform, zero_as_missing=zero_as_missing,
-            pseudocount=pseudocount,
-        )
+    ] = subset.get_column("tpm").cast(pl.Float64).to_numpy()
+    transformed = apply_expression_transform(
+        transformed, expression_transform, zero_as_missing=zero_as_missing,
+        pseudocount=pseudocount,
+    )
     inputs = _evidence_model_inputs(entries, plotted, transformed, scaling_method)
     values, member_values = zip(*[
         _evidence_input_row(inputs[feature], rows[species])
@@ -456,16 +432,11 @@ def build_candidate_evidence_artifacts(
     })
     transform_method = config.preprocess.expression.expression_transform.method
     if targets.is_empty():
-        transform_features = (
-            final_refit.transform_feature_names
-            if transform_method in _CONTEXTUAL_EXPRESSION_TRANSFORMS else active_features
-        )
         try:
             reference = _reference_expression(
                 config, expression_builder or ExpressionMatrixBuilder(config),
                 _known_species(split_manifest),
                 active_features,
-                transform_features,
             )
         except CVError as exc:
             raise CandidateEvidenceError(str(exc)) from exc
@@ -492,21 +463,20 @@ def build_candidate_evidence_artifacts(
             + ", ".join(missing_model_features[:10])
         )
 
-    if transform_method in {"none", "log1p"}:
-        compact_entries = [
-            _compact_prediction_entry(config, entry.feature_names, entry.scaler, entry.model)
-            for entry in entries
-        ]
-        coefficients = [
-            coef if original.feature_names == compact.feature_names
-            else coef[np.isin(original.feature_names, compact.feature_names)]
-            for coef, original, compact in zip(coefficients, entries, compact_entries, strict=True)
-        ]
-        entries = compact_entries
-        transform_features = sorted({
-            feature for entry in entries for feature in entry.feature_names
-        })
-        transform_index = {feature: idx for idx, feature in enumerate(transform_features)}
+    compact_entries = [
+        _compact_prediction_entry(config, entry.feature_names, entry.scaler, entry.model)
+        for entry in entries
+    ]
+    coefficients = [
+        coef if original.feature_names == compact.feature_names
+        else coef[np.isin(original.feature_names, compact.feature_names)]
+        for coef, original, compact in zip(coefficients, entries, compact_entries, strict=True)
+    ]
+    entries = compact_entries
+    transform_features = sorted({
+        feature for entry in entries for feature in entry.feature_names
+    })
+    transform_index = {feature: idx for idx, feature in enumerate(transform_features)}
 
     try:
         matrix_builder = expression_builder or ExpressionMatrixBuilder(config)
@@ -587,7 +557,7 @@ def build_candidate_evidence_artifacts(
 
     reference_features = active_features if include_model_reference else sorted(selected_features)
     reference_expression = _reference_expression(
-        refit_config, matrix_builder, known, reference_features, transform_features,
+        refit_config, matrix_builder, known, reference_features,
     )
     reference_expression = _reference_model_inputs(
         reference_expression, sorted(selected_features), entries,

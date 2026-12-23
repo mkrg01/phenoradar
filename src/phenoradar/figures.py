@@ -73,8 +73,6 @@ from phenoradar.group_summary import GroupSummaryError, finite_group_probabiliti
 from phenoradar.metrics import (
     FIXED_PROBABILITY_THRESHOLD_VALUE,
     binary_probability_metrics,
-    metric_contract,
-    metric_direction,
     metric_higher_is_better,
 )
 from phenoradar.timing import TimingRecorder
@@ -130,9 +128,7 @@ _COEFFICIENTS_AXIS_LABEL_FONTSIZE = _LABEL_FONTSIZE
 _FEATURE_FILTER_FIGURE_DEFAULT_STAGE_ORDER = (
     "n_features_before",
     "n_features_after_sparse_feature_filter",
-    "n_features_after_low_variance",
     "n_features_after_ranked_feature_filter",
-    "n_features_after_correlation",
     "n_features_after_all",
 )
 _FEATURE_FILTER_FIGURE_STAGE_LABELS = {
@@ -142,9 +138,7 @@ _FEATURE_FILTER_FIGURE_STAGE_LABELS = {
     "retained_sites": "Rank-filtered sites",
     "n_features_before": "Input",
     "n_features_after_sparse_feature_filter": "Sparse feature",
-    "n_features_after_low_variance": "Low variance",
     "n_features_after_ranked_feature_filter": "Ranked filter",
-    "n_features_after_correlation": "Correlation",
     "n_features_after_all": "Final",
 }
 _RUN_FIGURE_STAGES = ("cv", "model", "external_test", "inference")
@@ -752,16 +746,6 @@ def _padded_domain(
     return lower - pad, upper + pad
 
 
-def _score_domain_with_zero_floor(values: np.ndarray) -> tuple[float, float]:
-    lower, upper = _padded_domain(values.tolist(), include_zero=True)
-    finite = values[np.isfinite(values)]
-    if finite.size == 0:
-        return lower, upper
-    if float(np.min(finite)) >= 0.0:
-        lower = 0.0
-    return lower, upper
-
-
 def _place_x_axis_at_zero(ax: Any) -> None:
     ax.spines["bottom"].set_position(("data", 0.0))
     ax.spines["bottom"].set_color(figure_colors().foreground)
@@ -927,88 +911,6 @@ def _cv_metrics_by_population(
 ) -> None:
     _cv_metrics_overview(pl.DataFrame(_cv_population_metric_rows(oof_predictions)), out_path,
                          fold_groups=fold_groups)
-
-
-def _group_bootstrap_metrics_figure(
-    group_bootstrap_metrics: pl.DataFrame,
-    out_path: Path,
-) -> None:
-    required_columns = {
-        "metric",
-        "point_estimate",
-        "ci_lower",
-        "ci_upper",
-        "confidence_level",
-        "n_resamples",
-        "n_valid_resamples",
-        "n_groups",
-        "group_col",
-    }
-    if not required_columns.issubset(group_bootstrap_metrics.columns):
-        raise FigureError(
-            "group_bootstrap_metrics.tsv schema is invalid for "
-            "performance_metrics_group_bootstrap.svg"
-        )
-    data = group_bootstrap_metrics.filter(
-        pl.col("point_estimate").is_not_null()
-        & pl.col("point_estimate").is_finite()
-        & pl.col("ci_lower").is_not_null()
-        & pl.col("ci_lower").is_finite()
-        & pl.col("ci_upper").is_not_null()
-        & pl.col("ci_upper").is_finite()
-    )
-    if data.height == 0:
-        raise FigureError("group_bootstrap_metrics.tsv contains no finite confidence intervals")
-
-    preferred_order = [
-        "roc_auc",
-        "average_precision",
-        "balanced_accuracy",
-        "mcc",
-        "brier",
-        "log_loss",
-    ]
-    rows_by_metric = {str(row["metric"]): row for row in data.iter_rows(named=True)}
-    metric_names = [name for name in preferred_order if name in rows_by_metric] + sorted(
-        set(rows_by_metric) - set(preferred_order)
-    )
-    rows = [rows_by_metric[name] for name in metric_names]
-    point_estimates = np.asarray([float(row["point_estimate"]) for row in rows])
-    ci_lower = np.asarray([float(row["ci_lower"]) for row in rows])
-    ci_upper = np.asarray([float(row["ci_upper"]) for row in rows])
-    labels: list[str] = []
-    for metric_name in metric_names:
-        try:
-            labels.append(str(metric_contract(metric_name)["display_name"]))
-        except ValueError:
-            labels.append(metric_name)
-
-    y_pos = np.arange(len(rows), dtype=float)
-    width_px = _NATURE_ONE_AND_HALF_COLUMN_WIDTH_PX
-    height_px = max(280, 120 + len(rows) * 34)
-    fig, ax = plt.subplots(
-        figsize=_figure_size_inches(width_px, height_px),
-        dpi=_FIG_DPI,
-    )
-    fig.patch.set_facecolor("white")
-    ax.hlines(y_pos, ci_lower, ci_upper, color=figure_colors().base, linewidth=1.4)
-    ax.scatter(point_estimates, y_pos, color=figure_colors().base, s=18, zorder=3)
-    ax.set_yticks(y_pos)
-    ax.set_yticklabels(labels, fontsize=_TICK_FONTSIZE)
-    ax.invert_yaxis()
-
-    x_min, x_max = _padded_domain(
-        [*ci_lower.tolist(), *ci_upper.tolist(), *point_estimates.tolist()],
-        include_zero=True,
-    )
-    ax.set_xlim(x_min, x_max)
-    if x_min <= 0.0 <= x_max:
-        ax.axvline(0.0, color=figure_colors().base, linewidth=0.7)
-    ax.set_xlabel("Metric value", fontsize=_LABEL_FONTSIZE)
-    ax.grid(axis="x", color=figure_colors().grid, linewidth=0.5)
-    ax.set_axisbelow(True)
-    fig.subplots_adjust(left=0.31, right=0.985, top=0.89, bottom=0.16)
-    _save_figure(fig, out_path)
 
 
 def _cv_loss_by_split(
@@ -3362,191 +3264,6 @@ def _cv_external_comparison_by_population(
     _save_figure(fig, out_path)
 
 
-def _single_report_metric_name(
-    data: pl.DataFrame,
-    *,
-    column: str,
-    artifact_name: str,
-) -> str:
-    metric_names = [
-        str(value) for value in data.select(column).drop_nulls().unique().to_series().to_list()
-    ]
-    if len(metric_names) != 1:
-        raise FigureError(f"{artifact_name} must contain exactly one metric name")
-    metric_name = metric_names[0]
-    try:
-        metric_direction(metric_name)
-    except ValueError as exc:
-        raise FigureError(str(exc)) from exc
-    return metric_name
-
-
-def _report_metric_axis_label(metric_name: str, metric_display_name: str | None = None) -> str:
-    direction = metric_direction(metric_name)
-    direction_label = "higher is better" if direction == "maximize" else "lower is better"
-    metric_label = (
-        metric_name if metric_display_name is None else f"{metric_display_name} [{metric_name}]"
-    )
-    return f"{metric_label} ({direction_label})"
-
-
-def _report_metric_display_name(frame: pl.DataFrame) -> str | None:
-    if "metric_display_name" not in frame.columns:
-        return None
-    values = frame.select("metric_display_name").drop_nulls().unique().to_series().to_list()
-    if len(values) != 1:
-        return None
-    return str(values[0])
-
-
-def _report_metric_ranking(report_ranking: pl.DataFrame, out_path: Path) -> None:
-    required = {"rank", "run_id", "metric_name", "metric_value"}
-    if not required.issubset(report_ranking.columns):
-        raise FigureError("report_ranking.tsv schema is invalid for report_metric_ranking.svg")
-
-    if report_ranking.height == 0:
-        _write_message_figure(
-            title="Report Metric Ranking",
-            message="No ranked runs",
-            out_path=out_path,
-            width_px=_NATURE_DOUBLE_COLUMN_WIDTH_PX,
-            height_px=320,
-        )
-        return
-
-    top = report_ranking.sort("rank").head(30)
-    metric_name = _single_report_metric_name(
-        top,
-        column="metric_name",
-        artifact_name="report_ranking.tsv",
-    )
-    run_ids = [str(v) for v in top.select("run_id").to_series().to_list()]
-    values = [float(v) for v in top.select("metric_value").to_series().to_list()]
-
-    _plot_horizontal_values(
-        title="Report Metric Ranking",
-        subtitle=None,
-        labels=run_ids,
-        values=values,
-        out_path=out_path,
-        color=figure_colors().base,
-        width_px=_NATURE_DOUBLE_COLUMN_WIDTH_PX,
-        min_height_px=260,
-        row_height_px=24,
-        base_height_px=80,
-        left_margin=_label_left_margin(
-            run_ids,
-            width_px=_NATURE_DOUBLE_COLUMN_WIDTH_PX,
-            fontsize_px=_MONO_FONTSIZE,
-        ),
-        right_margin=0.96,
-        x_label=_report_metric_axis_label(metric_name, _report_metric_display_name(top)),
-        y_tick_fontsize=_MONO_FONTSIZE,
-    )
-
-
-def _sorted_report_metric_rows(report_runs: pl.DataFrame) -> pl.DataFrame:
-    required = {"run_id", "metric_value", "start_time", "primary_metric"}
-    if not required.issubset(report_runs.columns):
-        raise FigureError("report_runs.tsv schema is invalid for report_metric_comparison.svg")
-
-    comparable = report_runs.drop_nulls("metric_value")
-    if comparable.height == 0:
-        return comparable
-    metric_name = _single_report_metric_name(
-        comparable,
-        column="primary_metric",
-        artifact_name="report_runs.tsv",
-    )
-    return comparable.sort(
-        by=["metric_value", "start_time", "run_id"],
-        descending=[metric_higher_is_better(metric_name), False, False],
-    ).head(30)
-
-
-def _report_metric_comparison(report_runs: pl.DataFrame, out_path: Path) -> None:
-    comparable = _sorted_report_metric_rows(report_runs)
-    if comparable.height == 0:
-        _write_message_figure(
-            title="Report Metric Comparison",
-            message="No comparable runs with metric values",
-            out_path=out_path,
-            width_px=_NATURE_DOUBLE_COLUMN_WIDTH_PX,
-            height_px=320,
-        )
-        return
-
-    metric_name = _single_report_metric_name(
-        comparable,
-        column="primary_metric",
-        artifact_name="report_runs.tsv",
-    )
-    run_ids = [str(v) for v in comparable.select("run_id").to_series().to_list()]
-    values = [float(v) for v in comparable.select("metric_value").to_series().to_list()]
-
-    _plot_horizontal_values(
-        title="Report Metric Comparison",
-        subtitle=None,
-        labels=run_ids,
-        values=values,
-        out_path=out_path,
-        color=figure_colors().base,
-        width_px=_NATURE_DOUBLE_COLUMN_WIDTH_PX,
-        min_height_px=260,
-        row_height_px=24,
-        base_height_px=80,
-        left_margin=_label_left_margin(
-            run_ids,
-            width_px=_NATURE_DOUBLE_COLUMN_WIDTH_PX,
-            fontsize_px=_MONO_FONTSIZE,
-        ),
-        right_margin=0.96,
-        x_label=_report_metric_axis_label(metric_name, _report_metric_display_name(comparable)),
-        y_tick_fontsize=_MONO_FONTSIZE,
-    )
-
-
-def _report_stage_breakdown(report_runs: pl.DataFrame, out_path: Path) -> None:
-    if "execution_stage" not in report_runs.columns:
-        raise FigureError("report_runs.tsv schema is invalid for report_stage_breakdown.svg")
-
-    counts = (
-        report_runs.group_by("execution_stage")
-        .len()
-        .sort(by=["len", "execution_stage"], descending=[True, False])
-    )
-    if counts.height <= 1:
-        return
-
-    stages = [str(v) for v in counts.select("execution_stage").to_series().to_list()]
-    values = [float(v) for v in counts.select("len").to_series().to_list()]
-
-    def _as_int(value: float) -> str:
-        return str(int(round(value)))
-
-    _plot_horizontal_values(
-        title="Report Stage Breakdown",
-        subtitle=None,
-        labels=stages,
-        values=values,
-        out_path=out_path,
-        color=figure_colors().base,
-        width_px=_NATURE_ONE_AND_HALF_COLUMN_WIDTH_PX,
-        min_height_px=220,
-        row_height_px=40,
-        base_height_px=80,
-        left_margin=_label_left_margin(
-            stages,
-            width_px=_NATURE_ONE_AND_HALF_COLUMN_WIDTH_PX,
-            fontsize_px=_TICK_FONTSIZE,
-        ),
-        right_margin=0.96,
-        x_label="count",
-        y_tick_fontsize=_TICK_FONTSIZE,
-        value_formatter=_as_int,
-    )
-
-
 def _summarize_model_selection_trials_for_figure(
     model_selection_trials: pl.DataFrame,
 ) -> pl.DataFrame:
@@ -4563,7 +4280,6 @@ def write_run_figures(
     parallel_workers: int = 1,
     timing_recorder: TimingRecorder | None = None,
     workers: FigureWorkers | None = None,
-    group_bootstrap_metrics: pl.DataFrame | None = None,
     cv_group_labels: dict[str, str] | None = None,
 ) -> list[str]:
     """Write run-level figures under <run_dir>/<stage>/figures.
@@ -4628,13 +4344,6 @@ def write_run_figures(
         (oof_predictions, cv_dir / "confusion_matrix.svg"),
         catch_figure_error=True,
     )
-    if group_bootstrap_metrics is not None:
-        add_job(
-            "group_bootstrap_metrics",
-            _group_bootstrap_metrics_figure,
-            (group_bootstrap_metrics, cv_dir / "performance_metrics_group_bootstrap.svg"),
-            catch_figure_error=True,
-        )
     if loss_by_split_cv is not None:
         add_job(
             "cv_loss_by_split",
@@ -5893,17 +5602,3 @@ def write_predict_figures(
         inference_dir / "prediction_uncertainty.svg",
         required=require_uncertainty,
     )
-
-
-def write_report_figures(
-    *,
-    report_dir: Path,
-    report_runs: pl.DataFrame,
-    report_ranking: pl.DataFrame,
-) -> None:
-    """Write report-level SVG figures under <report_dir>/figures."""
-    figures_dir = report_dir / "figures"
-    figures_dir.mkdir(parents=True, exist_ok=True)
-    _report_metric_ranking(report_ranking, figures_dir / "report_metric_ranking.svg")
-    _report_metric_comparison(report_runs, figures_dir / "report_metric_comparison.svg")
-    _report_stage_breakdown(report_runs, figures_dir / "report_stage_breakdown.svg")

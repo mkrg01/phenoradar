@@ -2,8 +2,7 @@
 
 Use orthogroup (OG) amino-acid alignments alone or jointly with expression.
 All modes share the YAML schema, grouped CV, sampling, weights, model
-selection, and mean/median ensembles. Sequence and combined modes require
-`model.name: logistic_elasticnet`.
+selection, logistic regression, and arithmetic-mean ensembles.
 
 Training uses [packed column blocks or sparse CSC matrices](#caching-and-memory).
 Both formats shift the exact mode learned from each training column to zero.
@@ -14,8 +13,7 @@ Combined models keep the expression preprocessing and its separate penalty.
 
 Grid-search inner folds share a memory-bounded process queue across outer scopes.
 Refits use separate short-lived processes; final selection can overlap outer CV.
-Scores and reports retain their original fold/candidate order. TPE retains its
-sequential candidate dependencies. Source installs build optional
+Scores and reports retain their original fold/candidate order. Source installs build optional
 C kernels when a C compiler is available; otherwise the NumPy implementation
 is used. Neither optimization needs configuration or changes the lambda path.
 
@@ -231,7 +229,7 @@ details and summaries in TSV.
 For Python analysis, `phenoradar.amino_acid_compact_reports.read_model_coefficients`
 reads the coefficients and derives feature names and importance.
 
-Standard split, CV metric, coefficient, feature-stability, and optional bootstrap
+Standard split, CV metric, coefficient, and feature-stability
 tables use the normal stage directories. Sequence-specific tables include:
 
 | Table | Content |
@@ -296,7 +294,7 @@ source TPM file is unnecessary for reproducing predictions. Override weights wit
 target species/required OGs need matching TPMs, and the actual hash is recorded.
 Input overrides do not refit preprocessing.
 
-Sequence bundles use `aa-4` and combined bundles use `combined-3`.
+Sequence bundles use `aa-5` and combined bundles use `combined-4`.
 Representative bundles retain pre-ranking scoring masks.
 
 ## Caching and memory
@@ -413,7 +411,7 @@ statistics and train/validation encoding share one residue-frequency read. Filte
 means and representative choices still use training species only. The first
 inner fold sizes the shared scoring queue and refit budget from actual CSC sizes.
 Completed scopes can refit while other scopes score; when scoring finishes, its
-processes exit and available memory can support more refits. Random/TPE selection
+processes exit and available memory can support more refits. Random selection
 retains the outer-fold scheduling path. Tables and warnings merge in fold order.
 Interpretation aggregation runs in a separate process so its allocation arenas
 are released before prediction and plotting.
@@ -471,7 +469,7 @@ blocks, including zero coefficients and all eligible sites.
 
 `cv/figures/log_loss_by_split.pdf` compares training and validation log loss for
 each outer fold. Training loss uses only the species actually sampled for that
-fit. Selected models are combined with `model.probability_aggregation` within
+fit. Selected model probabilities are averaged within
 each sampled set, then losses are averaged across sampled sets, as in expression
 mode. The values are saved in `cv/tables/loss_by_split_cv.tsv`; per-set training
 losses and species counts are retained in `training_loss_by_sample_set.tsv`.

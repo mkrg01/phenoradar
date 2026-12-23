@@ -143,7 +143,7 @@ def test_cached_counts_match_direct_scan_at_boundaries(
 @pytest.mark.parametrize("strategy", ["logo", "group_kfold", "stratified_group_kfold"])
 @pytest.mark.parametrize("transform,neutral", [
     ("none", False), ("log1p", False), ("log1p", True),
-    ("sample_rank", False), ("sample_percentile_rank", False),
+
 ])
 @pytest.mark.parametrize("rank_method", ["none", "within_contrast_group", "unpaired", "variance"])
 def test_inner_preprocessing_matches_direct_path_exactly(

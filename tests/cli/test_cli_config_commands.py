@@ -30,7 +30,6 @@ from phenoradar.cv import CVError, RunExpressionCache
 from phenoradar.expression_input_cache import ExpressionCacheError
 from phenoradar.figures import FigureError
 from phenoradar.provenance import ProvenanceError
-from phenoradar.reporting import ReportError
 from phenoradar.split import SplitError
 from phenoradar.timing import TimingRecorder
 
@@ -98,11 +97,6 @@ def _stub_resolved_config(
         runtime=SimpleNamespace(execution_stage=execution_stage, n_jobs=1),
         split=SimpleNamespace(),
         report=SimpleNamespace(
-            group_bootstrap=SimpleNamespace(
-                enabled=False,
-                n_resamples=2000,
-                confidence_level=0.95,
-            ),
             cell_type_expression=SimpleNamespace(enabled=False),
             go_enrichment=GOEnrichmentConfig(),
             kegg_enrichment=KEGGEnrichmentConfig(),
@@ -115,9 +109,7 @@ def _stub_resolved_config(
             missing_expression=SimpleNamespace(method="none", zero_as_missing=False),
             feature_scaling=SimpleNamespace(method="standard"),
             sparse_feature_filter=SimpleNamespace(enabled=True),
-            low_variance_filter=SimpleNamespace(enabled=True),
             ranked_feature_filter=SimpleNamespace(method="none"),
-            correlation_filter=SimpleNamespace(enabled=False),
         )),
         dataset=DatasetConfig(
             metadata=MetadataConfig(
@@ -727,6 +719,10 @@ def test_cli_accepts_short_help_option() -> None:
     assert run_help.exit_code == 0, run_help_output
     assert "Run training/evaluation pipeline." in run_help_output
 
+    retired_report = runner.invoke(app, ["report", "--help"])
+    assert retired_report.exit_code != 0
+    assert "No such command" in _plain_output(retired_report.output)
+
 
 def test_cli_accepts_global_version_option() -> None:
     runner = CliRunner()
@@ -758,10 +754,6 @@ dataset:
 report:
   figures:
     formats: [svg]
-  group_bootstrap:
-    enabled: true
-    n_resamples: 20
-    confidence_level: 0.9
 """.strip()
         + "\n",
     )
@@ -788,8 +780,6 @@ report:
     assert (run_dirs[0] / "split" / "tables" / "fold_validation_groups.tsv").exists()
     assert (run_dirs[0] / "split" / "tables" / "fold_diagnostics.tsv").exists()
     assert (run_dirs[0] / "cv" / "tables" / "metrics_cv.tsv").exists()
-    assert (run_dirs[0] / "cv" / "tables" / "group_bootstrap_metrics.tsv").exists()
-    assert (run_dirs[0] / "cv" / "tables" / "group_bootstrap_replicates.tsv").exists()
     assert (run_dirs[0] / "cv" / "tables" / "loss_by_split_cv.tsv").exists()
     assert (run_dirs[0] / "model" / "tables" / "thresholds.tsv").exists()
     assert (run_dirs[0] / "model" / "tables" / "evaluation_contract.tsv").exists()
@@ -857,7 +847,6 @@ report:
     assert (run_dirs[0] / "runtime" / "tables" / "timing.tsv").exists()
     assert (run_dirs[0] / "model_bundle").exists()
     assert (run_dirs[0] / "cv" / "figures" / "performance_metrics.svg").exists()
-    assert (run_dirs[0] / "cv" / "figures" / "performance_metrics_group_bootstrap.svg").exists()
     assert (run_dirs[0] / "cv" / "figures" / "log_loss_by_split.svg").exists()
     assert (run_dirs[0] / "cv" / "figures" / "feature_importance_top.svg").exists()
     assert (run_dirs[0] / "cv" / "figures" / "feature_expression_by_confusion.svg").exists()
@@ -931,30 +920,6 @@ report:
 
     metrics = pl.read_csv(run_dirs[0] / "cv" / "tables" / "metrics_cv.tsv", separator="\t")
     assert {"aggregate_scope", "fold_id", "metric", "metric_value"}.issubset(metrics.columns)
-    bootstrap_metrics = pl.read_csv(
-        run_dirs[0] / "cv" / "tables" / "group_bootstrap_metrics.tsv",
-        separator="\t",
-        null_values="NA",
-    )
-    assert set(bootstrap_metrics.get_column("metric")) == {
-        "roc_auc",
-        "average_precision",
-        "balanced_accuracy",
-        "mcc",
-        "brier",
-        "log_loss",
-    }
-    assert bootstrap_metrics.get_column("group_col").unique().to_list() == ["contrast_pair_id"]
-    assert bootstrap_metrics.get_column("n_groups").unique().to_list() == [2]
-    assert bootstrap_metrics.get_column("n_resamples").unique().to_list() == [20]
-    assert bootstrap_metrics.get_column("confidence_level").unique().to_list() == [0.9]
-    bootstrap_replicates = pl.read_csv(
-        run_dirs[0] / "cv" / "tables" / "group_bootstrap_replicates.tsv",
-        separator="\t",
-        null_values="NA",
-    )
-    assert bootstrap_replicates.height == 20 * 6
-    assert bootstrap_replicates.get_column("resample_id").n_unique() == 20
     timing = pl.read_csv(
         run_dirs[0] / "runtime" / "tables" / "timing.tsv",
         separator="\t",
@@ -975,7 +940,6 @@ report:
         "config_resolution",
         "split_construction",
         "outer_cv",
-        "group_bootstrap",
         "final_refit",
         "artifact_writing",
         "figure_generation",
@@ -1119,14 +1083,6 @@ report:
     assert run_metadata["git_source"] in {"phenoradar_source", "unavailable"}
     assert "seed_policy" in run_metadata
     assert run_metadata["seed_policy"]["runtime_seed"] == 42
-    assert run_metadata["group_bootstrap"] == {
-        "group_col": "contrast_pair_id",
-        "n_groups": 2,
-        "n_resamples": 20,
-        "confidence_level": 0.9,
-        "bootstrap_method": "percentile_group",
-        "seed": bootstrap_metrics.get_column("seed").item(0),
-    }
     assert run_metadata["timing"]["artifact_path"] == "runtime/tables/timing.tsv"
     assert run_metadata["timing"]["clock"] == "time.perf_counter"
     assert run_metadata["timing"]["parallel_intervals_may_overlap"] is True
@@ -1173,8 +1129,6 @@ dataset:
     assert "progress=2/2" in result.output
     assert "features_before=" in result.output
     assert "features_after_sparse_feature_filter=" in result.output
-    assert "features_after_low_variance=" in result.output
-    assert "features_after_correlation=" in result.output
     assert "features_after=" in result.output
 
     run_dirs = sorted((tmp_path / "runs").glob("*_run_*"))
@@ -1603,280 +1557,6 @@ dataset:
     assert "seed_policy" in predict_metadata
 
 
-def test_report_aggregates_run_and_predict_outputs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    runner = CliRunner()
-    monkeypatch.chdir(tmp_path)
-    metadata, tpm = _write_split_fixture(tmp_path)
-    config = _write(
-        tmp_path / "config.yml",
-        f"""
-dataset:
-  metadata:
-    split_group_col: contrast_pair_id
-    path: {metadata}
-  orthogroup_tpm:
-    path: {tpm}
-""".strip()
-        + "\n",
-    )
-
-    full_run_result = runner.invoke(
-        app,
-        [
-            "run",
-            "-c",
-            str(config),
-            "--execution-stage",
-            "full_run",
-        ],
-    )
-    assert full_run_result.exit_code == 0, full_run_result.output
-    run_dirs = sorted((tmp_path / "runs").glob("*_run_*"))
-    assert len(run_dirs) == 1
-
-    predict_result = runner.invoke(
-        app,
-        [
-            "predict",
-            "--model-bundle",
-            str(run_dirs[0] / "model_bundle"),
-            "-c",
-            str(config),
-        ],
-    )
-    assert predict_result.exit_code == 0, predict_result.output
-
-    report_result = runner.invoke(
-        app,
-        [
-            "report",
-            "--runs-root",
-            str(tmp_path / "runs"),
-        ],
-    )
-    assert report_result.exit_code == 0, report_result.output
-
-    report_dirs = sorted((tmp_path / "reports").glob("*_report_*"))
-    assert len(report_dirs) == 1
-    report_dir = report_dirs[0]
-    assert (report_dir / "report_manifest.json").exists()
-    assert (report_dir / "report_runs.tsv").exists()
-    assert (report_dir / "report_ranking.tsv").exists()
-    assert (report_dir / "report_warnings.tsv").exists()
-    assert (report_dir / "figures").exists()
-    assert (report_dir / "figures" / "report_metric_ranking.pdf").exists()
-    assert (report_dir / "figures" / "report_metric_comparison.pdf").exists()
-    assert (report_dir / "figures" / "report_stage_breakdown.pdf").exists()
-    assert not list((report_dir / "figures").glob("*.svg"))
-    both_formats = tmp_path / "both_formats"
-    result = runner.invoke(app, [
-        "report", "--runs-root", str(tmp_path / "runs"),
-        "--figure-format", "both", "--out", str(both_formats),
-    ])
-    assert result.exit_code == 0, result.output
-    for extension in ("pdf", "svg"):
-        assert (both_formats / "figures" / f"report_metric_ranking.{extension}").is_file()
-
-    report_runs = pl.read_csv(report_dir / "report_runs.tsv", separator="\t")
-    assert {"run_id", "execution_stage", "metric_value"}.issubset(report_runs.columns)
-    stages = set(report_runs.select("execution_stage").to_series().to_list())
-    assert {"full_run", "predict"}.issubset(stages)
-
-    report_ranking = pl.read_csv(report_dir / "report_ranking.tsv", separator="\t")
-    assert {"rank", "run_id", "execution_stage", "metric_value"}.issubset(report_ranking.columns)
-    if report_ranking.height > 0:
-        ranking_stages = set(report_ranking.select("execution_stage").to_series().to_list())
-        assert "predict" not in ranking_stages
-
-
-def test_report_cli_ranks_brier_in_ascending_order(tmp_path: Path) -> None:
-    from phenoradar.metrics import evaluation_metric_contract
-
-    runs_root = tmp_path / "runs"
-    for run_id, start_time, brier in [
-        ("20260101T000001Z_run_worst", "2026-01-01T00:00:00+00:00", 0.40),
-        ("20260101T000002Z_run_best", "2026-01-02T00:00:00+00:00", 0.05),
-    ]:
-        run_dir = runs_root / run_id
-        run_dir.mkdir(parents=True)
-        _write(
-            run_dir / "run_metadata.json",
-            json.dumps(
-                {
-                    "command": "run",
-                    "execution_stage": "full_run",
-                    "status": "ok",
-                    "start_time": start_time,
-                    "end_time": start_time,
-                    "duration_sec": 1.0,
-                    "warnings": [],
-                    "fingerprint_schema_version": 1,
-                    "dataset_fingerprint": "a" * 64,
-                    "split_fingerprint": "b" * 64,
-                    "experiment_fingerprint": "c" * 64,
-                    "evaluation_contract": {"metric_contract": evaluation_metric_contract()},
-                }
-            )
-            + "\n",
-        )
-        _write(run_dir / "resolved_config.yml", "runtime:\n  n_jobs: 1\n")
-        (run_dir / "cv" / "tables").mkdir(parents=True)
-        pl.DataFrame(
-            {
-                "aggregate_scope": ["macro"],
-                "fold_id": ["NA"],
-                "metric": ["brier"],
-                "metric_value": [brier],
-            }
-        ).write_csv(run_dir / "cv" / "tables" / "metrics_cv.tsv", separator="\t")
-
-    report_dir = tmp_path / "report"
-    result = CliRunner().invoke(
-        app,
-        [
-            "report",
-            "--runs-root",
-            str(runs_root),
-            "--primary-metric",
-            "brier",
-            "--out",
-            str(report_dir),
-        ],
-    )
-
-    assert result.exit_code == 0, result.output
-    ranking = pl.read_csv(report_dir / "report_ranking.tsv", separator="\t")
-    assert ranking.select("run_id").to_series().to_list() == [
-        "20260101T000002Z_run_best",
-        "20260101T000001Z_run_worst",
-    ]
-    assert ranking.select("metric_value").to_series().to_list() == [0.05, 0.40]
-
-
-def test_report_strict_fails_on_missing_required_artifacts(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    runner = CliRunner()
-    monkeypatch.chdir(tmp_path)
-    broken_run_dir = tmp_path / "runs" / "20260101T000000Z_run_broken"
-    broken_run_dir.mkdir(parents=True)
-
-    non_strict_result = runner.invoke(
-        app,
-        [
-            "report",
-            "--runs-root",
-            str(tmp_path / "runs"),
-        ],
-    )
-    assert non_strict_result.exit_code == 0, non_strict_result.output
-    report_dirs = sorted((tmp_path / "reports").glob("*_report_*"))
-    assert len(report_dirs) == 1
-    warnings_df = pl.read_csv(report_dirs[0] / "report_warnings.tsv", separator="\t")
-    assert warnings_df.height >= 1
-
-    strict_result = runner.invoke(
-        app,
-        [
-            "report",
-            "--runs-root",
-            str(tmp_path / "runs"),
-            "--strict",
-        ],
-    )
-    assert strict_result.exit_code != 0
-
-
-def test_report_non_strict_skips_invalid_metadata_artifact(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    runner = CliRunner()
-    monkeypatch.chdir(tmp_path)
-    broken_run_dir = tmp_path / "runs" / "20260101T000000Z_run_invalid_meta"
-    broken_run_dir.mkdir(parents=True)
-    _write(
-        broken_run_dir / "run_metadata.json",
-        "{invalid-json}\n",
-    )
-    _write(
-        broken_run_dir / "resolved_config.yml",
-        "runtime:\n  n_jobs: 1\n",
-    )
-
-    non_strict_result = runner.invoke(
-        app,
-        [
-            "report",
-            "--runs-root",
-            str(tmp_path / "runs"),
-        ],
-    )
-    assert non_strict_result.exit_code == 0, non_strict_result.output
-    report_dirs = sorted((tmp_path / "reports").glob("*_report_*"))
-    assert len(report_dirs) == 1
-    warnings_df = pl.read_csv(report_dirs[0] / "report_warnings.tsv", separator="\t")
-    assert warnings_df.filter(pl.col("warning_type") == "invalid_artifact").height >= 1
-
-    strict_result = runner.invoke(
-        app,
-        [
-            "report",
-            "--runs-root",
-            str(tmp_path / "runs"),
-            "--strict",
-        ],
-    )
-    assert strict_result.exit_code != 0
-
-
-def test_report_quiet_emits_warning_type_summary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    runner = CliRunner()
-    monkeypatch.chdir(tmp_path)
-    runs_root = tmp_path / "runs"
-    runs_root.mkdir(parents=True)
-
-    missing_meta = runs_root / "20260101T000000Z_run_missing_meta"
-    missing_meta.mkdir(parents=True)
-
-    invalid_meta = runs_root / "20260101T000001Z_run_invalid_meta"
-    invalid_meta.mkdir(parents=True)
-    _write(invalid_meta / "run_metadata.json", "{invalid-json}\n")
-    _write(invalid_meta / "resolved_config.yml", "runtime:\n  n_jobs: 1\n")
-
-    result = runner.invoke(
-        app,
-        [
-            "report",
-            "--runs-root",
-            str(runs_root),
-            "--quiet",
-        ],
-    )
-
-    assert result.exit_code == 0, result.output
-    assert "WARNING: Recorded 2 warning row(s)." in result.output
-    assert "WARNING: Warning type summary (2 type(s))." in result.output
-    assert "type=invalid_artifact, rows=1, runs=1" in result.output
-    assert "type=missing_artifact, rows=1, runs=1" in result.output
-
-
-def test_report_requires_run_selection_arguments(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    runner = CliRunner()
-    monkeypatch.chdir(tmp_path)
-
-    result = runner.invoke(app, ["report"])
-    output = _plain_output(result.output)
-
-    assert result.exit_code != 0
-    assert "Either --run-dir or --runs-root must be provided" in output
-
-
 def test_config_fails_for_invalid_yaml(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     runner = CliRunner()
     monkeypatch.chdir(tmp_path)
@@ -1956,25 +1636,6 @@ dataset:
 
     assert result.exit_code != 0
     assert "figure write failed" in result.output
-
-
-def test_report_fails_when_generate_report_raises(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    runner = CliRunner()
-    monkeypatch.chdir(tmp_path)
-    runs_root = tmp_path / "runs"
-    runs_root.mkdir()
-
-    monkeypatch.setattr(
-        "phenoradar.cli.generate_report",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(ReportError("report failure")),
-    )
-
-    result = runner.invoke(app, ["report", "--runs-root", str(runs_root)])
-
-    assert result.exit_code != 0
-    assert "report failure" in result.output
 
 
 def test_run_fails_when_config_resolution_raises(

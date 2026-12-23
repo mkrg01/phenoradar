@@ -16,9 +16,7 @@ from typing import Any, Literal
 
 import joblib
 import numpy as np
-import optuna
 import polars as pl
-from optuna.samplers import TPESampler
 
 from phenoradar import RANDOM_SEED
 from phenoradar.amino_acid import (
@@ -57,15 +55,14 @@ from phenoradar.cv import (
     InnerCvPreprocessedFold,
     SelectedCandidate,
     SourceSelectionResult,
-    _aggregate_probabilities,
     _build_estimator,
     _dedupe_ranked_candidates_by_params,
-    _deterministic_int_seed,
     _fit_sample_weights,
     _fit_selected_estimator,
     _fold_ids,
     _glmnet_candidate_params,
     _inner_cv_splits,
+    _mean_probability,
     _metric_rows,
     _metrics_dataframe,
     _rank_selected_candidates,
@@ -76,17 +73,13 @@ from phenoradar.cv import (
     _score_std_error_from_trial_rows,
     _select_training_groups,
     _selection_is_active,
-    _selection_metric_nan_sentinel,
-    _selection_metric_optuna_direction,
     _selection_source_sample_set_id,
-    _tpe_trial_params,
     _with_native_thread_limit,
     external_test_metrics,
 )
 from phenoradar.figure_runtime import use_figure_settings
-from phenoradar.fold_identity import configure_fold_seed_ids, seed_scope
+from phenoradar.fold_identity import configure_fold_seed_ids
 from phenoradar.glmnet import SPARSE_INDEX_LIMIT, GlmnetLogisticRegression
-from phenoradar.group_bootstrap import run_oof_group_bootstrap
 from phenoradar.metrics import (
     binary_log_loss,
     binary_probability_metrics,
@@ -95,8 +88,6 @@ from phenoradar.metrics import (
 )
 from phenoradar.model_selection import (
     Candidate,
-    active_search_space,
-    expanded_search_space,
     generate_candidates,
 )
 from phenoradar.provenance import (
@@ -246,11 +237,6 @@ def _select(
             del prepared_fold
 
 
-    # TPE revisits the same folds for successive candidate batches. Grid paths
-    # can instead consume each fold once and immediately release its matrices.
-    prepared = (list(prepare()) if _selection_is_active(config)
-                and config.model_selection.search_strategy == "tpe" else None)
-
     def selection_progress(event: str, detail: str | None) -> None:
         if progress:
             progress(f"{scope}: {detail or event}")
@@ -258,12 +244,6 @@ def _select(
     def score(candidates: list[Candidate]) -> list[tuple[float, list[dict[str, Any]]]]:
         if progress:
             progress(f"{scope}: score {len(candidates)} candidates along glmnet paths.")
-        if prepared is not None:
-            return _score_glmnet_paths(
-                config=config, training_scope_id=scope, source_sample_set_id=sample_set_id,
-                candidates=candidates, preprocessed_folds=prepared,
-                progress_callback=selection_progress, timing_recorder=None, max_path_workers=1,
-            )
         collected: list[list[dict[str, Any]]] = [[] for _ in candidates]
         from phenoradar.amino_acid_inner import inner_workers, score_parallel
 
@@ -307,60 +287,26 @@ def _select(
 
     trials: list[dict[str, Any]] = []
     scored: list[SelectedCandidate] = []
-    if _selection_is_active(config) and config.model_selection.search_strategy == "tpe":
-        discrete, continuous = expanded_search_space(active_search_space(config))
-        study = optuna.create_study(
-            direction=_selection_metric_optuna_direction(config.model_selection.selection_metric),
-            sampler=TPESampler(
-                seed=_deterministic_int_seed(
-                    f"{RANDOM_SEED}|{seed_scope(config, scope)}|{sample_set_id}|aa_tpe"
-                )
-            ),
+    candidates = generate_candidates(
+        config=config,
+        training_scope_id=scope,
+        source_sample_set_id=sample_set_id,
+        warnings=warnings,
+    )
+    if not _selection_is_active(config):
+        return _dedupe_ranked_candidates_by_params(
+            [SelectedCandidate(c, None) for c in candidates]
+        ), []
+    for candidate, (mean, detail) in zip(candidates, score(candidates), strict=True):
+        trials.extend(detail)
+        scored.append(
+            SelectedCandidate(
+                candidate,
+                mean,
+                _score_std_error_from_trial_rows(detail),
+                config.model_selection.selection_rule,
+            )
         )
-
-        def objective(trial: optuna.Trial) -> float:
-            candidate = Candidate(
-                trial.number,
-                _tpe_trial_params(trial, discrete_values=discrete, continuous_values=continuous),
-            )
-            mean, detail = score([candidate])[0]
-            trials.extend(detail)
-            scored.append(
-                SelectedCandidate(
-                    candidate,
-                    mean,
-                    _score_std_error_from_trial_rows(detail),
-                    config.model_selection.selection_rule,
-                )
-            )
-            return (
-                mean
-                if np.isfinite(mean)
-                else _selection_metric_nan_sentinel(config.model_selection.selection_metric)
-            )
-
-        study.optimize(objective, n_trials=int(config.model_selection.trial_count or 1))
-    else:
-        candidates = generate_candidates(
-            config=config,
-            training_scope_id=scope,
-            source_sample_set_id=sample_set_id,
-            warnings=warnings,
-        )
-        if not _selection_is_active(config):
-            return _dedupe_ranked_candidates_by_params(
-                [SelectedCandidate(c, None) for c in candidates]
-            ), []
-        for candidate, (mean, detail) in zip(candidates, score(candidates), strict=True):
-            trials.extend(detail)
-            scored.append(
-                SelectedCandidate(
-                    candidate,
-                    mean,
-                    _score_std_error_from_trial_rows(detail),
-                    config.model_selection.selection_rule,
-                )
-            )
     return _selected_from_scores(config, scored), trials
 
 
@@ -514,8 +460,8 @@ def fit_scope(
                 write_combined_coefficients(tables, members[-1])
         _write(tables / "training_loss_by_sample_set.tsv", [{
             **context, "metric": "log_loss", "n_species": len(indices),
-            "metric_value": binary_log_loss(y[indices], _aggregate_probabilities(
-                train_probabilities, config.model.probability_aggregation)),
+            "metric_value": binary_log_loss(y[indices], _mean_probability(
+                train_probabilities)),
         }])
         write_preprocessing_summary(tables, fitted, context, audit=audit)
         selected_indices: set[int] = set()
@@ -686,9 +632,7 @@ def predict_members(
                                 **tpm_evidence,
                             }
                         )
-        probability = _aggregate_probabilities(
-            probabilities, config.model.probability_aggregation
-        )
+        probability = _mean_probability(probabilities)
         coverage = np.mean(coverages, axis=0)
         uncertainty = np.std(probabilities, axis=0)
         for i, sample in enumerate(samples):
@@ -976,18 +920,6 @@ def run_amino_acid(
             tables / "selected_site_sequence_map.tsv",
             _coordinate_rows(store, coordinate_members, training_species),
         )
-        if config.report.group_bootstrap.enabled:
-            boot = run_oof_group_bootstrap(
-                oof_predictions=predictions,
-                split_manifest=manifest,
-                group_col=config.dataset.metadata.split_group_col,
-                n_resamples=config.report.group_bootstrap.n_resamples,
-                confidence_level=config.report.group_bootstrap.confidence_level,
-                runtime_seed=RANDOM_SEED,
-            )
-            boot.summary.write_csv(tables / "group_bootstrap_metrics.tsv", separator="\t")
-            boot.replicates.write_csv(tables / "group_bootstrap_replicates.tsv", separator="\t")
-            warnings.extend(boot.warnings)
         if config.runtime.execution_stage == "full_run":
             if progress:
                 progress("Fit final sequence ensemble and predict external/inference species.")
@@ -1213,7 +1145,7 @@ def _save_bundle(
         payload_files.append("sequence_tpm.tsv.gz")
     manifest = {
         "feature_mode": config.feature_mode,
-        "bundle_format_version": "combined-3" if config.feature_mode == "combined" else "aa-4",
+        "bundle_format_version": "combined-4" if config.feature_mode == "combined" else "aa-5",
         "sequence_tpm_source": store.tpm_identity,
         "expression_source": (
             file_identity(Path(config.dataset.orthogroup_tpm.path))
@@ -1262,7 +1194,7 @@ def predict_amino_acid(
     from phenoradar.config import load_and_resolve_config
 
     manifest = json.loads((bundle / "bundle_manifest.json").read_text())
-    if manifest.get("bundle_format_version") not in {"aa-4", "combined-3"}:
+    if manifest.get("bundle_format_version") not in {"aa-5", "combined-4"}:
         raise AlignmentError("Unsupported amino-acid bundle version")
     for name in [
         "model_state.joblib",

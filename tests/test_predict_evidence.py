@@ -22,7 +22,7 @@ from phenoradar.missing_expression import NeutralStandardScaler
 from phenoradar.predict_evidence import build_predict_evidence_artifacts
 
 
-@pytest.mark.parametrize("transform", ["none", "log1p", "sample_rank", "sample_percentile_rank"])
+@pytest.mark.parametrize("transform", ["none", "log1p"])
 def test_shared_prediction_context_avoids_repeated_input_and_model_calls(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, transform: str
 ) -> None:
@@ -38,7 +38,6 @@ def test_shared_prediction_context_avoids_repeated_input_and_model_calls(
     # Multiple members preserve their own feature order and ensemble probabilities.
     bundle = replace(
         bundle, models=bundle.models * 2, model_preprocess=bundle.model_preprocess * 2,
-        probability_aggregation="median",
     )
     context = BundlePredictionContext()
     predictions, _ = predict_with_bundle(config, bundle, context=context)
@@ -122,7 +121,6 @@ def _fixture(tmp_path: Path, transform: str = "log1p") -> tuple[PredictConfig, L
         scaler=scaler,
         model_preprocess=[ModelPreprocessEntry(feature_names=features, scaler=scaler)],
         models=[model],
-        probability_aggregation="mean",
         threshold_fixed=0.5,
         source_run_id=tmp_path.name,
         expression_transform=transform,
@@ -131,7 +129,7 @@ def _fixture(tmp_path: Path, transform: str = "log1p") -> tuple[PredictConfig, L
     return config, bundle
 
 
-@pytest.mark.parametrize("transform", ["log1p", "sample_rank", "sample_percentile_rank"])
+@pytest.mark.parametrize("transform", ["log1p"])
 def test_evidence_reproduces_actual_model_score_and_ignores_extra_rank_features(
     tmp_path: Path,
     transform: str,

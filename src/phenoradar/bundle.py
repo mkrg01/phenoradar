@@ -15,6 +15,7 @@ import polars as pl
 from pydantic import ValidationError
 from sklearn.preprocessing import StandardScaler
 
+from phenoradar import MODEL_NAME
 from phenoradar.abstention import annotate_abstention
 from phenoradar.config import AppConfig, PredictConfig
 from phenoradar.config.schema import (
@@ -43,10 +44,9 @@ from phenoradar.missing_expression import NeutralStandardScaler
 from phenoradar.provenance import phenoradar_build_snapshot, runtime_environment_snapshot
 from phenoradar.trait_reference import read_observed_traits, validate_observed_traits
 
-BUNDLE_FORMAT_VERSION = "6"
+BUNDLE_FORMAT_VERSION = "7"
 _BUNDLE_DIRNAME = "model_bundle"
 _SELF_SHA256_PLACEHOLDER = "0" * 64
-_CONTEXTUAL_EXPRESSION_TRANSFORMS = {"sample_rank", "sample_percentile_rank"}
 _REQUIRED_FILES = [
     "bundle_manifest.json",
     "feature_schema.tsv",
@@ -82,7 +82,6 @@ class LoadedBundle:
     scaler: FeatureScaler
     model_preprocess: list[ModelPreprocessEntry]
     models: list[GlmnetLogisticRegression]
-    probability_aggregation: str
     threshold_fixed: float
     source_run_id: str
     expression_transform: str
@@ -203,7 +202,7 @@ def _preprocess_methods(preprocess_state: dict[str, Any]) -> tuple[str, str]:
 
     if not isinstance(expression_transform, str):
         raise BundleError("preprocess_state.joblib has invalid expression_transform")
-    if expression_transform not in {"none", "log1p", "sample_rank", "sample_percentile_rank"}:
+    if expression_transform not in {"none", "log1p"}:
         raise BundleError(
             f"preprocess_state.joblib has unsupported expression_transform: "
             f"{expression_transform}"
@@ -380,8 +379,7 @@ def export_model_bundle(
     )
     joblib.dump(
         {
-            "model_name": config.model.name,
-            "probability_aggregation": config.model.probability_aggregation,
+            "model_name": MODEL_NAME,
             "models": final_refit_artifacts.models,
         },
         model_state_path,
@@ -432,10 +430,10 @@ def export_model_bundle(
         "source_git_commit": build["git_commit"],
         "source_git_dirty": build["git_dirty"],
         "source_git_worktree_patch_sha256": build["git_worktree_patch_sha256"],
-        "model_name": config.model.name,
+        "model_name": MODEL_NAME,
         "trait_name": config.dataset.metadata.trait_state_col,
         "ensemble_size": final_refit_artifacts.ensemble_size,
-        "ensemble_probability_aggregation": config.model.probability_aggregation,
+        "ensemble_probability_aggregation": "mean",
         "absent_feature_fill": config.preprocess.expression.absent_feature_fill,
         "threshold_fixed": threshold_fixed,
         "threshold_name": FIXED_PROBABILITY_THRESHOLD_NAME,
@@ -628,13 +626,10 @@ def load_model_bundle(bundle_dir: Path) -> LoadedBundle:
         )
 
     models = model_state.get("models")
-    aggregation = model_state.get("probability_aggregation")
     if not isinstance(models, list) or not models:
         raise BundleError("model_state.joblib must contain a non-empty model list")
     if any(not isinstance(model, GlmnetLogisticRegression) for model in models):
         raise BundleError("model_state.joblib must contain fitted logistic regression models")
-    if aggregation not in {"mean", "median"}:
-        raise BundleError("model_state.joblib has invalid probability_aggregation")
 
     model_preprocess_raw = preprocess_state.get("model_preprocess")
     model_preprocess: list[ModelPreprocessEntry] = []
@@ -746,7 +741,6 @@ def load_model_bundle(bundle_dir: Path) -> LoadedBundle:
         scaler=scaler,
         model_preprocess=model_preprocess,
         models=models,
-        probability_aggregation=aggregation,
         threshold_fixed=threshold_fixed,
         source_run_id=source_run_id,
         expression_transform=expression_transform,
@@ -771,13 +765,8 @@ def _predict_probability(estimator: Any, x: np.ndarray) -> np.ndarray:
     return probabilities[:, 1]
 
 
-def _aggregate_probabilities(probs: list[np.ndarray], aggregation: str) -> np.ndarray:
-    stacked = np.vstack(probs)
-    if aggregation == "mean":
-        return np.asarray(np.mean(stacked, axis=0), dtype=float)
-    if aggregation == "median":
-        return np.asarray(np.median(stacked, axis=0), dtype=float)
-    raise BundleError(f"Unsupported probability aggregation: {aggregation}")
+def _aggregate_probabilities(probs: list[np.ndarray]) -> np.ndarray:
+    return np.asarray(np.mean(np.vstack(probs), axis=0), dtype=float)
 
 
 def _prediction_species(config: AppConfig | PredictConfig) -> list[str]:
@@ -821,18 +810,13 @@ def prepare_bundle_input(
     config: AppConfig | PredictConfig, bundle: LoadedBundle, species_list: list[str]
 ) -> tuple[np.ndarray, np.ndarray, list[str], list[str]]:
     """Align and transform raw inputs identically for prediction and interpretation."""
-    alignment_features = (
-        bundle.transform_feature_names
-        if bundle.expression_transform in _CONTEXTUAL_EXPRESSION_TRANSFORMS
-        else bundle.feature_names
-    )
+    alignment_features = bundle.feature_names
     matrix_builder = None
     try:
         matrix_builder = ExpressionMatrixBuilder(
             config, absent_feature_fill=bundle.absent_feature_fill
         )
         # Validate all consumed rows once, including columns outside the bundle.
-        # Rank transforms retain their saved training schema before ranking.
         matrix_builder.cache_species(species_list)
         input_features = matrix_builder.feature_names_for_species(species_list)
         input_feature_set = set(input_features)
@@ -920,7 +904,7 @@ def predict_with_bundle(
             raise BundleError(str(exc)) from exc
         model_probs.append(_predict_with_jobs(model, x_model_scaled, config.runtime.n_jobs))
 
-    prob = _aggregate_probabilities(model_probs, bundle.probability_aggregation)
+    prob = _aggregate_probabilities(model_probs)
     uncertainty_std = np.std(np.vstack(model_probs), axis=0) if len(model_probs) > 1 else None
 
     pred_label = (prob >= bundle.threshold_fixed).astype(int)

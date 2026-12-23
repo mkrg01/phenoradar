@@ -179,14 +179,12 @@ def test_predict_probability_raises_for_invalid_shape() -> None:
         bundle_mod._predict_probability(_BadEstimator(), np.array([[0.0], [1.0]], dtype=float))
 
 
-def test_aggregate_probabilities_mean_and_median() -> None:
+def test_aggregate_probabilities_mean() -> None:
     probs = [np.array([0.1, 0.9], dtype=float), np.array([0.3, 0.7], dtype=float)]
 
-    mean_values = bundle_mod._aggregate_probabilities(probs, "mean")
-    median_values = bundle_mod._aggregate_probabilities(probs, "median")
+    mean_values = bundle_mod._aggregate_probabilities(probs)
 
     assert mean_values.tolist() == pytest.approx([0.2, 0.8])
-    assert median_values.tolist() == pytest.approx([0.2, 0.8])
 
 
 def test_predict_with_bundle_emits_uncertainty_column_when_multiple_models(tmp_path: Path) -> None:

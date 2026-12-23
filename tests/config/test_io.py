@@ -130,7 +130,7 @@ def test_annotated_search_space_preserves_values_and_lists_range_types(
     config = AppConfig.model_validate(
         {
             "model_selection": {
-                "search_strategy": "tpe",
+                "search_strategy": "random",
                 "trial_count": 3,
                 "search_space": {"lambda": spec, "alpha": [0.0, 1.0]},
             }
@@ -209,8 +209,6 @@ def test_one_user_config_groups_preprocessing_by_modality(mode: str) -> None:
     restored = AppConfig.model_validate(payload)
     for modality in modalities:
         assert getattr(restored.preprocess, modality) == getattr(config.preprocess, modality)
-    if mode != "expression":
-        assert "name: logistic_elasticnet  # choices: logistic_elasticnet\n" in rendered
     assert ("structure" in payload["report"]) == (mode != "expression")
     assert ("phylogenetic_imputation" in payload["report"]) == (mode == "expression")
     assert yaml.safe_load(serialize_resolved_config(config)) == config.model_dump(mode="python")
@@ -246,6 +244,13 @@ def test_config_lists_are_compact_and_roundtrip() -> None:
     {"amino_acid": {}},
     {"features": {"mode": "expression"}},
     {"sampling": {"weighting": "split_group_trait_state_equal"}},
+    {"model": {"name": "logistic_elasticnet"}},
+    {"model": {"name": "linear_svm"}},
+    {"model": {"name": "random_forest"}},
+    {"model": {"probability_aggregation": "median"}},
+    {"preprocess": {"expression": {"correlation_filter": {}}}},
+    {"preprocess": {"expression": {"low_variance_filter": {}}}},
+    {"report": {"group_bootstrap": {}}},
     {"ensemble": {"probability_aggregation": "mean"}},
     {"runtime": {"seed": 42}},
     {"dataset": {"metadata": {"contrast_pair_col": "contrast_pair_id"}}},
@@ -281,8 +286,9 @@ def test_old_and_removed_config_fields_are_rejected(
 
 @pytest.mark.parametrize("raw", [
     {"model": {"weighting": "group_label_inverse"}},
-    {"model": {"name": "linear_svm"}},
-    {"model": {"name": "random_forest"}},
+    {"preprocess": {"expression": {"expression_transform": {"method": "sample_rank"}}}},
+    {"preprocess": {"expression": {"expression_transform": {"method": "sample_percentile_rank"}}}},
+    {"model_selection": {"search_strategy": "tpe", "trial_count": 2}},
     {"preprocess": {"expression": {"sparse_feature_filter": {"weighting": "block_equal"}}}},
     {"preprocess": {"expression": {"ranked_feature_filter": {"method": "pair_aware"}}}},
     {"preprocess": {"amino_acid": {"ranked_site_filter": {"method": "pair_aware"}}}},
@@ -358,9 +364,6 @@ def test_empty_config_file_resolves_to_defaults(tmp_path: Path) -> None:
     assert resolved.preprocess.expression.sparse_feature_filter.scope == "any_trait"
     assert resolved.preprocess.expression.ranked_feature_filter.higher_in_trait is None
     assert resolved.preprocess.expression.feature_scaling.method == "standard"
-    assert resolved.report.group_bootstrap.enabled is False
-    assert resolved.report.group_bootstrap.n_resamples == 2000
-    assert resolved.report.group_bootstrap.confidence_level == 0.95
     assert resolved.dataset.metadata.summary_group_col == "family"
     assert resolved.report.figures.top_features == 20
     assert resolved.report.figures.formats == ["pdf"]
@@ -394,9 +397,6 @@ def test_allow_empty_config_paths_resolves_to_defaults() -> None:
     assert resolved.preprocess.expression.sparse_feature_filter.scope == "any_trait"
     assert resolved.preprocess.expression.ranked_feature_filter.higher_in_trait is None
     assert resolved.preprocess.expression.feature_scaling.method == "standard"
-    assert resolved.report.group_bootstrap.enabled is False
-    assert resolved.report.group_bootstrap.n_resamples == 2000
-    assert resolved.report.group_bootstrap.confidence_level == 0.95
     assert resolved.dataset.metadata.summary_group_col == "family"
     assert resolved.report.figures.top_features == 20
     assert resolved.report.figures.formats == ["pdf"]
@@ -417,44 +417,6 @@ dataset:
     resolved = load_and_resolve_config([cfg])
 
     assert resolved.dataset.metadata.summary_group_col == "order"
-
-
-def test_group_bootstrap_is_configurable(tmp_path: Path) -> None:
-    cfg = _write(
-        tmp_path / "config.yml",
-        """
-report:
-  group_bootstrap:
-    enabled: true
-    n_resamples: 123
-    confidence_level: 0.9
-""".strip()
-        + "\n",
-    )
-
-    resolved = load_and_resolve_config([cfg])
-
-    assert resolved.report.group_bootstrap.enabled is True
-    assert resolved.report.group_bootstrap.n_resamples == 123
-    assert resolved.report.group_bootstrap.confidence_level == 0.9
-
-
-@pytest.mark.parametrize("confidence_level", [0.0, 1.0, -0.1, 1.1])
-def test_group_bootstrap_rejects_invalid_confidence_level(
-    tmp_path: Path, confidence_level: float
-) -> None:
-    cfg = _write(
-        tmp_path / "invalid.yml",
-        f"""
-report:
-  group_bootstrap:
-    confidence_level: {confidence_level}
-""".strip()
-        + "\n",
-    )
-
-    with pytest.raises(ConfigError):
-        load_and_resolve_config([cfg])
 
 
 def test_unknown_key_is_rejected(tmp_path: Path) -> None:
@@ -798,8 +760,6 @@ def test_preprocess_nan_absent_feature_fill_requires_neutral_mode(
 preprocess:
   expression:
     absent_feature_fill: nan
-model:
-  name: logistic_elasticnet
 """.strip()
         + "\n",
     )
@@ -823,55 +783,6 @@ preprocess:
     resolved = load_and_resolve_config([cfg])
 
     assert resolved.preprocess.expression.sparse_feature_filter.scope == "trait_1"
-
-
-def test_preprocess_low_variance_requires_min_variance_when_enabled(tmp_path: Path) -> None:
-    cfg = _write(
-        tmp_path / "invalid.yml",
-        """
-preprocess:
-  expression:
-    low_variance_filter:
-      enabled: true
-""".strip()
-        + "\n",
-    )
-
-    with pytest.raises(ConfigError):
-        load_and_resolve_config([cfg])
-
-
-def test_correlation_filter_requires_threshold_when_enabled(tmp_path: Path) -> None:
-    cfg = _write(
-        tmp_path / "invalid.yml",
-        """
-preprocess:
-  expression:
-    correlation_filter:
-      enabled: true
-""".strip()
-        + "\n",
-    )
-
-    with pytest.raises(ConfigError):
-        load_and_resolve_config([cfg])
-
-
-def test_correlation_filter_rejects_threshold_out_of_bounds(tmp_path: Path) -> None:
-    cfg = _write(
-        tmp_path / "invalid.yml",
-        """
-preprocess:
-  expression:
-    correlation_filter:
-      enabled: true
-      max_abs_correlation: 1.5
-""".strip()
-        + "\n",
-    )
-
-    with pytest.raises(ConfigError):
-        load_and_resolve_config([cfg])
 
 
 @pytest.mark.parametrize("method", ["within_contrast_group", "unpaired", "variance"])
@@ -1084,20 +995,6 @@ preprocess:
         load_and_resolve_config([cfg])
 
 
-def test_report_fixed_probability_threshold_is_no_longer_configurable(tmp_path: Path) -> None:
-    cfg = _write(
-        tmp_path / "invalid.yml",
-        """
-report:
-  fixed_probability_threshold: -0.1
-""".strip()
-        + "\n",
-    )
-
-    with pytest.raises(ConfigError):
-        load_and_resolve_config([cfg])
-
-
 def test_figures_top_features_must_be_between_one_and_one_hundred(tmp_path: Path) -> None:
     cfg_zero = _write(
         tmp_path / "zero.yml",
@@ -1271,7 +1168,6 @@ def test_unknown_nested_model_key_is_rejected(tmp_path: Path) -> None:
         tmp_path / "invalid.yml",
         """
 model:
-  name: logistic_elasticnet
   calibration: sigmoid
 """.strip()
         + "\n",
@@ -1295,8 +1191,6 @@ def test_glmnet_search_space_accepts_full_elastic_net_range(
     cfg = _write(
         tmp_path / "glmnet.yml",
         """
-model:
-  name: logistic_elasticnet
 model_selection:
   search_space:
     lambda: [0.0001, 0.01, 0.1]
@@ -1331,40 +1225,14 @@ def test_logistic_search_space_rejects_removed_parameters(
         load_and_resolve_config([cfg])
 
 
-@pytest.mark.parametrize(
-    "model_name, strategy",
-    [
-        ("logistic_elasticnet", "random"),
-        ("logistic_elasticnet", "tpe"),
-    ],
-)
-def test_search_strategies_resolve(
-    tmp_path: Path,
-    model_name: str,
-    strategy: str,
-) -> None:
+@pytest.mark.parametrize("strategy", ["grid", "random"])
+def test_search_strategies_resolve(tmp_path: Path, strategy: str) -> None:
     cfg = _write(
         tmp_path / "model_strategy.yml",
-        f"model:\n  name: {model_name}\n"
         f"model_selection:\n  search_strategy: {strategy}\n"
-        + ("  trial_count: 2\n" if strategy != "grid" else ""),
+        + ("  trial_count: 2\n" if strategy == "random" else ""),
     )
-
-    assert load_and_resolve_config([cfg]).model.name == model_name
-
-
-def test_tpe_strategy_requires_trial_count(tmp_path: Path) -> None:
-    cfg = _write(
-        tmp_path / "invalid.yml",
-        """
-model_selection:
-  search_strategy: tpe
-""".strip()
-        + "\n",
-    )
-
-    with pytest.raises(ConfigError):
-        load_and_resolve_config([cfg])
+    assert load_and_resolve_config([cfg]).model_selection.search_strategy == strategy
 
 
 def test_range_requires_stop_greater_or_equal_start(tmp_path: Path) -> None:

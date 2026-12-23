@@ -18,11 +18,8 @@ from threading import Lock
 from typing import Any
 
 import numpy as np
-import optuna
 import polars as pl
-from optuna.samplers import TPESampler
 from scipy import sparse
-from scipy.stats import rankdata
 from sklearn.metrics import (
     balanced_accuracy_score,
     matthews_corrcoef,
@@ -30,7 +27,7 @@ from sklearn.metrics import (
 from sklearn.model_selection import GroupKFold, LeaveOneGroupOut, StratifiedGroupKFold
 from sklearn.preprocessing import StandardScaler
 
-from phenoradar import RANDOM_SEED
+from phenoradar import MODEL_NAME, RANDOM_SEED
 from phenoradar.abstention import annotate_abstention
 from phenoradar.amino_acid_prediction import DeferredAAValidation
 from phenoradar.config import AppConfig, PredictConfig
@@ -80,11 +77,7 @@ from phenoradar.missing_expression import (
 )
 from phenoradar.model_selection import (
     Candidate,
-    ContinuousSpec,
     ModelSelectionError,
-    active_search_space,
-    discrete_candidate_space_size,
-    expanded_search_space,
     generate_candidates,
 )
 from phenoradar.timing import TimingRecorder
@@ -113,7 +106,6 @@ except ImportError:  # pragma: no cover - available via scikit-learn dependency.
 
 _THREADPOOL_CONTROLLER: ThreadpoolController | None = None
 _THREADPOOL_CONTROLLER_LOCK = Lock()
-_CONTEXTUAL_EXPRESSION_TRANSFORMS = frozenset({"sample_rank", "sample_percentile_rank"})
 MAX_PIVOT_CELLS = 50_000_000
 
 
@@ -254,9 +246,7 @@ class OuterFoldResult:
     fold_model_count: int
     n_features_before_preprocess: int
     n_features_after_sparse_feature_filter: int
-    n_features_after_low_variance: int
     n_features_after_ranked_feature_filter: int
-    n_features_after_correlation: int
     n_features_after_preprocess: int
     warnings: list[str]
     convergence_rows: list[dict[str, Any]]
@@ -278,7 +268,6 @@ class OuterCvMatrixCache:
 
     matrix: np.ndarray
     inference_matrix: np.ndarray
-    inference_transform_applied: bool
     feature_names: list[str]
     species_to_index: dict[str, int]
     inference_species_to_index: dict[str, int]
@@ -300,9 +289,7 @@ class FeatureFilterCounts:
 
     n_features_before: int
     n_features_after_sparse_feature_filter: int
-    n_features_after_low_variance: int
     n_features_after_ranked_feature_filter: int
-    n_features_after_correlation: int
     n_features_after_all: int
 
 
@@ -393,28 +380,23 @@ class OuterPredictionContext:
 
 @dataclass(frozen=True)
 class RankedFeatureFilterResult:
-    """Selected indices, correlation priorities, and feature-level diagnostics."""
+    """Selected indices and feature-level diagnostics."""
 
     selected: np.ndarray
-    priority_scores: np.ndarray | None
     score_rows: list[dict[str, Any]]
 
 
 _FEATURE_FILTER_STAGE_COLUMNS = [
     "n_features_before",
     "n_features_after_sparse_feature_filter",
-    "n_features_after_low_variance",
     "n_features_after_ranked_feature_filter",
-    "n_features_after_correlation",
     "n_features_after_all",
 ]
 _FEATURE_FILTER_STAGE_ORDER = {
     "n_features_before": 0,
     "n_features_after_sparse_feature_filter": 1,
-    "n_features_after_low_variance": 2,
-    "n_features_after_ranked_feature_filter": 3,
-    "n_features_after_correlation": 4,
-    "n_features_after_all": 5,
+    "n_features_after_ranked_feature_filter": 2,
+    "n_features_after_all": 3,
 }
 _NONZERO_TOLERANCE = 1e-12
 _RANKED_FEATURE_SE_QUANTILE = 0.1
@@ -493,9 +475,7 @@ def _empty_feature_filter_counts() -> pl.DataFrame:
             "sample_set_id": pl.Int64,
             "n_features_before": pl.Int64,
             "n_features_after_sparse_feature_filter": pl.Int64,
-            "n_features_after_low_variance": pl.Int64,
             "n_features_after_ranked_feature_filter": pl.Int64,
-            "n_features_after_correlation": pl.Int64,
             "n_features_after_all": pl.Int64,
         }
     )
@@ -562,11 +542,9 @@ def _feature_filter_count_row(
         "n_features_after_sparse_feature_filter": int(
             counts.n_features_after_sparse_feature_filter
         ),
-        "n_features_after_low_variance": int(counts.n_features_after_low_variance),
         "n_features_after_ranked_feature_filter": int(
             counts.n_features_after_ranked_feature_filter
         ),
-        "n_features_after_correlation": int(counts.n_features_after_correlation),
         "n_features_after_all": int(counts.n_features_after_all),
     }
 
@@ -925,7 +903,7 @@ def _config_with_runtime_n_jobs(config: AppConfig, n_jobs: int) -> AppConfig:
 
 
 def _validate_expression_transform_method(method: str) -> str:
-    if method in {"none", "log1p", "sample_rank", "sample_percentile_rank"}:
+    if method in {"none", "log1p"}:
         return method
     raise CVError(f"Unsupported preprocess.expression.expression_transform.method: {method}")
 
@@ -934,23 +912,6 @@ def _validate_feature_scaling_method(method: str) -> str:
     if method in {"none", "standard"}:
         return method
     raise CVError(f"Unsupported preprocess.expression.feature_scaling.method: {method}")
-
-
-def _sample_rank_transform(values: np.ndarray, *, percentile: bool) -> np.ndarray:
-    if np.any(values < 0):
-        raise CVError("Expression values must be non-negative before sample rank transform")
-
-    ranked = np.where(np.isnan(values), np.nan, 0.0)
-    for row_idx in range(values.shape[0]):
-        positive_mask = np.isfinite(values[row_idx]) & (values[row_idx] > 0.0)
-        positive_count = int(np.count_nonzero(positive_mask))
-        if positive_count == 0:
-            continue
-        row_ranks = rankdata(values[row_idx, positive_mask], method="average")
-        if percentile:
-            row_ranks = row_ranks / float(positive_count)
-        ranked[row_idx, positive_mask] = row_ranks
-    return ranked
 
 
 def apply_expression_transform(
@@ -975,9 +936,7 @@ def apply_expression_transform(
             # Evaluate in log space when a positive TPM divided by a tiny scale overflows.
             with np.errstate(divide="ignore"):
                 return np.asarray(np.logaddexp(0.0, np.log(values) - log(pseudocount)), dtype=float)
-    if resolved_method == "sample_rank":
-        return _sample_rank_transform(values, percentile=False)
-    return _sample_rank_transform(values, percentile=True)
+    raise CVError(f"Unsupported expression transform: {resolved_method}")
 
 
 def _apply_expression_transform_for_config(config: AppConfig, matrix: np.ndarray) -> np.ndarray:
@@ -1387,15 +1346,9 @@ def _build_cv_species_evidence(
         for index in indices
     })
     raw_columns = np.asarray([feature_index[feature] for feature in plotted], dtype=int)
-    transform_method = config.preprocess.expression.expression_transform.method
-    if transform_method in _CONTEXTUAL_EXPRESSION_TRANSFORMS:
-        reference_transformed = _apply_expression_transform_for_config(
-            config, x_train_raw[resolved_reference_indices, :],
-        )[:, raw_columns]
-    else:
-        reference_transformed = _apply_expression_transform_for_config(
-            config, x_train_raw[np.ix_(resolved_reference_indices, raw_columns)],
-        )
+    reference_transformed = _apply_expression_transform_for_config(
+        config, x_train_raw[np.ix_(resolved_reference_indices, raw_columns)],
+    )
     model_inputs = _evidence_model_inputs(
         model_entries,
         plotted,
@@ -2386,7 +2339,6 @@ def _apply_ranked_feature_filter(
     if candidate_count == 0:
         return RankedFeatureFilterResult(
             selected=selected,
-            priority_scores=np.empty(0, dtype=float),
             score_rows=[],
         )
 
@@ -2403,7 +2355,7 @@ def _apply_ranked_feature_filter(
         n_label1 = int(np.count_nonzero(y_train == 1))
 
     if method == "none" and not collect_score_rows:
-        return RankedFeatureFilterResult(selected=selected, priority_scores=None, score_rows=[])
+        return RankedFeatureFilterResult(selected=selected, score_rows=[])
 
     empty_values = np.full(candidate_count, np.nan, dtype=float)
     if method == "none":
@@ -2425,7 +2377,7 @@ def _apply_ranked_feature_filter(
             applied=False,
             skip_reason="method_none",
         )
-        return RankedFeatureFilterResult(selected=selected, priority_scores=None, score_rows=rows)
+        return RankedFeatureFilterResult(selected=selected, score_rows=rows)
 
     if max_features is None:
         raise CVError(f"ranked_feature_filter max_features is missing for method {method}")
@@ -2483,7 +2435,7 @@ def _apply_ranked_feature_filter(
                 skip_reason="too_few_valid_contrast_groups",
             ) if collect_score_rows else []
             return RankedFeatureFilterResult(
-                selected=selected, priority_scores=None, score_rows=rows
+                selected=selected, score_rows=rows
             )
         effect = _column_nan_mean(contrasts)
         if n_valid_contrast_groups > 1:
@@ -2617,7 +2569,7 @@ def _apply_ranked_feature_filter(
             applied=False,
             skip_reason="all_scores_zero_or_non_finite",
         ) if collect_score_rows else []
-        return RankedFeatureFilterResult(selected=selected, priority_scores=None, score_rows=rows)
+        return RankedFeatureFilterResult(selected=selected, score_rows=rows)
 
     eligible_order = order[direction_match[order]]
     keep_count = min(int(max_features), int(eligible_order.size))
@@ -2641,11 +2593,9 @@ def _apply_ranked_feature_filter(
         skip_reason=None,
     ) if collect_score_rows else []
     kept_global = selected[kept_local]
-    kept_priority = score[kept_local]
     order_by_feature = np.argsort(kept_global)
     return RankedFeatureFilterResult(
         selected=np.asarray(kept_global[order_by_feature], dtype=int),
-        priority_scores=np.asarray(kept_priority[order_by_feature], dtype=float),
         score_rows=rows,
     )
 
@@ -2985,16 +2935,6 @@ def _select_feature_indices_with_counts(
     # This count has always included neutral eligibility as well as sparsity.
     n_features_after_sparse_feature_filter = int(selected.size)
 
-    if config.preprocess.expression.low_variance_filter.enabled:
-        min_variance = config.preprocess.expression.low_variance_filter.min_variance
-        if min_variance is None:
-            raise CVError("low_variance_filter is enabled but min_variance is missing")
-        variances = _column_nan_variance(
-            _feature_values(x_train_expr, selected, train_rows), ddof=0
-        )
-        selected = selected[variances >= float(min_variance)]
-    n_features_after_low_variance = int(selected.size)
-
     ranked_result = _apply_ranked_feature_filter(
         config,
         x_train_expr,
@@ -3011,25 +2951,12 @@ def _select_feature_indices_with_counts(
         ranked_feature_score_rows.extend(ranked_result.score_rows)
     n_features_after_ranked_feature_filter = int(selected.size)
 
-    if config.preprocess.expression.correlation_filter.enabled and selected.size > 1:
-        selected = _apply_correlation_filter(
-            config,
-            x_train_expr,
-            selected,
-            feature_names,
-            priority_scores=ranked_result.priority_scores,
-            train_rows=train_rows,
-        )
-    n_features_after_correlation = int(selected.size)
-
     if selected.size == 0:
         raise CVError("Preprocessing removed all features in a fold")
     return selected, FeatureFilterCounts(
         n_features_before=n_features_before,
         n_features_after_sparse_feature_filter=n_features_after_sparse_feature_filter,
-        n_features_after_low_variance=n_features_after_low_variance,
         n_features_after_ranked_feature_filter=n_features_after_ranked_feature_filter,
-        n_features_after_correlation=n_features_after_correlation,
         n_features_after_all=int(selected.size),
     )
 
@@ -3054,79 +2981,6 @@ def _select_feature_indices(
         split_groups_train=split_groups_train,
     )
     return selected
-
-
-def _apply_correlation_filter(
-    config: AppConfig,
-    x_train_log: np.ndarray,
-    selected: np.ndarray,
-    feature_names: list[str],
-    priority_scores: np.ndarray | None = None,
-    *,
-    train_rows: np.ndarray | None = None,
-) -> np.ndarray:
-    max_abs_corr = config.preprocess.expression.correlation_filter.max_abs_correlation
-    if max_abs_corr is None:
-        raise CVError("correlation_filter is enabled but max_abs_correlation is missing")
-    if priority_scores is not None and priority_scores.shape[0] != selected.size:
-        raise CVError("ranked feature priority scores must align with the selected feature set")
-
-    train_selected = _feature_values(x_train_log, selected, train_rows)
-    method = config.preprocess.expression.correlation_filter.method
-    feature_count = train_selected.shape[1]
-    if np.isfinite(train_selected).all():
-        if method == "spearman":
-            ranked = np.apply_along_axis(rankdata, 0, train_selected)
-            corr = np.corrcoef(ranked, rowvar=False)
-        else:
-            corr = np.corrcoef(train_selected, rowvar=False)
-        corr = np.nan_to_num(corr, nan=0.0, posinf=0.0, neginf=0.0)
-        local_variances = np.var(train_selected, axis=0)
-    else:
-        corr = np.eye(feature_count, dtype=float)
-        for left_idx in range(feature_count):
-            for right_idx in range(left_idx):
-                observed = np.isfinite(train_selected[:, left_idx]) & np.isfinite(
-                    train_selected[:, right_idx]
-                )
-                left = train_selected[observed, left_idx]
-                right = train_selected[observed, right_idx]
-                if left.size < 2 or np.ptp(left) == 0.0 or np.ptp(right) == 0.0:
-                    value = 0.0
-                else:
-                    if method == "spearman":
-                        left = rankdata(left, method="average")
-                        right = rankdata(right, method="average")
-                    value = float(np.corrcoef(left, right)[0, 1])
-                    if not np.isfinite(value):
-                        value = 0.0
-                corr[left_idx, right_idx] = value
-                corr[right_idx, left_idx] = value
-        local_variances = np.nan_to_num(
-            _column_nan_variance(train_selected, ddof=0),
-            nan=-np.inf,
-        )
-    order = sorted(
-        range(selected.size),
-        key=lambda idx: (
-            -(0.0 if priority_scores is None else float(priority_scores[idx])),
-            -local_variances[idx],
-            feature_names[selected[idx]],
-        ),
-    )
-
-    kept_local: list[int] = []
-    for local_idx in order:
-        if not kept_local:
-            kept_local.append(local_idx)
-            continue
-        max_corr = float(np.max(np.abs(corr[local_idx, kept_local])))
-        if max_corr < float(max_abs_corr):
-            kept_local.append(local_idx)
-
-    kept_global = selected[np.array(kept_local, dtype=int)]
-    kept_global.sort()
-    return np.asarray(kept_global, dtype=int)
 
 
 def _preprocess_fold_with_counts(
@@ -3681,16 +3535,6 @@ def _population_std_probability(probs: list[np.ndarray]) -> np.ndarray | None:
     return np.sqrt(m2 / len(probs))
 
 
-def _aggregate_probabilities(probs: list[np.ndarray], aggregation: str) -> np.ndarray:
-    if aggregation == "mean":
-        return _mean_probability(probs)
-    if aggregation == "median":
-        _probability_shape(probs)
-        stacked = np.vstack(probs)
-        return np.asarray(np.median(stacked, axis=0), dtype=float)
-    raise CVError(f"Unsupported model.probability_aggregation: {aggregation}")
-
-
 def _selection_metric_from_probability(
     config: AppConfig, y_true: np.ndarray, prob: np.ndarray
 ) -> float:
@@ -3712,14 +3556,6 @@ def _selection_metric_from_probability(
 
 def _selection_metric_higher_is_better(metric_name: str) -> bool:
     return metric_higher_is_better(metric_name)
-
-
-def _selection_metric_optuna_direction(metric_name: str) -> str:
-    return "maximize" if _selection_metric_higher_is_better(metric_name) else "minimize"
-
-
-def _selection_metric_nan_sentinel(metric_name: str) -> float:
-    return -1e12 if _selection_metric_higher_is_better(metric_name) else 1e12
 
 
 def _finite_score(value: float | None) -> float | None:
@@ -4018,74 +3854,6 @@ def _build_inner_cv_preprocessed_folds(
     return _with_native_thread_limit_for_config(config, _build)
 
 
-def _score_candidate_inner_cv(
-    *,
-    config: AppConfig,
-    training_scope_id: str,
-    source_sample_set_id: int,
-    candidate: Candidate,
-    preprocessed_folds: list[InnerCvPreprocessedFold],
-    estimator_n_jobs: int | None = None,
-    timing_recorder: TimingRecorder | None = None,
-) -> tuple[float, list[dict[str, Any]]]:
-    resolved_estimator_n_jobs = (
-        _runtime_n_jobs(config) if estimator_n_jobs is None else int(estimator_n_jobs)
-    )
-    if resolved_estimator_n_jobs < 1:
-        raise CVError("estimator_n_jobs must be >= 1")
-
-    def _score() -> tuple[float, list[dict[str, Any]]]:
-        fold_scores: list[float] = []
-        trial_rows: list[dict[str, Any]] = []
-        params_json = json.dumps(candidate.params, ensure_ascii=True, sort_keys=True)
-
-        for fold in preprocessed_folds:
-            if isinstance(fold.x_valid, DeferredAAValidation):
-                raise CVError("Deferred AA validation requires a glmnet path")
-            estimator = _build_estimator(config, model_params=candidate.params)
-            fit_diagnostic = _fit_estimator(
-                estimator, fold.x_train, fold.y_train, fold.sample_weight
-            )
-            prob = _predict_positive_probability(estimator, fold.x_valid)
-            score = _selection_metric_from_probability(config, fold.y_valid, prob)
-            fold_scores.append(score)
-            trial_rows.append(
-                {
-                    "candidate_index": candidate.candidate_index,
-                    "inner_fold_id": fold.inner_fold_id,
-                    "metric_name": config.model_selection.selection_metric,
-                    "metric_value": score,
-                    "params_json": params_json,
-                    "fit_diagnostic": fit_diagnostic,
-                    **(
-                        {"expression_pseudocount": fold.fitted_pseudocount}
-                        if fold.fitted_pseudocount is not None else {}
-                    ),
-                }
-            )
-
-        if not fold_scores:
-            return np.nan, trial_rows
-        fold_score_array = np.asarray(fold_scores, dtype=float)
-        if np.all(np.isnan(fold_score_array)):
-            return np.nan, trial_rows
-        return float(np.nanmean(fold_score_array)), trial_rows
-
-    timing_started = None if timing_recorder is None else timing_recorder.start()
-    result = _with_native_thread_limit(resolved_estimator_n_jobs, _score)
-    if timing_recorder is not None and timing_started is not None:
-        timing_scope, timing_fold_id = _selection_timing_location(training_scope_id)
-        timing_recorder.record_since(
-            timing_started,
-            scope=timing_scope,
-            stage="candidate_score",
-            fold_id=timing_fold_id,
-            sample_set_id=source_sample_set_id,
-            candidate_index=candidate.candidate_index,
-        )
-    return result
-
-
 def _score_std_error_from_trial_rows(trial_rows: list[dict[str, Any]]) -> float | None:
     """Estimate SE across finite inner-fold scores using the sample variance."""
     values = [
@@ -4095,213 +3863,6 @@ def _score_std_error_from_trial_rows(trial_rows: list[dict[str, Any]]) -> float 
         return None
     value_array = np.asarray(values, dtype=float)
     return float(np.std(value_array, ddof=1) / np.sqrt(value_array.size))
-
-
-def _candidate_score_std_errors_from_trial_rows(
-    trial_rows: list[dict[str, Any]],
-) -> dict[int, float | None]:
-    rows_by_candidate: dict[int, list[dict[str, Any]]] = {}
-    for row in trial_rows:
-        candidate_index_raw = row.get("candidate_index")
-        if candidate_index_raw is None:
-            continue
-        candidate_index = int(candidate_index_raw)
-        rows_by_candidate.setdefault(candidate_index, []).append(row)
-    return {
-        candidate_index: _score_std_error_from_trial_rows(rows)
-        for candidate_index, rows in rows_by_candidate.items()
-    }
-
-
-def _tpe_trial_params(
-    trial: optuna.Trial,
-    *,
-    discrete_values: dict[str, list[Any]],
-    continuous_values: dict[str, ContinuousSpec],
-) -> dict[str, Any]:
-    params: dict[str, Any] = {}
-    for param_name in sorted(discrete_values.keys()):
-        params[param_name] = trial.suggest_categorical(param_name, discrete_values[param_name])
-    for param_name in sorted(continuous_values.keys()):
-        spec = continuous_values[param_name]
-        if hasattr(spec, "start") and hasattr(spec, "end"):
-            params[param_name] = trial.suggest_float(param_name, spec.start, spec.end)
-        else:
-            exponent_name = f"{param_name}__exp"
-            exponent = trial.suggest_float(exponent_name, spec.start_exp, spec.end_exp)
-            params[param_name] = float(spec.base**exponent)
-    return params
-
-
-def _prepare_source_selection_tpe(
-    *,
-    config: AppConfig,
-    training_scope_id: str,
-    source_sample_set_id: int,
-    sampled_idx: np.ndarray,
-    x_train_raw: np.ndarray,
-    y_train: np.ndarray,
-    groups_train: np.ndarray,
-    feature_names: list[str],
-    warnings: list[str],
-    progress_callback: Callable[[str, str | None], None] | None = None,
-    contrast_groups_train: np.ndarray | None = None,
-    timing_recorder: TimingRecorder | None = None,
-    og_counts_train: np.ndarray | None = None,
-) -> SourceSelectionResult:
-    if not _selection_is_active(config):
-        raise CVError(
-            "selected_candidate_count/selected_candidate_percent is required for TPE selection flow"
-        )
-    if config.model_selection.trial_count is None:
-        raise CVError("trial_count is required for TPE strategy")
-    estimator_n_jobs = _runtime_n_jobs(config)
-
-    x_source_raw = x_train_raw[sampled_idx, :]
-    y_source = y_train[sampled_idx]
-    groups_source = groups_train[sampled_idx]
-    contrast_groups_source = (
-        None if contrast_groups_train is None else contrast_groups_train[sampled_idx]
-    )
-    if np.unique(y_source).size < 2:
-        raise CVError(
-            "Selection source sampled set became single-class; "
-            f"source_sample_set_id={source_sample_set_id}"
-        )
-
-    inner_preprocess_started = None if timing_recorder is None else timing_recorder.start()
-    preprocessed_folds = _build_inner_cv_preprocessed_folds(
-        config=config,
-        x_source_raw=x_source_raw,
-        y_source=y_source,
-        groups_source=groups_source,
-        contrast_groups_source=contrast_groups_source,
-        feature_names=feature_names,
-        warnings=warnings,
-        og_counts_source=None if og_counts_train is None else og_counts_train[sampled_idx],
-    )
-    if timing_recorder is not None and inner_preprocess_started is not None:
-        timing_scope, timing_fold_id = _selection_timing_location(training_scope_id)
-        timing_recorder.record_since(
-            inner_preprocess_started,
-            scope=timing_scope,
-            stage="inner_cv_preprocessing",
-            fold_id=timing_fold_id,
-            sample_set_id=source_sample_set_id,
-        )
-
-    trial_count = int(config.model_selection.trial_count)
-    discrete_values, continuous_values = expanded_search_space(active_search_space(config))
-    effective_trials = trial_count
-    if not continuous_values:
-        full_space_size = discrete_candidate_space_size(discrete_values)
-        effective_trials = min(trial_count, full_space_size)
-        if effective_trials < trial_count:
-            warnings.append(
-                "model_selection.trial_count exceeded discrete candidate space; "
-                f"capped from {trial_count} to {effective_trials} "
-                f"for source sample_set_id={source_sample_set_id}"
-            )
-
-    local_seed = _deterministic_int_seed(
-        f"{RANDOM_SEED}|{seed_scope(config, training_scope_id)}|"
-        f"source_{source_sample_set_id}|tpe_selection"
-    )
-    metric_name = config.model_selection.selection_metric
-    study = optuna.create_study(
-        direction=_selection_metric_optuna_direction(metric_name),
-        sampler=TPESampler(seed=local_seed),
-    )
-    nan_sentinel = _selection_metric_nan_sentinel(metric_name)
-    trial_rows: list[dict[str, Any]] = []
-
-    def _objective(trial: optuna.Trial) -> float:
-        params = _tpe_trial_params(
-            trial,
-            discrete_values=discrete_values,
-            continuous_values=continuous_values,
-        )
-        candidate = Candidate(candidate_index=trial.number, params=params)
-        mean_score, rows = _score_candidate_inner_cv(
-            config=config,
-            training_scope_id=training_scope_id,
-            source_sample_set_id=source_sample_set_id,
-            candidate=candidate,
-            preprocessed_folds=preprocessed_folds,
-            estimator_n_jobs=estimator_n_jobs,
-            timing_recorder=timing_recorder,
-        )
-        trial_rows.extend(rows)
-        if progress_callback is not None:
-            score_repr = "NA" if np.isnan(mean_score) else f"{float(mean_score):.6f}"
-            progress_callback(
-                "selection_candidate_done",
-                (
-                    f"source_sample_set_id={source_sample_set_id}, "
-                    f"candidate_index={candidate.candidate_index}, "
-                    f"candidate_progress={trial.number + 1}/{effective_trials}, "
-                    f"metric_value={score_repr}"
-                ),
-            )
-        trial.set_user_attr("candidate_params", params)
-        if np.isnan(mean_score):
-            trial.set_user_attr("valid_metric_value", False)
-            return nan_sentinel
-        trial.set_user_attr("valid_metric_value", True)
-        return float(mean_score)
-
-    study.optimize(_objective, n_trials=effective_trials)
-    ordered_trials = sorted(study.trials, key=lambda item: item.number)
-    scored: list[SelectedCandidate] = []
-    score_std_errors = _candidate_score_std_errors_from_trial_rows(trial_rows)
-    for trial in ordered_trials:
-        params_raw = trial.user_attrs.get("candidate_params")
-        if not isinstance(params_raw, dict):
-            raise CVError("TPE trial is missing candidate_params user attribute")
-        score_value: float | None = None
-        if trial.value is not None and bool(trial.user_attrs.get("valid_metric_value", False)):
-            score_value = float(trial.value)
-        scored.append(
-            SelectedCandidate(
-                candidate=Candidate(candidate_index=trial.number, params=dict(params_raw)),
-                score=score_value,
-                score_std_error=score_std_errors.get(trial.number),
-                selection_rule=config.model_selection.selection_rule,
-            )
-        )
-
-    scored_count = len(scored)
-    ranked = _rank_selected_candidates(scored, config)
-    ranked_unique = _dedupe_ranked_candidates_by_params(ranked)
-    available = len(ranked_unique)
-    if available < scored_count:
-        warnings.append(
-            "model_selection deduplicated candidates with identical params; "
-            f"reduced from {scored_count} to {available} "
-            f"for source sample_set_id={source_sample_set_id}"
-        )
-    requested_count = _requested_selected_candidate_count(
-        config=config,
-        available_unique_candidates=available,
-    )
-    if requested_count is None:
-        raise CVError("selected candidate count resolved to null unexpectedly")
-    effective_count = min(requested_count, available)
-    if effective_count < requested_count:
-        warnings.append(
-            "model_selection.selected_candidate_count exceeded available candidates; "
-            f"capped from {requested_count} to {effective_count} "
-            f"for source sample_set_id={source_sample_set_id}"
-        )
-
-    return SourceSelectionResult(
-        selected_candidates=ranked_unique[:effective_count],
-        n_available_candidates=available,
-        n_scored_candidates=scored_count,
-        selected_candidate_count_requested=requested_count,
-        selected_candidate_count_effective=effective_count,
-        trial_rows=trial_rows,
-    )
 
 
 def _score_glmnet_paths(
@@ -4481,23 +4042,6 @@ def _prepare_source_selection(
     og_counts_train: np.ndarray | None = None,
 ) -> SourceSelectionResult:
     selection_active = _selection_is_active(config)
-    if selection_active and config.model_selection.search_strategy == "tpe":
-        return _prepare_source_selection_tpe(
-            config=config,
-            training_scope_id=training_scope_id,
-            source_sample_set_id=source_sample_set_id,
-            sampled_idx=sampled_idx,
-            x_train_raw=x_train_raw,
-            y_train=y_train,
-            groups_train=groups_train,
-            feature_names=feature_names,
-            warnings=warnings,
-            progress_callback=progress_callback,
-            contrast_groups_train=contrast_groups_train,
-            timing_recorder=timing_recorder,
-            og_counts_train=og_counts_train,
-        )
-
     try:
         candidates = generate_candidates(
             config=config,
@@ -4768,23 +4312,7 @@ def _build_outer_cv_matrix_cache(
 
     inference_row_start = len(cv_species)
     raw_inference_view = matrix[inference_row_start:, :]
-    transform_method = _validate_expression_transform_method(
-        config.preprocess.expression.expression_transform.method
-    )
-    inference_transform_applied = bool(
-        inference_species and transform_method in _CONTEXTUAL_EXPRESSION_TRANSFORMS
-    )
-    if inference_transform_applied:
-        # Rank-based transforms depend on every feature in a sample. Compute
-        # them once before fold concurrency rather than once per outer fold.
-        inference_matrix = _with_native_thread_limit_for_config(
-            config,
-            _apply_expression_transform_for_config,
-            config,
-            raw_inference_view,
-        )
-    else:
-        inference_matrix = raw_inference_view
+    inference_matrix = raw_inference_view
     inference_matrix.setflags(write=False)
 
     species_to_index = {species: idx for idx, species in enumerate(species_order)}
@@ -4798,7 +4326,6 @@ def _build_outer_cv_matrix_cache(
     return OuterCvMatrixCache(
         matrix=matrix,
         inference_matrix=inference_matrix,
-        inference_transform_applied=inference_transform_applied,
         feature_names=feature_names,
         species_to_index=species_to_index,
         inference_species_to_index=inference_species_to_index,
@@ -5092,9 +4619,7 @@ def _counts_with_n_features_before(
     return FeatureFilterCounts(
         n_features_before=resolved,
         n_features_after_sparse_feature_filter=counts.n_features_after_sparse_feature_filter,
-        n_features_after_low_variance=counts.n_features_after_low_variance,
         n_features_after_ranked_feature_filter=(counts.n_features_after_ranked_feature_filter),
-        n_features_after_correlation=counts.n_features_after_correlation,
         n_features_after_all=counts.n_features_after_all,
     )
 
@@ -5149,13 +4674,9 @@ def _transform_target_for_selected_features(
         preview = ", ".join(missing_features[:10])
         raise CVError(f"Target matrix is missing selected feature(s): {preview}")
     selected_indices = np.array([target_index[feature] for feature in selected_features], dtype=int)
-    if _can_defer_outer_inference(config):
-        x_target_selected = _apply_expression_transform_for_config(
-            config, x_target_raw[:, selected_indices]
-        )
-    else:
-        x_target_expr = _apply_expression_transform_for_config(config, x_target_raw)
-        x_target_selected = x_target_expr[:, selected_indices]
+    x_target_selected = _apply_expression_transform_for_config(
+        config, x_target_raw[:, selected_indices]
+    )
     return apply_feature_scaling(
         x_target_selected,
         scaler,
@@ -5172,12 +4693,10 @@ def _compact_prediction_entry(
     """Drop exact-zero coefficients only in a temporary neutral linear predictor.
 
     Training state, interpretation and coverage retain their original schema.
-    Row-wise rank transforms and other estimators keep the full prediction path.
     """
     original = FinalModelEntry(feature_names, scaler, model)
     if (
-        config.preprocess.expression.expression_transform.method not in {"none", "log1p"}
-        or config.preprocess.expression.missing_expression.method != "neutral"
+        config.preprocess.expression.missing_expression.method != "neutral"
         or not isinstance(underlying_scaler(scaler), NeutralStandardScaler)
         or not isinstance(model, GlmnetLogisticRegression)
     ):
@@ -5234,11 +4753,6 @@ def _predict_final_refit_targets(
 
 
 def _final_refit_can_prune_target_matrix(config: AppConfig) -> bool:
-    transform_method = _validate_expression_transform_method(
-        config.preprocess.expression.expression_transform.method
-    )
-    if transform_method not in {"none", "log1p"}:
-        return False
     sparse_filter = config.preprocess.expression.sparse_feature_filter
     min_fraction = sparse_filter.min_nonzero_fraction
     return bool(sparse_filter.enabled and min_fraction is not None and float(min_fraction) > 0.0)
@@ -5324,7 +4838,6 @@ def _fit_outer_sample_set(
     x_valid_raw: np.ndarray,
     valid_species: list[str],
     x_inference_matrix: np.ndarray,
-    inference_transform_applied: bool,
     feature_names: list[str],
     timing_recorder: TimingRecorder | None = None,
 ) -> OuterSampleSetFitResult:
@@ -5373,14 +4886,9 @@ def _fit_outer_sample_set(
         x_inference = np.empty((0, len(selected_features)), dtype=float)
     else:
         inference_started = None if timing_recorder is None else timing_recorder.start()
-        # none/log1p are column-local, so project to the fold's retained
-        # features before transforming. Contextual rank transforms were
-        # applied once to the complete row when the shared cache was built.
-        x_inference_selected = x_inference_matrix[:, selected_indices]
-        if not inference_transform_applied:
-            x_inference_selected = _apply_expression_transform_for_config(
-                config, x_inference_selected
-            )
+        x_inference_selected = _apply_expression_transform_for_config(
+            config, x_inference_matrix[:, selected_indices]
+        )
         x_inference = apply_feature_scaling(
             x_inference_selected,
             scaler,
@@ -5428,7 +4936,7 @@ def _fit_outer_sample_set(
                 candidate_index=selected.candidate.candidate_index,
                 inner_fold_id="NA",
                 model_index=model_index,
-                model_name=config.model.name,
+                model_name=MODEL_NAME,
                 params_json=json.dumps(
                     selected.candidate.params,
                     ensure_ascii=True,
@@ -5442,7 +4950,7 @@ def _fit_outer_sample_set(
                 fold_id=fold_id,
                 sample_set_id=sample_set_id,
                 model_index=model_index,
-                model_name=config.model.name,
+                model_name=MODEL_NAME,
                 n_features_after_all=len(selected_features),
                 model=estimator,
             )
@@ -5688,7 +5196,7 @@ def _fit_final_refit_sample_set(
                 candidate_index=selected.candidate.candidate_index,
                 inner_fold_id="NA",
                 model_index=model_index,
-                model_name=config.model.name,
+                model_name=MODEL_NAME,
                 params_json=json.dumps(
                     selected.candidate.params,
                     ensure_ascii=True,
@@ -5702,7 +5210,7 @@ def _fit_final_refit_sample_set(
                 fold_id="NA",
                 sample_set_id=sample_set_id,
                 model_index=model_index,
-                model_name=config.model.name,
+                model_name=MODEL_NAME,
                 n_features_after_all=len(selected_features),
                 model=model,
             )
@@ -5951,7 +5459,7 @@ def run_final_refit(
                             candidate_index=int(row["candidate_index"]),
                             inner_fold_id=str(row["inner_fold_id"]),
                             model_index=None,
-                            model_name=config.model.name,
+                            model_name=MODEL_NAME,
                             params_json=str(row["params_json"]),
                         )
                     )
@@ -6154,15 +5662,15 @@ def run_final_refit(
         model_probs.extend(sample_model_probs)
         sampled_idx = sampled_sets[sample_set_id]
         y_sampled = y_train[sampled_idx]
-        sampled_train_prob = _aggregate_probabilities(
+        sampled_train_prob = _mean_probability(
             probs=fit_result.train_model_probs,
-            aggregation=config.model.probability_aggregation,
+
         )
         sampled_train_loss_values.append(_binary_log_loss(y_sampled, sampled_train_prob))
         if external_count > 0:
-            sampled_target_prob = _aggregate_probabilities(
+            sampled_target_prob = _mean_probability(
                 probs=sample_model_probs,
-                aggregation=config.model.probability_aggregation,
+
             )
             sampled_external_prob = sampled_target_prob[:external_count]
             sampled_external_loss_values.append(
@@ -6208,9 +5716,9 @@ def run_final_refit(
         mean_prob = np.array([], dtype=float)
         uncertainty_std = np.array([], dtype=float) if len(model_probs) > 1 else None
     else:
-        mean_prob = _aggregate_probabilities(
+        mean_prob = _mean_probability(
             probs=model_probs,
-            aggregation=config.model.probability_aggregation,
+
         )
         uncertainty_std = _population_std_probability(model_probs)
 
@@ -6606,7 +6114,7 @@ def _run_outer_fold(
                             candidate_index=int(row["candidate_index"]),
                             inner_fold_id=str(row["inner_fold_id"]),
                             model_index=None,
-                            model_name=config.model.name,
+                            model_name=MODEL_NAME,
                             params_json=str(row["params_json"]),
                         )
                     )
@@ -6687,7 +6195,6 @@ def _run_outer_fold(
             x_valid_raw=x_valid_raw,
             valid_species=valid_species,
             x_inference_matrix=x_inference_matrix,
-            inference_transform_applied=outer_matrix_cache.inference_transform_applied,
             feature_names=feature_names,
             timing_recorder=timing_recorder,
         )
@@ -6737,10 +6244,8 @@ def _run_outer_fold(
                 f"features_before={counts.n_features_before}, "
                 f"features_after_sparse_feature_filter="
                 f"{counts.n_features_after_sparse_feature_filter}, "
-                f"features_after_low_variance={counts.n_features_after_low_variance}, "
                 "features_after_ranked_feature_filter="
                 f"{counts.n_features_after_ranked_feature_filter}, "
-                f"features_after_correlation={counts.n_features_after_correlation}, "
                 f"features_after={counts.n_features_after_all}"
             ),
         )
@@ -6768,11 +6273,9 @@ def _run_outer_fold(
     n_features_after_sparse_feature_filter = (
         first_filter_counts.n_features_after_sparse_feature_filter
     )
-    n_features_after_low_variance = first_filter_counts.n_features_after_low_variance
     n_features_after_ranked_feature_filter = (
         first_filter_counts.n_features_after_ranked_feature_filter
     )
-    n_features_after_correlation = first_filter_counts.n_features_after_correlation
     n_features_after_preprocess = first_filter_counts.n_features_after_all
     _emit_fold_progress("preprocess_done")
 
@@ -6803,9 +6306,9 @@ def _run_outer_fold(
         f"ensemble_model_count={fold_model_count}",
     )
 
-    mean_prob = _aggregate_probabilities(
+    mean_prob = _mean_probability(
         probs=model_probs,
-        aggregation=config.model.probability_aggregation,
+
     )
     uncertainty_std = _population_std_probability(model_probs)
     reference_indices = np.unique(
@@ -6837,9 +6340,9 @@ def _run_outer_fold(
     warnings.extend(cv_species_evidence_warnings)
     inference_prediction_rows: list[dict[str, float | str]] = []
     if inference_species:
-        inference_prob = _aggregate_probabilities(
+        inference_prob = _mean_probability(
             probs=inference_model_probs,
-            aggregation=config.model.probability_aggregation,
+
         )
         for species, prob in zip(inference_species, inference_prob.tolist(), strict=True):
             inference_prediction_rows.append(
@@ -6851,13 +6354,13 @@ def _run_outer_fold(
     for sample_set_id, sampled_idx in enumerate(sampled_sets):
         fit_result = sample_results[sample_set_id]
         y_sampled = y_train[sampled_idx]
-        sampled_train_prob = _aggregate_probabilities(
+        sampled_train_prob = _mean_probability(
             probs=fit_result.train_model_probs,
-            aggregation=config.model.probability_aggregation,
+
         )
-        sampled_valid_prob = _aggregate_probabilities(
+        sampled_valid_prob = _mean_probability(
             probs=fit_result.model_probs,
-            aggregation=config.model.probability_aggregation,
+
         )
         sampled_train_loss_values.append(_binary_log_loss(y_sampled, sampled_train_prob))
         sampled_valid_loss_values.append(_binary_log_loss(y_valid, sampled_valid_prob))
@@ -6987,9 +6490,7 @@ def _run_outer_fold(
         fold_model_count=fold_model_count,
         n_features_before_preprocess=n_features_before_preprocess,
         n_features_after_sparse_feature_filter=n_features_after_sparse_feature_filter,
-        n_features_after_low_variance=n_features_after_low_variance,
         n_features_after_ranked_feature_filter=(n_features_after_ranked_feature_filter),
-        n_features_after_correlation=n_features_after_correlation,
         n_features_after_preprocess=n_features_after_preprocess,
         warnings=warnings,
         convergence_rows=convergence_rows,
@@ -7030,20 +6531,12 @@ def _run_outer_fold(
     return result
 
 
-def _can_defer_outer_inference(config: AppConfig) -> bool:
-    # Rank transforms depend on the entire original feature row. Keep their
-    # existing full-row transform path until a separate equivalent projection
-    # strategy is available.
-    return config.preprocess.expression.expression_transform.method in {"none", "log1p"}
-
-
 def _predict_outer_plan_members(
     config: AppConfig,
     plan: OuterInferencePlan,
     matrix: np.ndarray,
     feature_names: list[str],
     *,
-    already_transformed: bool = False,
     recorder: TimingRecorder | None = None,
 ) -> Iterator[tuple[int, int, np.ndarray]]:
     config = _config_with_fitted_pseudocount(config, plan.fitted_pseudocount)
@@ -7056,9 +6549,7 @@ def _predict_outer_plan_members(
             key = tuple(entry.feature_names)
             if key not in transformed_by_features:
                 indices = np.array([feature_index[name] for name in entry.feature_names], dtype=int)
-                selected = matrix[:, indices]
-                if not already_transformed:
-                    selected = _apply_expression_transform_for_config(config, selected)
+                selected = _apply_expression_transform_for_config(config, matrix[:, indices])
                 transformed_by_features[key] = apply_feature_scaling(
                     selected, entry.scaler, config.preprocess.expression.feature_scaling.method
                 )
@@ -7087,20 +6578,17 @@ def predict_external_cv_members(
     species: list[str],
 ) -> pl.DataFrame:
     """Score the selected external species with each already fitted outer-CV member."""
-    contextual = not _can_defer_outer_inference(config)
-    feature_names = context.feature_names if contextual else sorted({
+    feature_names = sorted({
         feature for plan in context.plans for sample in plan.sample_sets
         for feature in sample.feature_names
     })
     def predict() -> pl.DataFrame:
         matrix, _ = matrix_builder.build_matrix(species, feature_order=feature_names)
-        if contextual:
-            matrix = _apply_expression_transform_for_config(config, matrix)
         frames = []
         for plan in context.plans:
             for model_index, (sample_set_id, candidate_index, prob) in enumerate(
                 _predict_outer_plan_members(
-                    config, plan, matrix, feature_names, already_transformed=contextual,
+                    config, plan, matrix, feature_names,
                 )
             ):
                 frames.append(pl.DataFrame({
@@ -7136,9 +6624,7 @@ def _predict_outer_inference_plan(
         FinalModelEntry(sample.feature_names, sample.scaler, model)
         for sample in plan.sample_sets for model in sample.models
     ]
-    probabilities = _aggregate_probabilities(
-        model_probs, aggregation=config.model.probability_aggregation
-    )
+    probabilities = _mean_probability(model_probs)
     predictions = pl.DataFrame({
         "fold_id": [plan.fold_id] * len(species),
         "species": species,
@@ -7244,7 +6730,7 @@ def run_outer_cv(
     configure_fold_seed_ids(config, split_manifest)
     fold_ids = _fold_ids(split_manifest)
     inference_species = _outer_cv_inference_species(config, split_manifest)
-    defer_inference = bool(inference_species and _can_defer_outer_inference(config))
+    defer_inference = bool(inference_species)
     retain_external_predictors = (
         config.runtime.execution_stage == "full_run"
         and (split_manifest["pool"] == "external_test").any()

@@ -185,7 +185,7 @@ def test_combined_full_run_and_frozen_predictions(
     bundle = destination / "model_bundle"
     manifest = json.loads((bundle / "bundle_manifest.json").read_text())
     assert manifest["feature_mode"] == "combined"
-    assert manifest["bundle_format_version"] == "combined-3"
+    assert manifest["bundle_format_version"] == "combined-4"
     state = joblib.load(bundle / "model_state.joblib")
     for member in state:
         assert member.expression_width > 0
@@ -247,7 +247,7 @@ def test_invalid_ratios_fail_before_input_import(tmp_path: Path, ratio: object) 
     raw = yaml.safe_load(path.read_text())
     raw["model_selection"]["search_space"]["amino_acid_penalty_ratio"] = ratio
     if isinstance(ratio, dict):
-        raw["model_selection"].update({"search_strategy": "tpe", "trial_count": 1})
+        raw["model_selection"].update({"search_strategy": "random", "trial_count": 1})
     with pytest.raises(ValueError, match="amino_acid_penalty_ratio"):
         AppConfig.model_validate(raw)
 
@@ -279,13 +279,13 @@ def test_missing_modality_and_unused_modality_coverage(tmp_path: Path) -> None:
         assert result["decision_status"][0] == "abstained"
 
 
-def test_combined_cli_run_tpe_and_no_selection(tmp_path: Path, monkeypatch) -> None:
+def test_combined_cli_run_random_and_no_selection(tmp_path: Path, monkeypatch) -> None:
     path = combined_config(tmp_path)
     raw = yaml.safe_load(path.read_text())
     raw["runtime"]["execution_stage"] = "cv_only"
     raw["preprocess"]["expression"]["sparse_feature_filter"] = {"weighting": "split_group_equal"}
     raw["model_selection"].update({
-        "search_strategy": "tpe", "trial_count": 2, "selection_rule": "one_se",
+        "search_strategy": "random", "trial_count": 2, "selection_rule": "one_se",
     })
     raw["model_selection"]["search_space"]["amino_acid_penalty_ratio"] = {
         "type": "continuous_range", "start": 0.2, "end": 2,
@@ -345,7 +345,7 @@ def test_joint_model_uses_both_independent_signals_and_preserves_aa_offsets(tmp_
                                                           + member.model.intercept_))
 
 
-@pytest.mark.parametrize("strategy", ["grid", "random", "tpe"])
+@pytest.mark.parametrize("strategy", ["grid", "random"])
 @pytest.mark.parametrize("mode,model,param,values", [
     ("expression", "logistic_elasticnet", "lambda", [0.01, 0.1]),
     ("amino_acid", "logistic_elasticnet", "lambda", [0.01, 0.1]),
@@ -398,7 +398,7 @@ def test_inactive_continuous_ratio_does_not_disable_grid(mode: str) -> None:
 
 
 @pytest.mark.parametrize("mode", ["expression", "amino_acid"])
-@pytest.mark.parametrize("strategy", ["grid", "tpe"])
+@pytest.mark.parametrize("strategy", ["grid", "random"])
 def test_single_mode_cli_ignores_configured_ratio(
     tmp_path: Path, monkeypatch, mode: str, strategy: str
 ) -> None:
@@ -406,9 +406,8 @@ def test_single_mode_cli_ignores_configured_ratio(
     raw = yaml.safe_load(path.read_text())
     raw["feature_mode"] = mode
     raw["runtime"]["execution_stage"] = "cv_only"
-    raw["report"]["group_bootstrap"]["enabled"] = False
     raw["model_selection"]["search_strategy"] = strategy
-    if strategy == "tpe":
+    if strategy == "random":
         raw["model_selection"]["trial_count"] = 2
     path.write_text(yaml.safe_dump(raw))
     monkeypatch.chdir(tmp_path)

@@ -108,7 +108,7 @@ def test_group_balanced_sampling_does_not_change_when_display_ids_change() -> No
         np.testing.assert_array_equal(a, b)
 
 
-@pytest.mark.parametrize("strategy", ["random", "tpe"])
+@pytest.mark.parametrize("strategy", ["random"])
 def test_candidate_generation_preserves_seed_when_fold_id_changes(strategy: str) -> None:
     before, after = AppConfig(), AppConfig()
     for config in [before, after]:

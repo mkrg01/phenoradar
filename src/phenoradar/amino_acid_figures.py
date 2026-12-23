@@ -242,7 +242,6 @@ def write_amino_acid_figures(
         final_refit_feature_importance=final_importance,
         final_refit_coefficients=final_coefficients,
         final_refit_model_selection_trials_summary=final_summary,
-        group_bootstrap_metrics=_read(cv, "group_bootstrap_metrics"),
         pred_external_test=external,
         pred_inference=inference,
         trait_name=config.dataset.metadata.trait_state_col,

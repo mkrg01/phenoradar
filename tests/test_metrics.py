@@ -20,11 +20,12 @@ from phenoradar.metrics import (
     metric_direction,
     metric_sort_value,
 )
-from phenoradar.reporting import PrimaryMetric
 
 
-def test_metric_direction_registry_covers_report_and_selection_metrics() -> None:
-    configured_metrics = set(get_args(PrimaryMetric)) | set(get_args(SelectionMetricName))
+def test_metric_direction_registry_covers_evaluation_and_selection_metrics() -> None:
+    configured_metrics = set(get_args(SelectionMetricName)) | {
+        "roc_auc", "average_precision", "brier",
+    }
 
     assert set(METRIC_DIRECTIONS) == configured_metrics
 

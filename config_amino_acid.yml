@@ -50,16 +50,14 @@ preprocess:
       min_contrast_groups: 2  # Used only by within_contrast_group.
 
 model:
-  name: logistic_elasticnet  # choices: logistic_elasticnet
   weighting: split_group_trait_state_equal  # choices: none, split_group_trait_state_equal
-  probability_aggregation: mean  # choices: mean, median
 
 model_selection:
   selected_candidate_count: 1  # type: integer or null
   selected_candidate_percent: null  # Alternative to selected_candidate_count (percent, up to 100).
   candidate_source_policy: per_sample_set  # choices: per_sample_set, reuse_first_sample_set
-  search_strategy: grid  # choices: grid, random, tpe
-  trial_count: null  # Required for random or tpe search.
+  search_strategy: grid  # choices: grid, random
+  trial_count: null  # Required for random search.
   search_space:
     lambda:
       type: log_range  # choices: range, int_range, log_range, continuous_range, continuous_log_range
@@ -98,10 +96,6 @@ report:
   structure:
     enabled: false  # choices: true, false
     top_orthogroups: 20
-  group_bootstrap:
-    enabled: false  # choices: true, false
-    n_resamples: 2000
-    confidence_level: 0.95
   cell_type_expression:
     enabled: false  # choices: true, false
     coefficient_groups: [positive, negative]  # choices: positive, negative, all
