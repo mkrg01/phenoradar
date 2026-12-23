@@ -37,6 +37,7 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.svm import LinearSVC
 from sklearn.utils.validation import has_fit_parameter
 
+from phenoradar import RANDOM_SEED
 from phenoradar.abstention import annotate_abstention
 from phenoradar.amino_acid_prediction import DeferredAAValidation
 from phenoradar.config import AppConfig, PredictConfig
@@ -3322,7 +3323,7 @@ def _select_training_groups(
         unique_groups,
         key=lambda group: (
             _deterministic_int_seed(
-                f"{config.runtime.seed}|training_group_subset|{repeat_index}|{group}"
+                f"{RANDOM_SEED}|training_group_subset|{repeat_index}|{group}"
             ),
             group,
         ),
@@ -3436,7 +3437,7 @@ def _sample_training_sets(
             chosen: list[int] = []
             for group, label0_idx, label1_idx, k_value in group_specs:
                 seed_text = (
-                    f"{config.runtime.seed}|{seed_scope(config, training_scope_id)}|"
+                    f"{RANDOM_SEED}|{seed_scope(config, training_scope_id)}|"
                     f"{sample_set_id}|{salt}|{group}"
                 )
                 rng = np.random.default_rng(_deterministic_int_seed(seed_text))
@@ -4115,7 +4116,7 @@ def _inner_cv_splits(
         split_iter = StratifiedGroupKFold(
             n_splits=n_splits,
             shuffle=True,
-            random_state=config.runtime.seed,
+            random_state=RANDOM_SEED,
         ).split(indices, y, groups)
 
     rows: list[tuple[np.ndarray, np.ndarray, str]] = []
@@ -4242,7 +4243,7 @@ def _score_candidate_inner_cv(
             if isinstance(fold.x_valid, DeferredAAValidation):
                 raise CVError("Deferred AA validation requires a glmnet path")
             seed = _deterministic_int_seed(
-                f"{config.runtime.seed}|{seed_scope(config, training_scope_id)}|"
+                f"{RANDOM_SEED}|{seed_scope(config, training_scope_id)}|"
                 f"source_{source_sample_set_id}|candidate_{candidate.candidate_index}|"
                 f"inner_{fold.seed_fold_id or fold.inner_fold_id}"
             )
@@ -4365,7 +4366,6 @@ def _prepare_source_selection_tpe(
         )
     if config.model_selection.trial_count is None:
         raise CVError("trial_count is required for TPE strategy")
-    runtime_seed = int(config.runtime.seed)
     estimator_n_jobs = _runtime_n_jobs(config)
 
     x_source_raw = x_train_raw[sampled_idx, :]
@@ -4415,7 +4415,7 @@ def _prepare_source_selection_tpe(
             )
 
     local_seed = _deterministic_int_seed(
-        f"{runtime_seed}|{seed_scope(config, training_scope_id)}|"
+        f"{RANDOM_SEED}|{seed_scope(config, training_scope_id)}|"
         f"source_{source_sample_set_id}|tpe_selection"
     )
     metric_name = config.model_selection.selection_metric
@@ -5673,7 +5673,7 @@ def _fit_outer_sample_set(
     for selected_offset, selected in enumerate(source_result.selected_candidates):
         model_index = base_model_index + selected_offset
         model_seed = _ensemble_seed(
-            config.runtime.seed,
+            RANDOM_SEED,
             seed_scope(config, f"fold_{fold_id}|sample_set_{sample_set_id}"),
             model_index,
         )
@@ -5890,7 +5890,7 @@ def _fit_final_refit_sample_set(
             EstimatorFitDiagnostic,
         ]:
             model_index = base_model_index + selected_offset
-            model_seed = _ensemble_seed(config.runtime.seed, "final_refit", model_index)
+            model_seed = _ensemble_seed(RANDOM_SEED, "final_refit", model_index)
             estimator = _build_estimator(
                 model_config,
                 model_seed,

@@ -14,6 +14,7 @@ from matplotlib.colors import FuncNorm, LinearSegmentedColormap, Normalize
 from numpy.typing import NDArray
 from scipy import sparse
 
+from phenoradar import RANDOM_SEED
 from phenoradar.cell_type_enrichment import write_cell_type_enrichment
 from phenoradar.colors import figure_colors
 from phenoradar.config import AppConfig
@@ -273,7 +274,7 @@ def write_cell_type_expression_figures(
             indices = {og: i for i, og in enumerate(atlas_ogs)}
             candidate_cpm = cpm[[indices[og] for og in candidate_ogs]]
             warnings.extend(write_cell_type_enrichment(
-                run_dir, enrichment_candidates, cell_types, candidate_cpm, seed=config.runtime.seed,
+                run_dir, enrichment_candidates, cell_types, candidate_cpm, seed=RANDOM_SEED,
                 coefficient_groups=options.coefficient_groups,
             ))
     return warnings

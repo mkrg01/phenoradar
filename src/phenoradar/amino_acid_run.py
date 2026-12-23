@@ -20,6 +20,7 @@ import optuna
 import polars as pl
 from optuna.samplers import TPESampler
 
+from phenoradar import RANDOM_SEED
 from phenoradar.amino_acid import (
     ALPHABET,
     PREDICTION_BATCH_SIZE,
@@ -312,7 +313,7 @@ def _select(
             direction=_selection_metric_optuna_direction(config.model_selection.selection_metric),
             sampler=TPESampler(
                 seed=_deterministic_int_seed(
-                    f"{config.runtime.seed}|{seed_scope(config, scope)}|{sample_set_id}|aa_tpe"
+                    f"{RANDOM_SEED}|{seed_scope(config, scope)}|{sample_set_id}|aa_tpe"
                 )
             ),
         )
@@ -458,7 +459,7 @@ def fit_scope(
         train_probabilities = []
         for result in selected:
             model = _build_estimator(
-                config, config.runtime.seed, y[indices], model_params=result.candidate.params
+                config, RANDOM_SEED, y[indices], model_params=result.candidate.params
             )
             assert isinstance(model, GlmnetLogisticRegression)
             if expr is not None:
@@ -982,7 +983,7 @@ def run_amino_acid(
                 group_col=config.dataset.metadata.split_group_col,
                 n_resamples=config.report.group_bootstrap.n_resamples,
                 confidence_level=config.report.group_bootstrap.confidence_level,
-                runtime_seed=config.runtime.seed,
+                runtime_seed=RANDOM_SEED,
             )
             boot.summary.write_csv(tables / "group_bootstrap_metrics.tsv", separator="\t")
             boot.replicates.write_csv(tables / "group_bootstrap_replicates.tsv", separator="\t")
@@ -1146,6 +1147,7 @@ def run_amino_acid(
             if config.runtime.execution_stage == "full_run"
             else "cv_completed",
             "execution_stage": config.runtime.execution_stage,
+            "seed_policy": {"runtime_seed": RANDOM_SEED},
             "start_time": started.isoformat(),
             "end_time": datetime.now(UTC).isoformat(),
             "duration_sec": (datetime.now(UTC) - started).total_seconds(),

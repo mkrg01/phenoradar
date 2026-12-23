@@ -788,7 +788,6 @@ class FiguresConfig(StrictModel):
 class RuntimeConfig(StrictModel):
     """Runtime execution controls."""
 
-    seed: int = 42
     n_jobs: int = 1
     execution_stage: ExecutionStage = "cv_only"
     amino_acid_matrix: Literal["auto", "csc", "packed"] = "auto"
@@ -913,6 +912,7 @@ class AppConfig(StrictModel):
     _worker_limit: int | None = PrivateAttr(default=None)
 
     feature_mode: Literal["expression", "amino_acid", "combined"] = "expression"
+    runtime: RuntimeConfig = Field(default_factory=RuntimeConfig)
     dataset: DatasetConfig = Field(default_factory=DatasetConfig)
     split: SplitConfig = Field(default_factory=SplitConfig)
     sampling: SamplingConfig = Field(default_factory=SamplingConfig)
@@ -921,7 +921,6 @@ class AppConfig(StrictModel):
     abstention: AbstentionConfig = Field(default_factory=AbstentionConfig)
     model_selection: ModelSelectionConfig = Field(default_factory=ModelSelectionConfig)
     report: ReportConfig = Field(default_factory=ReportConfig)
-    runtime: RuntimeConfig = Field(default_factory=RuntimeConfig)
 
     @model_validator(mode="after")
     def resolve_phylogenetic_block_column(self) -> AppConfig:

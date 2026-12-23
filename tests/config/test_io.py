@@ -153,6 +153,7 @@ def test_checked_in_expression_config_contains_only_its_user_fields() -> None:
     path = Path(__file__).resolve().parents[2] / "config_expression.yml"
     payload = yaml.safe_load(path.read_text(encoding="utf-8"))
     assert payload["feature_mode"] == "expression"
+    assert list(payload)[:2] == ["feature_mode", "runtime"]
     config = load_and_resolve_config([path], require_split_group_col=True)
     assert payload == yaml.safe_load(serialize_resolved_config(config, include_internal=False))
     assert "amino_acid" not in payload["preprocess"]
@@ -164,6 +165,7 @@ def test_checked_in_amino_acid_config_contains_only_its_user_fields() -> None:
     payload = yaml.safe_load(path.read_text(encoding="utf-8"))
     config = load_and_resolve_config([path], require_split_group_col=True)
     assert config.feature_mode == "amino_acid"
+    assert list(payload)[:2] == ["feature_mode", "runtime"]
     assert config.preprocess.amino_acid.aggregation == "tpm_weighted_frequency"
     assert config.dataset.metadata.contrast_group_col == config.dataset.metadata.split_group_col
     assert not config.report.phylogenetic_imputation.enabled
@@ -187,6 +189,8 @@ def test_one_user_config_groups_preprocessing_by_modality(mode: str) -> None:
     })
     rendered = serialize_resolved_config(config, include_internal=False)
     payload = yaml.safe_load(rendered)
+    assert list(payload)[:2] == ["feature_mode", "runtime"]
+    assert "seed" not in payload["runtime"]
     modalities = ["expression", "amino_acid"] if mode == "combined" else [mode]
     assert list(payload["preprocess"]) == modalities
     assert "max_pivot_cells" not in rendered
@@ -235,6 +239,8 @@ def test_config_lists_are_compact_and_roundtrip() -> None:
     {"features": {"mode": "expression"}},
     {"sampling": {"weighting": "split_group_trait_state_equal"}},
     {"ensemble": {"probability_aggregation": "mean"}},
+    {"runtime": {"seed": 42}},
+    {"runtime": {"seed": 99}},
     {"runtime": {"sequence_tpm_cache_dir": "cache"}},
     {"report": {"structure": {"cache_dir": "cache"}}},
     *[{section: {}} for section in ("evaluation", "figures", "summary", "phylogenetic_imputation")],
@@ -271,12 +277,12 @@ def test_retired_setting_values_are_rejected(raw: dict[str, object]) -> None:
         AppConfig.model_validate(raw)
 
 
-def test_deep_merge_and_seed_default(tmp_path: Path) -> None:
+def test_deep_merge(tmp_path: Path) -> None:
     base = _write(
         tmp_path / "base.yml",
         """
 runtime:
-  seed: 99
+  n_jobs: 4
 model:
   weighting: none
 model_selection:
@@ -299,7 +305,7 @@ model_selection:
 
     resolved = load_and_resolve_config([base, override])
 
-    assert resolved.runtime.seed == 99
+    assert resolved.runtime.n_jobs == 4
     assert resolved.model.weighting == "split_group_trait_state_equal"
     assert resolved.model_selection.search_space["lambda"] == [10.0]
 
@@ -329,7 +335,7 @@ def test_empty_config_file_resolves_to_defaults(tmp_path: Path) -> None:
     cfg = _write(tmp_path / "empty.yml", "")
     resolved = load_and_resolve_config([cfg])
 
-    assert resolved.runtime.seed == 42
+    assert "seed" not in resolved.runtime.model_dump()
     assert resolved.dataset.metadata.sample_id_col == "species"
     assert "orthogroup_annotation_path" not in resolved.dataset.model_dump()
     assert resolved.split.require_both_trait_states_per_group is False
@@ -365,7 +371,7 @@ def test_empty_config_file_resolves_to_defaults(tmp_path: Path) -> None:
 def test_allow_empty_config_paths_resolves_to_defaults() -> None:
     resolved = load_and_resolve_config([], allow_empty=True)
 
-    assert resolved.runtime.seed == 42
+    assert "seed" not in resolved.runtime.model_dump()
     assert resolved.dataset.metadata.sample_id_col == "species"
     assert "orthogroup_annotation_path" not in resolved.dataset.model_dump()
     assert resolved.split.require_both_trait_states_per_group is False
@@ -1498,7 +1504,7 @@ def test_top_level_yaml_must_be_mapping(tmp_path: Path) -> None:
         tmp_path / "invalid.yml",
         """
 - runtime:
-    seed: 1
+    n_jobs: 1
 """.strip()
         + "\n",
     )

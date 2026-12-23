@@ -95,7 +95,7 @@ def _stub_resolved_config(
     tree_path: str | None = None,
 ) -> SimpleNamespace:
     return SimpleNamespace(
-        runtime=SimpleNamespace(execution_stage=execution_stage, seed=42, n_jobs=1),
+        runtime=SimpleNamespace(execution_stage=execution_stage, n_jobs=1),
         split=SimpleNamespace(),
         report=SimpleNamespace(
             group_bootstrap=SimpleNamespace(
@@ -481,7 +481,7 @@ dataset:
   metadata:
     split_group_col: contrast_pair_id
 runtime:
-  seed: 123
+  n_jobs: 4
 model:
   weighting: split_group_trait_state_equal
 """.strip()
@@ -508,7 +508,9 @@ model:
         "weighting: split_group_trait_state_equal  # choices: none, split_group_trait_state_equal"
         in rendered
     )
-    assert payload["runtime"]["seed"] == 123
+    assert payload["runtime"]["n_jobs"] == 4
+    assert "seed" not in payload["runtime"]
+    assert list(payload)[:2] == ["feature_mode", "runtime"]
     assert "search_seed" not in payload["model_selection"]
     assert payload["model"]["weighting"] == "split_group_trait_state_equal"
     assert "group_subsample_repeat_index" not in payload["sampling"]
@@ -530,7 +532,8 @@ def test_config_without_config_writes_default_yaml(
     assert result.exit_code == 0, result.output
     assert out.exists()
     payload = yaml.safe_load(out.read_text(encoding="utf-8"))
-    assert payload["runtime"]["seed"] == 42
+    assert "seed" not in payload["runtime"]
+    assert list(payload)[:2] == ["feature_mode", "runtime"]
     assert payload["runtime"]["execution_stage"] == "cv_only"
     assert payload["dataset"]["metadata"]["path"] == "testdata/c4_tiny/species_metadata.tsv"
     assert payload["dataset"]["orthogroup_tpm"]["path"] == "testdata/c4_tiny/tpm.tsv"
@@ -560,7 +563,7 @@ def test_config_without_config_writes_default_yaml(
     "settings",
     [
         "{}\n",
-        "runtime:\n  seed: 42\n",
+        "runtime:\n  n_jobs: 1\n",
         "dataset:\n  metadata:\n    split_group_col: null\n",
         "dataset:\n  metadata:\n    split_group_col: '   '\n",
         "preprocess:\n  expression:\n    sparse_feature_filter:\n"
@@ -1711,7 +1714,7 @@ def test_report_cli_ranks_brier_in_ascending_order(tmp_path: Path) -> None:
             )
             + "\n",
         )
-        _write(run_dir / "resolved_config.yml", "runtime:\n  seed: 42\n")
+        _write(run_dir / "resolved_config.yml", "runtime:\n  n_jobs: 1\n")
         pl.DataFrame(
             {
                 "aggregate_scope": ["macro"],
@@ -1791,7 +1794,7 @@ def test_report_non_strict_skips_invalid_metadata_artifact(
     )
     _write(
         broken_run_dir / "resolved_config.yml",
-        "runtime:\n  seed: 42\n",
+        "runtime:\n  n_jobs: 1\n",
     )
 
     non_strict_result = runner.invoke(
@@ -1834,7 +1837,7 @@ def test_report_quiet_emits_warning_type_summary(
     invalid_meta = runs_root / "20260101T000001Z_run_invalid_meta"
     invalid_meta.mkdir(parents=True)
     _write(invalid_meta / "run_metadata.json", "{invalid-json}\n")
-    _write(invalid_meta / "resolved_config.yml", "runtime:\n  seed: 42\n")
+    _write(invalid_meta / "resolved_config.yml", "runtime:\n  n_jobs: 1\n")
 
     result = runner.invoke(
         app,

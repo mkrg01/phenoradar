@@ -288,11 +288,11 @@ dataset:
   metadata:
     split_group_col: [contrast_pair_id, family]
 runtime:
-  seed: [42, 43]
+  n_jobs: [1, 2]
 """.lstrip(),
     )
 
-    with pytest.raises(ConfigError, match="dataset.metadata.split_group_col, runtime.seed"):
+    with pytest.raises(ConfigError, match="dataset.metadata.split_group_col, runtime.n_jobs"):
         load_config_conditions([config_path])
 
 

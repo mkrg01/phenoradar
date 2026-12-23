@@ -11,6 +11,7 @@ from typing import Any, cast
 import polars as pl
 from sklearn.model_selection import GroupKFold, LeaveOneGroupOut, StratifiedGroupKFold
 
+from phenoradar import RANDOM_SEED
 from phenoradar.config import AppConfig
 from phenoradar.contrast_metadata import canonical_metadata
 from phenoradar.fold_identity import validation_fold_ids
@@ -380,7 +381,7 @@ def _build_fold_indices(
         split_iter = StratifiedGroupKFold(
             n_splits=n_splits,
             shuffle=True,
-            random_state=config.runtime.seed,
+            random_state=RANDOM_SEED,
         ).split(indices, labels, groups)
 
     folds: list[tuple[list[int], list[int]]] = []

@@ -16,7 +16,7 @@ from uuid import uuid4
 import polars as pl
 import typer
 
-from phenoradar import __version__
+from phenoradar import RANDOM_SEED, __version__
 from phenoradar.abstention import (
     ABSTENTION_COLUMNS,
     prediction_label_expr,
@@ -1064,7 +1064,7 @@ def _run_single(
                     group_col=resolved.dataset.metadata.split_group_col,
                     n_resamples=int(group_bootstrap_config.n_resamples),
                     confidence_level=float(group_bootstrap_config.confidence_level),
-                    runtime_seed=int(resolved.runtime.seed),
+                    runtime_seed=RANDOM_SEED,
                 )
             except GroupBootstrapError as exc:
                 raise typer.BadParameter(str(exc)) from exc
@@ -2065,9 +2065,10 @@ def _run_single(
         "end_time": end_time.isoformat(),
         "duration_sec": (end_time - start_time).total_seconds(),
         "seed_policy": {
-            "runtime_seed": resolved.runtime.seed,
+            "runtime_seed": RANDOM_SEED,
             "ensemble_seed_formula": (
-                "int(sha256('{runtime.seed}|{training_scope_id}|{model_index}')[:16],16)%(2**31-1)"
+                f"int(sha256('{RANDOM_SEED}|{{training_scope_id}}|{{model_index}}')"
+                "[:16],16)%(2**31-1)"
             ),
         },
         "fold_count": split_artifacts.fold_count,

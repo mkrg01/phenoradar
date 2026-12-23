@@ -95,7 +95,7 @@ def _write_condition(
     split_tables = run_dir / "split" / "tables"
     cv_tables.mkdir(parents=True)
     split_tables.mkdir(parents=True)
-    (run_dir / "resolved_config.yml").write_text("runtime:\n  seed: 42\n", encoding="utf-8")
+    (run_dir / "resolved_config.yml").write_text("runtime:\n  n_jobs: 1\n", encoding="utf-8")
     pl.DataFrame(
         {
             "aggregate_scope": [None] * len(_METRICS) + ["micro"] * len(_METRICS),

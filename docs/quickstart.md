@@ -36,6 +36,11 @@ paths below. Use the metadata, expression data and dated tree from the same
 analysis. See [data format](data-format.md) for required columns.
 
 ```yaml
+feature_mode: expression
+
+runtime:
+  n_jobs: 4
+
 dataset:
   metadata:
     path: c4_dataset/metadata/species_metadata.tsv
@@ -48,8 +53,6 @@ dataset:
 report:
   phylogenetic_imputation:
     branch_length_mode: input
-runtime:
-  n_jobs: 4
 ```
 
 If the analysis exports contrasts for multiple tree branches, use

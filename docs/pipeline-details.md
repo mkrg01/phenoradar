@@ -133,7 +133,7 @@ Sequence TPM has a separate [persistent input cache](amino-acid.md#caching-and-m
 `runtime.n_jobs` budgets fold, candidate, sampled-set, and supported estimator
 parallelism, with native thread limits. Sequence grid CV shares a memory-bounded
 inner-fold queue across outer scopes, with separate refit processes.
-Scoped seeds derive deterministically from `runtime.seed`; fixed inputs and
+Scoped seeds derive deterministically from the fixed base seed of 42; fixed inputs and
 config preserve sampling and candidate order.
 
 `runtime/tables/timing.tsv` records nested stage/fold/sample/candidate intervals

@@ -11,6 +11,7 @@ import numpy as np
 import optuna
 from optuna.samplers import TPESampler
 
+from phenoradar import RANDOM_SEED
 from phenoradar.config import AppConfig
 from phenoradar.config.schema import (
     ContinuousLogRangeSpec,
@@ -237,7 +238,6 @@ def generate_candidates(
     """Generate deterministic candidate params for one source sample set."""
     search_space = active_search_space(config)
     strategy = config.model_selection.search_strategy
-    runtime_seed = int(config.runtime.seed)
 
     discrete_values, continuous_values = _search_space_parts(search_space)
     full_discrete = _full_discrete_candidate_space(discrete_values)
@@ -250,7 +250,7 @@ def generate_candidates(
             raise ModelSelectionError("trial_count is required for random strategy")
         requested = int(config.model_selection.trial_count)
         local_seed = _deterministic_int_seed(
-            f"{runtime_seed}|{seed_scope(config, training_scope_id)}|"
+            f"{RANDOM_SEED}|{seed_scope(config, training_scope_id)}|"
             f"sample_set_{source_sample_set_id}|random"
         )
         if not has_continuous:
@@ -276,7 +276,7 @@ def generate_candidates(
             raise ModelSelectionError("trial_count is required for tpe strategy")
         requested = int(config.model_selection.trial_count)
         local_seed = _deterministic_int_seed(
-            f"{runtime_seed}|{seed_scope(config, training_scope_id)}|"
+            f"{RANDOM_SEED}|{seed_scope(config, training_scope_id)}|"
             f"sample_set_{source_sample_set_id}|tpe"
         )
         effective = requested

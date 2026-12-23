@@ -77,7 +77,7 @@ def _write_run_dir(
     )
     _write(
         run_dir / "resolved_config.yml",
-        "runtime:\n  seed: 42\n",
+        "runtime:\n  n_jobs: 1\n",
     )
     if include_metrics:
         if metrics_valid_schema:
@@ -789,7 +789,7 @@ def test_generate_report_non_strict_warns_on_invalid_metadata_root_type(tmp_path
     run_dir = runs_root / "20260101T000001Z_run_bad_meta_root"
     run_dir.mkdir(parents=True)
     _write(run_dir / "run_metadata.json", "[1, 2, 3]\n")
-    _write(run_dir / "resolved_config.yml", "runtime:\n  seed: 42\n")
+    _write(run_dir / "resolved_config.yml", "runtime:\n  n_jobs: 1\n")
     out_dir = tmp_path / "report_out"
 
     generate_report(
@@ -1084,7 +1084,7 @@ def test_generate_report_collects_run_warning_entries_from_metadata(tmp_path: Pa
         )
         + "\n",
     )
-    _write(run_dir / "resolved_config.yml", "runtime:\n  seed: 42\n")
+    _write(run_dir / "resolved_config.yml", "runtime:\n  n_jobs: 1\n")
     pl.DataFrame(
         {
             "aggregate_scope": ["macro"],

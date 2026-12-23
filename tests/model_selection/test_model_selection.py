@@ -32,8 +32,6 @@ def _config(tmp_path: Path, extra: str) -> AppConfig:
     config_path = _write(
         tmp_path / "config.yml",
         f"""
-runtime:
-  seed: 123
 model_selection:
 {extra_block}
 """.rstrip()
@@ -226,8 +224,10 @@ def test_generate_candidates_tpe_caps_discrete_space_and_warns(tmp_path: Path) -
     assert any("capped from 10 to 4" in warning for warning in warnings)
 
 
-def test_generate_candidates_uses_runtime_seed(tmp_path: Path) -> None:
-    config_seed_123 = _config(
+def test_generate_candidates_uses_fixed_seed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = _config(
         tmp_path,
         extra="""
   search_strategy: random
@@ -239,28 +239,22 @@ def test_generate_candidates_uses_runtime_seed(tmp_path: Path) -> None:
       end: 1.0
 """,
     )
-    config_seed_124 = config_seed_123.model_copy(
-        update={"runtime": config_seed_123.runtime.model_copy(update={"seed": 124})}
+    seed_texts: list[str] = []
+    original = model_selection_mod._deterministic_int_seed
+
+    def record_seed(text: str) -> int:
+        seed_texts.append(text)
+        return original(text)
+
+    monkeypatch.setattr(model_selection_mod, "_deterministic_int_seed", record_seed)
+    generate_candidates(
+        config=config,
+        training_scope_id="outer_fold_0",
+        source_sample_set_id=0,
+        warnings=[],
     )
 
-    params_seed_123 = _params(
-        generate_candidates(
-            config=config_seed_123,
-            training_scope_id="outer_fold_0",
-            source_sample_set_id=0,
-            warnings=[],
-        )
-    )
-    params_seed_124 = _params(
-        generate_candidates(
-            config=config_seed_124,
-            training_scope_id="outer_fold_0",
-            source_sample_set_id=0,
-            warnings=[],
-        )
-    )
-
-    assert params_seed_123 != params_seed_124
+    assert seed_texts == ["42|outer_fold_0|sample_set_0|random"]
 
 
 def test_generate_candidates_fails_when_discrete_range_expands_to_zero_values(

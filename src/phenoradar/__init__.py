@@ -9,6 +9,9 @@ from pathlib import Path
 
 __all__ = ["__version__"]
 
+# Base seed for all reproducible analysis operations.
+RANDOM_SEED = 42
+
 
 def _version_from_pyproject() -> str:
     pyproject_path = Path(__file__).resolve().parents[2] / "pyproject.toml"
