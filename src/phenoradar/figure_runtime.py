@@ -111,6 +111,11 @@ def trait_heading(default: str, named: str = "Trait") -> str:
     return named if figure_trait_labels.get() is not None else default
 
 
+def probability_heading() -> str:
+    """Compact probability label for figure columns and legends."""
+    return trait_heading("Probability", f"{trait_label(1)} probability")
+
+
 def probability_axis_label(source: Literal["phylogeny", "expression"] | None = None) -> str:
     """Identify the positive state on probability axes when display names are configured."""
     positive = trait_label(1)

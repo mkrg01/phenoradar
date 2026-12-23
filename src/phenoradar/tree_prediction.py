@@ -49,7 +49,7 @@ from phenoradar.figure_runtime import (
     figure_group_labels,
     figure_trait_labels,
     figure_tree_axis,
-    probability_axis_label,
+    probability_heading,
     split_group_label,
     trait_heading,
     trait_label,
@@ -1448,7 +1448,8 @@ def _draw_toytree_heatmap(
             values.append(_format_cell_value(track, value))
         cell_text_by_track[track] = values
     track_widths = [
-        _text_column_width_px([_track_label(track), *cell_text_by_track[track]])
+        _text_column_width_px(cell_text_by_track[track] if track == "prob" else
+                              [_track_label(track), *cell_text_by_track[track]])
         for track in tracks
     ]
     annotation_width = sum(track_widths)
@@ -1481,7 +1482,7 @@ def _draw_toytree_heatmap(
         headers.text(
             x,
             0,
-            _track_label(track),
+            _toyplot_trait_text(_track_label(track)),
             angle=90,
             color=_TEXT_COLOR,
             style={"font-size": "9px", "text-anchor": "start"},
@@ -1595,7 +1596,9 @@ def _draw_toytree_feature_heatmap(
     for track in context_columns:
         values = [_format_cell_value(track, context_rows.get(s, {}).get(track)) for s in tip_labels]
         heading = trait_heading(trait_name) if track == "true_label" else _track_label(track)
-        cell_width = _text_column_width_px([heading, *values], min_width=34, padding=12)
+        # The probability heading is vertical; only its cells determine column width.
+        width_labels = values if track == "prob" else [heading, *values]
+        cell_width = _text_column_width_px(width_labels, min_width=34, padding=12)
         context_widths.append(cell_width)
         context_xs.append(cursor + cell_width / 2)
         cursor += cell_width
@@ -1609,7 +1612,7 @@ def _draw_toytree_feature_heatmap(
     context_headings = [trait_heading(trait_name) if track == "true_label" else _track_label(track)
                         for track in context_columns]
     feature_label_depth_px = _feature_label_depth_px(
-        [*feature_labels, *(html.escape(heading) for heading in context_headings)],
+        [*feature_labels, *(_toyplot_trait_text(heading) for heading in context_headings)],
     )
     text = importlib.import_module("toyplot.text")
     left, right, _, _ = text.extents(
@@ -1865,7 +1868,7 @@ def _draw_context_legend(
                     style={"font-size": "9px", "text-anchor": "start"})
     locator = importlib.import_module("toyplot.locator")
     _draw_scale_label(
-        canvas, left, right, probability_y, _toyplot_trait_text(probability_axis_label()),
+        canvas, left, right, probability_y, _toyplot_trait_text(probability_heading()),
     )
     canvas.color_scale(
         _toyplot_linear_colormap(cmap_name=trait_probability_colormap(), vmin=0, vmax=1),
@@ -2141,7 +2144,7 @@ def _text_column_width_px(
 def _track_label(track: str) -> str:
     return {
         "true_label": "trait",
-        "prob": "prob",
+        "prob": probability_heading(),
         "pred_label": "pred",
         "pred_label_fixed_threshold": "pred",
         "uncertainty_std": "uncert",

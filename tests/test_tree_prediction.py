@@ -9,7 +9,7 @@ import pytest
 
 from phenoradar.colors import use_figure_colors
 from phenoradar.config.schema import FigureColorsConfig
-from phenoradar.figure_runtime import use_tree_axis
+from phenoradar.figure_runtime import use_trait_labels, use_tree_axis
 from phenoradar.timing import TimingRecorder
 from phenoradar.tree_prediction import (
     TreePredictionError,
@@ -614,11 +614,11 @@ def test_write_run_tree_prediction_artifacts_writes_annotation_without_tree_extr
         assert ">C4<" in svg_text
         assert "sp1 C4=0" in svg_text
         assert "sp2 C4=1" in svg_text
-        assert ">prob<" in svg_text
+        assert ">Probability<" in svg_text
         assert ">0.20<" in svg_text
         assert ">0.80<" in svg_text
-        assert "sp1 prob=0.2000" in svg_text
-        assert "sp2 prob=0.8000" in svg_text
+        assert "sp1 Probability=0.2000" in svg_text
+        assert "sp2 Probability=0.8000" in svg_text
         assert ">OG1<" in svg_text
         assert ">OG2<" in svg_text
         assert "linearGradient" in svg_text
@@ -662,6 +662,7 @@ def test_write_run_tree_prediction_artifacts_parallel_workers_write_outputs(
     with (
         use_tree_axis("age"),
         use_figure_colors(FigureColorsConfig(trait_0="#330099", trait_1="#996600")),
+        use_trait_labels({0: "C₃", 1: "C₄"}),
     ):
         warnings = write_run_tree_prediction_artifacts(
             run_dir=tmp_path / "run",
@@ -722,6 +723,8 @@ def test_write_run_tree_prediction_artifacts_parallel_workers_write_outputs(
             assert "Age (Ma)" in svg
             assert "rgb(20%,0%,60%)" in svg
             assert "rgb(60%,40%,0%)" in svg
+            assert "C₄ probability=" in svg
+            assert ">prob<" not in svg
         full_tree = ET.parse(external / "tree_feature_heatmap_log2_tpm.svg").getroot()
         accepted_tree = ET.parse(
             external / "accepted_only" / "tree_feature_heatmap_log2_tpm.svg"

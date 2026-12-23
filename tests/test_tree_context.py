@@ -53,14 +53,14 @@ def test_tree_context_color_and_partition_identity(tmp_path: Path, shared: bool)
         text = visible(path)
         assert "Classification outcome" not in text
         assert "OOF confusion group" not in path.read_text()
-        assert {"C4", "prob", "Group", "C4: 0", "C4: 1", "Predicted probability"} <= text
+        assert {"C4", "Probability", "Group", "C4: 0", "C4: 1"} <= text
         assert ("fold" in text) != shared
         # Non-LOGO must retain Fold even when the accepted subset happens to be bijective.
         assert "stroke-dasharray" in path.read_text()
         rectangles = [e for e in ET.parse(path).getroot().iter() if e.tag.endswith("}rect")]
         context_cells = [e for e in rectangles if any(
             child.tag.endswith("}title") and (" C4=" in (child.text or "")
-                                             or " prob=" in (child.text or ""))
+                                             or " Probability=" in (child.text or ""))
             for child in e)]
         assert len(context_cells) == (6 if path.parent.name == "accepted_only" else 8)
         assert len({e.get("style") for e in context_cells}) >= 4

@@ -55,7 +55,7 @@ def test_external_group_trait_composition_has_final_prediction_labels(tmp_path: 
                         separator="\t")
     assert "mean_probability" in table.columns and "mean_oof_probability" not in table.columns
     svg = (tmp_path / "external_test/figures/amino_acid_composition_by_group_trait.svg").read_text()
-    assert "Mean p" in svg and "OOF" not in svg and ">C4<" in svg
+    assert "Mean" in svg and "Probability" in svg and "OOF" not in svg and ">C4<" in svg
 
 
 def test_external_composition_without_groups_uses_all_observed_species(tmp_path: Path) -> None:

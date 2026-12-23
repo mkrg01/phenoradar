@@ -22,7 +22,12 @@ from phenoradar.figure_population import (
     prediction_figure_populations,
     write_population_message,
 )
-from phenoradar.figure_runtime import split_group_label, trait_heading, trait_label
+from phenoradar.figure_runtime import (
+    probability_heading,
+    split_group_label,
+    trait_heading,
+    trait_label,
+)
 from phenoradar.figures import _orthogroup_annotation_lookup, _save_figure
 from phenoradar.metrics import FIXED_PROBABILITY_THRESHOLD_VALUE
 from phenoradar.residue_colors import ZAPPO_GROUPS, residue_color
@@ -139,7 +144,13 @@ def _composition_figure(table: pl.DataFrame, *, trait_name: str = "Trait") -> Fi
     trait_extra = max(0., trait_width - .30 + .06)
     for probe in trait_probes:
         probe.remove()
-    meta_width = max(1.85, group_width + 1.55) + trait_extra
+    mean_label = "Mean OOF" if probability_col == "mean_oof_probability" else "Mean"
+    prob_label = f"{mean_label}\n{probability_heading()}"
+    prob_probe = fig.text(0, 0, prob_label, fontsize=8)
+    prob_width = prob_probe.get_window_extent(renderer).width / fig.dpi
+    prob_extra = max(0., prob_width - .60 + .06)
+    prob_probe.remove()
+    meta_width = max(1.85, group_width + 1.55) + trait_extra + prob_extra
     matrix_width = max(column * sites.height, 4.5)
     matrix_height = max(.65, context.height * .2215)
     width, height = meta_width + matrix_width + .55, header + matrix_height + 1.2
@@ -159,9 +170,8 @@ def _composition_figure(table: pl.DataFrame, *, trait_name: str = "Trait") -> Fi
                   rotation_mode="anchor", fontsize=7.4)
     ax.tick_params(axis="x", top=True, bottom=False, labeltop=True, labelbottom=False,
                    length=0, pad=7)
-    trait_x = meta_width - 1.20 - trait_extra/2
-    n_x, prob_x = meta_width - .81, meta_width - .30
-    prob_label = "Mean OOF p" if probability_col == "mean_oof_probability" else "Mean p"
+    trait_x = meta_width - 1.20 - trait_extra/2 - prob_extra
+    n_x, prob_x = meta_width - .81 - prob_extra, meta_width - (.60 + prob_extra)/2
     for title, x in [(group_heading, .03), (label_heading, trait_x),
                      ("n", n_x), (prob_label, prob_x)]:
         meta.text(x, -.3, title, ha="left" if title == group_heading else "center", va="bottom",
