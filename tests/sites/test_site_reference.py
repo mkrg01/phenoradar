@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 import os
@@ -117,14 +118,16 @@ def make_sifts(path: Path, *, missing: set[int] | None = None) -> None:
     )
 
 
-def fixture_run(root: Path) -> tuple[Path, Path]:
+def fixture_run(root: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
     root.mkdir(parents=True, exist_ok=True)
     run = root / "run"
     align = root / "align"
     align.mkdir()
     (align / "OG1.fa").write_text("".join(f">s{i}_gene\n{SEQUENCE}\n" for i in range(4)))
-    annotations = root / "odb12v2_OGs.tab"
-    annotations.write_text("OG1\t3193\tExample aminotransferase\n")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(root / "orthodb_cache"))
+    annotations = root / "orthodb_cache/phenoradar/orthodb/odb12v2_OGs.tab.gz"
+    annotations.parent.mkdir(parents=True)
+    annotations.write_bytes(gzip.compress(b"OG1\t3193\tExample aminotransferase\n"))
     for stage in ["model", "cv", "split"]:
         (run / stage / "tables").mkdir(parents=True)
     write_json(run / "run_metadata.json", dict(status="full_run_completed"))
@@ -134,7 +137,7 @@ def fixture_run(root: Path) -> tuple[Path, Path]:
                 feature_mode="amino_acid",
                 dataset={
                     "amino_acid": {"alignment_dir": str(align)},
-                    "orthogroup_annotation_path": str(annotations),
+                    "orthodb_release": "v12.2",
                 },
             )
         )
@@ -278,8 +281,10 @@ def test_mapout_preserves_full_sequence_positions_and_backbone(tmp_path: Path) -
 
 
 @pytest.mark.skipif(MAFFT is None, reason="optional MAFFT executable unavailable")
-def test_offline_postprocessing_preserves_models_and_records_missing_sites(tmp_path: Path) -> None:
-    run, catalog = fixture_run(tmp_path)
+def test_offline_postprocessing_preserves_models_and_records_missing_sites(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run, catalog = fixture_run(tmp_path, monkeypatch)
     before = {str(p): sha256(p) for p in run.rglob("*") if p.is_file()}
     out = tmp_path / "sites"
     annotate_sites(
@@ -322,8 +327,10 @@ def test_offline_postprocessing_preserves_models_and_records_missing_sites(tmp_p
 
 @pytest.mark.skipif(MAFFT is None, reason="optional MAFFT executable unavailable")
 @pytest.mark.parametrize("change", ["release", "alignment", "reference", "structure"])
-def test_annotation_rejects_changed_inputs(tmp_path: Path, change: str) -> None:
-    run, catalog = fixture_run(tmp_path)
+def test_annotation_rejects_changed_inputs(
+    tmp_path: Path, change: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run, catalog = fixture_run(tmp_path, monkeypatch)
     data = json.loads(catalog.read_text())
     if change == "release":
         data["orthodb_release"] = "v13.0"
@@ -371,8 +378,10 @@ def test_commands_help_and_invalid_run(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(MAFFT is None, reason="optional MAFFT executable unavailable")
-def test_portable_replay_and_policy_binding(tmp_path: Path) -> None:
-    run, catalog = fixture_run(tmp_path)
+def test_portable_replay_and_policy_binding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run, catalog = fixture_run(tmp_path, monkeypatch)
     first = tmp_path / "first"
     annotate_sites(
         run=run,
@@ -383,7 +392,7 @@ def test_portable_replay_and_policy_binding(tmp_path: Path) -> None:
         cache=ResourceCache(tmp_path / "empty", offline=True),
     )
     portable = first / "reference_catalog.json"
-    (tmp_path / "odb12v2_OGs.tab").unlink()
+    (tmp_path / "orthodb_cache/phenoradar/orthodb/odb12v2_OGs.tab.gz").unlink()
     second = tmp_path / "second"
     annotate_sites(
         run=run,
@@ -408,8 +417,10 @@ def test_portable_replay_and_policy_binding(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(MAFFT is None, reason="optional MAFFT executable unavailable")
-def test_override_keeps_failed_automatic_qc_explicit(tmp_path: Path) -> None:
-    run, catalog = fixture_run(tmp_path)
+def test_override_keeps_failed_automatic_qc_explicit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run, catalog = fixture_run(tmp_path, monkeypatch)
     data = json.loads(catalog.read_text())
     data["references"][0]["fragment"] = True
     write_json(catalog, data)
@@ -462,8 +473,10 @@ def test_structure_ranking_and_first_deposited_alternate_location(tmp_path: Path
 @pytest.mark.parametrize(
     "source,has_context", [("pdb", True), ("pdb", False), ("alphafold", True)],
 )
-def test_real_pymol_six_views_and_pdf(tmp_path: Path, source: str, has_context: bool) -> None:
-    run, catalog = fixture_run(tmp_path)
+def test_real_pymol_six_views_and_pdf(
+    tmp_path: Path, source: str, has_context: bool, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run, catalog = fixture_run(tmp_path, monkeypatch)
     data = json.loads(catalog.read_text())
     if has_context:
         data["references"][0]["uniprot_site_features"] = [
@@ -540,8 +553,10 @@ def test_real_pymol_six_views_and_pdf(tmp_path: Path, source: str, has_context: 
 
 
 @pytest.mark.skipif(MAFFT is None, reason="optional MAFFT executable unavailable")
-def test_alphafold_sequence_positions_and_confidence_are_distinct(tmp_path: Path) -> None:
-    run, catalog = fixture_run(tmp_path)
+def test_alphafold_sequence_positions_and_confidence_are_distinct(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run, catalog = fixture_run(tmp_path, monkeypatch)
     make_pdb(tmp_path / "af.pdb", REFERENCE)
     data = json.loads(catalog.read_text())
     data["structures"].append(

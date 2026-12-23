@@ -130,9 +130,8 @@ PhenoRadar downloads the release's `OGs.tab.gz` on first use and reuses it from
 Keep the release matched to your input because orthogroup IDs can change between
 releases.
 
-To use a local table, set `dataset.orthogroup_annotation_path`. This setting takes
-precedence over downloads. The file is a headerless TSV or TSV.GZ with three
-columns in order: orthogroup ID, annotation taxid, and annotation text.
+For offline use, place the official gzip archive for the exact release in that
+cache, for example `~/.cache/phenoradar/orthodb/odb12v2_OGs.tab.gz` for `v12.2`.
 
 ## Tree Newick
 

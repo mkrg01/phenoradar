@@ -230,9 +230,13 @@ def test_run_writes_atlas_figures(
         config["model_selection"]["search_space"]["amino_acid_penalty_ratio"] = [1]
     elif mode == "expression":
         config["model_selection"]["search_space"].pop("amino_acid_penalty_ratio")
-    annotation = tmp_path / "ogs.tsv"
-    annotation.write_text("OG1\t3193\tSequence group\nEXPR\t3193\tExpression group\n")
-    config["dataset"]["orthogroup_annotation_path"] = str(annotation)
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    annotation = tmp_path / "cache/phenoradar/orthodb/odb12v2_OGs.tab.gz"
+    annotation.parent.mkdir(parents=True)
+    annotation.write_bytes(gzip.compress(
+        b"OG1\t3193\tSequence group\nEXPR\t3193\tExpression group\n"
+    ))
+    config["dataset"]["orthodb_release"] = "v12.2"
     path.write_text(yaml.safe_dump(config))
     atlas = ad.AnnData(X=np.array([[2, 1, 3, 4], [1, 3, 1, 5]]))
     atlas.obs["cell_type"] = ["type_a", "type_b"]

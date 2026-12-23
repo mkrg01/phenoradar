@@ -132,7 +132,7 @@ def test_short_alignment_query_prepares_without_orthodb(tmp_path: Path) -> None:
 def test_automatic_report_uses_top_og_and_training_rows(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fails: bool,
 ) -> None:
-    run, _ = fixture_run(tmp_path)
+    run, _ = fixture_run(tmp_path, monkeypatch)
     aln = tmp_path / "align/OG1.fa"
     aln.write_text(
         ">s2_gene\nCD..\n>s0_gene\nA-CC\n>s1_gene\nC.A-\n>s3_heldout\nFF-F\n"
@@ -259,9 +259,9 @@ def test_inconsistent_sifts_candidate_does_not_discard_other_chains(tmp_path: Pa
 @pytest.mark.skipif(MAFFT is None, reason="optional MAFFT executable unavailable")
 @pytest.mark.parametrize("has_experimental", [True, False])
 def test_pdb_first_uses_actual_coordinates_and_replays_offline(
-    tmp_path: Path, has_experimental: bool,
+    tmp_path: Path, has_experimental: bool, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    run, catalog = fixture_run(tmp_path)
+    run, catalog = fixture_run(tmp_path, monkeypatch)
     data = json.loads(catalog.read_text())
     data["orthogroups"] = ["OG1"]
     data["structures"] = []
@@ -308,13 +308,15 @@ def test_pdb_first_uses_actual_coordinates_and_replays_offline(
 
 @pytest.mark.skipif(MAFFT is None, reason="optional MAFFT executable unavailable")
 @pytest.mark.parametrize("scenario", ["eligible", "partial", "fallback", "no_hits"])
-def test_homolog_pdb_annotation_and_lazy_fallback(tmp_path: Path, scenario: str) -> None:
-    run, _ = fixture_run(tmp_path)
+def test_homolog_pdb_annotation_and_lazy_fallback(
+    tmp_path: Path, scenario: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run, _ = fixture_run(tmp_path, monkeypatch)
     requires_fallback = scenario in {"fallback", "no_hits"}
     if not requires_fallback:
         config_path = run / "resolved_config.yml"
         config = yaml.safe_load(config_path.read_text())
-        config["dataset"].pop("orthogroup_annotation_path", None)
+        config["dataset"].pop("orthodb_release", None)
         config_path.write_text(yaml.safe_dump(config))
     queries = tmp_path / "query.fa"
     queries.write_text(f">OG1\n{REFERENCE[:12] if scenario == 'no_hits' else REFERENCE}\n")

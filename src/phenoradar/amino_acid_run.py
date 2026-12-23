@@ -1300,9 +1300,7 @@ def predict_amino_acid(
                 exclude={"path"}, exclude_unset=True,
             )
         )
-        annotation_path = prediction_dataset.orthogroup_annotation_path
-        if annotation_path is not None or prediction_dataset.orthodb_release is not None:
-            config.dataset.orthogroup_annotation_path = annotation_path
+        if prediction_dataset.orthodb_release is not None:
             config.dataset.orthodb_release = prediction_dataset.orthodb_release
     if tree_path is not None:
         config.dataset.tree_path = str(tree_path)

@@ -48,7 +48,6 @@ Keys in each table are relative to the section heading.
 | `orthogroup_tpm.value_col` | `tpm` | Expression value column |
 | `tree_path` | `null` | Optional Newick tree for annotations and figures |
 | `orthodb_release` | `null` | Optional exact OrthoDB release, such as `v12.2`. Downloads the orthogroup annotation table on first use and caches it. |
-| `orthogroup_annotation_path` | `null` | Optional local headerless annotation TSV/TSV.GZ. Takes precedence over automatic download. |
 | `amino_acid.alignment_dir` | `null` | Required for sequence and combined modes |
 | `amino_acid.sequence_tpm_path` | `null` | Gene-level TPM TSV/TSV.GZ for weighted sequence frequencies |
 
@@ -624,7 +623,7 @@ metadata are optional. CLI input paths and `--n-jobs` override config values.
 | `dataset.metadata.path` | `null`; predict all TPM species, or select metadata species |
 | `dataset.metadata.species_col` and `dataset.orthogroup_tpm.species_col` | `species` in each table |
 | `dataset.orthogroup_tpm.orthogroup_col`, `dataset.orthogroup_tpm.value_col` | `orthogroup`, `tpm` |
-| `dataset.tree_path`, `dataset.orthodb_release`, `dataset.orthogroup_annotation_path` | `null`; optional tree and labels |
+| `dataset.tree_path`, `dataset.orthodb_release` | `null`; optional tree and labels |
 | `dataset.metadata.trait_col`, `dataset.metadata.contrast_group_col` | `C4`, `contrast_pair_id`; optional annotations |
 | `runtime.n_jobs` | `1`; also overrides inherited `POLARS_MAX_THREADS` for expression prediction |
 | `report.summary.group_col` | `family`; summaries require metadata with this column |

@@ -531,7 +531,7 @@ def test_config_without_config_writes_default_yaml(
     assert payload["dataset"]["metadata"]["path"] == "testdata/c4_tiny/species_metadata.tsv"
     assert payload["dataset"]["orthogroup_tpm"]["path"] == "testdata/c4_tiny/tpm.tsv"
     assert payload["dataset"]["tree_path"] is None
-    assert payload["dataset"]["orthogroup_annotation_path"] is None
+    assert "orthogroup_annotation_path" not in payload["dataset"]
     assert payload["preprocess"]["expression"]["absent_feature_fill"] == 0
     assert payload["preprocess"]["expression"]["sparse_feature_filter"]["scope"] == "any_trait"
     assert (

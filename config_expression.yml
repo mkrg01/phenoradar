@@ -13,7 +13,6 @@ dataset:
     value_col: tpm
   tree_path: c4_dataset/phylogeny/all/dating/species_tree.dated.nwk
   orthodb_release: v12.2  # Exact OrthoDB release used to assign the input orthogroup IDs.
-  orthogroup_annotation_path: null  # Optional local table to use instead of downloading.
 
 split:
   group_col: phylogenetic_block_id  # Use the same all-tree metadata column as above.

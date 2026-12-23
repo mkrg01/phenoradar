@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gzip
 import json
 from pathlib import Path
 
@@ -106,7 +107,9 @@ def test_residue_tree_svg_table_palette_and_accepted_population(tmp_path: Path) 
     assert residue_color('-') != residue_color('X')
 
 
-def test_aa_run_generates_annotated_figures_and_tree(tmp_path: Path) -> None:
+def test_aa_run_generates_annotated_figures_and_tree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from test_amino_acid import fixture_config
 
     from phenoradar.amino_acid_run import run_amino_acid
@@ -118,9 +121,11 @@ def test_aa_run_generates_annotated_figures_and_tree(tmp_path: Path) -> None:
     metadata = pl.read_csv(config['dataset']['metadata']['path'], separator='\t')
     tree = tmp_path / 'tree.nwk'
     tree.write_text('(' + ','.join(f'{s}:1' for s in metadata['species']) + ');')
-    annotation = tmp_path / 'og.tab'
-    annotation.write_text('OG1\t1\tTest kinase\n')
-    config['dataset'].update(tree_path=str(tree), orthogroup_annotation_path=str(annotation))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    annotation = tmp_path / 'cache/phenoradar/orthodb/odb12v2_OGs.tab.gz'
+    annotation.parent.mkdir(parents=True)
+    annotation.write_bytes(gzip.compress(b'OG1\t1\tTest kinase\n'))
+    config['dataset'].update(tree_path=str(tree), orthodb_release="v12.2")
     path.write_text(yaml.safe_dump(config))
     out = run_amino_acid(load_and_resolve_config([path]), tmp_path / 'run')
     for figure in ['tree_feature_heatmap_amino_acid', 'feature_importance_top',

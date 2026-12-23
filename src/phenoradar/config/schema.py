@@ -214,14 +214,11 @@ class AminoAcidInputsConfig(StrictModel):
 
 
 class OrthogroupAnnotationConfig(StrictModel):
-    orthogroup_annotation_path: str | None = None
     orthodb_release: Annotated[str, Field(pattern=rf"^{ORTHODB_RELEASE_PATTERN}$")] | None = None
 
     def resolve_annotation_path(
         self, *, progress: Callable[[str], None] | None = None,
     ) -> Path | None:
-        if self.orthogroup_annotation_path is not None:
-            return Path(self.orthogroup_annotation_path)
         release: str | None = getattr(self, "orthodb_release", None)
         if release is None:
             return None

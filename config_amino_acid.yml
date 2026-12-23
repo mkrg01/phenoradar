@@ -17,7 +17,6 @@ dataset:
     value_col: tpm
   tree_path: c4_dataset/phylogeny/all/dating/species_tree.dated.nwk  # Set to null without a tree.
   orthodb_release: v12.2  # Match the release used to assign the input OG IDs.
-  orthogroup_annotation_path: null  # Optional local annotation table.
 
 split:
   group_col: phylogenetic_block_id  # Use the same all-tree metadata column as above.

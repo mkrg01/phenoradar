@@ -30,6 +30,7 @@ from phenoradar.config import PredictConfig
 from phenoradar.cv import FinalModelEntry, apply_feature_scaling
 from phenoradar.interpret import _linear_coefficients
 from phenoradar.local_evidence import iter_top_contributions
+from phenoradar.orthodb import fetch_orthodb_annotations
 from phenoradar.orthogroup_annotation import load_orthogroup_annotations
 
 
@@ -55,16 +56,6 @@ def _source_run(bundle: LoadedBundle) -> Path | None:
     for path in [bundle.bundle_dir.parent, Path(str(bundle.manifest.get("source_run_dir", "")))]:
         if path.name == bundle.source_run_id and path.is_dir():
             return path
-    return None
-
-
-def _training_annotation_path(raw_path: str, bundle: LoadedBundle) -> Path | None:
-    path = Path(raw_path)
-    if path.is_absolute():
-        return path if path.is_file() else None
-    for root in [Path.cwd(), *bundle.bundle_dir.resolve().parents]:
-        if (root / path).is_file():
-            return root / path
     return None
 
 
@@ -110,9 +101,9 @@ def _load_interpretation_context(
 
     annotations = bundle.orthogroup_annotations
     annotation_path = config.dataset.resolve_annotation_path()
-    saved_annotation = dataset.get("orthogroup_annotation_path")
-    if annotation_path is None and annotations is None and saved_annotation:
-        annotation_path = _training_annotation_path(saved_annotation, bundle)
+    saved_release = dataset.get("orthodb_release")
+    if annotation_path is None and annotations is None and saved_release is not None:
+        annotation_path = fetch_orthodb_annotations(saved_release)
     if annotation_path is not None:
         annotations = load_orthogroup_annotations(annotation_path, feature_names=features)
         artifacts.input_paths.append(annotation_path)

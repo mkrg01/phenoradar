@@ -540,7 +540,7 @@ sequence IDs, TPM, selection rule, residue status, PSS and MSA/ungapped coordina
 Species absent from the tree are omitted with a warning; accepted-only variants
 follow the existing abstention figure policy.
 
-When `dataset.orthodb_release` or `dataset.orthogroup_annotation_path` is supplied,
+When `dataset.orthodb_release` is supplied,
 AA/combined importance,
 coefficient, frequency and PSS figures include the annotation name
 alongside the OG/site/residue ID. Tree headers may shorten the annotation text; OG IDs and input-MSA site numbers

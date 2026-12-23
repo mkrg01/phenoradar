@@ -310,7 +310,7 @@ def test_empty_config_file_resolves_to_defaults(tmp_path: Path) -> None:
 
     assert resolved.runtime.seed == 42
     assert resolved.dataset.metadata.species_col == "species"
-    assert resolved.dataset.orthogroup_annotation_path is None
+    assert "orthogroup_annotation_path" not in resolved.dataset.model_dump()
     assert resolved.split.require_both_labels_per_group is False
     assert resolved.sampling.strategy == "all_samples"
     assert resolved.sampling.max_samples_per_label_per_group is None
@@ -346,7 +346,7 @@ def test_allow_empty_config_paths_resolves_to_defaults() -> None:
 
     assert resolved.runtime.seed == 42
     assert resolved.dataset.metadata.species_col == "species"
-    assert resolved.dataset.orthogroup_annotation_path is None
+    assert "orthogroup_annotation_path" not in resolved.dataset.model_dump()
     assert resolved.split.require_both_labels_per_group is False
     assert resolved.sampling.strategy == "all_samples"
     assert resolved.sampling.max_samples_per_label_per_group is None
