@@ -674,6 +674,21 @@ HexColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
 ColorScale = Annotated[list[HexColor], Field(min_length=2)]
 
 
+def canonical_figure_colors(value: Any) -> Any:
+    """Migrate palettes saved before single-series colors were consolidated."""
+    if not isinstance(value, Mapping):
+        return value
+    colors = dict(value)
+    if "neutral" in colors:
+        legacy = colors.pop("neutral")
+        if "base" in colors and colors["base"] != legacy:
+            raise ValueError("conflicting figure colors: neutral and base")
+        colors["base"] = legacy
+    for name in ("accent_blue", "accent_sky", "study_point", "study_sensitivity"):
+        colors.pop(name, None)
+    return colors
+
+
 class FigureColorsConfig(StrictModel):
     """Shared figure colors and continuous color scales."""
 
@@ -723,24 +738,13 @@ class FigureColorsConfig(StrictModel):
     @model_validator(mode="before")
     @classmethod
     def migrate_legacy_colors(cls, value: Any) -> Any:
-        if not isinstance(value, Mapping):
-            return value
-        colors = dict(value)
-        if "neutral" in colors:
-            legacy = colors.pop("neutral")
-            if "base" in colors and colors["base"] != legacy:
-                raise ValueError("conflicting figure colors: neutral and base")
-            colors["base"] = legacy
-        # These single-series colors are now governed by the shared base color.
-        for name in ("accent_blue", "accent_sky", "study_point", "study_sensitivity"):
-            colors.pop(name, None)
-        return colors
+        return canonical_figure_colors(value)
 
     def __setstate__(self, state: dict[Any, Any]) -> None:
         state = dict(state)
-        state["__dict__"] = self.migrate_legacy_colors(state["__dict__"])
+        state["__dict__"] = canonical_figure_colors(state["__dict__"])
         fields = dict.fromkeys(state.get("__pydantic_fields_set__", set()))
-        state["__pydantic_fields_set__"] = set(self.migrate_legacy_colors(fields))
+        state["__pydantic_fields_set__"] = set(canonical_figure_colors(fields))
         super().__setstate__(state)
 
 
