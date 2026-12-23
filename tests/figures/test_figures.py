@@ -756,8 +756,12 @@ def test_write_run_figures_writes_external_trait_probability_when_available(tmp_
     inference_figures_dir = tmp_path / "run" / "inference" / "figures"
     final_refit_loss_path = external_figures_dir / "log_loss_by_split.svg"
     assert final_refit_loss_path.exists()
-    label_y, viewbox_height = _svg_text_y_and_viewbox_height(final_refit_loss_path, "Log Loss")
+    label_y, viewbox_height = _svg_text_y_and_viewbox_height(final_refit_loss_path, "Log loss")
     assert label_y < viewbox_height
+    loss_labels = _svg_text_values(final_refit_loss_path)
+    assert {"Training set", "External test set"}.issubset(loss_labels)
+    assert not {"train", "external_test", "0.32000000", "0.51000000"}.intersection(loss_labels)
+    assert "#666666" in final_refit_loss_path.read_text()
     assert (external_figures_dir / "species_probability_by_trait.svg").exists()
     assert (external_figures_dir / "confusion_matrix.svg").exists()
     assert (external_figures_dir / "roc_curve_pooled.svg").exists()
@@ -1615,6 +1619,7 @@ def test_single_model_nonzero_counts_use_bars_without_redundant_labels(
                                                fold_groups={"1": "A", "2": "B", "10": "C"})
     ax = figures[0].axes[0]
     assert [bar.get_height() for bar in ax.containers[0]] == ([0, 0, 0] if zero else [10, 20, 30])
+    assert all(to_hex(bar.get_facecolor()) == "#666666" for bar in ax.containers[0])
     assert ax.get_ylim()[0] == 0
     assert [label.get_text() for label in ax.get_xticklabels()] == ["A", "B", "C"]
     text = _svg_text_values(path)

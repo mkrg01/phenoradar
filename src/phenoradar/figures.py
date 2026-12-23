@@ -657,6 +657,8 @@ def _plot_horizontal_values(
     x_label: str,
     y_tick_fontsize: int,
     value_formatter: Callable[[float], str] | None = None,
+    show_values: bool = True,
+    label_fontfamily: str = "monospace",
 ) -> None:
     if value_formatter is None:
 
@@ -674,27 +676,28 @@ def _plot_horizontal_values(
     y_pos = np.arange(len(labels), dtype=float)
     bars = ax.barh(y_pos, values, color=color, height=0.65)
     ax.set_yticks(y_pos)
-    ax.set_yticklabels(labels, fontsize=y_tick_fontsize, fontfamily="monospace")
+    ax.set_yticklabels(labels, fontsize=y_tick_fontsize, fontfamily=label_fontfamily)
     ax.invert_yaxis()
 
-    right_limit = max_value * 1.15
+    right_limit = max_value * (1.15 if show_values else 1.05)
     ax.set_xlim(0.0, right_limit)
     ax.grid(axis="x", color=_GRID_COLOR, linewidth=0.5)
     ax.set_axisbelow(True)
     ax.set_xlabel(x_label, fontsize=_LABEL_FONTSIZE)
 
-    value_offset = right_limit * 0.01
-    for bar, value in zip(bars, values, strict=True):
-        y = bar.get_y() + bar.get_height() / 2
-        ax.text(
-            float(value) + value_offset,
-            y,
-            value_formatter(float(value)),
-            va="center",
-            ha="left",
-            fontsize=_MONO_FONTSIZE,
-            fontfamily="monospace",
-        )
+    if show_values:
+        value_offset = right_limit * 0.01
+        for bar, value in zip(bars, values, strict=True):
+            y = bar.get_y() + bar.get_height() / 2
+            ax.text(
+                float(value) + value_offset,
+                y,
+                value_formatter(float(value)),
+                va="center",
+                ha="left",
+                fontsize=_MONO_FONTSIZE,
+                fontfamily="monospace",
+            )
 
     fig.subplots_adjust(
         left=left_margin,
@@ -1131,7 +1134,9 @@ def _final_refit_loss_by_split(loss_by_split_final_refit: pl.DataFrame, out_path
         subset = data.filter(pl.col("__split") == split)
         if subset.height == 0:
             continue
-        labels.append(split)
+        labels.append({"train": "Training set", "external_test": "External test set"}.get(
+            split, split.replace("_", " ").capitalize(),
+        ))
         values.append(float(subset.select("__metric_value").to_series().to_list()[0]))
 
     if not values:
@@ -1145,7 +1150,7 @@ def _final_refit_loss_by_split(loss_by_split_final_refit: pl.DataFrame, out_path
         labels=labels,
         values=values,
         out_path=out_path,
-        color=_COLOR_GREEN,
+        color=_MUTED_TEXT_COLOR,
         width_px=_NATURE_ONE_AND_HALF_COLUMN_WIDTH_PX,
         min_height_px=170,
         row_height_px=26,
@@ -1156,7 +1161,9 @@ def _final_refit_loss_by_split(loss_by_split_final_refit: pl.DataFrame, out_path
             fontsize_px=_TICK_FONTSIZE,
         ),
         right_margin=0.96,
-        x_label="Log Loss",
+        x_label="Log loss",
+        show_values=False,
+        label_fontfamily="sans-serif",
         y_tick_fontsize=_TICK_FONTSIZE,
     )
 
@@ -1208,10 +1215,10 @@ def _feature_importance_top(
             & pl.col("__value").is_not_null()
             & pl.col("__value").is_finite()
         )
-        if fold_data.height > 0:
-            multiple_models = feature_importance_by_fold["fold_id"].drop_nulls().n_unique() > 1
-            if not multiple_models and x_label == "Mean feature importance per fold":
-                x_label = "Feature importance"
+        single_model = feature_importance_by_fold["fold_id"].drop_nulls().n_unique() == 1
+        if single_model and x_label == "Mean feature importance per fold":
+            x_label = "Feature importance"
+        if fold_data.height > 0 and not single_model:
             feature_to_values = {
                 feature: np.array(
                     fold_data.filter(pl.col("__feature") == feature)
@@ -1255,30 +1262,29 @@ def _feature_importance_top(
                 else np.array([0.0], dtype=float)
                 for feature in features
             ]
-            if multiple_models:
-                ax.boxplot(
-                    plot_values,
-                    orientation="horizontal",
-                    positions=y_pos,
-                    widths=0.58,
-                    patch_artist=True,
-                    showmeans=True,
-                    boxprops={
-                        "facecolor": "#eeeeee", "edgecolor": _MUTED_TEXT_COLOR,
-                        "linewidth": 0.8,
-                    },
-                    whiskerprops={"color": _MUTED_TEXT_COLOR, "linewidth": 0.8},
-                    capprops={"color": _MUTED_TEXT_COLOR, "linewidth": 0.8},
-                    medianprops={"color": "#111111", "linewidth": 0.9},
-                    meanprops={
-                        "marker": "D",
-                        "markerfacecolor": "#111111",
-                        "markeredgecolor": "#111111",
-                        "markersize": 3.0,
-                        "zorder": 5,
-                    },
-                    flierprops={"marker": ""},
-                )
+            ax.boxplot(
+                plot_values,
+                orientation="horizontal",
+                positions=y_pos,
+                widths=0.58,
+                patch_artist=True,
+                showmeans=True,
+                boxprops={
+                    "facecolor": "#eeeeee", "edgecolor": _MUTED_TEXT_COLOR,
+                    "linewidth": 0.8,
+                },
+                whiskerprops={"color": _MUTED_TEXT_COLOR, "linewidth": 0.8},
+                capprops={"color": _MUTED_TEXT_COLOR, "linewidth": 0.8},
+                medianprops={"color": "#111111", "linewidth": 0.9},
+                meanprops={
+                    "marker": "D",
+                    "markerfacecolor": "#111111",
+                    "markeredgecolor": "#111111",
+                    "markersize": 3.0,
+                    "zorder": 5,
+                },
+                flierprops={"marker": ""},
+            )
             for y, feature in zip(y_pos, features, strict=True):
                 feature_values = feature_to_values[feature]
                 if feature_values.size == 0:
@@ -1287,8 +1293,8 @@ def _feature_importance_top(
                 ax.scatter(
                     feature_values,
                     y + offsets,
-                    s=12 if multiple_models else 18,
-                    facecolors="white" if multiple_models else _MUTED_TEXT_COLOR,
+                    s=12,
+                    facecolors="white",
                     edgecolors=_MUTED_TEXT_COLOR,
                     linewidths=0.5,
                     alpha=0.78,
@@ -1400,7 +1406,7 @@ def _feature_importance_and_coefficients(
                 if multiple_models:
                     _fold_distribution_boxplot(ax, values, y)
                 else:
-                    ax.scatter(values, np.full(values.size, y), s=18, color=_MUTED_TEXT_COLOR)
+                    ax.barh(y, values[0], color=_MUTED_TEXT_COLOR, height=0.65)
             mean = mean_lookup.get(feature)
             if multiple_models and mean is not None and np.isfinite(mean):
                 ax.scatter(mean, y, marker="D", s=23, color=_AXIS_COLOR,
@@ -1652,10 +1658,10 @@ def _coefficients_signed_top(
                 & pl.col("__value").is_finite()
             )
         )
-        if fold_data.height > 0:
-            multiple_models = coefficients_by_fold["fold_id"].drop_nulls().n_unique() > 1
-            if not multiple_models and x_label == "Mean signed coefficient per fold":
-                x_label = "Signed coefficient"
+        single_model = coefficients_by_fold["fold_id"].drop_nulls().n_unique() == 1
+        if single_model and x_label == "Mean signed coefficient per fold":
+            x_label = "Signed coefficient"
+        if fold_data.height > 0 and not single_model:
             feature_to_values = {
                 feature: np.array(
                     fold_data.filter(pl.col("__feature") == feature)
@@ -1699,30 +1705,29 @@ def _coefficients_signed_top(
                 else np.array([0.0], dtype=float)
                 for feature in features
             ]
-            if multiple_models:
-                ax.boxplot(
-                    plot_values,
-                    orientation="horizontal",
-                    positions=y_pos,
-                    widths=0.58,
-                    patch_artist=True,
-                    showmeans=True,
-                    boxprops={
-                        "facecolor": "#eeeeee", "edgecolor": _MUTED_TEXT_COLOR,
-                        "linewidth": 0.8,
-                    },
-                    whiskerprops={"color": _MUTED_TEXT_COLOR, "linewidth": 0.8},
-                    capprops={"color": _MUTED_TEXT_COLOR, "linewidth": 0.8},
-                    medianprops={"color": "#111111", "linewidth": 0.9},
-                    meanprops={
-                        "marker": "D",
-                        "markerfacecolor": "#111111",
-                        "markeredgecolor": "#111111",
-                        "markersize": 3.0,
-                        "zorder": 5,
-                    },
-                    flierprops={"marker": ""},
-                )
+            ax.boxplot(
+                plot_values,
+                orientation="horizontal",
+                positions=y_pos,
+                widths=0.58,
+                patch_artist=True,
+                showmeans=True,
+                boxprops={
+                    "facecolor": "#eeeeee", "edgecolor": _MUTED_TEXT_COLOR,
+                    "linewidth": 0.8,
+                },
+                whiskerprops={"color": _MUTED_TEXT_COLOR, "linewidth": 0.8},
+                capprops={"color": _MUTED_TEXT_COLOR, "linewidth": 0.8},
+                medianprops={"color": "#111111", "linewidth": 0.9},
+                meanprops={
+                    "marker": "D",
+                    "markerfacecolor": "#111111",
+                    "markeredgecolor": "#111111",
+                    "markersize": 3.0,
+                    "zorder": 5,
+                },
+                flierprops={"marker": ""},
+            )
             for y, feature in zip(y_pos, features, strict=True):
                 feature_values = feature_to_values[feature]
                 if feature_values.size == 0:
@@ -1731,8 +1736,8 @@ def _coefficients_signed_top(
                 ax.scatter(
                     feature_values,
                     y + offsets,
-                    s=12 if multiple_models else 18,
-                    facecolors="white" if multiple_models else _MUTED_TEXT_COLOR,
+                    s=12,
+                    facecolors="white",
                     edgecolors=_MUTED_TEXT_COLOR,
                     linewidths=0.5,
                     alpha=0.78,
@@ -4054,7 +4059,7 @@ def _feature_filter_funnel(
     )
     fig.patch.set_facecolor("white")
 
-    colors = [_COLOR_BLUE, _COLOR_ORANGE, _COLOR_GREEN, _COLOR_PURPLE]
+    colors = [_MUTED_TEXT_COLOR, _COLOR_ORANGE, _COLOR_GREEN, _COLOR_PURPLE]
     for scope_index, scope in enumerate(scopes):
         scope_rows = data.filter(pl.col("scope") == scope)
         stage_to_stats: dict[str, tuple[float, float, float, float, float]] = {}
@@ -4266,7 +4271,7 @@ def _non_zero_feature_count_by_fold(
     single_model = all(values.size == 1 for values in values_by_fold)
     if single_model:
         ax.bar(fold_centers, [values[0] for values in values_by_fold], width=0.65,
-               color=_COLOR_BLUE, linewidth=0, zorder=3)
+               color=_MUTED_TEXT_COLOR, linewidth=0, zorder=3)
     else:
         for fold_idx, center in enumerate(fold_centers):
             if fold_idx % 2 == 0:
@@ -4300,9 +4305,9 @@ def _non_zero_feature_count_by_fold(
             capprops={"linewidth": 0.8, "color": _MUTED_TEXT_COLOR},
         )
         for patch in box["boxes"]:
-            patch.set_facecolor(_COLOR_BLUE)
+            patch.set_facecolor(_MUTED_TEXT_COLOR)
             patch.set_alpha(0.22)
-            patch.set_edgecolor(_COLOR_BLUE)
+            patch.set_edgecolor(_MUTED_TEXT_COLOR)
             patch.set_linewidth(0.8)
 
     for center, values in zip(fold_centers, values_by_fold, strict=True):
@@ -4313,7 +4318,7 @@ def _non_zero_feature_count_by_fold(
             np.full(values.shape[0], center, dtype=float) + offsets,
             values,
             s=18,
-            color=_COLOR_BLUE,
+            color=_MUTED_TEXT_COLOR,
             edgecolors="white",
             linewidths=0.4,
             alpha=0.78,

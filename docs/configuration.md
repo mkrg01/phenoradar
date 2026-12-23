@@ -9,8 +9,8 @@ phenoradar config -c config_expression.yml --out resolved.yml
 ```
 
 The run YAML requires `split.group_col`. Other omitted keys use built-in defaults,
-and unknown keys are rejected. Generated configs list all user-facing settings,
-including inactive and nullable fields. Each run saves its effective settings in
+and unknown keys are rejected. Generated configs list the settings for the selected feature mode, including
+nullable fields and comments showing the available choices. Each run saves its effective settings in
 `resolved_config.yml`.
 
 The repository's `config_expression.yml` uses

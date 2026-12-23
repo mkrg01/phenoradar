@@ -543,9 +543,13 @@ def test_config_without_config_writes_default_yaml(
         mode="python",
         exclude={
             "sampling": {"group_subsample_repeat_index"},
+            "dataset": {"amino_acid"},
+            "preprocess": {"amino_acid"},
+            "report": {"structure"},
+            "runtime": {"amino_acid_matrix"},
         },
     )
-    assert list(payload["preprocess"]) == ["expression", "amino_acid"]
+    assert list(payload["preprocess"]) == ["expression"]
 
 
 @pytest.mark.parametrize(

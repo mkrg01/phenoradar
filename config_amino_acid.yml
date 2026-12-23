@@ -35,18 +35,17 @@ sampling:
 
 preprocess:
   amino_acid:
-    aggregation: tpm_weighted_frequency  # Also accepts aa_frequency or best_covered.
+    aggregation: tpm_weighted_frequency  # choices: best_covered, aa_frequency, tpm_weighted_frequency
     site_filter:
       min_sample_fraction: 0.8  # Minimum callable fraction of the training samples.
       min_residue_states: 2
     ranked_site_filter:
-      method: none  # Use pair_aware or unpaired to rank sites.
+      method: none  # choices: none, pair_aware, unpaired
       max_sites: 2000  # Ignored when method is none.
       min_contrast_groups: 2  # Used only by pair_aware.
 
 model:
-  name: logistic_elasticnet  # Required for amino-acid features.
-  coefficient_constraint: none  # choices: none, nonnegative, nonpositive
+  name: logistic_elasticnet  # choices: logistic_elasticnet; required for amino-acid features.
   weighting: group_label_inverse  # choices: none, group_label_inverse
   probability_aggregation: mean  # choices: mean, median
 
@@ -70,7 +69,7 @@ model_selection:
   inner_cv_strategy: stratified_group_kfold  # choices: logo, group_kfold, stratified_group_kfold, null
   inner_cv_n_splits: 5  # type: integer or null
   selection_metric: log_loss  # choices: mcc, balanced_accuracy, log_loss
-  selection_rule: best  # Use one_se to prefer simpler models within one standard error.
+  selection_rule: best  # choices: best, one_se; one_se prefers simpler models within best-score SE
 
 abstention:
   enabled: false  # choices: true, false
@@ -86,40 +85,26 @@ report:
     group_label: null  # Auto: Phylogenetic block or Sister-clade pair from split.group_col.
     group_short_label: null  # Optional short display name for panel titles and tree columns.
     tree_axis: default  # choices: default, age; age requires a dated tree in Ma.
-  phylogenetic_imputation:
-    enabled: false  # Available only in expression mode.
   structure:
-    enabled: false
+    enabled: false  # choices: true, false
     top_orthogroups: 20
   group_bootstrap:
     enabled: false  # choices: true, false
     n_resamples: 2000
     confidence_level: 0.95
-  go_enrichment:
-    enabled: false
-    coefficient_groups: [positive, negative]  # choices: positive, negative, all
-    ontology_release: "2026-12-14"  # GO releases at https://github.com/geneontology/go-ontology/releases/
-    aspects: [BP, MF, CC]  # Use [BP] to test biological processes only.
-    fdr: 0.05  # BH-adjusted p-value cutoff per scope and coefficient group.
-  kegg_enrichment:
-    enabled: false
-    coefficient_groups: [positive, negative]  # choices: positive, negative, all
-    annotation_dir: null  # phenoradar_prep directory containing og_kos.tsv and KO sets.
-    fdr: 0.05  # BH-adjusted p-value cutoff per collection, scope and coefficient group.
-  mapman_enrichment:
-    enabled: false
-    coefficient_groups: [positive, negative]  # choices: positive, negative, all
-    annotation_dir: null  # Directory produced by phenoradar_prep annotate_mapman.py.
-    bin_depth: 2
-    fdr: 0.05
   cell_type_expression:
-    enabled: false
+    enabled: false  # choices: true, false
     coefficient_groups: [positive, negative]  # choices: positive, negative, all
-    atlas: null  # See docs/configuration.md for atlas inputs.
+    atlas: null  # To enable, replace null with the mapping below.
+    # atlas:
+    #   h5ad_path: path/to/atlas.h5ad
+    #   gene_to_orthogroup_path: path/to/gene_to_orthogroup.tsv
+    #   cell_type_col: cell_type
+    #   counts_layer: null  # null uses X.
     cell_types: null  # null uses the atlas order and omits blank and unknown labels.
 
 runtime:
   seed: 42
   n_jobs: 8
   execution_stage: cv_only  # choices: cv_only, full_run
-  amino_acid_matrix: auto  # Select packed when supported, otherwise csc.
+  amino_acid_matrix: auto  # choices: auto, csc, packed; auto uses packed when supported.

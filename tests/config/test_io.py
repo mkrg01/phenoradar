@@ -151,18 +151,10 @@ def test_checked_in_expression_config_contains_only_its_user_fields() -> None:
     path = Path(__file__).resolve().parents[2] / "config_expression.yml"
     payload = yaml.safe_load(path.read_text(encoding="utf-8"))
     assert payload["feature_mode"] == "expression"
-    assert payload == load_and_resolve_config([path], require_group_col=True).model_dump(
-        mode="python",
-        exclude={
-            "dataset": {"amino_acid"},
-            "sampling": {"group_subsample_repeat_index"},
-            "preprocess": {"amino_acid"},
-            "model_selection": {"search_space": {"amino_acid_penalty_ratio"}},
-            "report": {"structure"},
-            "runtime": {"amino_acid_matrix"},
-        },
-    )
-    assert "amino_acid" not in payload
+    config = load_and_resolve_config([path], require_group_col=True)
+    assert payload == yaml.safe_load(serialize_resolved_config(config, include_internal=False))
+    assert "amino_acid" not in payload["preprocess"]
+    assert "amino_acid" not in payload["dataset"]
 
 
 def test_checked_in_amino_acid_config_contains_only_its_user_fields() -> None:
@@ -173,28 +165,39 @@ def test_checked_in_amino_acid_config_contains_only_its_user_fields() -> None:
     assert config.preprocess.amino_acid.aggregation == "tpm_weighted_frequency"
     assert config.dataset.metadata.contrast_group_col == config.split.group_col
     assert not config.report.phylogenetic_imputation.enabled
-    assert payload == config.model_dump(
-        mode="python",
-        exclude={
-            "sampling": {"group_subsample_repeat_index"},
-            "preprocess": {"expression"},
-            "report": {"phylogenetic_imputation": {"branch_length_mode", "model", "root_prior"}},
-        },
-    )
+    assert payload == yaml.safe_load(serialize_resolved_config(config, include_internal=False))
+    assert "expression" not in payload["preprocess"]
+    assert "phylogenetic_imputation" not in payload["report"]
+    assert "go_enrichment" not in payload["report"]
 
 
-@pytest.mark.parametrize("mode", ["expression", "amino_acid"])
+@pytest.mark.parametrize("mode", ["expression", "amino_acid", "combined"])
 def test_one_user_config_groups_preprocessing_by_modality(mode: str) -> None:
     config = AppConfig.model_validate({
         "feature_mode": mode,
         "dataset": {"amino_acid": {"alignment_dir": "alignments"}},
-        "preprocess": {"amino_acid": {"aggregation": "best_covered"}},
+        "preprocess": {
+            "amino_acid": {"aggregation": "best_covered"},
+            "expression": {
+                "absent_feature_fill": "nan", "missing_expression": {"method": "neutral"},
+            },
+        },
     })
     rendered = serialize_resolved_config(config, include_internal=False)
     payload = yaml.safe_load(rendered)
-    assert list(payload["preprocess"]) == ["expression", "amino_acid"]
+    modalities = ["expression", "amino_acid"] if mode == "combined" else [mode]
+    assert list(payload["preprocess"]) == modalities
     assert "max_pivot_cells" not in rendered
-    assert AppConfig.model_validate(payload).preprocess == config.preprocess
+    assert "tree_axis: default  # choices: default, age" in rendered
+    assert "formats:  # choices: svg, pdf" in rendered
+    assert "coefficient_groups:  # choices: positive, negative, all" in rendered
+    restored = AppConfig.model_validate(payload)
+    for modality in modalities:
+        assert getattr(restored.preprocess, modality) == getattr(config.preprocess, modality)
+    if mode != "expression":
+        assert "name: logistic_elasticnet  # choices: logistic_elasticnet\n" in rendered
+    assert ("structure" in payload["report"]) == (mode != "expression")
+    assert ("phylogenetic_imputation" in payload["report"]) == (mode == "expression")
     assert yaml.safe_load(serialize_resolved_config(config)) == config.model_dump(mode="python")
 
 

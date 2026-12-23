@@ -50,8 +50,8 @@ phenoradar config [-c config.yml] [--out config.yml]
 | `--out` | `config.yml` | Destination YAML; overwrites the file if it exists |
 
 Resolves defaults and validates settings without training. Output comments list
-accepted choices and nullable types. Internal repeat indices and automatic cache
-paths are omitted. See [configuration](configuration.md) for all settings.
+accepted choices (including list entries) and nullable types for the selected
+feature mode. Internal repeat indices and automatic cache paths are omitted. See [configuration](configuration.md) for all settings.
 
 ## `run`
 

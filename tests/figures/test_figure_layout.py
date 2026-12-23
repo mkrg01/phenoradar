@@ -464,9 +464,10 @@ def test_single_model_feature_plots_and_filter_funnel(
     for fig in rendered:
         assert not fig.legends
         for ax in fig.axes:
-            assert not ax.patches
-            assert len(ax.collections) == 2
-            assert [float(points.get_offsets()[0, 1]) for points in ax.collections] == [0, 1]
+            assert len(ax.patches) == 2
+            assert len(ax.collections) == 0
+            centers = [bar.get_y() + bar.get_height() / 2 for bar in ax.patches]
+            assert centers == pytest.approx([0, 1])
     counts = pl.DataFrame({
         "scope": ["final_refit"] * 2,
         "stage": ["n_features_before", "n_features_after_sparse_feature_filter"],

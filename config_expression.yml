@@ -57,7 +57,7 @@ preprocess:
       max_abs_correlation: null  # type: number or null
     feature_scaling:
       method: standard  # choices: none, standard
-      clip_to_training_range: true  # Clamp each OG to its fitted training minimum and maximum.
+      clip_to_training_range: true  # choices: true, false; clamp each OG to its fitted training minimum and maximum.
 
 model:
   name: logistic_elasticnet  # choices: logistic_elasticnet, linear_svm, random_forest
@@ -111,26 +111,31 @@ report:
     n_resamples: 2000
     confidence_level: 0.95
   go_enrichment:
-    enabled: false
+    enabled: false  # choices: true, false
     coefficient_groups: [positive, negative]  # choices: positive, negative, all
     ontology_release: "2026-12-14"  # GO releases at https://github.com/geneontology/go-ontology/releases/
-    aspects: [BP, MF, CC]  # Use [BP] to test biological processes only.
+    aspects: [BP, MF, CC]  # choices: BP, MF, CC; use [BP] for biological processes.
     fdr: 0.05  # BH-adjusted p-value cutoff per scope and coefficient group.
   kegg_enrichment:
-    enabled: false
+    enabled: false  # choices: true, false
     coefficient_groups: [positive, negative]  # choices: positive, negative, all
     annotation_dir: null  # phenoradar_prep directory containing og_kos.tsv and KO sets.
     fdr: 0.05  # BH-adjusted p-value cutoff per collection, scope and coefficient group.
   mapman_enrichment:
-    enabled: false
+    enabled: false  # choices: true, false
     coefficient_groups: [positive, negative]  # choices: positive, negative, all
     annotation_dir: null  # Directory produced by phenoradar_prep annotate_mapman.py.
     bin_depth: 2
     fdr: 0.05
   cell_type_expression:
-    enabled: false
+    enabled: false  # choices: true, false
     coefficient_groups: [positive, negative]  # choices: positive, negative, all
-    atlas: null  # Atlas inputs; see docs/configuration.md.
+    atlas: null  # To enable, replace null with the mapping below.
+    # atlas:
+    #   h5ad_path: path/to/atlas.h5ad
+    #   gene_to_orthogroup_path: path/to/gene_to_orthogroup.tsv
+    #   cell_type_col: cell_type
+    #   counts_layer: null  # null uses X.
     cell_types: null  # null uses the atlas order and omits blank and unknown labels.
 
 runtime:
