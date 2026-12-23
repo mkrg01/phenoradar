@@ -478,6 +478,7 @@ def test_single_model_feature_plots_and_filter_funnel(
             assert len(ax.collections) == 0
             centers = [bar.get_y() + bar.get_height() / 2 for bar in ax.patches]
             assert centers == pytest.approx([0, 1])
+    assert rendered[1].axes[0].get_xlabel() == "Signed coefficient"
     counts = pl.DataFrame({
         "scope": ["final_refit"] * 2,
         "stage": ["n_features_before", "n_features_after_sparse_feature_filter"],
@@ -507,7 +508,7 @@ def test_filter_funnel_width_follows_displayed_stages(
     n = len(stages)
     counts = pl.DataFrame({
         "scope": ["outer_fold"] * n, "stage": stages, "n_records": [20] * n,
-        **{f"n_features_{stat}": [120000 - 10000 * index for index in range(n)]
+        **{f"n_features_{stat}": [34_103_113 - 1_000_000 * index for index in range(n)]
            for stat in ("min", "q1", "median", "q3", "max")},
     })
     figures._feature_filter_funnel(counts, tmp_path / "funnel.pdf", stage_order=stages)
@@ -517,6 +518,10 @@ def test_filter_funnel_width_follows_displayed_stages(
     ax = fig.axes[0]
     renderer = fig.canvas.get_renderer()
     boxes = [label.get_window_extent(renderer) for label in ax.get_xticklabels()]
+    for annotation in ax.texts:
+        bounds = annotation.get_window_extent(renderer)
+        assert ax.bbox.contains(bounds.x0, bounds.y0)
+        assert ax.bbox.contains(bounds.x1, bounds.y1)
     assert len(boxes) == n
     assert not any(a.overlaps(b) for a, b in combinations(boxes, 2))
     legend = ax.get_legend()

@@ -1597,7 +1597,7 @@ def _coefficients_signed_top(
     coefficients_by_fold: pl.DataFrame | None = None,
     top_features: int = DEFAULT_TOP_FEATURES,
     orthogroup_annotations: pl.DataFrame | None = None,
-    x_label: str = "Mean signed coefficient per fold",
+    x_label: str = "Signed coefficient",
     feature_importance: pl.DataFrame | None = None,
 ) -> None:
     required = {"feature", "coef_mean", "method"}
@@ -1653,8 +1653,6 @@ def _coefficients_signed_top(
             )
         )
         single_model = coefficients_by_fold["fold_id"].drop_nulls().n_unique() == 1
-        if single_model and x_label == "Mean signed coefficient per fold":
-            x_label = "Signed coefficient"
         if fold_data.height > 0 and not single_model:
             feature_to_values = {
                 feature: np.array(
@@ -4178,6 +4176,7 @@ def _feature_filter_funnel(
             )
 
     ax.set_xticks(x_positions)
+    ax.set_xlim(-0.5, len(stage_order) - 0.5)
     ax.set_xticklabels(
         [_FEATURE_FILTER_FIGURE_STAGE_LABELS[stage] for stage in stage_order],
         fontsize=_TICK_FONTSIZE,
@@ -4191,7 +4190,7 @@ def _feature_filter_funnel(
     ax.set_ylabel("Number of sites" if site_units else "Number of selected features",
                   fontsize=_LABEL_FONTSIZE)
     ax.margins(y=0.15)
-    ax.set_ylim(bottom=0.0)
+    ax.set_ylim(0.0, max(1.0, ax.get_ylim()[1], ax.dataLim.ymax * 1.15))
     ax.grid(axis="y", color=figure_colors().grid, linewidth=0.5)
     ax.set_axisbelow(True)
     if data.filter(pl.col("n_records") > 1).height > 0:
@@ -4695,7 +4694,6 @@ def write_run_figures(
                 "feature_importance": final_refit_feature_importance,
                 "top_features": top_features,
                 "orthogroup_annotations": final_refit_feature_label_annotations,
-                "x_label": "Signed coefficient per final model",
             },
         )
     if top_feature_expression is not None:
@@ -5453,7 +5451,7 @@ def _candidate_evidence_figure(
 
     target_label = {
         "cv_error": "OOF species", "external_test": "External test species",
-    }.get(evidence_context, "Candidate")
+    }.get(evidence_context, "Focal sample")
     _draw_evidence_expression(
         ax_expression, features, reference_expression, expression, trait_name, target_label,
     )

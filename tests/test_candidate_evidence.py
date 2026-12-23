@@ -436,6 +436,8 @@ def test_write_candidate_evidence_figures_writes_probability_bin_pdf_and_manifes
         np.testing.assert_allclose(model_input.collections[-1].get_offsets()[:, 0], [1.6, -1.4])
         first_label = contribution.get_yticklabels()[0].get_text()
         assert " ".join(first_label.split()) == f"{long_annotation} OG1"
+        target_label = "External test species" if context == "external_test" else "Focal sample"
+        assert target_label in [text.get_text() for text in expression.get_legend().get_texts()]
         assert len(expression.patches) == 4
         assert [len(points.get_offsets()) for points in expression.collections] == [4, 4, 2]
         save_pdf(fig, path, title=title)

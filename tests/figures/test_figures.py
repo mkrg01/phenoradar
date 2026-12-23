@@ -775,7 +775,7 @@ def test_write_run_figures_writes_external_trait_probability_when_available(tmp_
     assert "Normalized feature importance per final model" in final_importance_path.read_text(
         encoding="utf-8"
     )
-    assert "Signed coefficient per final model" in final_coefficients_path.read_text(
+    assert "Signed coefficient" in final_coefficients_path.read_text(
         encoding="utf-8"
     )
     comparison_path = external_figures_dir / "performance_metrics_cv_vs_external_test.svg"
