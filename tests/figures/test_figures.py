@@ -1153,6 +1153,8 @@ def test_write_run_figures_writes_model_selection_figure_for_recorded_rule(
         assert "Inner CV mean ± SE" in svg
         assert r"$\log_{10}(\lambda)$" in svg
         assert "Mean validation log loss" in svg
+        assert "Scope final_refit" not in svg
+        assert ("Fold 0" in svg) == (stage == "cv")
         assert sorted(directory.glob("*model_selection*.svg")) == [figure]
     assert warnings == []
 

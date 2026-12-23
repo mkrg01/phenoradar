@@ -4003,12 +4003,14 @@ def _model_selection_curve(
         ax.set_ylim(y_min, y_max)
         ax.grid(color=figure_colors().grid, linewidth=0.5)
         ax.set_axisbelow(True)
-        label = (split_group_label(short=True) if fold_groups and selection_scope == "outer_fold"
-                 else panel_scope_label.capitalize())
-        identifier = (fold_groups or {}).get(str(panel["fold_id"]), str(panel["fold_id"]))
-        title = f"{label} {identifier}"
-        if int(panel["sample_set_id"]) != 0:
-            title += f", sample_set={panel['sample_set_id']}"
+        if selection_scope == "final_refit":
+            title = f"Sample set {panel['sample_set_id']}" if n_panels > 1 else ""
+        else:
+            label = split_group_label(short=True) if fold_groups else panel_scope_label.capitalize()
+            identifier = (fold_groups or {}).get(str(panel["fold_id"]), str(panel["fold_id"]))
+            title = f"{label} {identifier}"
+            if int(panel["sample_set_id"]) != 0:
+                title += f", sample_set={panel['sample_set_id']}"
         ax.set_title(title, fontsize=_LABEL_FONTSIZE, pad=5.0)
         ax.tick_params(axis="y", labelleft=col_index == 0)
         ax.tick_params(axis="x", labelbottom=panel_index + n_cols >= n_panels)
@@ -4869,7 +4871,6 @@ def write_run_figures(
                 "max_sample_sets_per_fold": _MODEL_SELECTION_SAMPLE_SET_LIMIT,
                 "selection_rule": rule,
                 "selection_scope": "final_refit",
-                "panel_scope_label": "scope",
             },
         )
     if feature_filter_counts_summary is not None:
