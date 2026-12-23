@@ -517,13 +517,14 @@ def test_write_run_figures_writes_top_feature_expression_by_confusion(
         text for text in _svg_text_values(figure_path) if "beta carbonic anhydrase" in text
     )
     upper_label_y = _svg_text_translate_y_values(figure_path, annotation_line)
-    count_label_y = _svg_text_translate_y_values(figure_path, "n=1/1")
+    assert "n=1/1" not in svg_text
+    group_label_y, _ = _svg_text_y_and_viewbox_height(figure_path, "TP")
     x_label_y, viewbox_height = _svg_text_y_and_viewbox_height(
         figure_path,
         "Classification outcome",
     )
     assert upper_label_y and min(upper_label_y) > 0
-    assert count_label_y and max(count_label_y) + 8 < x_label_y < viewbox_height
+    assert group_label_y + 8 < x_label_y < viewbox_height
     assert warnings == []
 
 

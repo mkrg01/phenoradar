@@ -4,6 +4,7 @@ from itertools import combinations
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+import numpy as np
 import polars as pl
 import pytest
 from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -46,7 +47,8 @@ def assert_text_inside_canvas(fig: Figure) -> None:
     for ax in fig.axes:
         artists.extend(ax.texts)
         if ax.axison:
-            artists.extend([ax.title, ax.xaxis.label, ax.yaxis.label])
+            artists.extend([ax.title, ax._left_title, ax._right_title,
+                            ax.xaxis.label, ax.yaxis.label])
             for axis in (ax.xaxis, ax.yaxis):
                 for tick in axis._update_ticks():
                     artists.extend([tick.label1, tick.label2])
@@ -305,7 +307,10 @@ def test_probability_axes_identify_configured_positive_trait(
 def test_compact_confusion_matrix_and_square_curve_panels(
     tmp_path: Path, rendered: list[Figure],
 ) -> None:
-    predictions = pl.DataFrame({"label": [0, 1, 0, 1], "prob": [0.1, 0.9, 0.2, 0.8]})
+    predictions = pl.DataFrame({
+        "fold_id": ["1", "1", "2", "2"],
+        "label": [0, 1, 0, 1], "prob": [0.1, 0.9, 0.2, 0.8],
+    })
     with use_trait_labels({0: "C₃", 1: "C₄"}):
         figures._prediction_confusion_matrix(predictions, tmp_path / "matrix.svg")
         matrix = rendered[-1]
@@ -376,3 +381,59 @@ def test_tall_phylogenetic_tree_uses_fixed_legend_and_colorbar_spacing(
     gap = legend.get_window_extent(canvas.get_renderer()).y0 - ax.bbox.y1
     assert 0 <= gap * 72 / fig.dpi < 10
     assert (ax.bbox.y0 - fig.axes[7].bbox.y1) * 72 / fig.dpi < 45
+
+def test_fold_boxplot_uses_tukey_whiskers_and_retains_all_points() -> None:
+    from matplotlib import pyplot as plt
+
+    fig, ax = plt.subplots()
+    values = np.array([0.0, 1.0, 1.0, 2.0, 2.0, 10.0])
+    figures._fold_distribution_boxplot(ax, values, 0)
+    assert max(float(np.max(line.get_xdata())) for line in ax.lines) == 2.0
+    assert sorted(ax.collections[0].get_offsets()[:, 0]) == values.tolist()
+    plt.close(fig)
+
+
+def test_twenty_feature_and_model_selection_panels_fit_five_columns(
+    tmp_path: Path, rendered: list[Figure],
+) -> None:
+    features = [f"OG{i}" for i in range(20)]
+    predictions = pl.DataFrame({
+        "species": ["a", "b", "c", "d"], "label": [0, 0, 1, 1], "prob": [.1, .8, .2, .9],
+    })
+    values = pl.DataFrame([
+        {"species": species, "feature": feature, "value": float(index)}
+        for feature in features for index, species in enumerate(predictions["species"])
+    ])
+    annotations = pl.DataFrame({
+        "feature": features,
+        "orthogroup_annotation": [
+            "Long chloroplastic protein annotation with a phosphoribosylaminoimidazole domain"
+        ] * len(features),
+    })
+    figures._write_feature_values_by_confusion(
+        values=values, predictions=predictions, features=features,
+        out_path=tmp_path / "features.pdf", value_label="Expression",
+        orthogroup_annotations=annotations,
+    )
+    fig = rendered[-1]
+    assert fig.axes[0].get_subplotspec().get_gridspec().get_geometry() == (4, 5)
+    assert_text_inside_canvas(fig)
+    renderer = fig.canvas.get_renderer()
+    for row in range(4):
+        titles = [ax._left_title.get_window_extent(renderer) for ax in fig.axes[row*5:row*5+5]]
+        assert all(not first.overlaps(second) for first, second in combinations(titles, 2))
+    assert all(tick.get_text() in {"TP", "FN", "TN", "FP"} for ax in fig.axes
+               for tick in ax.get_xticklabels())
+
+    summary = pl.DataFrame([
+        {"fold_id": str(fold), "sample_set_id": 0, "candidate_index": candidate,
+         "metric_name": "log_loss", "metric_value_mean": .2 + .1 * candidate,
+         "metric_value_std": .03, "params_json": '{"lambda":' + str(10 ** (candidate - 5)) + '}'}
+        for fold in range(20) for candidate in range(3)
+    ])
+    figures._model_selection_curve(
+        summary, None, tmp_path / "selection.pdf", max_sample_sets_per_fold=1,
+    )
+    fig = rendered[-1]
+    assert fig.axes[0].get_subplotspec().get_gridspec().get_geometry() == (4, 5)
+    assert_text_inside_canvas(fig)

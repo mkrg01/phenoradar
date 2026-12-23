@@ -90,10 +90,10 @@ def test_expression_and_frequency_share_layout_counts_and_species_values(
     for fig, expected in [(frequency, [0.4, 0.0, 0.2]), (expression, [4.0, 0.0, 2.0])]:
         axis = fig.axes[0]
         assert [tick.get_text() for tick in axis.get_xticklabels()] == [
-            "TP\nn=0/1",
-            "FN\nn=1/1",
-            "TN\nn=1/1",
-            "FP\nn=1/1",
+            "TP\n0",
+            "FN",
+            "TN",
+            "FP",
         ]
         # TP is missing; the remaining values must move with their actual group.
         np.testing.assert_array_equal(
@@ -130,7 +130,7 @@ def test_distribution_artwork_shares_layout_without_caption_sidecars(
     assert saved[0][0] is saved[1][0]
     svg = path.read_text()
     assert "Classification outcome" in svg
-    assert "n=1/1" in svg
+    assert "n=1/1" not in svg
     for text in ["Missing values", "available / total", "1.5 IQR", "p &gt;="]:
         assert text not in svg
     assert not path.with_suffix(".caption.txt").exists()

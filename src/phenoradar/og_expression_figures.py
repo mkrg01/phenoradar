@@ -38,6 +38,7 @@ from phenoradar.figures import (
     _orthogroup_annotation_lookup,
     _save_figure,
     _top_feature_importance_features,
+    _wrap_title,
 )
 from phenoradar.tree_prediction import _cell_text_color
 
@@ -132,21 +133,6 @@ def expression_tables(
         pl.lit(None, dtype=pl.Int32).alias("group_index"),
         pl.lit(None, dtype=pl.Float64).alias("plot_x"))
     return summary, point_table
-
-
-def _wrap_title(title: str, font: FontProperties, width: float) -> str:
-    """Wrap to a measured width in points, retaining the full annotation."""
-    measure = TextToPath().get_text_width_height_descent
-    lines: list[str] = []
-    line = ""
-    for word in title.split():
-        candidate = f"{line} {word}" if line else word
-        if line and measure(candidate, font, ismath=False)[0] > width:
-            lines.append(line)
-            line = word
-        else:
-            line = candidate
-    return "\n".join([*lines, line])
 
 
 def _distribution_figure(

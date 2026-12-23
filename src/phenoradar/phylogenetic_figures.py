@@ -426,7 +426,7 @@ def _candidate_prediction_stability(
     label_width = max(label.get_bbox(renderer).width for label in labels) / fig.dpi
     fig.set_figwidth(max(7.1, label_width + 3.7))
     fig.subplots_adjust(left=(label_width + .24) / fig.get_figwidth(), right=.98,
-                        bottom=.52 / fig.get_figheight(), top=1 - .65 / fig.get_figheight())
+                        bottom=.52 / fig.get_figheight(), top=1 - .35 / fig.get_figheight())
     for y, (row, label) in enumerate(zip(rows, labels, strict=True)):
         values = fold_predictions.filter(pl.col("species") == row["species"])["prob"].to_numpy()
         values = values[np.isfinite(values) & (values >= 0) & (values <= 1)]
@@ -448,8 +448,6 @@ def _candidate_prediction_stability(
     fig.legend(handles=[
         Line2D([], [], marker="o", ls="none", color="#888888", markersize=3,
                label="Outer-fold models"),
-        Patch(facecolor="#eeeeee", edgecolor="#666666", linewidth=0.8,
-              label="Boxplot (min–max whiskers)"),
         Line2D([], [], marker="D", color="#222222", ls="none", markersize=4, label="Final model"),
         Line2D([], [], marker="o", ls="none", markerfacecolor="white", markeredgecolor="#222222",
                markersize=4, label="Phylogenetic imputation"),

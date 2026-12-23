@@ -28,6 +28,7 @@ from matplotlib.font_manager import FontProperties
 from matplotlib.layout_engine import ConstrainedLayoutEngine
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
+from matplotlib.textpath import TextToPath
 from matplotlib.ticker import MaxNLocator
 from sklearn.metrics import (
     average_precision_score,
@@ -1393,11 +1394,9 @@ def _feature_importance_and_coefficients(
     fig.legend(handles=[
         Line2D([], [], marker="o", linestyle="none", color="#888888",
                markersize=3, label="Outer-fold model"),
-        Patch(facecolor="#eeeeee", edgecolor=_MUTED_TEXT_COLOR, linewidth=0.8,
-              label="Boxplot (min–max whiskers)"),
         Line2D([], [], marker="D", color=_AXIS_COLOR, linestyle="none", markersize=4,
                label="Mean across folds"),
-    ], loc="upper right", bbox_to_anchor=(0.985, 0.995), frameon=False, ncols=3)
+    ], loc="upper right", bbox_to_anchor=(0.985, 0.995), frameon=False, ncols=2)
     _save_figure(fig, out_path)
 
 
@@ -1783,9 +1782,39 @@ def _coefficients_signed_top(
     _save_figure(fig, out_path)
 
 
+def _wrap_title(title: str, font: FontProperties, width: float) -> str:
+    """Wrap to a measured width in points, retaining the full annotation."""
+    measure = TextToPath().get_text_width_height_descent
+    lines: list[str] = []
+    line = ""
+    for word in title.split():
+        candidate = f"{line} {word}" if line else word
+        if line and measure(candidate, font, ismath=False)[0] > width:
+            lines.append(line)
+            line = word
+        else:
+            line = candidate
+        # A long single word must still fit a narrow panel.
+        while len(line) > 1 and measure(line, font, ismath=False)[0] > width:
+            end = max(
+                (i for i in range(1, len(line))
+                 if measure(line[:i], font, ismath=False)[0] <= width),
+                default=1,
+            )
+            # Prefer an existing separator to splitting a biological term.
+            separator = max(line.rfind("-", 0, end), line.rfind("/", 0, end)) + 1
+            if separator > 0:
+                end = separator
+            lines.append(line[:end])
+            line = line[end:]
+    return "\n".join([*lines, line])
+
+
 def _feature_detail_labels(
     features: list[str],
     annotations: pl.DataFrame | None,
+    *,
+    width_pt: float | None = None,
 ) -> list[str]:
     """Keep feature coordinates separate from wrapped biological descriptions."""
     lookup = _orthogroup_annotation_lookup(annotations)
@@ -1793,10 +1822,19 @@ def _feature_detail_labels(
     for feature in features:
         og, display = _feature_address(feature)
         annotation = lookup.get(feature, lookup.get(og))
-        labels.append(
-            display
-            + ("\n" + textwrap.fill(" ".join(annotation.split()), width=48) if annotation else "")
-        )
+        description = " ".join(annotation.split()) if annotation else ""
+        if width_pt is None:
+            wrapped = textwrap.fill(description, width=48)
+        else:
+            font = FontProperties(size=_LABEL_FONTSIZE)
+            if (display.startswith(f"{og}:")
+                    and TextToPath().get_text_width_height_descent(display, font, ismath=False)[0]
+                    > width_pt):
+                display = f"{og}:\n{display[len(og) + 1:]}"
+            else:
+                display = _wrap_title(display, font, width_pt)
+            wrapped = _wrap_title(description, font, width_pt)
+        labels.append(display + ("\n" + wrapped if wrapped else ""))
     return labels
 
 
@@ -1858,12 +1896,20 @@ def _feature_values_by_confusion_figure(
         ).height
         for _, label, pred in groups
     ]
-    ncols = min(2, len(features))
+    ncols = min(5, len(features))
     nrows = (len(features) + ncols - 1) // ncols
-    fig, axes = plt.subplots(
-        nrows, ncols, figsize=(7.2, max(2.4, 2.0 * nrows + 0.8)), squeeze=False
+    width = _NATURE_DOUBLE_COLUMN_WIDTH_PX / _FIG_DPI
+    # Each narrow panel has its own y ticks, so reserve room for them when wrapping.
+    titles = _feature_detail_labels(
+        features, orthogroup_annotations, width_pt=width * 72 / ncols - 38,
     )
-    titles = _feature_detail_labels(features, orthogroup_annotations)
+    title_lines_by_row = [
+        max(title.count("\n") + 1 for title in titles[start:start + ncols])
+        for start in range(0, len(titles), ncols)
+    ]
+    height = max(2.4, 0.45 + sum(1.15 + 0.12 * lines for lines in title_lines_by_row))
+    fig, axes = plt.subplots(nrows, ncols, figsize=(width, height), squeeze=False)
+    has_missing_values = False
     for axis, feature, title in zip(axes.flat, features, titles, strict=False):
         rows = data.filter((pl.col("feature") == feature) & pl.col("value").is_finite())
         observed = [
@@ -1875,6 +1921,8 @@ def _feature_values_by_confusion_figure(
             .to_numpy()
             for _, label, pred in groups
         ]
+        has_missing_values |= any(len(frequencies) < total
+                                  for frequencies, total in zip(observed, totals, strict=True))
         for position, ((group, _, _), frequencies) in enumerate(
             zip(groups, observed, strict=True), 1
         ):
@@ -1913,7 +1961,7 @@ def _feature_values_by_confusion_figure(
         axis.set_xticks(
             range(1, 5),
             [
-                f"{group}\nn={len(frequencies)}/{total}"
+                f"{group}\n{len(frequencies)}" if len(frequencies) < total else group
                 for (group, _, _), frequencies, total in zip(groups, observed, totals, strict=True)
             ],
         )
@@ -1923,11 +1971,14 @@ def _feature_values_by_confusion_figure(
             axis.set_yticks([0, 0.5, 1])
         else:
             axis.set_ylim(bottom=0)
-        axis.set_ylabel(value_label)
-        axis.set_title(title, fontsize=7, loc="left")
+        axis.set_title(title, fontsize=_LABEL_FONTSIZE, loc="left", parse_math=False)
     for axis in list(axes.flat)[len(features) :]:
         axis.set_visible(False)
-    fig.supxlabel("Classification outcome", fontsize=_LABEL_FONTSIZE)
+    fig.supylabel(value_label, fontsize=_LABEL_FONTSIZE)
+    xlabel = "Classification outcome"
+    if has_missing_values:
+        xlabel += " (available counts shown when values are missing)"
+    fig.supxlabel(xlabel, fontsize=_LABEL_FONTSIZE)
     return fig
 
 
@@ -2187,13 +2238,13 @@ def _deterministic_offsets(count: int, spread: float) -> np.ndarray:
 
 
 def _fold_distribution_boxplot(ax: Any, values: np.ndarray, y: int) -> None:
-    """Show quartiles, the median, and the full range of individual fold values."""
+    """Show Tukey boxplots with all individual fold values overlaid."""
     ax.boxplot(
         values,
         orientation="horizontal",
         positions=[y],
         widths=0.55,
-        whis=(0, 100),
+        whis=1.5,
         manage_ticks=False,
         patch_artist=True,
         showfliers=False,
@@ -2853,7 +2904,7 @@ def _cv_fold_trait_probability(
         loc="lower center",
         bbox_to_anchor=(0.5, 1.005),
         borderaxespad=0.0,
-        ncol=min(len(legend_handles), 4),
+        ncol=len(legend_handles_with_mean),
         frameon=False,
         framealpha=0.95,
         facecolor="white",
@@ -3760,7 +3811,7 @@ def _model_selection_curve(
     y_min, y_max = _padded_domain(all_y, include_zero=False)
 
     n_panels = len(panels)
-    max_cols = min(4, n_panels)
+    max_cols = min(5, n_panels)
     n_cols = min(
         range(1, max_cols + 1),
         key=lambda cols: (
@@ -3774,7 +3825,8 @@ def _model_selection_curve(
         _NATURE_DOUBLE_COLUMN_WIDTH_PX,
         max(_NATURE_ONE_AND_HALF_COLUMN_WIDTH_PX, 230 * n_cols + 80),
     )
-    fig_height_px = max(250, 200 * n_rows + 66)
+    panel_height_px = 155 if n_cols == 5 else 200
+    fig_height_px = max(250, panel_height_px * n_rows + 66)
     fig, axes = plt.subplots(
         n_rows,
         n_cols,

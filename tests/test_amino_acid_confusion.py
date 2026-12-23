@@ -51,12 +51,12 @@ def test_confusion_points_preserve_species_values_counts_and_deterministic_posit
         assert np.all(np.abs(actual[:, 0] - position) <= .18 + 1e-12)
     assert offsets[2][0, 0] != offsets[2][1, 0]  # Coincident residues remain visible.
     assert [tick.get_text() for tick in axes[0].get_xticklabels()] == [
-        "TP\nn=1/3", "FN\nn=1/2", "TN\nn=2/2", "FP\nn=1/1",
+        "TP\n1", "FN\n1", "TN", "FP",
     ]
     assert len(axes[1].collections) == 1  # The other three groups are empty.
     np.testing.assert_array_equal(axes[1].collections[0].get_offsets(), [[3., .5]])
     svg = (tmp_path / "cv/figures/amino_acid_frequency_by_confusion.svg").read_text()
-    assert "Test kinase" in svg and "0/3" in svg
+    assert "Test kinase" in svg and "available counts shown when values are missing" in svg
     assert (tmp_path / "cv/figures/amino_acid_frequency_by_confusion.pdf").stat().st_size > 0
 
     # Input row order must not change horizontal placement within a species group.

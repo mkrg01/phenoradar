@@ -167,7 +167,7 @@ def test_expression_confusion_uses_raw_decisions_and_external_axis(tmp_path: Pat
         assert not (tmp_path / subdir / "expression.caption.txt").exists()
         assert "OOF confusion group" not in values
         assert "FP" in values
-        assert (any(value.startswith("n=0/") for value in values)) == bool(subdir)
+        assert not any(value.startswith("n=") for value in values)
 
 
 def test_tree_population_filters_tips_and_restores_raw_labels(tmp_path: Path) -> None:
