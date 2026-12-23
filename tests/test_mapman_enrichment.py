@@ -127,7 +127,11 @@ def test_mapman_uses_ancestors_at_a_single_depth(tmp_path: Path, schema: int) ->
         assert "missing 1 model-input OGs" in result.output
 
 
-def test_summary_shows_selected_og_counts_and_tested_fold_fraction(tmp_path: Path) -> None:
+def test_summary_shows_selected_og_counts_and_tested_fold_fraction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from phenoradar import enrichment_figures
+    from phenoradar.colors import coefficient_group_colors, figure_colors
     from phenoradar.enrichment_figures import plot_enrichment_summary
     from phenoradar.orthogroup_enrichment import EnrichmentTest
 
@@ -135,9 +139,21 @@ def test_summary_shows_selected_og_counts_and_tested_fold_fraction(tmp_path: Pat
     not_significant = EnrichmentTest("1", 100, 10, 10, 1, 1., .5, .5, "A")
     final_only = EnrichmentTest("2", 100, 10, 5, 2, 4., .001, .01, "D,E")
     destination = tmp_path / "summary"
+    save = enrichment_figures._save
+
+    def check_colors(fig, destination, formats):
+        labels = {label.get_text(): label.get_color() for label in fig.axes[0].get_yticklabels()}
+        assert labels["Positive coefficients"] == coefficient_group_colors()["positive"]
+        assert labels["Negative coefficients"] == coefficient_group_colors()["negative"]
+        assert labels["First bin (1)"] != figure_colors().enrichment_significant
+        assert labels["Second bin (2)"] == figure_colors().enrichment_significant
+        save(fig, destination, formats)
+
+    monkeypatch.setattr(enrichment_figures, "_save", check_colors)
     plot_enrichment_summary(
-        destination, {"positive": {"1": [significant, not_significant]}},
-        {"positive": [not_significant, final_only]}, {"positive": {"1": 1, "2": 2}},
+        destination, {"positive": {"1": [significant, not_significant]}, "negative": {}},
+        {"positive": [not_significant, final_only], "negative": [final_only]},
+        {"positive": {"1": 1, "2": 2}, "negative": {"2": 2}},
         {"1": "First bin", "2": "Second bin"}, .05, ["svg"],
     )
     svg = destination.with_suffix(".svg").read_text()
