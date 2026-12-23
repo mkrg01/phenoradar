@@ -369,13 +369,16 @@ def _tree_comparison(
         status_ax.text(0, y[tip], status, fontsize=7, va="center")
     for ax in axes:
         ax.set_ylim(len(tips) - 0.5, -0.5)
+    # Colorbar spacing is a fraction of the parent axes height. Use a
+    # point-sized gap so it does not grow with the number of tree tips.
+    colorbar_pad = 8 / (72 * fig.get_figheight())
     fig.colorbar(
         ScalarMappable(norm=Normalize(0, 1), cmap=probability_cmap),
         ax=list(axes[:5]),
         location="bottom",
         shrink=0.4,
         label=f"Probability of {trait_label(1, 'trait 1')} (including ancestral nodes)",
-        pad=0.04,
+        pad=colorbar_pad,
     )
     fig.colorbar(
         ScalarMappable(norm=Normalize(-1, 1), cmap=difference_cmap),
@@ -383,7 +386,7 @@ def _tree_comparison(
         location="bottom",
         shrink=0.7,
         label="Expression minus phylogenetic",
-        pad=0.04,
+        pad=colorbar_pad,
     )
     tree_ax.legend(
         handles=[
@@ -392,13 +395,15 @@ def _tree_comparison(
             Patch(facecolor=MISSING_TRAIT_COLOR, edgecolor=MISSING_TRAIT_EDGE_COLOR,
                   linewidth=0.65, label="Unavailable"),
         ],
-        loc="upper left",
-        bbox_to_anchor=(0, 1.10),
+        loc="lower left",
+        bbox_to_anchor=(0, 1),
         frameon=False,
         ncol=3,
         fontsize=6,
     )
-    _save_figure(fig, path)
+    # The figure already has constrained layout. Avoid rasterizing the very
+    # tall tree once in Agg before the vector export.
+    _save_figure(fig, path, layout=False)
 
 
 def _candidate_prediction_stability(

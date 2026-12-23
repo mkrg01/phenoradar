@@ -16,6 +16,7 @@ from phenoradar.figure_runtime import use_figure_formats, use_trait_labels
 from phenoradar.phylogenetic_figures import (
     _candidate_scatter,
     _comparison_scatter,
+    _tree_comparison,
     write_phylogenetic_figures,
 )
 from phenoradar.phylogenetic_imputation import PhylogeneticImputationArtifacts
@@ -343,3 +344,35 @@ def test_enrichment_summary_bar_height_tracks_number_of_terms(
             term_kind="MapMan bins",
         )
     assert bar_heights[0] == pytest.approx(bar_heights[1], abs=2)
+
+def test_tall_phylogenetic_tree_uses_fixed_legend_and_colorbar_spacing(
+    tmp_path: Path, rendered: list[Figure],
+) -> None:
+    pytest.importorskip("ete4")
+    from phenoradar.phylogenetic_imputation import prepare_tree
+
+    species = [f"species{i}" for i in range(100)]
+    tree_path = tmp_path / "tree.nwk"
+    tree_path.write_text("(" + ",".join(f"{name}:1" for name in species) + ");")
+    tree = prepare_tree(tree_path, "input")
+    artifacts = PhylogeneticImputationArtifacts(
+        tree=tree,
+        annotation=pl.DataFrame({
+            "species": species, "observed_trait": [0, 1] * 50,
+            "prob": [.1, .9] * 50, "phylo_prob": [.2, .8] * 50,
+            "prob_difference": [-.1, .1] * 50, "is_prediction_target": [False] * 100,
+        }),
+        nodes=pl.DataFrame({
+            "branch_id": [node.props["phylo_id"] for node in tree.traverse()],
+            "p_1": [.5] * (len(species) + 1),
+        }),
+    )
+    _tree_comparison(artifacts, tmp_path / "tree.pdf", "input")
+    fig = rendered[-1]
+    canvas = FigureCanvasAgg(fig)
+    canvas.draw()
+    ax = fig.axes[0]
+    legend = ax.get_legend()
+    gap = legend.get_window_extent(canvas.get_renderer()).y0 - ax.bbox.y1
+    assert 0 <= gap * 72 / fig.dpi < 10
+    assert (ax.bbox.y0 - fig.axes[7].bbox.y1) * 72 / fig.dpi < 45
