@@ -398,7 +398,13 @@ def test_tall_phylogenetic_tree_uses_fixed_legend_and_colorbar_spacing(
             "p_1": [.5] * (len(species) + 1),
         }),
     )
-    _tree_comparison(artifacts, tmp_path / "tree.pdf", "input")
+    external = pl.DataFrame({
+        "species": ["species1"], "prob": [.234], "decision_status": ["abstained"],
+    })
+    _tree_comparison(
+        artifacts, tmp_path / "tree.pdf", "input", external_test_predictions=external,
+    )
+    assert artifacts.annotation["prob"][1] is None
     fig = rendered[-1]
     canvas = FigureCanvasAgg(fig)
     canvas.draw()
@@ -427,7 +433,7 @@ def test_tall_phylogenetic_tree_uses_fixed_legend_and_colorbar_spacing(
         "0.000", "1.000", "0.700", "0.200", "NA",
     ]
     assert [text.get_text() for text in fig.axes[3].texts[:5]] == [
-        "NA", "NA", "0.800", "0.100", "NA",
+        "NA", "0.234*", "0.800", "0.100", "NA",
     ]
     assert fig.axes[3].bbox.width * 72 / fig.dpi < 50
 

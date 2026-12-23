@@ -256,9 +256,17 @@ def _tree_comparison(
     artifacts: PhylogeneticImputationArtifacts,
     path: Path,
     branch_length_mode: str,
+    *,
+    external_test_predictions: pl.DataFrame | None = None,
 ) -> None:
     tree = artifacts.tree
     by_species = {row["species"]: row for row in artifacts.annotation.iter_rows(named=True)}
+    if external_test_predictions is not None:
+        for prediction in external_test_predictions.iter_rows(named=True):
+            row = by_species.get(prediction["species"])
+            if row is not None and row.get("observed_trait") in (0, 1):
+                row["prob"] = prediction["prob"]
+                row["decision_status"] = prediction.get("decision_status")
     leaves = list(tree.leaves())
     retained = [node.name for node in leaves if node.name in by_species]
     if not retained:
@@ -453,6 +461,7 @@ def write_phylogenetic_figures(
     metadata_path: str | None = None,
     species_col: str = "species",
     fold_predictions: pl.DataFrame | None = None,
+    external_test_predictions: pl.DataFrame | None = None,
 ) -> None:
     if artifacts.comparison.height == 0:
         return
@@ -467,5 +476,6 @@ def write_phylogenetic_figures(
         )
     if artifacts.tree is not None:
         _tree_comparison(
-            artifacts, directory / "phylogenetic_imputation_tree.svg", branch_length_mode
+            artifacts, directory / "phylogenetic_imputation_tree.svg", branch_length_mode,
+            external_test_predictions=external_test_predictions,
         )

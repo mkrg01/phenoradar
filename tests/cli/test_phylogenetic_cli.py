@@ -49,7 +49,10 @@ def test_full_run_and_predict_phylogeny_leave_model_predictions_unchanged(
         },
         "split": {"group_col": "contrast_pair_id"},
         "runtime": {"execution_stage": "full_run", "n_jobs": 2},
-        "report": {"phylogenetic_imputation": {"enabled": False, "branch_length_mode": "unit"}},
+        "report": {
+            "figures": {"formats": ["pdf", "svg"]},
+            "phylogenetic_imputation": {"enabled": False, "branch_length_mode": "unit"},
+        },
     }
     runner = CliRunner()
 
@@ -97,6 +100,8 @@ def test_full_run_and_predict_phylogeny_leave_model_predictions_unchanged(
     assert (evidence_dir / manifest["figure_path"][0]).is_file()
     assert manifest["figure_path"][0].startswith(f"{group}/")
     assert (enabled / "inference/figures/phylogenetic_imputation_tree.pdf").exists()
+    tree_svg = (enabled / "inference/figures/phylogenetic_imputation_tree.svg").read_text()
+    assert tree_svg.count(">NA</text>") == 4  # Only the four training runs have no final prediction.
     timing = pl.read_csv(enabled / "runtime/tables/timing.tsv", separator="\t")
     background = timing.filter(pl.col("stage") == "phylogenetic_background_fit")
     cv = timing.filter((pl.col("scope") == "run") & (pl.col("stage") == "outer_cv"))
