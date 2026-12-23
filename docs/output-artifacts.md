@@ -371,7 +371,7 @@ the mean prediction, observed positive fraction, and species counts per bin.
 
 With [an atlas configured](configuration.md#cell-type-expression),
 `cell_type_expression_cpm` and `cell_type_expression_zscore` are written
-to `cv/figures/` for CV-only runs and `model/figures/` for full runs. Both use
+to `cv/figures/cell_type/` for CV-only runs and `model/figures/cell_type/` for full runs. Both use
 `viridis` and label OGs with their IDs and any available OrthoDB annotations.
 Expression mode ranks OGs by mean model feature importance. Amino-acid mode
 sums within-model normalized position-specific scores (PSS) across sites and
@@ -388,10 +388,10 @@ divides by the sample standard deviation. Unmapped OGs and zero-count libraries
 are shown as NA. Rows with
 fewer than two observed cell types or no variation also have NA z-scores.
 
-In eligible full runs, `model/figures/cell_type_enrichment_null_<group>` shows the
+In eligible full runs, `model/figures/cell_type/cell_type_enrichment_null_<group>` shows the
 observed mean OG expression share (%) against the simulated null for each cell
 type and configured coefficient group (`positive`, `negative`, or `all`). The
-corresponding table is `model/tables/cell_type_enrichment_<group>.tsv`. Figures
+corresponding table is `model/tables/cell_type/cell_type_enrichment_<group>.tsv`. Figures
 follow `report.figures.formats`. Tables record the observed and expected
 shares, central 95% of the null distribution, and raw and Holm-adjusted one-sided
 p values.

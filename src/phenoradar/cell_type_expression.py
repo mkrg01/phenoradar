@@ -253,7 +253,7 @@ def write_cell_type_expression_figures(
     except (OSError, ValueError, TypeError, KeyError, pl.exceptions.PolarsError) as exc:
         raise FigureError(f"Could not read cell-type expression inputs: {exc}") from exc
 
-    out = run_dir / stage / "figures"
+    out = run_dir / stage / "figures" / "cell_type"
     with use_figure_formats(config.report.figures.formats):
         if orthogroups:
             annotations = load_orthogroup_annotations(

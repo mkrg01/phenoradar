@@ -1861,7 +1861,7 @@ def _draw_context_legend(
 
 
 _BOUNDARY_STYLES = {
-    "group_id": {"stroke": "#909090", "stroke-width": 0.8, "stroke-dasharray": "2,2"},
+    "group_id": {"stroke": "#B3261E", "stroke-width": 1.4, "stroke-dasharray": "4,3"},
     "fold_id": {"stroke": "#555555", "stroke-width": 0.8, "stroke-dasharray": "5,3"},
 }
 
@@ -1877,7 +1877,7 @@ def _draw_context_boundaries(
                    and _has_text(rows.get(species[i], {}).get(track))
                    and rows[species[i - 1]].get(track) != rows[species[i]].get(track)]
         if changed:
-            track = "fold_id" if "fold_id" in changed else changed[0]
+            track = "group_id" if "group_id" in changed else changed[0]
             axes.plot([0, end_x], [i - .5, i - .5], style=_BOUNDARY_STYLES[track])
             if tree_axes is not None:
                 tree_axes.hlines([i - .5], style=_BOUNDARY_STYLES[track])

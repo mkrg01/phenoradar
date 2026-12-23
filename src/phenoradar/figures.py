@@ -1209,6 +1209,9 @@ def _feature_importance_top(
             & pl.col("__value").is_finite()
         )
         if fold_data.height > 0:
+            multiple_models = feature_importance_by_fold["fold_id"].drop_nulls().n_unique() > 1
+            if not multiple_models and x_label == "Mean feature importance per fold":
+                x_label = "Feature importance"
             feature_to_values = {
                 feature: np.array(
                     fold_data.filter(pl.col("__feature") == feature)
@@ -1252,36 +1255,40 @@ def _feature_importance_top(
                 else np.array([0.0], dtype=float)
                 for feature in features
             ]
-            ax.boxplot(
-                plot_values,
-                orientation="horizontal",
-                positions=y_pos,
-                widths=0.58,
-                patch_artist=True,
-                showmeans=True,
-                boxprops={"facecolor": "#eeeeee", "edgecolor": _MUTED_TEXT_COLOR, "linewidth": 0.8},
-                whiskerprops={"color": _MUTED_TEXT_COLOR, "linewidth": 0.8},
-                capprops={"color": _MUTED_TEXT_COLOR, "linewidth": 0.8},
-                medianprops={"color": "#111111", "linewidth": 0.9},
-                meanprops={
-                    "marker": "D",
-                    "markerfacecolor": "#111111",
-                    "markeredgecolor": "#111111",
-                    "markersize": 3.0,
-                    "zorder": 5,
-                },
-                flierprops={"marker": ""},
-            )
+            if multiple_models:
+                ax.boxplot(
+                    plot_values,
+                    orientation="horizontal",
+                    positions=y_pos,
+                    widths=0.58,
+                    patch_artist=True,
+                    showmeans=True,
+                    boxprops={
+                        "facecolor": "#eeeeee", "edgecolor": _MUTED_TEXT_COLOR,
+                        "linewidth": 0.8,
+                    },
+                    whiskerprops={"color": _MUTED_TEXT_COLOR, "linewidth": 0.8},
+                    capprops={"color": _MUTED_TEXT_COLOR, "linewidth": 0.8},
+                    medianprops={"color": "#111111", "linewidth": 0.9},
+                    meanprops={
+                        "marker": "D",
+                        "markerfacecolor": "#111111",
+                        "markeredgecolor": "#111111",
+                        "markersize": 3.0,
+                        "zorder": 5,
+                    },
+                    flierprops={"marker": ""},
+                )
             for y, feature in zip(y_pos, features, strict=True):
                 feature_values = feature_to_values[feature]
                 if feature_values.size == 0:
                     continue
-                offsets = np.linspace(-0.16, 0.16, feature_values.size)
+                offsets = _deterministic_offsets(feature_values.size, 0.16)
                 ax.scatter(
                     feature_values,
                     y + offsets,
-                    s=12,
-                    facecolors="white",
+                    s=12 if multiple_models else 18,
+                    facecolors="white" if multiple_models else _MUTED_TEXT_COLOR,
                     edgecolors=_MUTED_TEXT_COLOR,
                     linewidths=0.5,
                     alpha=0.78,
@@ -1379,6 +1386,7 @@ def _feature_importance_and_coefficients(
     labels = _feature_axis_labels(features, orthogroup_annotations)
     height = max(2.5, 1.0 + sum(0.24 + 0.12 * label.count("\n") for label in labels))
     fig, axes = plt.subplots(1, 2, figsize=(7.2, height), sharey=True)
+    multiple_models = importance_by_fold["fold_id"].drop_nulls().n_unique() > 1
     for ax, means, folds, column, xlabel in (
         (axes[0], importance, importance_by_fold, "importance_mean", "Feature importance"),
         (axes[1], signed, coefficients_by_fold.filter(pl.col("method") == "coef_signed"),
@@ -1389,9 +1397,12 @@ def _feature_importance_and_coefficients(
             values = folds.filter(pl.col("feature") == feature)[column].drop_nulls().to_numpy()
             values = values[np.isfinite(values)]
             if values.size:
-                _fold_distribution_boxplot(ax, values, y)
+                if multiple_models:
+                    _fold_distribution_boxplot(ax, values, y)
+                else:
+                    ax.scatter(values, np.full(values.size, y), s=18, color=_MUTED_TEXT_COLOR)
             mean = mean_lookup.get(feature)
-            if mean is not None and np.isfinite(mean):
+            if multiple_models and mean is not None and np.isfinite(mean):
                 ax.scatter(mean, y, marker="D", s=23, color=_AXIS_COLOR,
                            edgecolor="white", linewidth=0.35, zorder=4)
         ax.set_xlabel(xlabel)
@@ -1406,12 +1417,13 @@ def _feature_importance_and_coefficients(
     axes[1].axvline(0, color="#999999", linewidth=0.65)
     limit = max(abs(x) for x in axes[1].get_xlim())
     axes[1].set_xlim(-limit, limit)
-    fig.legend(handles=[
-        Line2D([], [], marker="o", linestyle="none", color="#888888",
-               markersize=3, label="Outer-fold model"),
-        Line2D([], [], marker="D", color=_AXIS_COLOR, linestyle="none", markersize=4,
-               label="Mean across folds"),
-    ], loc="upper right", bbox_to_anchor=(0.985, 0.995), frameon=False, ncols=2)
+    if multiple_models:
+        fig.legend(handles=[
+            Line2D([], [], marker="o", linestyle="none", color="#888888",
+                   markersize=3, label="Outer-fold model"),
+            Line2D([], [], marker="D", color=_AXIS_COLOR, linestyle="none", markersize=4,
+                   label="Mean across folds"),
+        ], loc="upper right", bbox_to_anchor=(0.985, 0.995), frameon=False, ncols=2)
     _save_figure(fig, out_path)
 
 
@@ -1641,6 +1653,9 @@ def _coefficients_signed_top(
             )
         )
         if fold_data.height > 0:
+            multiple_models = coefficients_by_fold["fold_id"].drop_nulls().n_unique() > 1
+            if not multiple_models and x_label == "Mean signed coefficient per fold":
+                x_label = "Signed coefficient"
             feature_to_values = {
                 feature: np.array(
                     fold_data.filter(pl.col("__feature") == feature)
@@ -1684,36 +1699,40 @@ def _coefficients_signed_top(
                 else np.array([0.0], dtype=float)
                 for feature in features
             ]
-            ax.boxplot(
-                plot_values,
-                orientation="horizontal",
-                positions=y_pos,
-                widths=0.58,
-                patch_artist=True,
-                showmeans=True,
-                boxprops={"facecolor": "#eeeeee", "edgecolor": _MUTED_TEXT_COLOR, "linewidth": 0.8},
-                whiskerprops={"color": _MUTED_TEXT_COLOR, "linewidth": 0.8},
-                capprops={"color": _MUTED_TEXT_COLOR, "linewidth": 0.8},
-                medianprops={"color": "#111111", "linewidth": 0.9},
-                meanprops={
-                    "marker": "D",
-                    "markerfacecolor": "#111111",
-                    "markeredgecolor": "#111111",
-                    "markersize": 3.0,
-                    "zorder": 5,
-                },
-                flierprops={"marker": ""},
-            )
+            if multiple_models:
+                ax.boxplot(
+                    plot_values,
+                    orientation="horizontal",
+                    positions=y_pos,
+                    widths=0.58,
+                    patch_artist=True,
+                    showmeans=True,
+                    boxprops={
+                        "facecolor": "#eeeeee", "edgecolor": _MUTED_TEXT_COLOR,
+                        "linewidth": 0.8,
+                    },
+                    whiskerprops={"color": _MUTED_TEXT_COLOR, "linewidth": 0.8},
+                    capprops={"color": _MUTED_TEXT_COLOR, "linewidth": 0.8},
+                    medianprops={"color": "#111111", "linewidth": 0.9},
+                    meanprops={
+                        "marker": "D",
+                        "markerfacecolor": "#111111",
+                        "markeredgecolor": "#111111",
+                        "markersize": 3.0,
+                        "zorder": 5,
+                    },
+                    flierprops={"marker": ""},
+                )
             for y, feature in zip(y_pos, features, strict=True):
                 feature_values = feature_to_values[feature]
                 if feature_values.size == 0:
                     continue
-                offsets = np.linspace(-0.16, 0.16, feature_values.size)
+                offsets = _deterministic_offsets(feature_values.size, 0.16)
                 ax.scatter(
                     feature_values,
                     y + offsets,
-                    s=12,
-                    facecolors="white",
+                    s=12 if multiple_models else 18,
+                    facecolors="white" if multiple_models else _MUTED_TEXT_COLOR,
                     edgecolors=_MUTED_TEXT_COLOR,
                     linewidths=0.5,
                     alpha=0.78,
@@ -4078,33 +4097,34 @@ def _feature_filter_funnel(
         finite_mask = np.isfinite(y_median_array)
         if not np.any(finite_mask):
             continue
-        iqr_mask = finite_mask & np.isfinite(y_q1_array) & np.isfinite(y_q3_array)
-        if np.any(iqr_mask):
-            ax.fill_between(
-                x_positions[iqr_mask],
-                y_q1_array[iqr_mask],
-                y_q3_array[iqr_mask],
+        if scope_rows.filter(pl.col("n_records") > 1).height > 0:
+            iqr_mask = finite_mask & np.isfinite(y_q1_array) & np.isfinite(y_q3_array)
+            if np.any(iqr_mask):
+                ax.fill_between(
+                    x_positions[iqr_mask],
+                    y_q1_array[iqr_mask],
+                    y_q3_array[iqr_mask],
+                    color=color,
+                    alpha=0.22,
+                    edgecolor="none",
+                    linewidth=0.0,
+                )
+            ax.plot(
+                x_positions[finite_mask],
+                y_min_array[finite_mask],
+                linestyle="--",
+                linewidth=0.7,
                 color=color,
-                alpha=0.22,
-                edgecolor="none",
-                linewidth=0.0,
+                alpha=0.9,
             )
-        ax.plot(
-            x_positions[finite_mask],
-            y_min_array[finite_mask],
-            linestyle="--",
-            linewidth=0.7,
-            color=color,
-            alpha=0.9,
-        )
-        ax.plot(
-            x_positions[finite_mask],
-            y_max_array[finite_mask],
-            linestyle="--",
-            linewidth=0.7,
-            color=color,
-            alpha=0.9,
-        )
+            ax.plot(
+                x_positions[finite_mask],
+                y_max_array[finite_mask],
+                linestyle="--",
+                linewidth=0.7,
+                color=color,
+                alpha=0.9,
+            )
         ax.plot(
             x_positions[finite_mask],
             y_median_array[finite_mask],
@@ -4146,32 +4166,33 @@ def _feature_filter_funnel(
     ax.set_ylim(bottom=0.0)
     ax.grid(axis="y", color=_GRID_COLOR, linewidth=0.5)
     ax.set_axisbelow(True)
-    legend_color = colors[0]
-    legend_handles = [
-        Line2D(
-            [0],
-            [0],
-            color=legend_color,
-            marker="o",
-            linewidth=1.0,
-            markersize=3.0,
-            label="median",
-        ),
-        Patch(
-            facecolor=to_rgba(legend_color, 0.22),
-            edgecolor="none",
-            label="IQR (25-75%)",
-        ),
-        Line2D(
-            [0],
-            [0],
-            color=legend_color,
-            linestyle="--",
-            linewidth=0.7,
-            label="min-max",
-        ),
-    ]
-    _legend_above(ax, handles=legend_handles, align="right")
+    if data.filter(pl.col("n_records") > 1).height > 0:
+        legend_color = colors[0]
+        legend_handles = [
+            Line2D(
+                [0],
+                [0],
+                color=legend_color,
+                marker="o",
+                linewidth=1.0,
+                markersize=3.0,
+                label="median",
+            ),
+            Patch(
+                facecolor=to_rgba(legend_color, 0.22),
+                edgecolor="none",
+                label="IQR (25-75%)",
+            ),
+            Line2D(
+                [0],
+                [0],
+                color=legend_color,
+                linestyle="--",
+                linewidth=0.7,
+                label="min-max",
+            ),
+        ]
+        _legend_above(ax, handles=legend_handles, align="right")
     fig.subplots_adjust(left=0.08, right=0.99, top=0.96, bottom=0.16)
     _save_figure(fig, out_path)
 

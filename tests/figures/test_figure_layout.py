@@ -447,6 +447,40 @@ def test_tall_phylogenetic_tree_uses_fixed_legend_and_colorbar_spacing(
     assert fig.axes[3].bbox.width * 72 / fig.dpi < 50
 
 
+def test_single_model_feature_plots_and_filter_funnel(
+    tmp_path: Path, rendered: list[Figure],
+) -> None:
+    importance = pl.DataFrame({"feature": ["OG1", "OG2"], "importance_mean": [.7, .3]})
+    coefficients = pl.DataFrame({
+        "feature": ["OG1", "OG2"], "coef_mean": [.7, -.3], "method": ["coef_signed"] * 2,
+    })
+    by_fold = importance.with_columns(pl.lit("0").alias("fold_id"))
+    coef_by_fold = coefficients.with_columns(pl.lit("0").alias("fold_id"))
+    figures._feature_importance_top(importance, tmp_path / "importance.pdf", by_fold)
+    figures._coefficients_signed_top(coefficients, tmp_path / "coefficients.pdf", coef_by_fold)
+    figures._feature_importance_and_coefficients(
+        importance, coefficients, by_fold, coef_by_fold, tmp_path / "combined.pdf", top_features=2,
+    )
+    for fig in rendered:
+        assert not fig.legends
+        for ax in fig.axes:
+            assert not ax.patches
+            assert len(ax.collections) == 2
+            assert [float(points.get_offsets()[0, 1]) for points in ax.collections] == [0, 1]
+    counts = pl.DataFrame({
+        "scope": ["final_refit"] * 2,
+        "stage": ["n_features_before", "n_features_after_sparse_feature_filter"],
+        "n_records": [1, 1],
+        **{f"n_features_{stat}": [100, 60] for stat in ("min", "q1", "median", "q3", "max")},
+    })
+    figures._feature_filter_funnel(counts, tmp_path / "funnel.pdf")
+    ax = rendered[-1].axes[0]
+    assert ax.get_legend() is None
+    assert len(ax.lines) == 1 and ax.lines[0].get_marker() == "o"
+    assert len(ax.collections) == 0
+    assert [text.get_text() for text in ax.texts] == ["100", "60"]
+
+
 def test_evidence_title_preserves_species_format_and_run_accession() -> None:
     fig = Figure(figsize=(4, 2))
     ax = fig.add_axes((0.12, 0.15, 0.76, 0.62), xticks=[], yticks=[])

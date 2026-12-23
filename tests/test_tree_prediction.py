@@ -79,6 +79,7 @@ def test_tree_heatmap_rotates_groups_and_keeps_order_when_pruning(tmp_path: Path
     for path, tips in [(out, ["B", "A", "D", "C"]),
                        (out.parent / "accepted_only" / out.name, ["B", "A", "D"])]:
         svg = path.read_text()
+        assert "stroke-width:1.4" in svg and "stroke-dasharray:4,3" in svg
         y_positions = [_svg_text_absolute_y(svg, tip) for tip in tips]
         assert y_positions == sorted(y_positions)
         assert len(set(y_positions)) == len(tips)

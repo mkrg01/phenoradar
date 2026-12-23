@@ -212,9 +212,11 @@ def write_cell_type_enrichment(
             warnings.append(f"{report}: {n_selected} of {selected.sum()} selected OGs "
                             "have atlas expression.")
         table, null = _statistics(shares, selected[eligible], labels, weights, seed, N_DRAWS)
-        table.write_csv(run_dir / f"model/tables/cell_type_enrichment_{group}.tsv", separator="\t")
+        table_dir = run_dir / "model/tables/cell_type"
+        table_dir.mkdir(parents=True, exist_ok=True)
+        table.write_csv(table_dir / f"cell_type_enrichment_{group}.tsv", separator="\t")
         _plot_null(
-            null, table, run_dir / f"model/figures/cell_type_enrichment_null_{group}.svg",
+            null, table, run_dir / f"model/figures/cell_type/cell_type_enrichment_null_{group}.svg",
             group=group,
         )
     return warnings
