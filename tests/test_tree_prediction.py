@@ -725,6 +725,12 @@ def test_write_run_tree_prediction_artifacts_parallel_workers_write_outputs(
             assert "rgb(60%,40%,0%)" in svg
             assert "C₄ probability=" in svg
             assert ">prob<" not in svg
+            root = ET.fromstring(svg)
+            assert any(
+                "rotate(-90.0)" in element.get("transform", "")
+                and "".join(element.itertext()) == "C4 probability"
+                for element in root.iter()
+            )
         full_tree = ET.parse(external / "tree_feature_heatmap_log2_tpm.svg").getroot()
         accepted_tree = ET.parse(
             external / "accepted_only" / "tree_feature_heatmap_log2_tpm.svg"

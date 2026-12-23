@@ -1703,7 +1703,7 @@ def _draw_toytree_feature_heatmap(
             color=[_cell_text_color(c) for c in cell_colors] if cell_colors else _TEXT_COLOR,
             title=cell_titles, style={"font-size": "9px", "text-anchor": "middle"},
         )
-        headers.text(x, 0, html.escape(heading), angle=90, color=_TEXT_COLOR,
+        headers.text(x, 0, _toyplot_trait_text(heading), angle=90, color=_TEXT_COLOR,
                      style={"font-size": "9px", "text-anchor": "start"})
     boundaries = _draw_context_boundaries(
         axes, tip_labels, context_rows, tracks, end_x=species_x + species_width - 12,
