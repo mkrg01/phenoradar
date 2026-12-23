@@ -8,11 +8,9 @@ from typing import TYPE_CHECKING, Any
 
 import yaml
 from pydantic import ValidationError
-from yaml.nodes import MappingNode, ScalarNode
+from yaml.nodes import MappingNode, ScalarNode, SequenceNode
 
-from phenoradar.contrast_metadata import canonical_config_fields, canonical_config_tree
-
-from .schema import AppConfig, ExecutionStage, canonical_model_config
+from .schema import AppConfig, ExecutionStage
 
 if TYPE_CHECKING:
     from .predict import PredictConfig
@@ -22,12 +20,18 @@ class ConfigError(ValueError):
     """Raised when configuration loading or validation fails."""
 
 
+class _ConfigDumper(yaml.SafeDumper):
+    """Keep YAML mappings expanded and lists compact."""
+
+
+def _represent_config_list(dumper: yaml.SafeDumper, values: list[Any]) -> SequenceNode:
+    return dumper.represent_sequence("tag:yaml.org,2002:seq", values, flow_style=True)
+
+
+_ConfigDumper.add_representer(list, _represent_config_list)
+
+
 def _deep_merge_dicts(base: dict[str, Any], override: Mapping[str, Any]) -> dict[str, Any]:
-    try:
-        base = canonical_config_fields(base)
-        override = canonical_config_fields(override)
-    except ValueError as exc:
-        raise ConfigError(str(exc)) from exc
     merged: dict[str, Any] = dict(base)
     for key, override_value in override.items():
         base_value = merged.get(key)
@@ -50,13 +54,7 @@ def _load_yaml_mapping(path: Path) -> dict[str, Any]:
         return {}
     if not isinstance(raw, Mapping):
         raise ConfigError(f"Top-level YAML must be a mapping: {path}")
-    try:
-        resolved = dict(canonical_config_tree(raw))
-        if "model" in resolved:
-            resolved["model"] = canonical_model_config(resolved["model"])
-        return resolved
-    except ValueError as exc:
-        raise ConfigError(f"{path}: {exc}") from exc
+    return dict(raw)
 
 
 def load_and_resolve_config(
@@ -64,7 +62,7 @@ def load_and_resolve_config(
     execution_stage_override: ExecutionStage | None = None,
     *,
     allow_empty: bool = False,
-    require_group_col: bool = False,
+    require_split_group_col: bool = False,
 ) -> AppConfig:
     """Load one or more YAML files, deep merge them, and validate with Pydantic."""
     if not config_paths and not allow_empty:
@@ -86,15 +84,15 @@ def load_and_resolve_config(
         resolved = AppConfig.model_validate(merged)
     except ValidationError as exc:
         raise ConfigError(str(exc)) from exc
-    if require_group_col:
-        _require_group_col(resolved)
+    if require_split_group_col:
+        _require_split_group_col(resolved)
     return resolved
 
 
-def _require_group_col(config: AppConfig) -> None:
-    if "group_col" not in config.split.model_fields_set:
+def _require_split_group_col(config: AppConfig) -> None:
+    if "split_group_col" not in config.dataset.metadata.model_fields_set:
         raise ConfigError(
-            "Specify split.group_col explicitly in the run configuration "
+            "Specify dataset.metadata.split_group_col explicitly in the run configuration "
             "(for example, phylogenetic_block_id or contrast_pair_id)."
         )
 
@@ -115,6 +113,7 @@ def _schema_variants(
 
 def _schema_value_comment(variants: list[dict[str, Any]]) -> str | None:
     choices: list[str] = []
+    types: list[str] = []
     for variant in variants:
         if "enum" in variant:
             values = variant["enum"]
@@ -125,8 +124,8 @@ def _schema_value_comment(variants: list[dict[str, Any]]) -> str | None:
         elif variant.get("type") == "null":
             values = [None]
         else:
-            types = list(dict.fromkeys(member.get("type", "any") for member in variants))
-            return "type: " + " or ".join(types) if "null" in types else None
+            types.append(variant.get("type", "any"))
+            continue
         for value in values:
             if value is None:
                 choices.append("null")
@@ -134,31 +133,61 @@ def _schema_value_comment(variants: list[dict[str, Any]]) -> str | None:
                 choices.append(str(value).lower())
             else:
                 choices.append(str(value))
-    return "choices: " + ", ".join(dict.fromkeys(choices)) if choices else None
+    if types and choices == ["null"]:
+        comment = "type: " + " or ".join(dict.fromkeys([*types, "null"]))
+        fields = dict.fromkeys(
+            name for variant in variants for name in variant.get("properties", {})
+        )
+        if fields:
+            comment += "; fields: " + ", ".join(fields)
+        return comment
+    if choices:
+        return "choices: " + ", ".join(dict.fromkeys([*types, *choices]))
+    return None
 
 
 def serialize_resolved_config(
     config: AppConfig | PredictConfig, *, include_internal: bool = True
 ) -> str:
-    """Serialize config with choices in comments, optionally omitting internal state."""
+    """Serialize effective settings or a mode-specific editable config with choices."""
     payload = config.model_dump(mode="python")
-    if not include_internal and "sampling" in payload:
+    if not include_internal and isinstance(config, AppConfig):
+        mode = config.feature_mode
         payload["sampling"].pop("group_subsample_repeat_index", None)
-    serialized = yaml.safe_dump(
+        if mode == "expression":
+            payload["dataset"].pop("amino_acid")
+            payload["preprocess"].pop("amino_acid")
+            payload["report"].pop("structure")
+            payload["runtime"].pop("amino_acid_matrix")
+        else:
+            payload["model"].pop("coefficient_constraint")
+            for name in ("phylogenetic_imputation", "go_enrichment", "kegg_enrichment",
+                         "mapman_enrichment"):
+                payload["report"].pop(name)
+        if mode == "amino_acid":
+            payload["preprocess"].pop("expression")
+        if mode != "combined":
+            payload["model_selection"]["search_space"].pop("amino_acid_penalty_ratio", None)
+    serialized = yaml.dump(
         payload,
+        Dumper=_ConfigDumper,
         sort_keys=False,
         default_flow_style=False,
-        allow_unicode=False,
+        allow_unicode=not include_internal,
+        width=2**31 - 1,
     )
     schema = type(config).model_json_schema()
     definitions = schema.get("$defs", {})
     inline_comments: dict[int, str] = {}
     preceding_comments: dict[int, str] = {}
 
-    def annotate(node: MappingNode, variants: list[dict[str, Any]]) -> None:
+    def annotate(
+        node: MappingNode, variants: list[dict[str, Any]], prefix: tuple[str, ...] = (),
+    ) -> None:
         for key, value in node.value:
-            field_variants = [
-                expanded
+            field_path = (*prefix, key.value)
+            field_schemas = [
+                field_schema
                 for variant in variants
                 if isinstance(
                     field_schema := variant.get("properties", {}).get(
@@ -166,17 +195,36 @@ def serialize_resolved_config(
                     ),
                     dict,
                 )
+            ]
+            field_variants = [
+                expanded
+                for field_schema in field_schemas
                 for expanded in _schema_variants(field_schema, definitions)
             ]
+            descriptions = dict.fromkeys(
+                description for field_schema in field_schemas
+                if isinstance(description := field_schema.get("description"), str)
+            )
+            comment = None
             if isinstance(value, MappingNode):
-                annotate(value, field_variants)
+                if field_path == ("report", "figures", "colors"):
+                    comment = "quoted RGB hex colors (#RRGGBB)"
+                annotate(value, field_variants, field_path)
+            elif isinstance(value, SequenceNode):
+                item_variants = [
+                    item for variant in field_variants
+                    if variant.get("type") == "array" and isinstance(variant.get("items"), dict)
+                    for item in _schema_variants(variant["items"], definitions)
+                ]
+                comment = _schema_value_comment(item_variants)
             elif isinstance(value, ScalarNode):
                 comment = _schema_value_comment(field_variants)
-                if comment is not None:
-                    if key.start_mark.line == value.end_mark.line:
-                        inline_comments[key.start_mark.line] = comment
-                    else:
-                        preceding_comments[key.start_mark.line] = comment
+            notes = "; ".join(part for part in (comment, *descriptions) if part)
+            if notes:
+                if isinstance(value, ScalarNode) and key.start_mark.line != value.end_mark.line:
+                    preceding_comments[key.start_mark.line] = notes
+                else:
+                    inline_comments[key.start_mark.line] = notes
 
     root = yaml.compose(serialized, Loader=yaml.SafeLoader)
     if isinstance(root, MappingNode):

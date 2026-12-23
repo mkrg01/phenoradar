@@ -36,21 +36,23 @@ paths below. Use the metadata, expression data and dated tree from the same
 analysis. See [data format](data-format.md) for required columns.
 
 ```yaml
+feature_mode: expression
+
+runtime:
+  n_jobs: 4
+
 dataset:
   metadata:
     path: c4_dataset/metadata/species_metadata.tsv
+    split_group_col: phylogenetic_block_id
     contrast_group_col: phylogenetic_block_id
   orthogroup_tpm:
     path: c4_dataset/orthogroups/expression/tpm.tsv.gz
   tree_path: c4_dataset/phylogeny/all/dating/species_tree.dated.nwk
 
-split:
-  group_col: phylogenetic_block_id
 report:
   phylogenetic_imputation:
     branch_length_mode: input
-runtime:
-  n_jobs: 4
 ```
 
 If the analysis exports contrasts for multiple tree branches, use
@@ -101,22 +103,12 @@ list in your config:
 preprocess:
   expression:
     ranked_feature_filter:
-      method: [none, pair_aware, unpaired, variance]
+      method: [none, within_contrast_group, unpaired, variance]
       max_features: 100
 ```
 
 Run as usual. Results appear under `runs/<timestamp>_study_<id>/`, with one run
 per condition and comparison tables and figures. Only one setting may vary per
 study; see [multi-condition runs](configuration.md#ordered-multi-condition-runs).
-
-To summarize existing runs:
-
-```bash
-phenoradar report --runs-root runs
-```
-
-Reports appear under `reports/<timestamp>_report_<id>/`. Rankings require
-compatible datasets and splits; see the [CLI reference](cli-reference.md#report)
-for selection and comparison options.
 
 For other tasks, use the [documentation index](README.md).

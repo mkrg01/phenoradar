@@ -8,7 +8,6 @@ from pathlib import Path
 import polars as pl
 
 from phenoradar.abstention import ABSTENTION_COLUMNS, prediction_label_expr
-from phenoradar.contrast_metadata import canonical_column, canonical_metadata
 
 
 class GroupSummaryError(ValueError):
@@ -22,7 +21,7 @@ class GroupSummaryArtifacts:
     summary: pl.DataFrame
     predictions: pl.DataFrame
     suffix: str
-    group_label: str
+    group_display_name: str
 
 
 def group_summary_suffix(group_col: str) -> str:
@@ -38,7 +37,7 @@ def build_group_summary_artifacts(
     *,
     predictions: pl.DataFrame,
     metadata_path: Path,
-    species_col: str,
+    sample_id_col: str,
     group_col: str,
     source_table_name: str,
 ) -> GroupSummaryArtifacts:
@@ -48,9 +47,8 @@ def build_group_summary_artifacts(
     if predictions.height == 0:
         raise GroupSummaryError(f"{source_table_name} is empty; cannot write group summary")
 
-    group_col = canonical_column(group_col)
     try:
-        metadata = canonical_metadata(pl.read_csv(metadata_path, separator="\t"))
+        metadata = pl.read_csv(metadata_path, separator="\t")
     except FileNotFoundError as exc:
         raise GroupSummaryError(
             f"Metadata file not found for group summary: {metadata_path}"
@@ -60,7 +58,7 @@ def build_group_summary_artifacts(
             f"Failed to read metadata TSV for group summary: {metadata_path}: {exc}"
         ) from exc
 
-    missing = sorted({species_col, group_col} - set(metadata.columns))
+    missing = sorted({sample_id_col, group_col} - set(metadata.columns))
     if missing:
         raise GroupSummaryError(
             "Skipped group summary because metadata is missing required column(s): "
@@ -70,7 +68,7 @@ def build_group_summary_artifacts(
     group_metadata = (
         metadata.select(
             [
-                pl.col(species_col)
+                pl.col(sample_id_col)
                 .cast(pl.String, strict=False)
                 .str.strip_chars()
                 .alias("species"),
@@ -115,7 +113,7 @@ def build_group_summary_artifacts(
         summary=summary,
         predictions=joined.sort(["group_id", "species"]),
         suffix=suffix,
-        group_label=group_col,
+        group_display_name=group_col,
     )
 
 

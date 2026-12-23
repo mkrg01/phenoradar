@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import pickle
-from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -13,14 +12,12 @@ from test_combined import combined_config
 
 from phenoradar.config import AppConfig, load_and_resolve_config
 from phenoradar.cv import (
-    _build_inner_cv_preprocessed_folds,
     _fold_ids,
     _inner_cv_splits,
     _sample_training_sets,
-    _score_candidate_inner_cv,
 )
 from phenoradar.fold_identity import configure_fold_seed_ids, seed_scope, validation_fold_ids
-from phenoradar.model_selection import Candidate, generate_candidates
+from phenoradar.model_selection import generate_candidates
 from phenoradar.split import build_split_artifacts
 
 
@@ -111,47 +108,7 @@ def test_group_balanced_sampling_does_not_change_when_display_ids_change() -> No
         np.testing.assert_array_equal(a, b)
 
 
-def test_random_forest_inner_scores_keep_original_outer_and_inner_seeds(monkeypatch) -> None:
-    import phenoradar.cv as cv
-
-    config = AppConfig()
-    config.model_selection.inner_cv_strategy = "logo"
-    config.model.name = "random_forest"
-    config._fold_seed_ids = {"10": "2"}
-    config.preprocess.expression.sparse_feature_filter.enabled = False
-    config.preprocess.expression.ranked_feature_filter.method = "none"
-    rng = np.random.default_rng(9)
-    x = rng.uniform(1, 5, size=(24, 3))
-    y = np.tile([0, 0, 0, 1, 1, 1], 4)
-    groups = np.repeat(["0", "2", "10", "20"], 6)
-    folds = _build_inner_cv_preprocessed_folds(
-        config=config, x_source_raw=x, y_source=y, groups_source=groups,
-        contrast_groups_source=None, feature_names=["a", "b", "c"],
-    )
-    legacy = [replace(fold, inner_fold_id=str(i), seed_fold_id=None)
-              for i, fold in enumerate(folds, 1)]
-    seeds = []
-    build = cv._build_estimator
-
-    def capture(*args, **kwargs):
-        seeds.append(args[1])
-        return build(*args, **kwargs)
-
-    monkeypatch.setattr(cv, "_build_estimator", capture)
-    kwargs = dict(config=config, source_sample_set_id=0,
-                  candidate=Candidate(0, {"n_estimators": 8, "max_depth": 2}))
-    before = _score_candidate_inner_cv(**kwargs, training_scope_id="outer_fold_2",
-                                       preprocessed_folds=legacy)
-    old_seeds = seeds.copy()
-    seeds.clear()
-    after = _score_candidate_inner_cv(**kwargs, training_scope_id="outer_fold_10",
-                                      preprocessed_folds=folds)
-    assert seeds == old_seeds
-    assert before[0] == after[0]
-    assert [row["metric_value"] for row in before[1]] == [row["metric_value"] for row in after[1]]
-
-
-@pytest.mark.parametrize("strategy", ["random", "tpe"])
+@pytest.mark.parametrize("strategy", ["random"])
 def test_candidate_generation_preserves_seed_when_fold_id_changes(strategy: str) -> None:
     before, after = AppConfig(), AppConfig()
     for config in [before, after]:

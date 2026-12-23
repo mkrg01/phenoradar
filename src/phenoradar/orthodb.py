@@ -110,8 +110,8 @@ def fetch_orthodb_annotations(
         )
     except OrthoDBDownloadError as exc:
         raise OrthoDBDownloadError(
-            f"{exc} Set dataset.orthogroup_annotation_path to a local table from the same release "
-            "if the download is unavailable."
+            f"{exc} If the download is unavailable, place the official release archive "
+            f"at {destination}."
         ) from exc
 
 

@@ -20,12 +20,12 @@ sp4			Poaceae
 | --- | --- | --- |
 | `species` | Yes | Non-empty, unique species ID |
 | `C4` | Yes | Binary trait: `0`, `1`, empty, or null |
-| `contrast_pair_id` | When selected for grouping or pair-aware scoring | Pair of sister clades with uniform but opposite focal-trait states |
-| `phylogenetic_block_id` | When selected for grouping or pair-aware scoring | Largest rooted clade containing one selected contrast pair and no other selected pair |
+| `contrast_pair_id` | When selected for grouping or within-contrast-group scoring | Pair of sister clades with uniform but opposite focal-trait states |
+| `phylogenetic_block_id` | When selected for grouping or within-contrast-group scoring | Largest rooted clade containing one selected contrast pair and no other selected pair |
 | `family` | No | Readable annotation for grouped summaries and plots |
 
-`split.group_col` must be specified and name an existing column.
-`dataset.metadata.contrast_group_col` controls pair-aware features and may be `null` when
+`dataset.metadata.split_group_col` must be specified and name an existing column.
+`dataset.metadata.contrast_group_col` controls within-contrast-group features and may be `null` when
 contrast groups are unused. These groups can contain several samples of each
 trait state. A contrast pair identifies two clades, not necessarily two samples.
 
@@ -33,10 +33,10 @@ Pool assignment follows these rules, in order:
 
 | Species | Pool |
 | --- | --- |
-| Flagged by `split.exclude_col` | Removed from all pools |
+| Flagged by `dataset.metadata.exclude_col` | Removed from all pools |
 | Missing trait | `discovery_inference`; predicted in `full_run` |
 | Labeled, missing group in a contrast-pair split | `external_test` |
-| Labeled, in a single-label group with `require_both_labels_per_group: true` | `external_test` |
+| Labeled, in a single-label group with `require_both_trait_states_per_group: true` | `external_test` |
 | Other eligible labeled species | Training and CV |
 
 For splits on other columns, such as `family`, labeled species must have a group
@@ -50,16 +50,18 @@ groups may contain a single label. To reserve single-label families for external
 testing:
 
 ```yaml
+dataset:
+  metadata:
+    split_group_col: family
 split:
-  group_col: family
-  require_both_labels_per_group: true
+  require_both_trait_states_per_group: true
 ```
 
 These reserved species enter neither CV nor final-refit training. Eligibility
 uses labeled, non-excluded species only. Unknown-trait species remain inference
 targets, including those with missing groups.
 
-`report.summary.group_col` defaults to `family` and uses its values as display labels.
+`dataset.metadata.summary_group_col` defaults to `family` and uses its values as display labels.
 If the column is absent, grouped summaries are skipped with a warning.
 
 ### Metadata for prediction
@@ -106,7 +108,7 @@ are reported with source-line examples and never treated as zero. Duplicate
 `(species, orthogroup)` rows are validated individually, then summed.
 
 An absent coordinate is zero by default. To keep absent coordinates missing,
-use `preprocess.expression.absent_feature_fill: nan` with random forest or
+use `preprocess.expression.absent_feature_fill: nan` with
 [neutral logistic regression](configuration.md#missing-expression-and-abstention).
 Explicit blank/`NA` TPM values remain invalid. Neutral mode can also treat
 numeric zeros as unknown with `zero_as_missing: true`, after duplicate summation.
@@ -130,9 +132,8 @@ PhenoRadar downloads the release's `OGs.tab.gz` on first use and reuses it from
 Keep the release matched to your input because orthogroup IDs can change between
 releases.
 
-To use a local table, set `dataset.orthogroup_annotation_path`. This setting takes
-precedence over downloads. The file is a headerless TSV or TSV.GZ with three
-columns in order: orthogroup ID, annotation taxid, and annotation text.
+For offline use, place the official gzip archive for the exact release in that
+cache, for example `~/.cache/phenoradar/orthodb/odb12v2_OGs.tab.gz` for `v12.2`.
 
 ## Tree Newick
 
@@ -151,16 +152,15 @@ Map different headers in the config:
 dataset:
   metadata:
     path: data/metadata.tsv
-    species_col: taxon_id
-    trait_col: phenotype
+    sample_id_col: taxon_id
+    trait_state_col: phenotype
+    split_group_col: contrast_id
     contrast_group_col: contrast_id
+    exclude_col: final_exclude
   orthogroup_tpm:
     path: data/expression.tsv
-    species_col: taxon_id
+    sample_id_col: taxon_id
     orthogroup_col: og_id
     value_col: abundance
 
-split:
-  group_col: contrast_id
-  exclude_col: final_exclude
 ```

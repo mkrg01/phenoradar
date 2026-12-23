@@ -145,14 +145,14 @@ def test_signed_enrichment_uses_shared_retained_background(tmp_path: Path) -> No
         ("all", 3, [170 / 3, 130 / 3]),
     ):
         table = pl.read_csv(
-            tmp_path / f"model/tables/cell_type_enrichment_{sign}.tsv", separator="\t",
+            tmp_path / f"model/tables/cell_type/cell_type_enrichment_{sign}.tsv", separator="\t",
         )
         assert table["n_selected_analyzed"].to_list() == [count] * 2
         assert table["n_eligible_analyzed"].to_list() == [4, 4]
         np.testing.assert_allclose(table["observed_pct"], observed)
         np.testing.assert_allclose(table["expected_pct"], [55., 45.])
         assert table["p_holm"].min() == pytest.approx(min(1, 2 * table["p_enrichment"].min()))
-        figure = tmp_path / f"model/figures/cell_type_enrichment_null_{sign}.svg"
+        figure = tmp_path / f"model/figures/cell_type/cell_type_enrichment_null_{sign}.svg"
         label = "All selected OGs" if sign == "all" else f"{sign.capitalize()} coefficients"
         assert label in list(ET.parse(figure).getroot().itertext())
 
@@ -230,9 +230,13 @@ def test_run_writes_atlas_figures(
         config["model_selection"]["search_space"]["amino_acid_penalty_ratio"] = [1]
     elif mode == "expression":
         config["model_selection"]["search_space"].pop("amino_acid_penalty_ratio")
-    annotation = tmp_path / "ogs.tsv"
-    annotation.write_text("OG1\t3193\tSequence group\nEXPR\t3193\tExpression group\n")
-    config["dataset"]["orthogroup_annotation_path"] = str(annotation)
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    annotation = tmp_path / "cache/phenoradar/orthodb/odb12v2_OGs.tab.gz"
+    annotation.parent.mkdir(parents=True)
+    annotation.write_bytes(gzip.compress(
+        b"OG1\t3193\tSequence group\nEXPR\t3193\tExpression group\n"
+    ))
+    config["dataset"]["orthodb_release"] = "v12.2"
     path.write_text(yaml.safe_dump(config))
     atlas = ad.AnnData(X=np.array([[2, 1, 3, 4], [1, 3, 1, 5]]))
     atlas.obs["cell_type"] = ["type_a", "type_b"]
@@ -247,10 +251,12 @@ def test_run_writes_atlas_figures(
     assert result.exit_code == 0, result.output
     run = next(directory for directory in (tmp_path / "runs").iterdir() if directory.is_dir()
                and not directory.name.startswith("."))
-    figure_dir = run / ("model" if stage == "full_run" else "cv") / "figures"
+    figure_dir = run / ("model" if stage == "full_run" else "cv") / "figures" / "cell_type"
     selected = formats or ["pdf"]
+    assert not list(run.glob("*/figures/cell_type_*.*"))
+    assert not list(run.glob("*/tables/cell_type_*.tsv"))
     stems = {"cell_type_expression_cpm": "CPM", "cell_type_expression_zscore": "Row z-score"}
-    assert set(run.glob("*/figures/cell_type_expression_*")) == {
+    assert set(run.glob("*/figures/cell_type/cell_type_expression_*")) == {
         figure_dir / f"{stem}.{extension}" for extension in selected for stem in stems
     }
     for stem, scale in stems.items():
@@ -264,9 +270,9 @@ def test_run_writes_atlas_figures(
             assert ("Sequence group (OG1)" in labels) == (mode == "amino_acid")
             assert ("Expression group (EXPR)" in labels) == (mode != "amino_acid")
     suffix = "_positive" if mode == "expression" else "_all"
-    enrichment = run / f"model/tables/cell_type_enrichment{suffix}.tsv"
+    enrichment = run / f"model/tables/cell_type/cell_type_enrichment{suffix}.tsv"
     assert enrichment.is_file() == expect_enrichment
-    assert set(run.glob("*/figures/cell_type_enrichment*")) == (
+    assert set(run.glob("*/figures/cell_type/cell_type_enrichment*")) == (
         {figure_dir / f"cell_type_enrichment_null{suffix}.{extension}" for extension in selected}
         if expect_enrichment else set()
     )
@@ -287,7 +293,7 @@ def test_run_writes_atlas_figures(
         if "svg" in selected:
             root = ET.parse(figure_dir / f"cell_type_enrichment_null{suffix}.svg").getroot()
             labels = list(root.itertext())
-            assert "Null distribution" in labels and "Mean share of OG expression (%)" in labels
+            assert "Null distribution" in labels and "Mean OG expression fraction (%)" in labels
             assert "Type b" in labels and "Type a" in labels
             assert not any("selected OGs analyzed" in text or " mode" in text for text in labels)
         if "pdf" in selected:
@@ -357,6 +363,6 @@ def test_combined_atlas_uses_both_rankings_and_displays_overlap_once(tmp_path: P
         tmp_path, config, expression_importance=importance,
     )
     assert warnings == []
-    figure = tmp_path / "model/figures/cell_type_expression_cpm.svg"
+    figure = tmp_path / "model/figures/cell_type/cell_type_expression_cpm.svg"
     labels = [node.text for node in ET.parse(figure).iter("{http://www.w3.org/2000/svg}text")]
     assert [label for label in labels if label and label.startswith("OG")] == ["OG1", "OG2", "OG3"]

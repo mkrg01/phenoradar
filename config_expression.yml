@@ -1,76 +1,71 @@
 feature_mode: expression
 
+runtime:
+  n_jobs: 8
+  execution_stage: cv_only  # choices: cv_only, full_run
+
 dataset:
   metadata:
     path: c4_dataset/metadata/species_metadata.tsv
-    species_col: species
-    trait_col: C4
+    sample_id_col: species
+    trait_state_col: C4
+    split_group_col: phylogenetic_block_id  # CV, sampling and weighting.
     contrast_group_col: phylogenetic_block_id  # Use phylogenetic_block_id_all for multi-tree prep outputs.
+    summary_group_col: family  # Grouping for summary figures.
+    exclude_col: null  # type: string or null
   orthogroup_tpm:
     path: c4_dataset/orthogroups/expression/tpm.tsv.gz
-    species_col: species
+    sample_id_col: species
     orthogroup_col: orthogroup
     value_col: tpm
   tree_path: c4_dataset/phylogeny/all/dating/species_tree.dated.nwk
   orthodb_release: v12.2  # Exact OrthoDB release used to assign the input orthogroup IDs.
-  orthogroup_annotation_path: null  # Optional local table to use instead of downloading.
 
 split:
-  group_col: phylogenetic_block_id  # Use the same all-tree metadata column as above.
-  exclude_col: null  # type: string or null
-  require_both_labels_per_group: false  # choices: true, false
+  require_both_trait_states_per_group: false  # choices: true, false; true reserves single-state groups for external testing.
   outer_cv_strategy: logo  # choices: logo, group_kfold, stratified_group_kfold
-  outer_cv_n_splits: null  # type: integer or null
+  outer_cv_n_splits: null  # Required for group K-fold strategies; null for logo.
 
 sampling:
   strategy: all_samples  # choices: all_samples, group_balanced
-  max_samples_per_label_per_group: null  # type: integer or null
+  max_samples_per_trait_state_per_group: null  # Per-state cap for group_balanced; null for all_samples.
   sampled_set_count: 1
-  training_group_count: null  # type: integer or null
+  training_group_count: null  # Number of training groups per scope; null keeps all.
   group_subsample_repeats: 1
 
 preprocess:
   expression:
-    absent_feature_fill: 0  # choices: 0, nan; nan supports random_forest or neutral LR
+    absent_feature_fill: 0  # choices: 0, nan; nan requires neutral missing-expression handling
     missing_expression:
       method: none  # choices: none, neutral; neutral requires logistic_elasticnet/log1p/standard
       zero_as_missing: false  # choices: true, false; true treats explicit TPM=0 as unknown
     expression_transform:
-      method: log1p  # choices: none, log1p, sample_rank, sample_percentile_rank
+      method: log1p  # choices: none, log1p
       pseudocount: auto  # Positive TPM scale or auto (training median of 1e6 / mapped OG count).
     sparse_feature_filter:
       enabled: true  # choices: true, false
       min_nonzero_fraction: 0.8  # type: number or null
       scope: any_trait  # choices: all_samples, any_trait, trait_0, trait_1
-      weighting: block_equal  # choices: species, block_equal
-    low_variance_filter:
-      enabled: false  # choices: true, false
-      min_variance: null  # type: number or null
+      weighting: split_group_equal  # choices: species, split_group_equal
     ranked_feature_filter:
-      method: none  # choices: none, pair_aware, unpaired, variance
+      method: none  # choices: none, within_contrast_group, unpaired, variance
       max_features: null  # type: integer or null
       min_contrast_groups: 1
       higher_in_trait: null  # choices: 0, 1, null; null keeps either direction
-    correlation_filter:
-      enabled: false  # choices: true, false
-      method: pearson  # choices: pearson, spearman
-      max_abs_correlation: null  # type: number or null
     feature_scaling:
       method: standard  # choices: none, standard
-      clip_to_training_range: true  # Clamp each OG to its fitted training minimum and maximum.
+      clip_to_training_range: true  # choices: true, false; clamp each OG to its fitted training minimum and maximum.
 
 model:
-  name: logistic_elasticnet  # choices: logistic_elasticnet, linear_svm, random_forest
   coefficient_constraint: none  # choices: none, nonnegative, nonpositive
-  weighting: group_label_inverse  # choices: none, group_label_inverse
-  probability_aggregation: mean  # choices: mean, median
+  weighting: split_group_trait_state_equal  # choices: none, split_group_trait_state_equal
 
 model_selection:
   selected_candidate_count: 1  # type: integer or null
-  selected_candidate_percent: null  # type: number or null
+  selected_candidate_percent: null  # Alternative to selected_candidate_count (percent, up to 100).
   candidate_source_policy: per_sample_set  # choices: per_sample_set, reuse_first_sample_set
-  search_strategy: grid  # choices: grid, random, tpe
-  trial_count: null  # type: integer or null
+  search_strategy: grid  # choices: grid, random
+  trial_count: null  # Required for random search.
   search_space:
     lambda:
       type: log_range  # choices: range, int_range, log_range, continuous_range, continuous_log_range
@@ -83,7 +78,7 @@ model_selection:
     maxit: [2000000]
     thresh: [1.0e-7]
   inner_cv_strategy: stratified_group_kfold  # choices: logo, group_kfold, stratified_group_kfold, null
-  inner_cv_n_splits: 5  # type: integer or null
+  inner_cv_n_splits: 5  # Required for group K-fold strategies; null for logo or no inner CV.
   selection_metric: log_loss  # choices: mcc, balanced_accuracy, log_loss
   selection_rule: best  # choices: best, one_se; one_se prefers simpler models within best-score SE
 
@@ -92,44 +87,49 @@ abstention:
   threshold: 0.8  # fixed observed coefficient fraction; not a probability threshold
 
 report:
-  summary:
-    group_col: family
   figures:
     top_features: 20  # 1 to 100
     formats: [pdf]  # choices: [pdf], [svg], [pdf, svg]
+    trait_state_labels: null  # Optional display names, e.g. {0: "C₃", 1: "C₄"}.
+    group_display_name: null  # Auto: Phylogenetic block or Sister-clade pair from dataset.metadata.split_group_col.
+    group_short_display_name: null  # Optional short display name for panel titles and tree columns.
+    tree_axis: default  # choices: default, age; age requires a dated tree in Ma.
+    colors:  # RGB hex codes; keep the quotes around #RRGGBB values.
+      trait_0: "#293449"
+      trait_1: "#00865F"
+      unclassified: "#CBD0D6"
+      base: "#666666"
+      false_negative: "#AE4980"
+      false_positive: "#BE5A27"
   phylogenetic_imputation:
     enabled: true  # choices: true, false; expression inference only
     branch_length_mode: input  # Use the dated tree's branch lengths.
     model: ER  # choices: ER, ARD
     root_prior: equal  # choices: equal, empirical
-  group_bootstrap:
-    enabled: false  # choices: true, false
-    n_resamples: 2000
-    confidence_level: 0.95
   go_enrichment:
-    enabled: false
+    enabled: false  # choices: true, false
     coefficient_groups: [positive, negative]  # choices: positive, negative, all
     ontology_release: "2026-12-14"  # GO releases at https://github.com/geneontology/go-ontology/releases/
-    aspects: [BP, MF, CC]  # Use [BP] to test biological processes only.
+    aspects: [BP, MF, CC]  # choices: BP, MF, CC; use [BP] for biological processes.
     fdr: 0.05  # BH-adjusted p-value cutoff per scope and coefficient group.
   kegg_enrichment:
-    enabled: false
+    enabled: false  # choices: true, false
     coefficient_groups: [positive, negative]  # choices: positive, negative, all
     annotation_dir: null  # phenoradar_prep directory containing og_kos.tsv and KO sets.
     fdr: 0.05  # BH-adjusted p-value cutoff per collection, scope and coefficient group.
   mapman_enrichment:
-    enabled: false
+    enabled: false  # choices: true, false
     coefficient_groups: [positive, negative]  # choices: positive, negative, all
     annotation_dir: null  # Directory produced by phenoradar_prep annotate_mapman.py.
     bin_depth: 2
     fdr: 0.05
   cell_type_expression:
-    enabled: false
+    enabled: false  # choices: true, false
     coefficient_groups: [positive, negative]  # choices: positive, negative, all
-    atlas: null  # Atlas inputs; see docs/configuration.md.
+    atlas: null  # To enable, replace null with the mapping below.
+    # atlas:
+    #   h5ad_path: path/to/atlas.h5ad
+    #   gene_to_orthogroup_path: path/to/gene_to_orthogroup.tsv
+    #   cell_type_col: cell_type
+    #   counts_layer: null  # null uses X.
     cell_types: null  # null uses the atlas order and omits blank and unknown labels.
-
-runtime:
-  seed: 42
-  n_jobs: 8
-  execution_stage: cv_only  # choices: cv_only, full_run

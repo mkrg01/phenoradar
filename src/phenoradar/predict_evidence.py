@@ -30,6 +30,7 @@ from phenoradar.config import PredictConfig
 from phenoradar.cv import FinalModelEntry, apply_feature_scaling
 from phenoradar.interpret import _linear_coefficients
 from phenoradar.local_evidence import iter_top_contributions
+from phenoradar.orthodb import fetch_orthodb_annotations
 from phenoradar.orthogroup_annotation import load_orthogroup_annotations
 
 
@@ -51,23 +52,6 @@ class PredictEvidenceArtifacts:
     warnings: list[str] = field(default_factory=list)
 
 
-def _source_run(bundle: LoadedBundle) -> Path | None:
-    for path in [bundle.bundle_dir.parent, Path(str(bundle.manifest.get("source_run_dir", "")))]:
-        if path.name == bundle.source_run_id and path.is_dir():
-            return path
-    return None
-
-
-def _training_annotation_path(raw_path: str, bundle: LoadedBundle) -> Path | None:
-    path = Path(raw_path)
-    if path.is_absolute():
-        return path if path.is_file() else None
-    for root in [Path.cwd(), *bundle.bundle_dir.resolve().parents]:
-        if (root / path).is_file():
-            return root / path
-    return None
-
-
 def _load_interpretation_context(
     artifacts: PredictEvidenceArtifacts,
     config: PredictConfig,
@@ -78,21 +62,10 @@ def _load_interpretation_context(
     dataset = saved.get("dataset", {})
     metadata = dataset.get("metadata", {})
     artifacts.trait_name = str(
-        bundle.manifest.get("trait_name") or metadata.get("trait_col", "trait")
+        bundle.manifest.get("trait_name") or metadata.get("trait_state_col", "trait")
     )
     features = artifacts.features["feature"].unique().to_list()
     reference = bundle.reference_expression
-    source = _source_run(bundle)
-    if reference is None and source is not None:
-        path = source / "inference/tables/candidate_reference_expression.tsv"
-        if path.is_file():
-            reference = pl.read_csv(
-                path,
-                separator="\t",
-                null_values="NA",
-                schema_overrides=_REFERENCE_SCHEMA,
-            )
-            artifacts.input_paths.append(path)
     if reference is not None:
         artifacts.reference_expression = _reference_model_inputs(
             reference.filter(pl.col("feature").is_in(features)), features, entries,
@@ -110,9 +83,9 @@ def _load_interpretation_context(
 
     annotations = bundle.orthogroup_annotations
     annotation_path = config.dataset.resolve_annotation_path()
-    saved_annotation = dataset.get("orthogroup_annotation_path")
-    if annotation_path is None and annotations is None and saved_annotation:
-        annotation_path = _training_annotation_path(saved_annotation, bundle)
+    saved_release = dataset.get("orthodb_release")
+    if annotation_path is None and annotations is None and saved_release is not None:
+        annotation_path = fetch_orthodb_annotations(saved_release)
     if annotation_path is not None:
         annotations = load_orthogroup_annotations(annotation_path, feature_names=features)
         artifacts.input_paths.append(annotation_path)
@@ -133,11 +106,7 @@ def build_predict_evidence_artifacts(
         return artifacts
     coefficients = [_linear_coefficients(model) for model in bundle.models]
     if not coefficients or any(coef is None for coef in coefficients):
-        artifacts.warnings.append(
-            "Skipped candidate evidence figures: local linear contributions are unavailable "
-            "for this bundle's model family."
-        )
-        return artifacts
+        raise ValueError("Bundle contains invalid regression coefficients")
     species = [str(value) for value in positive["species"].to_list()]
     if context is None:
         raw, transformed, alignment, _ = prepare_bundle_input(config, bundle, species)
@@ -222,7 +191,7 @@ def build_predict_evidence_artifacts(
         if "family" in metadata.columns:
             candidates = candidates.join(
                 metadata.select(
-                    pl.col(config.dataset.metadata.species_col)
+                    pl.col(config.dataset.metadata.sample_id_col)
                     .cast(pl.String)
                     .str.strip_chars()
                     .alias("species"),

@@ -12,6 +12,7 @@ from phenoradar.amino_acid_composition import (
     build_group_trait_composition,
     write_group_trait_composition,
 )
+from phenoradar.figure_runtime import use_trait_state_labels
 
 pytestmark = pytest.mark.usefixtures("svg_figures")
 
@@ -75,7 +76,8 @@ def test_full_labels_grouped_legend_and_accepted_population(tmp_path: Path) -> N
     assert accepted["A"][0] == pytest.approx(.9)
     assert accepted["n_species"][0] == 2 and accepted["n_observed_species"][0] == 1
     assert (root / "figures/accepted_only/amino_acid_composition_by_group_trait.svg").exists()
-    fig = _composition_figure(full)
+    with use_trait_state_labels({0: "C₃", 1: "C₄"}):
+        fig = _composition_figure(full)
     canvas = FigureCanvasAgg(fig)
     canvas.draw()
     labels = fig.axes[1].get_xticklabels()
@@ -85,6 +87,11 @@ def test_full_labels_grouped_legend_and_accepted_population(tmp_path: Path) -> N
     boxes = [label.get_window_extent(canvas.get_renderer()) for label in labels]
     assert all(fig.bbox.contains(b.x0, b.y0) and fig.bbox.contains(b.x1, b.y1) for b in boxes)
     assert not boxes[0].overlaps(boxes[1])
+    probability_label = next(
+        t for t in fig.axes[0].texts if t.get_text().endswith("C₄ probability")
+    )
+    probability_box = probability_label.get_window_extent(canvas.get_renderer())
+    assert probability_box.x1 <= fig.axes[0].bbox.x1
     keys = [label.get_text() for label in fig.legends[0].get_texts()]
     assert len(keys) == 7
     assert sorted("".join(keys).replace(" ", "")) == sorted(ALPHABET)

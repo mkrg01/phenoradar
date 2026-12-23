@@ -16,7 +16,7 @@ from matplotlib.patches import Patch
 from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
 
-from phenoradar.colors import COEFFICIENT_GROUP_COLORS
+from phenoradar.colors import coefficient_group_colors, figure_colors
 from phenoradar.config.schema import CoefficientGroup
 from phenoradar.figures import _save_figure
 
@@ -127,8 +127,8 @@ def _plot_null(
     n_cols = min(table.height, 3)
     n_rows = (table.height + n_cols - 1) // n_cols
     width, height = 2.55 * n_cols + 0.8, 1.68 * n_rows + 0.64
-    fill_color = "#CFD6DC"
-    observed_color = COEFFICIENT_GROUP_COLORS[group]
+    fill_color = figure_colors().null_distribution
+    observed_color = coefficient_group_colors()[group]
     observed_label = "All selected OGs" if group == "all" else f"{group.capitalize()} coefficients"
     with matplotlib.rc_context({"font.size": 8.5, "axes.linewidth": 0.65}):
         fig, axes = plt.subplots(
@@ -168,7 +168,7 @@ def _plot_null(
         for axis in axes.flat[table.height:]:
             axis.set_visible(False)
         fig.text(0.28 / width, (bottom + top) / 2, "Density", rotation=90, ha="center", va="center")
-        fig.text((left + right) / 2, 0.185 / height, "Mean share of OG expression (%)", ha="center")
+        fig.text((left + right) / 2, 0.185 / height, "Mean OG expression fraction (%)", ha="center")
         _save_figure(fig, path, layout=False)
 
 
@@ -212,9 +212,11 @@ def write_cell_type_enrichment(
             warnings.append(f"{report}: {n_selected} of {selected.sum()} selected OGs "
                             "have atlas expression.")
         table, null = _statistics(shares, selected[eligible], labels, weights, seed, N_DRAWS)
-        table.write_csv(run_dir / f"model/tables/cell_type_enrichment_{group}.tsv", separator="\t")
+        table_dir = run_dir / "model/tables/cell_type"
+        table_dir.mkdir(parents=True, exist_ok=True)
+        table.write_csv(table_dir / f"cell_type_enrichment_{group}.tsv", separator="\t")
         _plot_null(
-            null, table, run_dir / f"model/figures/cell_type_enrichment_null_{group}.svg",
+            null, table, run_dir / f"model/figures/cell_type/cell_type_enrichment_null_{group}.svg",
             group=group,
         )
     return warnings

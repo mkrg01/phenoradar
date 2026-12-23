@@ -4,13 +4,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from itertools import product
-from math import prod
 from typing import Any
 
 import numpy as np
-import optuna
-from optuna.samplers import TPESampler
 
+from phenoradar import RANDOM_SEED
 from phenoradar.config import AppConfig
 from phenoradar.config.schema import (
     ContinuousLogRangeSpec,
@@ -150,20 +148,6 @@ def active_search_space(config: AppConfig) -> dict[str, SearchSpaceValue]:
     }
 
 
-def expanded_search_space(
-    search_space: dict[str, SearchSpaceValue],
-) -> tuple[dict[str, list[Any]], dict[str, ContinuousSpec]]:
-    """Expand validated search space into deterministic discrete and continuous parts."""
-    return _search_space_parts(search_space)
-
-
-def discrete_candidate_space_size(discrete_values: dict[str, list[Any]]) -> int:
-    """Return deterministic size of discrete full candidate space."""
-    if not discrete_values:
-        return 1
-    return int(prod(len(values) for values in discrete_values.values()))
-
-
 def _draw_continuous_random(
     *,
     discrete_values: dict[str, list[Any]],
@@ -189,44 +173,6 @@ def _draw_continuous_random(
     return candidates
 
 
-def _draw_tpe_candidates(
-    *,
-    discrete_values: dict[str, list[Any]],
-    continuous_values: dict[str, ContinuousRangeSpec | ContinuousLogRangeSpec],
-    count: int,
-    seed: int,
-) -> list[dict[str, Any]]:
-    study = optuna.create_study(
-        direction="maximize",
-        sampler=TPESampler(seed=seed),
-    )
-
-    def _objective(trial: optuna.Trial) -> float:
-        params: dict[str, Any] = {}
-        for param_name in sorted(discrete_values.keys()):
-            params[param_name] = trial.suggest_categorical(param_name, discrete_values[param_name])
-        for param_name in sorted(continuous_values.keys()):
-            spec = continuous_values[param_name]
-            if isinstance(spec, ContinuousRangeSpec):
-                params[param_name] = trial.suggest_float(param_name, spec.start, spec.end)
-            else:
-                exponent_name = f"{param_name}__exp"
-                exponent = trial.suggest_float(exponent_name, spec.start_exp, spec.end_exp)
-                params[param_name] = float(spec.base**exponent)
-        trial.set_user_attr("params", params)
-        return 0.0
-
-    study.optimize(_objective, n_trials=count)
-    ordered_trials = sorted(study.trials, key=lambda item: item.number)
-    candidates: list[dict[str, Any]] = []
-    for trial in ordered_trials:
-        attrs = trial.user_attrs.get("params")
-        if not isinstance(attrs, dict):
-            raise ModelSelectionError("TPE trial did not record params")
-        candidates.append(dict(attrs))
-    return candidates
-
-
 def generate_candidates(
     *,
     config: AppConfig,
@@ -237,7 +183,6 @@ def generate_candidates(
     """Generate deterministic candidate params for one source sample set."""
     search_space = active_search_space(config)
     strategy = config.model_selection.search_strategy
-    runtime_seed = int(config.runtime.seed)
 
     discrete_values, continuous_values = _search_space_parts(search_space)
     full_discrete = _full_discrete_candidate_space(discrete_values)
@@ -250,7 +195,7 @@ def generate_candidates(
             raise ModelSelectionError("trial_count is required for random strategy")
         requested = int(config.model_selection.trial_count)
         local_seed = _deterministic_int_seed(
-            f"{runtime_seed}|{seed_scope(config, training_scope_id)}|"
+            f"{RANDOM_SEED}|{seed_scope(config, training_scope_id)}|"
             f"sample_set_{source_sample_set_id}|random"
         )
         if not has_continuous:
@@ -272,29 +217,7 @@ def generate_candidates(
                 seed=local_seed,
             )
     else:
-        if config.model_selection.trial_count is None:
-            raise ModelSelectionError("trial_count is required for tpe strategy")
-        requested = int(config.model_selection.trial_count)
-        local_seed = _deterministic_int_seed(
-            f"{runtime_seed}|{seed_scope(config, training_scope_id)}|"
-            f"sample_set_{source_sample_set_id}|tpe"
-        )
-        effective = requested
-        if not has_continuous:
-            effective = min(requested, len(full_discrete))
-            if effective < requested:
-                warnings.append(
-                    "model_selection.trial_count exceeded discrete candidate space; "
-                    f"capped from {requested} to {effective} "
-                    f"for source sample_set_id={source_sample_set_id}"
-                )
-        params_list = _draw_tpe_candidates(
-            discrete_values=discrete_values,
-            continuous_values=continuous_values,
-            count=effective,
-            seed=local_seed,
-        )
-
+        raise ModelSelectionError(f"Unsupported search strategy: {strategy}")
     return [
         Candidate(candidate_index=index, params=dict(params))
         for index, params in enumerate(params_list)

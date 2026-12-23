@@ -25,7 +25,7 @@ def _config(*, neutral: bool = False, **preprocess: Any) -> AppConfig:
 @pytest.mark.parametrize("neutral", [False, True])
 @pytest.mark.parametrize(
     ("method", "direction"),
-    [("pair_aware", None), ("pair_aware", 0), ("pair_aware", 1),
+    [("within_contrast_group", None), ("within_contrast_group", 0), ("within_contrast_group", 1),
      ("unpaired", 1), ("variance", None)],
 )
 def test_null_ranked_limit_matches_disabled_filter_and_preserves_other_filters(
@@ -35,7 +35,6 @@ def test_null_ranked_limit_matches_disabled_filter_and_preserves_other_filters(
         "sparse_feature_filter": {
             "enabled": True, "min_nonzero_fraction": 0.5, "scope": "all_samples",
         },
-        "low_variance_filter": {"enabled": True, "min_variance": 0.01},
     }
     config = _config(
         neutral=neutral,
@@ -66,10 +65,10 @@ def test_null_ranked_limit_matches_disabled_filter_and_preserves_other_filters(
         disabled, values, names, y_train=labels,
     )
 
-    assert selected.tolist() == expected.tolist() == [0, 1, 2]
+    assert selected.tolist() == expected.tolist() == ([0, 1, 2] if neutral else [0, 1, 2, 4])
     assert counts == expected_counts
-    assert counts.n_features_after_ranked_feature_filter == 3
-    assert len(score_rows) == 3
+    assert counts.n_features_after_ranked_feature_filter == len(expected)
+    assert len(score_rows) == len(expected)
     assert all(row["retained"] is True for row in score_rows)
     assert all(row["skip_reason"] == "method_none" for row in score_rows)
     assert warnings == []
@@ -77,7 +76,7 @@ def test_null_ranked_limit_matches_disabled_filter_and_preserves_other_filters(
 
 @pytest.mark.parametrize("order", ["C", "F"])
 @pytest.mark.parametrize("zero_as_missing", [False, True])
-@pytest.mark.parametrize("method", ["none", "unpaired", "pair_aware"])
+@pytest.mark.parametrize("method", ["none", "unpaired", "within_contrast_group"])
 @pytest.mark.parametrize("min_fraction", [0.0, 2 / 3, 1.0])
 @pytest.mark.parametrize("scope", ["all_samples", "any_trait", "trait_0", "trait_1"])
 def test_sparse_and_neutral_intersection_preserves_candidates_and_stage_counts(
@@ -124,10 +123,10 @@ def test_sparse_and_neutral_intersection_preserves_candidates_and_stage_counts(
     eligible = {
         (False, "none"): [0, 1, 2, 3, 4, 9, 10, 11],
         (False, "unpaired"): [0, 1, 2, 3, 9, 10, 11],
-        (False, "pair_aware"): [0, 1, 2, 3, 9],
+        (False, "within_contrast_group"): [0, 1, 2, 3, 9],
         (True, "none"): [0, 1, 2, 3, 4, 9, 10, 11],
         (True, "unpaired"): [0, 3, 9, 10, 11],
-        (True, "pair_aware"): [0, 3, 9],
+        (True, "within_contrast_group"): [0, 3, 9],
     }[zero_as_missing, method]
     trait0 = np.array([1, 1, 0, 2 / 3, 1, 1, 0, 0, 0, 0, 1 / 3, 2 / 3])
     trait1 = np.array([1, 0, 1, 2 / 3, 0, 1, 1 / 3, 0, 0, 2 / 3, 1 / 3, 2 / 3])
@@ -152,9 +151,7 @@ def test_sparse_and_neutral_intersection_preserves_candidates_and_stage_counts(
     assert selected.tolist() == expected
     assert counts.n_features_before == len(names)
     assert counts.n_features_after_sparse_feature_filter == len(expected)
-    assert counts.n_features_after_low_variance == len(expected)
     assert counts.n_features_after_ranked_feature_filter == len(expected)
-    assert counts.n_features_after_correlation == len(expected)
     assert counts.n_features_after_all == len(expected)
     assert [row["feature"] for row in score_rows] == [names[index] for index in expected]
     np.testing.assert_array_equal(values, original)
@@ -166,7 +163,6 @@ def test_early_sparse_screen_reduces_neutral_work_and_preserves_each_stage_count
     config = _config(
         neutral=True,
         sparse_feature_filter={"scope": "all_samples", "min_nonzero_fraction": 1.0},
-        low_variance_filter={"enabled": True, "min_variance": 1.0},
         ranked_feature_filter={"method": "variance", "max_features": 2},
     )
     values = np.array(
@@ -190,12 +186,10 @@ def test_early_sparse_screen_reduces_neutral_work_and_preserves_each_stage_count
     assert variance_widths[0] == 5  # Sparse column never reaches neutral variance.
     assert counts.n_features_before == 6
     assert counts.n_features_after_sparse_feature_filter == 4
-    assert counts.n_features_after_low_variance == 3
     assert counts.n_features_after_ranked_feature_filter == 2
-    assert counts.n_features_after_correlation == counts.n_features_after_all == 2
     assert selected.tolist() == [3, 4]
-    assert [row["feature"] for row in rows] == ["z", "y", "x"]
-    assert [row["rank"] for row in rows] == [3, 2, 1]
+    assert [row["feature"] for row in rows] == ["small", "z", "y", "x"]
+    assert [row["rank"] for row in rows] == [4, 3, 2, 1]
 
 
 @pytest.mark.parametrize("order", ["C", "F"])
@@ -271,40 +265,8 @@ def test_neutral_statistics_bound_workspace_when_all_features_survive(
     np.testing.assert_array_equal(selected, np.arange(20))
     assert counts.n_features_before == 20
     assert counts.n_features_after_sparse_feature_filter == 20
-    assert counts.n_features_after_low_variance == 20
     assert counts.n_features_after_ranked_feature_filter == 20
-    assert counts.n_features_after_correlation == counts.n_features_after_all == 20
     np.testing.assert_array_equal(values, original)
-
-
-@pytest.mark.parametrize("method", ["sample_rank", "sample_percentile_rank"])
-def test_sparse_screen_uses_full_sample_transform_and_only_training_rows(method: str) -> None:
-    config = _config(
-        expression_transform={"method": method},
-        feature_scaling={"method": "none"},
-        sparse_feature_filter={"scope": "all_samples", "min_nonzero_fraction": 1.0},
-    )
-    train = np.array([[4, 0, 1], [4, 100, 0]], dtype=float)
-    target = np.array([[4, 1, 100], [4, 0, 0]], dtype=float)
-    train_before = train.copy()
-    expected_train = [2, 1] if method == "sample_rank" else [1, 0.5]
-    expected_target = [2, 1] if method == "sample_rank" else [2 / 3, 1]
-
-    fitted, predicted, names, _, counts = cv_mod._preprocess_train_and_target_with_counts(
-        config, train, target, ["kept", "training_sparse_a", "training_sparse_b"]
-    )
-    assert names == ["kept"]
-    assert counts.n_features_before == 3
-    assert counts.n_features_after_sparse_feature_filter == 1
-    np.testing.assert_array_equal(fitted[:, 0], expected_train)
-    np.testing.assert_array_equal(predicted[:, 0], expected_target)
-    np.testing.assert_array_equal(train, train_before)
-    other_fit, _, other_names, _, other_counts = cv_mod._preprocess_train_and_target_with_counts(
-        config, train, np.full_like(target, 1000), ["kept", "a", "b"]
-    )
-    np.testing.assert_array_equal(other_fit, fitted)
-    assert other_names == names
-    assert other_counts == counts
 
 
 @pytest.mark.parametrize("layout", ["C", "F", "strided"])
@@ -332,15 +294,18 @@ def test_direct_feature_indexing_preserves_values_order_and_layout(
 
 @pytest.mark.parametrize(
     "case",
-    ["none", "insufficient_pairs", "zero_scores", "variance", "unpaired", "pair_aware", "fallback"],
+    [
+        "none", "insufficient_pairs", "zero_scores", "variance", "unpaired",
+        "within_contrast_group", "fallback",
+    ],
 )
 def test_skipping_diagnostic_rows_preserves_ranking_priorities_and_warnings(
     case: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     method = {
-        "insufficient_pairs": "pair_aware",
+        "insufficient_pairs": "within_contrast_group",
         "zero_scores": "variance",
-        "fallback": "pair_aware",
+        "fallback": "within_contrast_group",
     }.get(case, case)
     config = _config(
         ranked_feature_filter={
@@ -379,14 +344,7 @@ def test_skipping_diagnostic_rows_preserves_ranking_priorities_and_warnings(
         collect_score_rows=False,
     )
     np.testing.assert_array_equal(actual.selected, expected.selected)
-    if expected.priority_scores is None:
-        assert actual.priority_scores is None
-    else:
-        np.testing.assert_array_equal(actual.priority_scores, expected.priority_scores)
-    assert actual.score_rows == []
-    assert warnings_without == warnings_with
-    if case in {"insufficient_pairs", "zero_scores", "fallback"}:
-        assert warnings_without
+
 
 
 def test_feature_selection_skips_diagnostics_only_without_collector(

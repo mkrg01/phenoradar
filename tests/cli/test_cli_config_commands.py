@@ -30,7 +30,6 @@ from phenoradar.cv import CVError, RunExpressionCache
 from phenoradar.expression_input_cache import ExpressionCacheError
 from phenoradar.figures import FigureError
 from phenoradar.provenance import ProvenanceError
-from phenoradar.reporting import ReportError
 from phenoradar.split import SplitError
 from phenoradar.timing import TimingRecorder
 
@@ -95,19 +94,13 @@ def _stub_resolved_config(
     tree_path: str | None = None,
 ) -> SimpleNamespace:
     return SimpleNamespace(
-        runtime=SimpleNamespace(execution_stage=execution_stage, seed=42, n_jobs=1),
-        split=SimpleNamespace(group_col="contrast_pair_id"),
+        runtime=SimpleNamespace(execution_stage=execution_stage, n_jobs=1),
+        split=SimpleNamespace(),
         report=SimpleNamespace(
-            group_bootstrap=SimpleNamespace(
-                enabled=False,
-                n_resamples=2000,
-                confidence_level=0.95,
-            ),
             cell_type_expression=SimpleNamespace(enabled=False),
             go_enrichment=GOEnrichmentConfig(),
             kegg_enrichment=KEGGEnrichmentConfig(),
             mapman_enrichment=MapManEnrichmentConfig(),
-            summary=SimpleNamespace(group_col="family"),
             figures=SimpleNamespace(top_features=top_features, formats=["pdf"]),
             phylogenetic_imputation=SimpleNamespace(enabled=False),
         ),
@@ -116,17 +109,16 @@ def _stub_resolved_config(
             missing_expression=SimpleNamespace(method="none", zero_as_missing=False),
             feature_scaling=SimpleNamespace(method="standard"),
             sparse_feature_filter=SimpleNamespace(enabled=True),
-            low_variance_filter=SimpleNamespace(enabled=True),
             ranked_feature_filter=SimpleNamespace(method="none"),
-            correlation_filter=SimpleNamespace(enabled=False),
         )),
         dataset=DatasetConfig(
             metadata=MetadataConfig(
-                path="metadata.tsv", species_col="species", trait_col="C4",
+                path="metadata.tsv", sample_id_col="species", trait_state_col="C4",
                 contrast_group_col="contrast_pair_id",
             ),
             orthogroup_tpm=OrthogroupTPMConfig(
-                path="tpm.tsv", species_col="species", orthogroup_col="orthogroup", value_col="tpm",
+                path="tpm.tsv", sample_id_col="species",
+                orthogroup_col="orthogroup", value_col="tpm",
             ),
             tree_path=tree_path,
         ),
@@ -477,12 +469,13 @@ def test_config_writes_resolved_yaml(tmp_path: Path) -> None:
     config = _write(
         tmp_path / "config.yml",
         """
+dataset:
+  metadata:
+    split_group_col: contrast_pair_id
 runtime:
-  seed: 123
-split:
-  group_col: contrast_pair_id
+  n_jobs: 4
 model:
-  weighting: group_label_inverse
+  weighting: split_group_trait_state_equal
 """.strip()
         + "\n",
     )
@@ -503,10 +496,15 @@ model:
     assert out.exists()
     rendered = out.read_text(encoding="utf-8")
     payload = yaml.safe_load(rendered)
-    assert "weighting: group_label_inverse  # choices: none, group_label_inverse" in rendered
-    assert payload["runtime"]["seed"] == 123
+    assert (
+        "weighting: split_group_trait_state_equal  # choices: none, split_group_trait_state_equal"
+        in rendered
+    )
+    assert payload["runtime"]["n_jobs"] == 4
+    assert "seed" not in payload["runtime"]
+    assert list(payload)[:2] == ["feature_mode", "runtime"]
     assert "search_seed" not in payload["model_selection"]
-    assert payload["model"]["weighting"] == "group_label_inverse"
+    assert payload["model"]["weighting"] == "split_group_trait_state_equal"
     assert "group_subsample_repeat_index" not in payload["sampling"]
     assert "max_pivot_cells" not in payload["preprocess"]
 
@@ -526,12 +524,13 @@ def test_config_without_config_writes_default_yaml(
     assert result.exit_code == 0, result.output
     assert out.exists()
     payload = yaml.safe_load(out.read_text(encoding="utf-8"))
-    assert payload["runtime"]["seed"] == 42
+    assert "seed" not in payload["runtime"]
+    assert list(payload)[:2] == ["feature_mode", "runtime"]
     assert payload["runtime"]["execution_stage"] == "cv_only"
     assert payload["dataset"]["metadata"]["path"] == "testdata/c4_tiny/species_metadata.tsv"
     assert payload["dataset"]["orthogroup_tpm"]["path"] == "testdata/c4_tiny/tpm.tsv"
     assert payload["dataset"]["tree_path"] is None
-    assert payload["dataset"]["orthogroup_annotation_path"] is None
+    assert "orthogroup_annotation_path" not in payload["dataset"]
     assert payload["preprocess"]["expression"]["absent_feature_fill"] == 0
     assert payload["preprocess"]["expression"]["sparse_feature_filter"]["scope"] == "any_trait"
     assert (
@@ -543,18 +542,22 @@ def test_config_without_config_writes_default_yaml(
         mode="python",
         exclude={
             "sampling": {"group_subsample_repeat_index"},
+            "dataset": {"amino_acid"},
+            "preprocess": {"amino_acid"},
+            "report": {"structure"},
+            "runtime": {"amino_acid_matrix"},
         },
     )
-    assert list(payload["preprocess"]) == ["expression", "amino_acid"]
+    assert list(payload["preprocess"]) == ["expression"]
 
 
 @pytest.mark.parametrize(
     "settings",
     [
         "{}\n",
-        "runtime:\n  seed: 42\n",
-        "split:\n  group_col: null\n",
-        "split:\n  group_col: '   '\n",
+        "runtime:\n  n_jobs: 1\n",
+        "dataset:\n  metadata:\n    split_group_col: null\n",
+        "dataset:\n  metadata:\n    split_group_col: '   '\n",
         "preprocess:\n  expression:\n    sparse_feature_filter:\n"
         "      min_nonzero_fraction: [0.9, 1.0]\n",
     ],
@@ -566,7 +569,7 @@ def test_run_rejects_unspecified_group_column(
     config = _write(tmp_path / "config.yml", settings)
     result = CliRunner().invoke(app, ["run", "-c", str(config)])
     assert result.exit_code != 0
-    assert "split.group_col" in _plain_output(result.output)
+    assert "dataset.metadata.split_group_col" in _plain_output(result.output)
     assert not (tmp_path / "runs").exists()
 
 
@@ -716,6 +719,10 @@ def test_cli_accepts_short_help_option() -> None:
     assert run_help.exit_code == 0, run_help_output
     assert "Run training/evaluation pipeline." in run_help_output
 
+    retired_report = runner.invoke(app, ["report", "--help"])
+    assert retired_report.exit_code != 0
+    assert "No such command" in _plain_output(retired_report.output)
+
 
 def test_cli_accepts_global_version_option() -> None:
     runner = CliRunner()
@@ -738,20 +745,15 @@ def test_run_respects_execution_stage_override(
     config = _write(
         tmp_path / "config.yml",
         f"""
-split:
-  group_col: contrast_pair_id
 dataset:
   metadata:
+    split_group_col: contrast_pair_id
     path: {metadata}
   orthogroup_tpm:
     path: {tpm}
 report:
   figures:
     formats: [svg]
-  group_bootstrap:
-    enabled: true
-    n_resamples: 20
-    confidence_level: 0.9
 """.strip()
         + "\n",
     )
@@ -778,8 +780,6 @@ report:
     assert (run_dirs[0] / "split" / "tables" / "fold_validation_groups.tsv").exists()
     assert (run_dirs[0] / "split" / "tables" / "fold_diagnostics.tsv").exists()
     assert (run_dirs[0] / "cv" / "tables" / "metrics_cv.tsv").exists()
-    assert (run_dirs[0] / "cv" / "tables" / "group_bootstrap_metrics.tsv").exists()
-    assert (run_dirs[0] / "cv" / "tables" / "group_bootstrap_replicates.tsv").exists()
     assert (run_dirs[0] / "cv" / "tables" / "loss_by_split_cv.tsv").exists()
     assert (run_dirs[0] / "model" / "tables" / "thresholds.tsv").exists()
     assert (run_dirs[0] / "model" / "tables" / "evaluation_contract.tsv").exists()
@@ -847,7 +847,6 @@ report:
     assert (run_dirs[0] / "runtime" / "tables" / "timing.tsv").exists()
     assert (run_dirs[0] / "model_bundle").exists()
     assert (run_dirs[0] / "cv" / "figures" / "performance_metrics.svg").exists()
-    assert (run_dirs[0] / "cv" / "figures" / "performance_metrics_group_bootstrap.svg").exists()
     assert (run_dirs[0] / "cv" / "figures" / "log_loss_by_split.svg").exists()
     assert (run_dirs[0] / "cv" / "figures" / "feature_importance_top.svg").exists()
     assert (run_dirs[0] / "cv" / "figures" / "feature_expression_by_confusion.svg").exists()
@@ -921,30 +920,6 @@ report:
 
     metrics = pl.read_csv(run_dirs[0] / "cv" / "tables" / "metrics_cv.tsv", separator="\t")
     assert {"aggregate_scope", "fold_id", "metric", "metric_value"}.issubset(metrics.columns)
-    bootstrap_metrics = pl.read_csv(
-        run_dirs[0] / "cv" / "tables" / "group_bootstrap_metrics.tsv",
-        separator="\t",
-        null_values="NA",
-    )
-    assert set(bootstrap_metrics.get_column("metric")) == {
-        "roc_auc",
-        "pr_auc",
-        "balanced_accuracy",
-        "mcc",
-        "brier",
-        "log_loss",
-    }
-    assert bootstrap_metrics.get_column("group_col").unique().to_list() == ["contrast_pair_id"]
-    assert bootstrap_metrics.get_column("n_groups").unique().to_list() == [2]
-    assert bootstrap_metrics.get_column("n_resamples").unique().to_list() == [20]
-    assert bootstrap_metrics.get_column("confidence_level").unique().to_list() == [0.9]
-    bootstrap_replicates = pl.read_csv(
-        run_dirs[0] / "cv" / "tables" / "group_bootstrap_replicates.tsv",
-        separator="\t",
-        null_values="NA",
-    )
-    assert bootstrap_replicates.height == 20 * 6
-    assert bootstrap_replicates.get_column("resample_id").n_unique() == 20
     timing = pl.read_csv(
         run_dirs[0] / "runtime" / "tables" / "timing.tsv",
         separator="\t",
@@ -965,7 +940,6 @@ report:
         "config_resolution",
         "split_construction",
         "outer_cv",
-        "group_bootstrap",
         "final_refit",
         "artifact_writing",
         "figure_generation",
@@ -1023,7 +997,7 @@ report:
         separator="\t",
         null_values="NA",
     )
-    pr_auc_contract = evaluation_contract.filter(pl.col("metric_name") == "pr_auc").row(
+    pr_auc_contract = evaluation_contract.filter(pl.col("metric_name") == "average_precision").row(
         0, named=True
     )
     assert pr_auc_contract["display_name"] == "Average Precision"
@@ -1075,7 +1049,7 @@ report:
         "mcc",
         "balanced_accuracy",
         "roc_auc",
-        "pr_auc",
+        "average_precision",
         "brier",
         "log_loss",
     }.issubset(classification_summary.columns)
@@ -1084,7 +1058,7 @@ report:
         run_dirs[0] / "external_test" / "tables" / "metrics_external_test.tsv", separator="\t",
     )
     assert set(cv_metrics["metric"]) == set(test_metrics["metric"]) == {
-        "mcc", "balanced_accuracy", "roc_auc", "pr_auc", "brier", "log_loss",
+        "mcc", "balanced_accuracy", "roc_auc", "average_precision", "brier", "log_loss",
     }
     cv_loss = cv_metrics.filter(pl.col("metric") == "log_loss")
     assert cv_loss.filter(pl.col("aggregate_scope") == "macro")["metric_value"][0] == (
@@ -1109,14 +1083,6 @@ report:
     assert run_metadata["git_source"] in {"phenoradar_source", "unavailable"}
     assert "seed_policy" in run_metadata
     assert run_metadata["seed_policy"]["runtime_seed"] == 42
-    assert run_metadata["group_bootstrap"] == {
-        "group_col": "contrast_pair_id",
-        "n_groups": 2,
-        "n_resamples": 20,
-        "confidence_level": 0.9,
-        "bootstrap_method": "percentile_group",
-        "seed": bootstrap_metrics.get_column("seed").item(0),
-    }
     assert run_metadata["timing"]["artifact_path"] == "runtime/tables/timing.tsv"
     assert run_metadata["timing"]["clock"] == "time.perf_counter"
     assert run_metadata["timing"]["parallel_intervals_may_overlap"] is True
@@ -1128,11 +1094,11 @@ report:
     assert len(run_metadata["dataset_fingerprint"]) == 64
     assert len(run_metadata["split_fingerprint"]) == 64
     assert len(run_metadata["experiment_fingerprint"]) == 64
-    assert run_metadata["evaluation_contract"]["trait_col"] == "C4"
+    assert run_metadata["evaluation_contract"]["trait_state_col"] == "C4"
     metric_contract = run_metadata["evaluation_contract"]["metric_contract"]
     assert metric_contract["classification_threshold"]["threshold_value"] == 0.5
     assert metric_contract["classification_threshold"]["derived_from_cv"] is False
-    assert metric_contract["metrics"]["pr_auc"]["display_name"] == "Average Precision"
+    assert metric_contract["metrics"]["average_precision"]["display_name"] == "Average Precision"
 
 
 def test_run_cv_only_does_not_emit_final_prediction_tables(
@@ -1144,10 +1110,9 @@ def test_run_cv_only_does_not_emit_final_prediction_tables(
     config = _write(
         tmp_path / "config.yml",
         f"""
-split:
-  group_col: contrast_pair_id
 dataset:
   metadata:
+    split_group_col: contrast_pair_id
     path: {metadata}
   orthogroup_tpm:
     path: {tpm}
@@ -1164,8 +1129,6 @@ dataset:
     assert "progress=2/2" in result.output
     assert "features_before=" in result.output
     assert "features_after_sparse_feature_filter=" in result.output
-    assert "features_after_low_variance=" in result.output
-    assert "features_after_correlation=" in result.output
     assert "features_after=" in result.output
 
     run_dirs = sorted((tmp_path / "runs").glob("*_run_*"))
@@ -1236,10 +1199,9 @@ def test_run_default_progress_is_compact_without_stage_level_logs(
     config = _write(
         tmp_path / "config.yml",
         f"""
-split:
-  group_col: contrast_pair_id
 dataset:
   metadata:
+    split_group_col: contrast_pair_id
     path: {metadata}
   orthogroup_tpm:
     path: {tpm}
@@ -1327,11 +1289,11 @@ def test_run_emits_model_selection_artifacts_when_selection_active(
         f"""
 dataset:
   metadata:
+    split_group_col: contrast_pair_id
     path: {metadata}
   orthogroup_tpm:
     path: {tpm}
 split:
-  group_col: contrast_pair_id
   outer_cv_strategy: group_kfold
   outer_cv_n_splits: 2
 model_selection:
@@ -1484,10 +1446,9 @@ def test_run_rejects_verbose_and_quiet_together(
     config = _write(
         tmp_path / "config.yml",
         f"""
-split:
-  group_col: contrast_pair_id
 dataset:
   metadata:
+    split_group_col: contrast_pair_id
     path: {metadata}
   orthogroup_tpm:
     path: {tpm}
@@ -1512,10 +1473,9 @@ def test_predict_uses_model_bundle_and_emits_predict_artifacts(
     config = _write(
         tmp_path / "config.yml",
         f"""
-split:
-  group_col: contrast_pair_id
 dataset:
   metadata:
+    split_group_col: contrast_pair_id
     path: {metadata}
   orthogroup_tpm:
     path: {tpm}
@@ -1597,273 +1557,6 @@ dataset:
     assert "seed_policy" in predict_metadata
 
 
-def test_report_aggregates_run_and_predict_outputs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    runner = CliRunner()
-    monkeypatch.chdir(tmp_path)
-    metadata, tpm = _write_split_fixture(tmp_path)
-    config = _write(
-        tmp_path / "config.yml",
-        f"""
-split:
-  group_col: contrast_pair_id
-dataset:
-  metadata:
-    path: {metadata}
-  orthogroup_tpm:
-    path: {tpm}
-""".strip()
-        + "\n",
-    )
-
-    full_run_result = runner.invoke(
-        app,
-        [
-            "run",
-            "-c",
-            str(config),
-            "--execution-stage",
-            "full_run",
-        ],
-    )
-    assert full_run_result.exit_code == 0, full_run_result.output
-    run_dirs = sorted((tmp_path / "runs").glob("*_run_*"))
-    assert len(run_dirs) == 1
-
-    predict_result = runner.invoke(
-        app,
-        [
-            "predict",
-            "--model-bundle",
-            str(run_dirs[0] / "model_bundle"),
-            "-c",
-            str(config),
-        ],
-    )
-    assert predict_result.exit_code == 0, predict_result.output
-
-    report_result = runner.invoke(
-        app,
-        [
-            "report",
-            "--runs-root",
-            str(tmp_path / "runs"),
-        ],
-    )
-    assert report_result.exit_code == 0, report_result.output
-
-    report_dirs = sorted((tmp_path / "reports").glob("*_report_*"))
-    assert len(report_dirs) == 1
-    report_dir = report_dirs[0]
-    assert (report_dir / "report_manifest.json").exists()
-    assert (report_dir / "report_runs.tsv").exists()
-    assert (report_dir / "report_ranking.tsv").exists()
-    assert (report_dir / "report_warnings.tsv").exists()
-    assert (report_dir / "figures").exists()
-    assert (report_dir / "figures" / "report_metric_ranking.pdf").exists()
-    assert (report_dir / "figures" / "report_metric_comparison.pdf").exists()
-    assert (report_dir / "figures" / "report_stage_breakdown.pdf").exists()
-    assert not list((report_dir / "figures").glob("*.svg"))
-    both_formats = tmp_path / "both_formats"
-    result = runner.invoke(app, [
-        "report", "--runs-root", str(tmp_path / "runs"),
-        "--figure-format", "both", "--out", str(both_formats),
-    ])
-    assert result.exit_code == 0, result.output
-    for extension in ("pdf", "svg"):
-        assert (both_formats / "figures" / f"report_metric_ranking.{extension}").is_file()
-
-    report_runs = pl.read_csv(report_dir / "report_runs.tsv", separator="\t")
-    assert {"run_id", "execution_stage", "metric_value"}.issubset(report_runs.columns)
-    stages = set(report_runs.select("execution_stage").to_series().to_list())
-    assert {"full_run", "predict"}.issubset(stages)
-
-    report_ranking = pl.read_csv(report_dir / "report_ranking.tsv", separator="\t")
-    assert {"rank", "run_id", "execution_stage", "metric_value"}.issubset(report_ranking.columns)
-    if report_ranking.height > 0:
-        ranking_stages = set(report_ranking.select("execution_stage").to_series().to_list())
-        assert "predict" not in ranking_stages
-
-
-def test_report_cli_ranks_brier_in_ascending_order(tmp_path: Path) -> None:
-    runs_root = tmp_path / "runs"
-    for run_id, start_time, brier in [
-        ("20260101T000001Z_run_worst", "2026-01-01T00:00:00+00:00", 0.40),
-        ("20260101T000002Z_run_best", "2026-01-02T00:00:00+00:00", 0.05),
-    ]:
-        run_dir = runs_root / run_id
-        run_dir.mkdir(parents=True)
-        _write(
-            run_dir / "run_metadata.json",
-            json.dumps(
-                {
-                    "command": "run",
-                    "execution_stage": "full_run",
-                    "status": "ok",
-                    "start_time": start_time,
-                    "end_time": start_time,
-                    "duration_sec": 1.0,
-                    "warnings": [],
-                }
-            )
-            + "\n",
-        )
-        _write(run_dir / "resolved_config.yml", "runtime:\n  seed: 42\n")
-        pl.DataFrame(
-            {
-                "aggregate_scope": ["macro"],
-                "fold_id": ["NA"],
-                "metric": ["brier"],
-                "metric_value": [brier],
-            }
-        ).write_csv(run_dir / "metrics_cv.tsv", separator="\t")
-
-    report_dir = tmp_path / "report"
-    result = CliRunner().invoke(
-        app,
-        [
-            "report",
-            "--runs-root",
-            str(runs_root),
-            "--primary-metric",
-            "brier",
-            "--out",
-            str(report_dir),
-        ],
-    )
-
-    assert result.exit_code == 0, result.output
-    ranking = pl.read_csv(report_dir / "report_ranking.tsv", separator="\t")
-    assert ranking.select("run_id").to_series().to_list() == [
-        "20260101T000002Z_run_best",
-        "20260101T000001Z_run_worst",
-    ]
-    assert ranking.select("metric_value").to_series().to_list() == [0.05, 0.40]
-
-
-def test_report_strict_fails_on_missing_required_artifacts(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    runner = CliRunner()
-    monkeypatch.chdir(tmp_path)
-    broken_run_dir = tmp_path / "runs" / "20260101T000000Z_run_broken"
-    broken_run_dir.mkdir(parents=True)
-
-    non_strict_result = runner.invoke(
-        app,
-        [
-            "report",
-            "--runs-root",
-            str(tmp_path / "runs"),
-        ],
-    )
-    assert non_strict_result.exit_code == 0, non_strict_result.output
-    report_dirs = sorted((tmp_path / "reports").glob("*_report_*"))
-    assert len(report_dirs) == 1
-    warnings_df = pl.read_csv(report_dirs[0] / "report_warnings.tsv", separator="\t")
-    assert warnings_df.height >= 1
-
-    strict_result = runner.invoke(
-        app,
-        [
-            "report",
-            "--runs-root",
-            str(tmp_path / "runs"),
-            "--strict",
-        ],
-    )
-    assert strict_result.exit_code != 0
-
-
-def test_report_non_strict_skips_invalid_metadata_artifact(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    runner = CliRunner()
-    monkeypatch.chdir(tmp_path)
-    broken_run_dir = tmp_path / "runs" / "20260101T000000Z_run_invalid_meta"
-    broken_run_dir.mkdir(parents=True)
-    _write(
-        broken_run_dir / "run_metadata.json",
-        "{invalid-json}\n",
-    )
-    _write(
-        broken_run_dir / "resolved_config.yml",
-        "runtime:\n  seed: 42\n",
-    )
-
-    non_strict_result = runner.invoke(
-        app,
-        [
-            "report",
-            "--runs-root",
-            str(tmp_path / "runs"),
-        ],
-    )
-    assert non_strict_result.exit_code == 0, non_strict_result.output
-    report_dirs = sorted((tmp_path / "reports").glob("*_report_*"))
-    assert len(report_dirs) == 1
-    warnings_df = pl.read_csv(report_dirs[0] / "report_warnings.tsv", separator="\t")
-    assert warnings_df.filter(pl.col("warning_type") == "invalid_artifact").height >= 1
-
-    strict_result = runner.invoke(
-        app,
-        [
-            "report",
-            "--runs-root",
-            str(tmp_path / "runs"),
-            "--strict",
-        ],
-    )
-    assert strict_result.exit_code != 0
-
-
-def test_report_quiet_emits_warning_type_summary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    runner = CliRunner()
-    monkeypatch.chdir(tmp_path)
-    runs_root = tmp_path / "runs"
-    runs_root.mkdir(parents=True)
-
-    missing_meta = runs_root / "20260101T000000Z_run_missing_meta"
-    missing_meta.mkdir(parents=True)
-
-    invalid_meta = runs_root / "20260101T000001Z_run_invalid_meta"
-    invalid_meta.mkdir(parents=True)
-    _write(invalid_meta / "run_metadata.json", "{invalid-json}\n")
-    _write(invalid_meta / "resolved_config.yml", "runtime:\n  seed: 42\n")
-
-    result = runner.invoke(
-        app,
-        [
-            "report",
-            "--runs-root",
-            str(runs_root),
-            "--quiet",
-        ],
-    )
-
-    assert result.exit_code == 0, result.output
-    assert "WARNING: Recorded 2 warning row(s)." in result.output
-    assert "WARNING: Warning type summary (2 type(s))." in result.output
-    assert "type=invalid_artifact, rows=1, runs=1" in result.output
-    assert "type=missing_artifact, rows=1, runs=1" in result.output
-
-
-def test_report_requires_run_selection_arguments(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    runner = CliRunner()
-    monkeypatch.chdir(tmp_path)
-
-    result = runner.invoke(app, ["report"])
-    output = _plain_output(result.output)
-
-    assert result.exit_code != 0
-    assert "Either --run-dir or --runs-root must be provided" in output
-
-
 def test_config_fails_for_invalid_yaml(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     runner = CliRunner()
     monkeypatch.chdir(tmp_path)
@@ -1915,6 +1608,12 @@ dataset:
             manifest={},
         ),
     )
+    from phenoradar.predict_evidence import PredictEvidenceArtifacts
+
+    monkeypatch.setattr(
+        "phenoradar.cli.build_predict_evidence_artifacts",
+        lambda *_args, **_kwargs: PredictEvidenceArtifacts(),
+    )
     monkeypatch.setattr(
         "phenoradar.cli.predict_with_bundle",
         lambda *_args, **_kwargs: (
@@ -1937,25 +1636,6 @@ dataset:
 
     assert result.exit_code != 0
     assert "figure write failed" in result.output
-
-
-def test_report_fails_when_generate_report_raises(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    runner = CliRunner()
-    monkeypatch.chdir(tmp_path)
-    runs_root = tmp_path / "runs"
-    runs_root.mkdir()
-
-    monkeypatch.setattr(
-        "phenoradar.cli.generate_report",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(ReportError("report failure")),
-    )
-
-    result = runner.invoke(app, ["report", "--runs-root", str(runs_root)])
-
-    assert result.exit_code != 0
-    assert "report failure" in result.output
 
 
 def test_run_fails_when_config_resolution_raises(
@@ -2030,9 +1710,9 @@ def test_run_rejects_multiple_condition_variables_before_creating_run(
 @pytest.mark.parametrize(
     ("ranked_settings", "varying_field", "expected_values"),
     [
-        ("method: [none, pair_aware]\n      max_features: 100", "method",
-         ["none", "pair_aware"]),
-        ("method: pair_aware\n      max_features: [null, 1000, 100]", "max_features",
+        ("method: [none, within_contrast_group]\n      max_features: 100", "method",
+         ["none", "within_contrast_group"]),
+        ("method: within_contrast_group\n      max_features: [null, 1000, 100]", "max_features",
          [None, 1000, 100]),
     ],
 )
@@ -2045,15 +1725,16 @@ def test_run_expands_scalar_lists_into_ordered_study_and_resumes(
     config = _write(
         tmp_path / "config.yml",
         f"""
-split:
-  group_col: contrast_pair_id
+dataset:
+  metadata:
+    split_group_col: contrast_pair_id
 preprocess:
   expression:
     ranked_feature_filter:
       {ranked_settings}
 sampling:
   strategy: all_samples
-  max_samples_per_label_per_group: null
+  max_samples_per_trait_state_per_group: null
   sampled_set_count: 1
 """.lstrip(),
     )
@@ -2570,6 +2251,12 @@ def test_predict_fails_when_input_provenance_collection_raises(
             manifest={},
         ),
     )
+    from phenoradar.predict_evidence import PredictEvidenceArtifacts
+
+    monkeypatch.setattr(
+        "phenoradar.cli.build_predict_evidence_artifacts",
+        lambda *_args, **_kwargs: PredictEvidenceArtifacts(),
+    )
     monkeypatch.setattr(
         "phenoradar.cli.predict_with_bundle",
         lambda *_args, **_kwargs: (
@@ -2607,10 +2294,9 @@ def test_predict_reuses_bundle_without_invoking_training_paths(
     config = _write(
         tmp_path / "config.yml",
         f"""
-split:
-  group_col: contrast_pair_id
 dataset:
   metadata:
+    split_group_col: contrast_pair_id
     path: {metadata}
   orthogroup_tpm:
     path: {tpm}

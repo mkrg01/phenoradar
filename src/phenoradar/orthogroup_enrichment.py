@@ -60,7 +60,7 @@ def read_enrichment_scopes(
     run_dir: Path,
     config: AppConfig,
 ) -> EnrichmentScopes:
-    if config.feature_mode != "expression" or config.model.name == "random_forest":
+    if config.feature_mode != "expression":
         raise ValueError("Enrichment requires a signed linear expression model.")
     full_run = config.runtime.execution_stage == "full_run"
     backgrounds: dict[str | None, set[str]] = defaultdict(set)

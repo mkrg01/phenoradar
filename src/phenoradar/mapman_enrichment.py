@@ -8,6 +8,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from phenoradar.config.schema import AppConfig
+from phenoradar.figure_runtime import use_figure_settings
 from phenoradar.orthogroup_enrichment import read_enrichment_scopes, write_enrichment_report
 from phenoradar.provenance import file_identity
 
@@ -108,12 +109,13 @@ def write_mapman_enrichment(
     out = run_dir / "mapman_enrichment"
     out.mkdir(exist_ok=True)
     (out / "metadata.json").unlink(missing_ok=True)
-    write_enrichment_report(
-        run_dir, out, scopes, annotations, names,
-        id_column="bin_id", term_kind="MapMan bins", fdr=settings.fdr,
-        formats=config.report.figures.formats,
-        coefficient_groups=settings.coefficient_groups,
-    )
+    with use_figure_settings(config.report.figures):
+        write_enrichment_report(
+            run_dir, out, scopes, annotations, names,
+            id_column="bin_id", term_kind="MapMan bins", fdr=settings.fdr,
+            formats=config.report.figures.formats,
+            coefficient_groups=settings.coefficient_groups,
+        )
     metadata = {
         "annotation_sources": identities,
         "orthodb_release": source["orthodb_release"],

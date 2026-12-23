@@ -204,7 +204,7 @@ def abstention_summary(predictions: pl.DataFrame) -> pl.DataFrame:
                     "positive_error_rate",
                     "negative_error_rate",
                     "roc_auc",
-                    "pr_auc",
+                    "average_precision",
                     "balanced_accuracy",
                     "mcc",
                     "brier",

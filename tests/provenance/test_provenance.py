@@ -139,12 +139,12 @@ def test_experiment_fingerprint_changes_with_evaluation_contract() -> None:
     first = experiment_fingerprint(
         dataset_sha256=dataset_sha256,
         split_sha256=split_sha256,
-        evaluation_contract={"trait_col": "C4", "group_col": "group"},
+        evaluation_contract={"trait_state_col": "C4", "group_col": "group"},
     )
     second = experiment_fingerprint(
         dataset_sha256=dataset_sha256,
         split_sha256=split_sha256,
-        evaluation_contract={"trait_col": "C3", "group_col": "group"},
+        evaluation_contract={"trait_state_col": "C3", "group_col": "group"},
     )
 
     assert first != second

@@ -76,22 +76,3 @@ def test_compact_predictions_preserve_missing_values_and_original_model(
     assert len(entry.feature_names) == (1 if intercept_only else 3)
     if not intercept_only:
         assert "tiny" in entry.feature_names
-
-
-@pytest.mark.parametrize("transform", ["sample_rank", "sample_percentile_rank"])
-def test_rank_predictions_keep_the_complete_feature_row(transform: str) -> None:
-    config = AppConfig.model_validate(
-        {
-            "dataset": {
-                "metadata": {"path": "unused.tsv"},
-                "orthogroup_tpm": {"path": "unused.tsv"},
-            },
-            "preprocess": {"expression": {"expression_transform": {"method": transform}}},
-        }
-    )
-    model = GlmnetLogisticRegression()
-    model.coef_ = np.array([0.0, 1.0])
-    names = ["zero", "active"]
-    entry = _compact_prediction_entry(config, names, None, model)
-    assert entry.feature_names == names
-    assert entry.model is model

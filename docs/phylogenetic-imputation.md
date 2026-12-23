@@ -27,6 +27,8 @@ dataset:
   tree_path: c4_dataset/phylogeny/all/dating/species_tree.dated.nwk
 
 report:
+  figures:
+    tree_axis: age  # Use for dated trees with branch lengths in Ma.
   phylogenetic_imputation:
     enabled: true
     branch_length_mode: input
@@ -59,14 +61,14 @@ rejected.
 Results are conditional on the tree and branch treatment; neither mode integrates
 topology/length uncertainty. Taxonomic subdivisions can affect unit-length results.
 
-Known traits come from metadata using `dataset.metadata.species_col` and `dataset.metadata.trait_col`.
+Known traits come from metadata using `dataset.metadata.sample_id_col` and `dataset.metadata.trait_state_col`.
 All observed, non-excluded species can serve as interpretation references,
 including external-test species. No extra reference table is needed.
 
 Expression `full_run` bundles save an integrity-verified
 `observed_traits.parquet` even when imputation is disabled. `predict` merges it
 with optional metadata traits; conflicting labels are errors. The saved trait
-name is used unless `dataset.metadata.trait_col` is explicitly supplied. Species with known
+name is used unless `dataset.metadata.trait_state_col` is explicitly supplied. Species with known
 traits in either source are excluded from discrepancy candidates.
 
 With no known references, imputation is skipped
@@ -82,7 +84,7 @@ All paths are under `inference/`:
 | `tables/phylogenetic_imputation.tsv` | Targets and references, observed traits, ASR probabilities, and status |
 | `tables/phylogenetic_comparison.tsv` | Unknown targets ordered by absolute probability difference |
 | `tables/phylogenetic_positive_candidates.tsv` | Accepted positive unknowns with `phylo_prob < 0.5` and positive signed difference |
-| `figures/phylogenetic_imputation_tree.pdf` | Tree, ancestral probabilities, traits, predictions, differences, and statuses |
+| `figures/phylogenetic_imputation_tree.pdf` | Tree, ancestral and tip probabilities, and final-model predictions for inference and external test runs |
 | `figures/model_vs_phylogenetic_probability.pdf` | Monochrome probability scatter with log-count marginal distributions |
 | `figures/phylogenetic_candidate_stability.pdf` | Positive discordant candidates with final-model, outer-fold and phylogenetic probabilities when outer-fold predictions are available |
 | `figures/phylogenetic_positive_candidates.pdf` | Upper-left quadrant (`phylo_prob < 0.5`, `prob ≥ 0.5`) with nearby species labels |

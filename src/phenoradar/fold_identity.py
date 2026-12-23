@@ -31,7 +31,7 @@ def validation_fold_ids(
 
 
 def configure_fold_seed_ids(config: AppConfig, manifest: pl.DataFrame) -> None:
-    """Restore legacy seed indices even when processing a saved split manifest."""
+    """Restore stable seed indices from a saved split manifest."""
     config._fold_seed_ids = {}
     if "fold_index" not in manifest.columns:
         return

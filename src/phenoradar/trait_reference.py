@@ -10,17 +10,17 @@ TRAIT_SCHEMA = {"species": pl.String, "label": pl.Int8}
 def read_observed_traits(
     metadata_path: str | None,
     *,
-    species_col: str,
-    trait_col: str,
+    sample_id_col: str,
+    trait_state_col: str,
     exclude_col: str | None = None,
 ) -> pl.DataFrame:
     """Read known traits without requiring expression or contrast-pair membership."""
     if metadata_path is None:
         return pl.DataFrame(schema=TRAIT_SCHEMA)
     frame = pl.read_csv(Path(metadata_path), separator="\t", infer_schema=False)
-    if species_col not in frame.columns:
-        raise ValueError(f"Metadata is missing species column: {species_col}")
-    if trait_col not in frame.columns:
+    if sample_id_col not in frame.columns:
+        raise ValueError(f"Metadata is missing species column: {sample_id_col}")
+    if trait_state_col not in frame.columns:
         return pl.DataFrame(schema=TRAIT_SCHEMA)
     if exclude_col is not None:
         if exclude_col not in frame.columns:
@@ -33,8 +33,8 @@ def read_observed_traits(
             .fill_null(False)
         )
     frame = frame.select(
-        pl.col(species_col).str.strip_chars().alias("species"),
-        pl.col(trait_col).str.strip_chars().alias("label"),
+        pl.col(sample_id_col).str.strip_chars().alias("species"),
+        pl.col(trait_state_col).str.strip_chars().alias("label"),
     )
     return validate_observed_traits(frame)
 

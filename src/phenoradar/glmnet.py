@@ -104,12 +104,6 @@ class GlmnetLogisticRegression(ClassifierMixin, BaseEstimator):  # type: ignore[
         self.penalty_factor = penalty_factor
         self.coefficient_constraint = coefficient_constraint
 
-    def __setstate__(self, state: dict[str, Any]) -> None:
-        state = dict(state)
-        legacy = state.pop("nonnegative_coefficients", False)
-        state.setdefault("coefficient_constraint", "nonnegative" if legacy else "none")
-        super().__setstate__(state)
-
     def fit(
         self, X: Any, y: np.ndarray, sample_weight: np.ndarray | None = None
     ) -> GlmnetLogisticRegression:

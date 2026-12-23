@@ -8,29 +8,47 @@ phenoradar config --out defaults.yml
 phenoradar config -c config_expression.yml --out resolved.yml
 ```
 
-The run YAML requires `split.group_col`. Other omitted keys use built-in defaults,
-and unknown keys are rejected. Generated configs list all user-facing settings,
-including inactive and nullable fields. Each run saves its effective settings in
+The run YAML requires `dataset.metadata.split_group_col`. Other omitted keys use built-in defaults,
+and unknown keys are rejected. Generated configs list the settings for the selected feature mode, including
+nullable fields and comments showing the available choices. Each run saves its effective settings in
 `resolved_config.yml`.
 
 The repository's `config_expression.yml` uses
 [PhenoRadar Prep analysis outputs](https://github.com/mkrg01/phenoradar_prep/blob/v0.8.19/docs/phenoradar_inputs.md),
 zero filling for absent expression values, an automatic pseudocount, and model
-selection. Its sparse feature filter uses `block_equal` weighting and `any_trait`
+selection. Its sparse feature filter uses `split_group_equal` weighting and `any_trait`
 scope with a threshold of `0.8`. It uses a parallelism budget of eight CPUs.
 The defaults below describe `phenoradar config` without `-c`.
 
 Use these sections to find settings:
 
-- [Dataset](#dataset), [feature mode](#feature_mode), [splits](#split), and [sampling](#sampling)
+- [Feature mode](#feature_mode), [runtime](#runtime), [dataset](#dataset), [splits](#split), and [sampling](#sampling)
 - [Expression preprocessing](#preprocess) and [missing expression](#missing-expression-and-abstention)
 - [Models](#model) and [model selection](#model_selection)
-- [Report](#report) and [runtime](#runtime) settings
+- [Report](#report) settings
 - [Prediction settings](#prediction-settings) and [condition comparisons](#ordered-multi-condition-runs)
 
 ## `feature_mode`
 
 Choose `expression` (default), `amino_acid`, or `combined`.
+
+## `runtime`
+
+| Key | Default | Purpose / accepted values |
+| --- | --- | --- |
+| `n_jobs` | `1` | Positive CPU upper bound for parallel work |
+| `execution_stage` | `cv_only` | `cv_only` or `full_run`, with a CLI override |
+| `amino_acid_matrix` | `auto` | Use `packed` for unranked sites in amino-acid and combined runs when compatible native kernels are available, otherwise use `csc`. Set `csc` to enable disk-backed matrices. |
+
+The base random seed is fixed at 42 for reproducible splitting, sampling,
+and model fitting.
+
+Training parallelism shares the `n_jobs` budget across folds, candidates, and
+supported model threads. Sequence grid CV uses a shared inner-fold queue and
+separate refit processes within the available memory budget.
+The CLI initializes Polars threads from this value unless `POLARS_MAX_THREADS`
+is already set. Native BLAS/OpenMP threads are limited during execution. Direct
+Python invocations must set Polars limits before import when a strict cap matters.
 
 ## `dataset`
 
@@ -39,16 +57,18 @@ Keys in each table are relative to the section heading.
 | Key | Default | Purpose / accepted values |
 | --- | --- | --- |
 | `metadata.path` | `testdata/c4_tiny/species_metadata.tsv` | Species metadata TSV |
-| `metadata.species_col` | `species` | Species ID column in the metadata |
-| `metadata.trait_col` | `C4` | Binary label column in the metadata |
-| `metadata.contrast_group_col` | `contrast_pair_id`, or `phylogenetic_block_id` when chosen in `split.group_col` | Metadata group for within-group trait comparisons. Use `null` to disable contrasts. |
+| `metadata.sample_id_col` | `species` | Species ID column in the metadata |
+| `metadata.trait_state_col` | `C4` | Binary label column in the metadata |
+| `metadata.split_group_col` | Required in run YAML | Metadata group kept intact during CV and used for sampling and weighting |
+| `metadata.contrast_group_col` | `contrast_pair_id`, or `phylogenetic_block_id` when chosen in `dataset.metadata.split_group_col` | Metadata group for within-group trait comparisons. Use `null` to disable contrasts. |
+| `metadata.summary_group_col` | `family` | Metadata column for grouped summaries and display labels |
+| `metadata.exclude_col` | `null` | Optional column removing flagged species from every pool |
 | `orthogroup_tpm.path` | `testdata/c4_tiny/tpm.tsv` | Long-format OG expression TSV or gzip-compressed TSV |
-| `orthogroup_tpm.species_col` | `species` | Species ID column in the expression table |
+| `orthogroup_tpm.sample_id_col` | `species` | Species ID column in the expression table |
 | `orthogroup_tpm.orthogroup_col` | `orthogroup` | Orthogroup ID column in the expression table |
 | `orthogroup_tpm.value_col` | `tpm` | Expression value column |
 | `tree_path` | `null` | Optional Newick tree for annotations and figures |
 | `orthodb_release` | `null` | Optional exact OrthoDB release, such as `v12.2`. Downloads the orthogroup annotation table on first use and caches it. |
-| `orthogroup_annotation_path` | `null` | Optional local headerless annotation TSV/TSV.GZ. Takes precedence over automatic download. |
 | `amino_acid.alignment_dir` | `null` | Required for sequence and combined modes |
 | `amino_acid.sequence_tpm_path` | `null` | Gene-level TPM TSV/TSV.GZ for weighted sequence frequencies |
 
@@ -65,23 +85,21 @@ each training scope. Delete the cache directory between runs to reclaim disk spa
 
 | Key | Default | Purpose / accepted values |
 | --- | --- | --- |
-| `group_col` | Required in run YAML | Metadata group kept intact during CV; also used for sampling and weighting |
-| `exclude_col` | `null` | Optional column removing flagged species from every pool |
-| `require_both_labels_per_group` | `false` | Reserve labeled single-label groups for external testing |
+| `require_both_trait_states_per_group` | `false` | Reserve labeled single-label groups for external testing |
 | `outer_cv_strategy` | `logo` | `logo`, `group_kfold`, or `stratified_group_kfold` |
 | `outer_cv_n_splits` | `null` | Required integer ≥ 2 for either K-fold strategy; must be `null` for `logo` |
 
 `logo` holds out one group at a time. `stratified_group_kfold` approximates the
 label ratio while preserving groups and shuffling reproducibly with
-`runtime.seed`.
+the fixed random seed of 42.
 
-Set `split.group_col` explicitly, including for condition studies. The repository
+Set `dataset.metadata.split_group_col` explicitly, including for condition studies. The repository
 C4 configuration uses `phylogenetic_block_id`. Configurations generated by
 `phenoradar config` for the bundled example specify `contrast_pair_id`.
 
 With a contrast-pair or expanded-clade split, labeled species missing a group become external-test
 species. For other split groups, missing groups are errors unless the species
-is excluded or unlabeled. `require_both_labels_per_group: true` removes
+is excluded or unlabeled. `require_both_trait_states_per_group: true` removes
 single-label groups from both CV and final-refit training. See
 [pool assignment](data-format.md#metadata-tsv) for all routing rules.
 
@@ -93,7 +111,7 @@ one label; metrics requiring both labels are then `NA`.
 | Key | Default | Purpose / accepted values |
 | --- | --- | --- |
 | `strategy` | `all_samples` | Use all eligible training samples, or choose `group_balanced` |
-| `max_samples_per_label_per_group` | `null` | Positive per-label cap for balanced sampling. Use `null` for no cap. |
+| `max_samples_per_trait_state_per_group` | `null` | Positive per-label cap for balanced sampling. Use `null` for no cap. |
 | `sampled_set_count` | `1` | Positive number of sampled training sets |
 | `training_group_count` | `null` | Exact positive number of training groups; `null` keeps all |
 | `group_subsample_repeats` | `1` | Positive number of independent group-subset conditions |
@@ -123,10 +141,8 @@ Expression processing runs in this order:
 
 1. Expression transform
 2. Sparse and missing-observation eligibility filters
-3. Low-variance filter
-4. Ranked feature filter
-5. Correlation filter
-6. Clipping to the training range and feature scaling
+3. Ranked feature filter
+4. Clipping to the training range and feature scaling
 
 Each model learns filters and scaling from its sampled training rows, including
 within inner CV. Validation and prediction rows never fit preprocessing.
@@ -134,8 +150,8 @@ Expression preprocessing is inactive in sequence-only mode.
 
 | Key | Default | Purpose / accepted values |
 | --- | --- | --- |
-| `absent_feature_fill` | `0` | `0` or `nan`; `nan` requires random forest or neutral logistic regression |
-| `expression_transform.method` | `log1p` | `none`, `log1p`, `sample_rank`, `sample_percentile_rank` |
+| `absent_feature_fill` | `0` | `0` or `nan`; `nan` requires neutral logistic regression |
+| `expression_transform.method` | `log1p` | `none`, `log1p` |
 | `expression_transform.pseudocount` | `1.0` | Positive, finite TPM scale or `auto` for `log1p` |
 | `feature_scaling.method` | `standard` | `standard` or `none` |
 | `feature_scaling.clip_to_training_range` | `true` | Clip transformed values to each OG's training minimum and maximum |
@@ -145,10 +161,7 @@ differences among low TPM values while observed zeros still transform to zero.
 The missing-expression policy is applied before transformation. For logistic
 regression with `missing_expression.method: none`, use
 `zero_as_missing: false` and `absent_feature_fill: 0`. The configured scale is
-saved in model bundles and reused at inference. Rank transforms rank positive
-features within each species and keep zeros at zero. Percentile ranks divide by
-the number of positive features, so the largest positive feature is 1. Ranking
-uses the full transform schema before feature filtering.
+saved in model bundles and reused at inference.
 
 For `pseudocount: auto`, each training split takes the median of
 `1,000,000 / OG count` across its training species. The count is the number of
@@ -179,15 +192,15 @@ continue to use their original fitted preprocessing.
 | `enabled` | `true` | Enable prevalence filtering |
 | `min_nonzero_fraction` | `0.8` | Required fraction in `[0, 1]` when enabled |
 | `scope` | `any_trait` | `all_samples`, `any_trait`, `trait_0`, or `trait_1` |
-| `weighting` | `species` | `species` gives equal weight to each training species. `block_equal` gives equal weight to each training split group. |
+| `weighting` | `species` | `species` gives equal weight to each training species. `split_group_equal` gives equal weight to each training split group. |
 
 `all_samples` uses all sampled training species. `any_trait` keeps a feature if
 at least one label class meets the threshold; `trait_0` and `trait_1` use only
 that class. Zeros and missing values count in the denominator, never the
 numerator. Model sample weights do not change these fractions.
 
-With `weighting: block_equal`, calculate the nonzero fraction within each
-training group defined by `split.group_col`, then average the group fractions.
+With `weighting: split_group_equal`, calculate the nonzero fraction within each
+training group defined by `dataset.metadata.split_group_col`, then average the group fractions.
 For trait-specific fractions, average only groups containing the corresponding
 trait. `any_trait` applies the threshold to the larger of the two trait averages.
 Each inner fold, outer fold, and final refit uses its own training rows.
@@ -196,36 +209,26 @@ For example, a feature observed in all five trait-1 species and one of five
 trait-0 species has prevalence 0.6 overall and 1.0 in trait 1. At a 0.8 threshold,
 `all_samples` removes it; `any_trait` and `trait_1` retain it.
 
-### Low-variance and correlation filters
-
-| Key | Default | Rule |
-| --- | --- | --- |
-| `low_variance_filter.enabled` | `false` | Enable variance filtering |
-| `low_variance_filter.min_variance` | `null` | Required value ≥ 0 when enabled |
-| `correlation_filter.enabled` | `false` | Enable correlated-feature removal |
-| `correlation_filter.method` | `pearson` | `pearson` or `spearman` |
-| `correlation_filter.max_abs_correlation` | `null` | Required value in `(0, 1]` when enabled |
-
 ### Ranked feature filter
 
 | Key under `ranked_feature_filter` | Default | Purpose / accepted values |
 | --- | --- | --- |
-| `method` | `none` | `none`, `pair_aware`, `unpaired`, or `variance` |
+| `method` | `none` | `none`, `within_contrast_group`, `unpaired`, or `variance` |
 | `max_features` | `null` | Positive feature limit; `null` disables the entire ranked filter |
-| `min_contrast_groups` | `1` | Positive minimum number of valid contrast groups for pair-aware scoring |
+| `min_contrast_groups` | `1` | Positive minimum number of valid contrast groups for within-contrast-group scoring |
 | `higher_in_trait` | `null` | Both directions (`null`), higher in trait `1`, or higher in trait `0` |
 
-`pair_aware` ranks stabilized t-like scores from within-pair label contrasts.
-It requires `dataset.metadata.contrast_group_col`, independently of `split.group_col`.
+`within_contrast_group` ranks stabilized t-like scores from within-group trait-state contrasts.
+It requires `dataset.metadata.contrast_group_col`, independently of `dataset.metadata.split_group_col`.
 `unpaired` ranks label-mean differences divided by stabilized Welch standard
 errors. Both fall back to effect magnitude when usable standard errors are
 unavailable. `variance` ranks training sample variance without labels.
 
-Direction applies only to `pair_aware` or `unpaired`: the signed effect is
+Direction applies only to `within_contrast_group` or `unpaired`: the signed effect is
 `mean(trait 1) - mean(trait 0)`. Directional filters keep at most `max_features`
 eligible features, never filling with opposite or zero effects. They fail if
 no eligible features remain or direction cannot be verified. With too few
-valid pairs, two-sided pair-aware filtering instead skips with a warning.
+valid contrast groups, two-sided within-contrast-group filtering instead skips with a warning.
 
 For positive trait-1 expression evidence:
 
@@ -236,7 +239,7 @@ preprocess:
       min_nonzero_fraction: 0.9
       scope: trait_1
     ranked_feature_filter:
-      method: pair_aware
+      method: within_contrast_group
       max_features: 200
       higher_in_trait: 1
 ```
@@ -276,7 +279,7 @@ abstention:
 Neutral mode fits means and population standard deviations on observed training
 values. Unknown standardized inputs become zero, giving zero linear contribution.
 All-missing, singleton, and constant-observation features are removed; supervised
-filters require observations in both labels and, where applicable, valid pairs.
+filters require observations in both labels and, where applicable, valid contrast groups.
 Retraining is required when enabling this policy.
 
 Missing coordinates are unknown regardless of `zero_as_missing`. Enabling it
@@ -305,23 +308,20 @@ The bundle freezes preprocessing, coverage policy, and threshold. See
 
 ## `model`
 
-`model.name` defaults to `logistic_elasticnet`. It uses native glmnet through
+Logistic regression uses native glmnet through
 `python-glmnet`, with an unpenalized intercept and no internal standardization.
-Scaling is controlled by `preprocess`. `linear_svm` and `random_forest` use
-scikit-learn. Sequence and combined modes require logistic regression.
+Scaling is controlled by `preprocess` in all feature modes.
 
 | Key | Default | Purpose / accepted values |
 | --- | --- | --- |
 | `coefficient_constraint` | `none` | Coefficient sign in expression-mode logistic regression (`none`, `nonnegative`, or `nonpositive`) |
-| `weighting` | `none` | Training sample weights, either `none` or `group_label_inverse` |
-| `probability_aggregation` | `mean` | `mean` or `median` of ensemble member probabilities |
+| `weighting` | `none` | Training sample weights, either `none` or `split_group_trait_state_equal` |
 
 `nonnegative` constrains every feature coefficient to ≥ 0. `nonpositive`
 constrains every feature coefficient to ≤ 0. The constraint applies during
-model selection and refitting, with an unconstrained intercept. Existing
-`nonnegative_coefficients: true` and `false` map to `nonnegative` and `none`.
+model selection and refitting, with an unconstrained intercept.
 
-`group_label_inverse` weights each species by the inverse size of its group
+`split_group_trait_state_equal` weights each species by the inverse size of its group
 and trait combination. Weights are normalized to mean 1 within each fit.
 Every observed group–trait combination contributes the same total weight.
 
@@ -330,8 +330,6 @@ Hyperparameters belong in `model_selection.search_space`:
 | Model | Parameters and defaults |
 | --- | --- |
 | `logistic_elasticnet` | `lambda=0.01`, `alpha=0.5`, `maxit=2000000`, `thresh=1e-7` |
-| `linear_svm` | `C`, `max_iter` |
-| `random_forest` | `n_estimators`, `max_depth`, `min_samples_split`, `min_samples_leaf` |
 | Combined logistic model | Fixed `alpha=1`; optional positive `amino_acid_penalty_ratio=1` |
 
 For logistic regression, `lambda ≥ 0` increases regularization strength.
@@ -354,8 +352,8 @@ automatic; see [solver behavior](pipeline-details.md#solver-behavior).
 | `selected_candidate_count` | `null` | Positive number to retain per sampled set |
 | `selected_candidate_percent` | `null` | Percentage in `(0, 100]`; mutually exclusive with count |
 | `candidate_source_policy` | `per_sample_set` | Select independently, or `reuse_first_sample_set` (set 0) |
-| `search_strategy` | `grid` | `grid`, `random`, or `tpe` |
-| `trial_count` | `null` | Required positive count for `random` and `tpe` |
+| `search_strategy` | `grid` | `grid` or `random` |
+| `trial_count` | `null` | Required positive count for `random` |
 | `search_space` | `{}` | Parameter lists or range specifications |
 | `inner_cv_strategy` | `null` | `logo`, `group_kfold`, or `stratified_group_kfold` |
 | `inner_cv_n_splits` | `null` | Integer ≥ 2 for K-fold strategies; `null` otherwise |
@@ -368,9 +366,7 @@ An empty search space yields one default candidate; lists cannot be empty.
 Selected hyperparameter sets are deduplicated.
 
 `one_se` keeps candidates within one standard error of the best score and prefers
-simpler models: larger `lambda`, then larger `alpha` for logistic regression;
-smaller `C` for SVM; shallower trees, larger split/leaf minima, then fewer trees
-for random forest.
+simpler models using larger `lambda`, then larger `alpha`.
 
 The rule applies to outer-CV model selection and final refitting in expression,
 amino-acid, and combined modes. The standard error is
@@ -407,7 +403,7 @@ larger counts retain multiple candidates in the rule's ranking order.
 
 Discrete ranges exclude the endpoint unless `inclusive_end: true`. Steps must be
 positive and bounds ordered; expansions must be non-empty. Log bases must be
-positive and differ from 1. Continuous ranges require `random` or `tpe`.
+positive and differ from 1. Continuous ranges require `random`.
 
 For example, this produces nine lambda values from `1e-5` through `0.1`:
 
@@ -432,16 +428,13 @@ reach either endpoint when deciding whether to expand the range.
 
 | Key | Default | Purpose / accepted values |
 | --- | --- | --- |
-| `report.group_bootstrap.enabled` | `false` | Group-resampled percentile intervals for pooled OOF metrics |
-| `report.group_bootstrap.n_resamples` | `2000` | Positive replicate count |
-| `report.group_bootstrap.confidence_level` | `0.95` | Value strictly between 0 and 1 |
-| `report.summary.group_col` | `family` | Metadata column for grouped summaries and display labels |
 | `report.figures.top_features` | `20` | Number of displayed global or species-local features, from 1 to 100 |
 | `report.figures.formats` | `[pdf]` | Select `[pdf]`, `[svg]`, or `[pdf, svg]` |
+| `report.figures.trait_state_labels` | `null` | Optional distinct display names for states 0 and 1 |
+| `report.figures.group_display_name` | `null` (auto) | Display name of the CV split group |
+| `report.figures.group_short_display_name` | `null` (auto) | Short display name for panel titles and compact columns |
+| `report.figures.colors` | Standard PhenoRadar palette | Figure colors as quoted six-digit RGB hex codes |
 | `report.phylogenetic_imputation` | Enabled for expression inference | [Dated-tree trait inference and comparison](phylogenetic-imputation.md) |
-
-The group bootstrap resamples `split.group_col` from pooled out-of-fold (OOF)
-predictions without refitting. Its seed derives from `runtime.seed`.
 
 Select output formats for figures from `run` (including studies) and `predict`:
 
@@ -449,7 +442,38 @@ Select output formats for figures from `run` (including studies) and `predict`:
 report:
   figures:
     formats: [pdf, svg]
+    trait_state_labels:
+      0: "C₃"
+      1: "C₄"
+    group_display_name: "Phylogenetic block"
+    group_short_display_name: "Block"
 ```
+
+Custom trait labels are used in categorical axes, probability axes, legends and
+trait annotations across feature modes. They affect figures only. The binary encoding and predicted
+probabilities retain their original meaning.
+
+Split group labels default to `Phylogenetic block` / `Block` for
+`phylogenetic_block_id` and `Sister-clade pair` / `Pair` for `contrast_pair_id`,
+including their tree-specific column variants. Other split columns default to
+`Group`. The labels affect figure display; split membership, sample counts, and
+the separate `dataset.metadata.summary_group_col` remain governed by their own settings.
+
+Set `report.figures.tree_axis: age` to show a present-at-zero age axis (Ma)
+on trees with ultrametric branch lengths in Ma. The `default` setting retains
+the standard axis display. Unit-length phylogenetic imputation uses branch counts.
+
+The shared palette is listed under `report.figures.colors` in each mode's config.
+Use `base: "#666666"` for the common color in single-series figures, including
+model-selection curves and their error bars. The selected candidate retains its
+gold star. Earlier configs using `neutral` are accepted as an alias for `base`.
+For example, set `trait_0: "#293449"` and `trait_1: "#00865F"` to control both
+trait labels and the corresponding colors in probability and coefficient figures.
+The unclassified state, block boundaries, and false-negative and false-positive
+markers can also be customized. The remaining rendering colors use fixed
+defaults, including gray shades, the gold star, and heatmap scales.
+Expression and standardized-expression heatmaps use viridis and coolwarm,
+respectively. Amino acid residue colors use the Zappo palette.
 
 Figures use the same layout and basename in both formats. OG expression
 distributions are saved one file per OG and format under
@@ -555,26 +579,10 @@ to skip the report while keeping the input paths in the YAML.
 
 With an atlas, full runs in expression mode with signed coefficients or in
 amino-acid mode also test cell-type enrichment for the configured groups of
-selected final-model OGs. The test uses `runtime.seed` for reproducible background draws.
+selected final-model OGs. The test uses the fixed seed of 42 for reproducible background draws.
 
 See [cell-type expression outputs](output-artifacts.md#cell-type-expression)
 for the ranking, scaling, and file names.
-
-## `runtime`
-
-| Key | Default | Purpose / accepted values |
-| --- | --- | --- |
-| `seed` | `42` | Reproducible splitting, sampling, and model fitting |
-| `n_jobs` | `1` | Positive CPU upper bound for parallel work |
-| `execution_stage` | `cv_only` | `cv_only` or `full_run`, with a CLI override |
-| `amino_acid_matrix` | `auto` | Use `packed` for unranked sites in amino-acid and combined runs when compatible native kernels are available, otherwise use `csc`. Set `csc` to enable disk-backed matrices. |
-
-Training parallelism shares the `n_jobs` budget across folds, candidates, and
-supported model threads. Sequence grid CV uses a shared inner-fold queue and
-separate refit processes within the available memory budget.
-The CLI initializes Polars threads from this value unless `POLARS_MAX_THREADS`
-is already set. Native BLAS/OpenMP threads are limited during execution. Direct
-Python invocations must set Polars limits before import when a strict cap matters.
 
 ## Prediction settings
 
@@ -586,12 +594,12 @@ metadata are optional. CLI input paths and `--n-jobs` override config values.
 | --- | --- |
 | `dataset.orthogroup_tpm.path` | Required expression TSV or gzip-compressed TSV |
 | `dataset.metadata.path` | `null`; predict all TPM species, or select metadata species |
-| `dataset.metadata.species_col` and `dataset.orthogroup_tpm.species_col` | `species` in each table |
+| `dataset.metadata.sample_id_col` and `dataset.orthogroup_tpm.sample_id_col` | `species` in each table |
 | `dataset.orthogroup_tpm.orthogroup_col`, `dataset.orthogroup_tpm.value_col` | `orthogroup`, `tpm` |
-| `dataset.tree_path`, `dataset.orthodb_release`, `dataset.orthogroup_annotation_path` | `null`; optional tree and labels |
-| `dataset.metadata.trait_col`, `dataset.metadata.contrast_group_col` | `C4`, `contrast_pair_id`; optional annotations |
+| `dataset.tree_path`, `dataset.orthodb_release` | `null`; optional tree and labels |
+| `dataset.metadata.trait_state_col`, `dataset.metadata.contrast_group_col` | `C4`, `contrast_pair_id`; optional annotations |
 | `runtime.n_jobs` | `1`; also overrides inherited `POLARS_MAX_THREADS` for expression prediction |
-| `report.summary.group_col` | `family`; summaries require metadata with this column |
+| `dataset.metadata.summary_group_col` | `family`; summaries require metadata with this column |
 | `report.figures.top_features` | Saved training value if `report.figures` is omitted. If supplied, defaults to 20. |
 | `report.figures.formats` | `[pdf]` |
 | `report.phylogenetic_imputation` | Enabled for expression inference, with the same options as training |
@@ -610,7 +618,7 @@ runtime:
 Training configs using the current schema are accepted: training-only fields are ignored and
 cannot alter the learned model, transforms, scaling, aggregation, or decision
 policies. Unknown prediction keys are rejected. Prediction is deterministic from
-the bundle and does not use `runtime.seed`. Effective prediction settings and
+the bundle. Effective prediction settings and
 input/bundle hashes are saved with the results.
 
 For sequence and combined prediction inputs and supported overrides, see
@@ -625,7 +633,7 @@ value on a shared outer split:
 preprocess:
   expression:
     ranked_feature_filter:
-      method: [none, pair_aware, unpaired, variance]
+      method: [none, within_contrast_group, unpaired, variance]
       max_features: 100
 ```
 
@@ -641,7 +649,7 @@ fixed and include `null`:
 preprocess:
   expression:
     ranked_feature_filter:
-      method: pair_aware
+      method: within_contrast_group
       max_features: [null, 1000, 100]
 ```
 

@@ -2,8 +2,7 @@
 
 Use orthogroup (OG) amino-acid alignments alone or jointly with expression.
 All modes share the YAML schema, grouped CV, sampling, weights, model
-selection, and mean/median ensembles. Sequence and combined modes require
-`model.name: logistic_elasticnet`.
+selection, logistic regression, and arithmetic-mean ensembles.
 
 Training uses [packed column blocks or sparse CSC matrices](#caching-and-memory).
 Both formats shift the exact mode learned from each training column to zero.
@@ -14,40 +13,27 @@ Combined models keep the expression preprocessing and its separate penalty.
 
 Grid-search inner folds share a memory-bounded process queue across outer scopes.
 Refits use separate short-lived processes; final selection can overlap outer CV.
-Scores and reports retain their original fold/candidate order. TPE retains its
-sequential candidate dependencies. Source installs build optional
+Scores and reports retain their original fold/candidate order. Source installs build optional
 C kernels when a C compiler is available; otherwise the NumPy implementation
 is used. Neither optimization needs configuration or changes the lambda path.
 
 ## Start a sequence run
 
-Generate a config, then set the sequence inputs:
+Start with [config_amino_acid.yml](../config_amino_acid.yml) from the repository.
+Run from the directory containing `c4_dataset/` or edit the input paths.
+Use metadata, alignments and sequence TPMs from the same PhenoRadar Prep analysis.
+If you have no dated tree, set `dataset.tree_path` to `null`.
 
 ```bash
-phenoradar config --out sequence.yml
+phenoradar config -c config_amino_acid.yml --out resolved.yml
+phenoradar run -c config_amino_acid.yml
 ```
 
-```yaml
-feature_mode: amino_acid
-
-dataset:
-  metadata:
-    path: data/species_metadata.tsv
-  amino_acid:
-    alignment_dir: data/alignments
-    sequence_tpm_path: data/sequence_tpm.tsv.gz
-
-preprocess:
-  amino_acid:
-    aggregation: tpm_weighted_frequency
-```
-
-```bash
-phenoradar run -c sequence.yml
-```
-
-Expression `dataset.orthogroup_tpm.path` and `preprocess.expression` settings are inactive in
-sequence-only mode. Metadata follows the usual [training format](data-format.md#metadata-tsv).
+The example runs grouped CV. Add `--execution-stage full_run` to the run
+command to refit, export a model and predict held-out and unlabeled species.
+Sequence TPMs weight residues within each species. The separate
+`dataset.orthogroup_tpm` table is optional and supplies expression plots.
+See the [metadata format](data-format.md#metadata-tsv) for required columns.
 
 ## Inputs
 
@@ -111,9 +97,9 @@ never determine them.
 | --- | --- | --- |
 | `preprocess.amino_acid.site_filter.min_sample_fraction` | `0.8` | Fraction in `(0, 1]` of all training species callable at a site |
 | `preprocess.amino_acid.site_filter.min_residue_states` | `2` | Required distinct canonical states, from 2 to 20 |
-| `preprocess.amino_acid.ranked_site_filter.method` | `none` | `none`, `pair_aware`, or `unpaired` |
+| `preprocess.amino_acid.ranked_site_filter.method` | `none` | `none`, `within_contrast_group`, or `unpaired` |
 | `preprocess.amino_acid.ranked_site_filter.max_sites` | `2000` | Retained-site limit for ranking; ignored with `none` |
-| `preprocess.amino_acid.ranked_site_filter.min_contrast_groups` | `2` | Positive valid-pair minimum for pair-aware ranking |
+| `preprocess.amino_acid.ranked_site_filter.min_contrast_groups` | `2` | Positive valid-group minimum for within-contrast-group ranking |
 
 Processing order:
 
@@ -124,8 +110,8 @@ Processing order:
    quality-filtered columns; ties use sequence ID, and zero coverage selects
    none. Freeze these scoring columns, then recheck coverage/variation on the
    representatives without selecting genes again.
-4. Optionally rank sites. `pair_aware` takes the norm of equally averaged
-   within-pair phenotype-frequency contrasts and requires enough valid pairs
+4. Optionally rank sites. `within_contrast_group` takes the norm of equally averaged
+   within-group phenotype-frequency contrasts and requires enough valid contrast groups
    per site. `unpaired` uses phenotype mean-composition differences. Neither
    imposes a direction. Ties use OG ID and input column order. With `none`,
    neither ranking nor the `max_sites` limit applies: all quality-passing sites
@@ -243,7 +229,7 @@ details and summaries in TSV.
 For Python analysis, `phenoradar.amino_acid_compact_reports.read_model_coefficients`
 reads the coefficients and derives feature names and importance.
 
-Standard split, CV metric, coefficient, feature-stability, and optional bootstrap
+Standard split, CV metric, coefficient, and feature-stability
 tables use the normal stage directories. Sequence-specific tables include:
 
 | Table | Content |
@@ -308,10 +294,8 @@ source TPM file is unnecessary for reproducing predictions. Override weights wit
 target species/required OGs need matching TPMs, and the actual hash is recorded.
 Input overrides do not refit preprocessing.
 
-Sequence bundles use `aa-3`; readers also accept `aa-1`/`aa-2` with their original
-representative rules. Combined bundles with expression range clipping use
-`combined-2`. Combined bundles without clipping use `combined-1`. New representative
-bundles retain pre-ranking scoring masks.
+Sequence bundles use `aa-5` and combined bundles use `combined-4`.
+Representative bundles retain pre-ranking scoring masks.
 
 ## Caching and memory
 
@@ -427,7 +411,7 @@ statistics and train/validation encoding share one residue-frequency read. Filte
 means and representative choices still use training species only. The first
 inner fold sizes the shared scoring queue and refit budget from actual CSC sizes.
 Completed scopes can refit while other scopes score; when scoring finishes, its
-processes exit and available memory can support more refits. Random/TPE selection
+processes exit and available memory can support more refits. Random selection
 retains the outer-fold scheduling path. Tables and warnings merge in fold order.
 Interpretation aggregation runs in a separate process so its allocation arenas
 are released before prediction and plotting.
@@ -485,7 +469,7 @@ blocks, including zero coefficients and all eligible sites.
 
 `cv/figures/log_loss_by_split.pdf` compares training and validation log loss for
 each outer fold. Training loss uses only the species actually sampled for that
-fit. Selected models are combined with `model.probability_aggregation` within
+fit. Selected model probabilities are averaged within
 each sampled set, then losses are averaged across sampled sets, as in expression
 mode. The values are saved in `cv/tables/loss_by_split_cv.tsv`; per-set training
 losses and species counts are retained in `training_loss_by_sample_set.tsv`.
@@ -512,8 +496,6 @@ otherwise it summarizes all predicted species. TSV columns distinguish observed
 `trait` from `predicted_class` and record the prediction threshold.
 Unknown-trait inference does not produce confusion-based evaluation plots.
 Standalone AA/combined prediction writes the same displays under `predict/`.
-The redundant `tree_prediction_external.svg` and `tree_prediction_predict.svg`
-are retired across modes; regenerating figures removes their older variants.
 
 `cv/figures/amino_acid_composition_by_group_trait.pdf` (table: `amino_acid_group_trait_composition.tsv`)
 summarizes the same PSS-ranked
@@ -530,10 +512,9 @@ For `best_covered`, this descriptive summary uses the input-MSA coverage represe
 as in the residue tree; it does not replace training-frozen model representatives.
 
 The feature heatmap includes colored trait and probability columns and group IDs
-from `split.group_col`. Fold IDs are also shown when group and fold membership
+from `dataset.metadata.split_group_col`. Fold IDs are also shown when group and fold membership
 do not correspond one-to-one. Dashed lines separate adjacent groups and folds.
-`tree_group.svg` and `tree_prediction_cv.svg` are retired; their annotation TSVs
-remain available. External-test predictions also receive a tree when at least two
+Tree annotation TSVs are available. External-test predictions also receive a tree when at least two
 predicted species occur in the tree. These plots use saved predictions; they do not refit models.
 
 With `dataset.tree_path`, `cv/figures/tree_feature_heatmap_amino_acid.pdf` shows
@@ -552,7 +533,7 @@ sequence IDs, TPM, selection rule, residue status, PSS and MSA/ungapped coordina
 Species absent from the tree are omitted with a warning; accepted-only variants
 follow the existing abstention figure policy.
 
-When `dataset.orthodb_release` or `dataset.orthogroup_annotation_path` is supplied,
+When `dataset.orthodb_release` is supplied,
 AA/combined importance,
 coefficient, frequency and PSS figures include the annotation name
 alongside the OG/site/residue ID. Tree headers may shorten the annotation text; OG IDs and input-MSA site numbers
@@ -572,11 +553,11 @@ fixed-0.5 decisions, including decisions withheld by abstention.
 
 ## Grouped probabilities
 
-All feature modes use `report.summary.group_col` (default `family`) for grouped
-probability figures and summary tables. For example, `report.summary.group_col: order`
+All feature modes use `dataset.metadata.summary_group_col` (default `family`) for grouped
+probability figures and summary tables. For example, `dataset.metadata.summary_group_col: order`
 uses metadata's `order` column and writes `probability_by_order.pdf` and
 `group_summary_order.tsv`. Filename suffixes are lowercase, with punctuation
-replaced by underscores. This setting is independent of `split.group_col`.
+replaced by underscores. This setting is independent of `dataset.metadata.split_group_col`.
 
 AA/combined runs write these under `cv`, plus `external_test` and `inference`
 when those predictions are available. AA/combined `predict` writes them under

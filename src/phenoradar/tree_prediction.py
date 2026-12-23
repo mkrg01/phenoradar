@@ -5,7 +5,8 @@ from __future__ import annotations
 import html
 import importlib
 import math
-from collections.abc import Callable, Iterable, Iterator
+import re
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from contextlib import nullcontext
 from functools import wraps
@@ -18,24 +19,42 @@ from xml.etree import ElementTree as ET
 import matplotlib
 import matplotlib.colors
 import polars as pl
+from matplotlib.ticker import MaxNLocator
 
 from phenoradar.abstention import prediction_label_expr
 from phenoradar.colors import (
-    BINARY_TRAIT_COLORS,
-    MISSING_TRAIT_COLOR,
-    MISSING_TRAIT_EDGE_COLOR,
+    binary_trait_colors,
+    figure_colors,
     trait_probability_colormap,
+    use_figure_colors,
 )
-from phenoradar.config.schema import DEFAULT_TOP_FEATURES, FigureFormat
-from phenoradar.contrast_metadata import canonical_metadata
+from phenoradar.config.schema import (
+    DEFAULT_TOP_FEATURES,
+    FigureColorsConfig,
+    FigureFormat,
+    TreeAxis,
+)
 from phenoradar.cv_display import tree_context_tracks
 from phenoradar.figure_population import (
     population_figure_path,
     prediction_figure_populations,
-    remove_legacy_figure,
     write_population_message,
 )
-from phenoradar.figure_runtime import FigureWorkers, figure_formats, use_figure_formats
+from phenoradar.figure_runtime import (
+    FigureWorkers,
+    figure_formats,
+    figure_group_labels,
+    figure_trait_state_labels,
+    figure_tree_axis,
+    probability_heading,
+    split_group_label,
+    trait_heading,
+    trait_label,
+    use_figure_formats,
+    use_group_labels,
+    use_trait_state_labels,
+    use_tree_axis,
+)
 from phenoradar.metrics import (
     FIXED_PROBABILITY_THRESHOLD_NAME,
     FIXED_PROBABILITY_THRESHOLD_VALUE,
@@ -48,7 +67,6 @@ class TreePredictionError(ValueError):
 
 
 _TEXT_COLOR = "#000000"
-_PROBABILITY_CMAP = trait_probability_colormap()
 _SVG_NS = "http://www.w3.org/2000/svg"
 _SVG_BACKGROUND_ID = "phenoradar-svg-background"
 _SVG_BACKGROUND_FILL = "#ffffff"
@@ -115,9 +133,16 @@ def _execute_tree_svg_job(
     func: Callable[..., list[str]],
     kwargs: dict[str, Any],
     formats: tuple[FigureFormat, ...],
+    labels: dict[int, str] | None = None,
+    group_labels: tuple[str, str] = ("Group", "Group"),
+    tree_axis: TreeAxis = "default",
+    colors: FigureColorsConfig | None = None,
 ) -> tuple[str, list[str], float, float]:
     started = perf_counter()
-    with use_figure_formats(formats):
+    with (
+        use_figure_formats(formats), use_trait_state_labels(labels), use_group_labels(group_labels),
+        use_tree_axis(tree_axis), use_figure_colors(colors),
+    ):
         warnings = func(**kwargs)
     return name, warnings, started, perf_counter()
 
@@ -132,11 +157,17 @@ def _run_tree_svg_jobs(
     if not jobs:
         return []
     formats = figure_formats.get()
+    labels = figure_trait_state_labels.get()
+    group_labels = figure_group_labels.get()
+    tree_axis = figure_tree_axis.get()
+    colors = figure_colors()
     worker_count = max(1, min(int(parallel_workers), len(jobs)))
     if worker_count == 1:
         results = []
         for name, func, kwargs in jobs:
-            _, warnings, started, ended = _execute_tree_svg_job(name, func, kwargs, formats)
+            _, warnings, started, ended = _execute_tree_svg_job(
+                name, func, kwargs, formats, labels, group_labels, tree_axis, colors,
+            )
             if timing_recorder is not None:
                 timing_recorder.record_interval(started, ended, scope="tree_figure_job", stage=name)
             results.append(warnings)
@@ -149,7 +180,10 @@ def _run_tree_svg_jobs(
         else ProcessPoolExecutor(max_workers=worker_count, mp_context=get_context("spawn"))
     ) as executor:
         future_to_index = {
-            executor.submit(_execute_tree_svg_job, name, func, kwargs, formats): index
+            executor.submit(
+                _execute_tree_svg_job, name, func, kwargs, formats, labels, group_labels, tree_axis,
+                colors,
+            ): index
             for index, (name, func, kwargs) in enumerate(jobs)
         }
         for future in as_completed(future_to_index):
@@ -166,7 +200,7 @@ def _run_tree_svg_jobs(
 def write_expression_tree_heatmaps(
     *, run_dir: Path, stage: str, tree_path: Path | None, predictions: pl.DataFrame,
     feature_importance: pl.DataFrame, coefficients: pl.DataFrame, tpm_path: Path,
-    species_col: str, feature_col: str, value_col: str,
+    sample_id_col: str, feature_col: str, value_col: str,
     trait_name: str = "trait",
     top_feature_expression: pl.DataFrame | None = None,
     feature_limit: int = DEFAULT_TOP_FEATURES,
@@ -181,7 +215,8 @@ def write_expression_tree_heatmaps(
     annotation = build_tree_feature_heatmap_annotation(
         metadata=predictions.select("species", "true_label", "group_id"),
         group_col="group_id", oof_predictions=predictions,
-        tpm_path=tpm_path, species_col=species_col, feature_col=feature_col, value_col=value_col,
+        tpm_path=tpm_path, sample_id_col=sample_id_col, feature_col=feature_col,
+        value_col=value_col,
         feature_importance=feature_importance, coefficients=coefficients,
         top_feature_expression=top_feature_expression, feature_limit=feature_limit,
         orthogroup_annotations=orthogroup_annotations, require_groups=False,
@@ -209,17 +244,17 @@ def write_run_tree_prediction_artifacts(
     tree_path: Path | None,
     metadata_path: Path,
     tpm_path: Path,
-    species_col: str,
+    sample_id_col: str,
     feature_col: str,
     value_col: str,
-    trait_col: str,
+    trait_state_col: str,
     group_col: str,
     oof_predictions: pl.DataFrame,
     thresholds: pl.DataFrame,
     feature_importance: pl.DataFrame,
     coefficients: pl.DataFrame,
     pred_external_test: pl.DataFrame | None,
-    tpm_species_col: str | None = None,
+    tpm_sample_id_col: str | None = None,
     include_feature_heatmaps: bool = True,
     top_feature_expression: pl.DataFrame | None = None,
     feature_limit: int = DEFAULT_TOP_FEATURES,
@@ -235,13 +270,13 @@ def write_run_tree_prediction_artifacts(
 ) -> list[str]:
     """Write run-level tree annotation TSVs and optional Toytree figures."""
     if tree_path is None:
-        remove_retired_prediction_trees(run_dir)
+
         return []
     _require_tree(tree_path)
     metadata = _load_metadata(
         metadata_path,
-        species_col=species_col,
-        trait_col=trait_col,
+        sample_id_col=sample_id_col,
+        trait_state_col=trait_state_col,
         group_col=group_col,
     )
     tip_groups = _tip_group_ids(metadata, group_col)
@@ -279,7 +314,7 @@ def write_run_tree_prediction_artifacts(
         feature_annotation = build_tree_feature_heatmap_annotation(
             metadata=metadata,
             tpm_path=tpm_path,
-            species_col=tpm_species_col or species_col,
+            sample_id_col=tpm_sample_id_col or sample_id_col,
             feature_col=feature_col,
             value_col=value_col,
             group_col=group_col,
@@ -312,7 +347,7 @@ def write_run_tree_prediction_artifacts(
                     "title": "",
                     "cmap_name": "coolwarm",
                     "annotate_features": orthogroup_annotations is not None,
-                    "trait_name": trait_col,
+                    "trait_name": trait_state_col,
                     "tip_groups": tip_groups,
                 },
             )
@@ -327,7 +362,7 @@ def write_run_tree_prediction_artifacts(
                     "title": "",
                     "cmap_name": "viridis",
                     "annotate_features": orthogroup_annotations is not None,
-                    "trait_name": trait_col,
+                    "trait_name": trait_state_col,
                     "tip_groups": tip_groups,
                 },
             )
@@ -372,15 +407,15 @@ def write_run_tree_prediction_artifacts(
                                    ("inference", pred_inference)]:
             if predictions is not None:
                 context = with_prediction_context(
-                    predictions, metadata_path=metadata_path, species_col=species_col,
-                    trait_col=trait_col, group_col=group_col,
+                    predictions, metadata_path=metadata_path, sample_id_col=sample_id_col,
+                    trait_state_col=trait_state_col, group_col=group_col,
                 )
                 target_warnings.extend(write_expression_tree_heatmaps(
                     run_dir=run_dir, stage=stage, tree_path=tree_path, predictions=context,
-                    tpm_path=tpm_path, species_col=tpm_species_col or species_col,
+                    tpm_path=tpm_path, sample_id_col=tpm_sample_id_col or sample_id_col,
                     feature_col=feature_col,
                     value_col=value_col, feature_importance=final_feature_importance,
-                    trait_name=trait_col,
+                    trait_name=trait_state_col,
                     coefficients=final_coefficients, feature_limit=feature_limit,
                     orthogroup_annotations=orthogroup_annotations,
                     preserve_missing=preserve_missing,
@@ -393,7 +428,7 @@ def write_run_tree_prediction_artifacts(
         timing_recorder=timing_recorder,
         workers=workers,
     )
-    remove_retired_prediction_trees(run_dir)
+
     warnings: list[str] = []
     for step_type, index in ordered_steps:
         if step_type == "warning":
@@ -403,30 +438,17 @@ def write_run_tree_prediction_artifacts(
     return warnings + target_warnings
 
 
-def remove_retired_prediction_trees(run_dir: Path) -> None:
-    """Retire redundant generated trees, including earlier selective variants."""
-    for stage in ["cv", "external_test", "inference", "predict"]:
-        directory = run_dir / stage / "figures"
-        for stem in ["tree_group", "tree_prediction_cv", "tree_prediction_external",
-                     "tree_prediction_inference", "tree_prediction_predict"]:
-            for extension in ["svg", "pdf"]:
-                for path in [directory / f"{stem}.{extension}",
-                             directory / f"{stem}_accepted_only.{extension}",
-                             directory / "accepted_only" / f"{stem}.{extension}"]:
-                    path.unlink(missing_ok=True)
-
-
 def write_predict_tree_prediction_artifacts(
     *,
     run_dir: Path,
     tree_path: Path | None,
     metadata_path: Path | None,
-    species_col: str,
-    trait_col: str,
+    sample_id_col: str,
+    trait_state_col: str,
     group_col: str,
     pred_predict: pl.DataFrame,
     tpm_path: Path | None = None,
-    tpm_species_col: str | None = None,
+    tpm_sample_id_col: str | None = None,
     feature_importance: pl.DataFrame | None = None,
     coefficients: pl.DataFrame | None = None,
     feature_col: str = "orthogroup", value_col: str = "tpm",
@@ -436,7 +458,7 @@ def write_predict_tree_prediction_artifacts(
 ) -> list[str]:
     """Write predict-level tree annotation TSV and optional Toytree figures."""
     if tree_path is None:
-        remove_retired_prediction_trees(run_dir)
+
         return []
     _require_tree(tree_path)
     if metadata_path is None:
@@ -447,8 +469,8 @@ def write_predict_tree_prediction_artifacts(
     else:
         metadata = _load_metadata(
             metadata_path,
-            species_col=species_col,
-            trait_col=trait_col,
+            sample_id_col=sample_id_col,
+            trait_state_col=trait_state_col,
             group_col=group_col,
             require_trait=False,
         )
@@ -463,15 +485,15 @@ def write_predict_tree_prediction_artifacts(
         float_precision=8,
         null_value="NA",
     )
-    remove_retired_prediction_trees(run_dir)
+
     if tpm_path is None or feature_importance is None or coefficients is None:
         return []
     return write_expression_tree_heatmaps(
         run_dir=run_dir, stage="inference", tree_path=tree_path, predictions=annotation,
-        tpm_path=tpm_path, species_col=tpm_species_col or species_col,
+        tpm_path=tpm_path, sample_id_col=tpm_sample_id_col or sample_id_col,
         feature_col=feature_col, value_col=value_col,
         feature_importance=feature_importance, coefficients=coefficients,
-        trait_name=trait_col,
+        trait_name=trait_state_col,
         feature_limit=feature_limit,
         orthogroup_annotations=orthogroup_annotations, preserve_missing=preserve_missing,
         zero_as_missing=zero_as_missing, tip_groups=_tip_group_ids(metadata, group_col),
@@ -502,7 +524,7 @@ def build_tree_feature_heatmap_annotation(
     *,
     metadata: pl.DataFrame,
     tpm_path: Path,
-    species_col: str,
+    sample_id_col: str,
     feature_col: str,
     value_col: str,
     group_col: str,
@@ -601,7 +623,7 @@ def build_tree_feature_heatmap_annotation(
             tpm_path=tpm_path,
             species=requested_species,
             features=requested_features,
-            species_col=species_col,
+            sample_id_col=sample_id_col,
             feature_col=feature_col,
             value_col=value_col,
         )
@@ -831,31 +853,31 @@ def build_predict_tree_prediction_annotation(
 def _load_metadata(
     path: Path,
     *,
-    species_col: str,
-    trait_col: str,
+    sample_id_col: str,
+    trait_state_col: str,
     group_col: str,
     require_trait: bool = True,
 ) -> pl.DataFrame:
     try:
-        metadata = canonical_metadata(pl.read_csv(path, separator="\t"))
+        metadata = pl.read_csv(path, separator="\t")
     except FileNotFoundError as exc:
         raise TreePredictionError(f"Metadata file not found: {path}") from exc
     except Exception as exc:
         raise TreePredictionError(f"Failed to read metadata TSV: {path}: {exc}") from exc
 
-    required = {species_col}
+    required = {sample_id_col}
     if require_trait:
-        required.update({trait_col, group_col})
+        required.update({trait_state_col, group_col})
     _require_columns(metadata, required, "metadata TSV")
     if group_col not in metadata.columns:
         metadata = metadata.with_columns(pl.lit(None, dtype=pl.String).alias(group_col))
     normalized = metadata.with_columns(
-        pl.col(species_col).cast(pl.String, strict=False).str.strip_chars().alias("species"),
+        pl.col(sample_id_col).cast(pl.String, strict=False).str.strip_chars().alias("species"),
         pl.col(group_col).cast(pl.String, strict=False).str.strip_chars().alias(group_col),
     )
-    if trait_col in normalized.columns:
+    if trait_state_col in normalized.columns:
         normalized = normalized.with_columns(
-            pl.col(trait_col).cast(pl.Int8, strict=False).alias("true_label")
+            pl.col(trait_state_col).cast(pl.Int8, strict=False).alias("true_label")
         )
     return normalized
 
@@ -925,7 +947,7 @@ def _load_expression_for_heatmap(
     tpm_path: Path,
     species: list[str],
     features: list[str],
-    species_col: str,
+    sample_id_col: str,
     feature_col: str,
     value_col: str,
 ) -> pl.DataFrame:
@@ -936,7 +958,7 @@ def _load_expression_for_heatmap(
         raise TreePredictionError(f"Expression file not found: {tpm_path}") from exc
     except (OSError, pl.exceptions.PolarsError) as exc:
         raise TreePredictionError(f"Failed to read expression TSV: {tpm_path}") from exc
-    required = {species_col, feature_col, value_col}
+    required = {sample_id_col, feature_col, value_col}
     missing = sorted(required - schema_columns)
     if missing:
         raise TreePredictionError(
@@ -959,7 +981,7 @@ def _load_expression_for_heatmap(
     except (OSError, pl.exceptions.PolarsError) as exc:
         raise TreePredictionError(f"Failed to read expression TSV: {tpm_path}") from exc
 
-    species_value = pl.col(species_col).cast(pl.String, strict=False).str.strip_chars()
+    species_value = pl.col(sample_id_col).cast(pl.String, strict=False).str.strip_chars()
     feature_value = pl.col(feature_col).cast(pl.String, strict=False).str.strip_chars()
     raw_value = pl.col(value_col).cast(pl.String, strict=False).str.strip_chars()
     parsed_value = raw_value.cast(pl.Float64, strict=False)
@@ -1324,37 +1346,64 @@ def _write_tree_feature_heatmap_svg(
     return warnings
 
 
+def _dated_tree_axis(root_to_tip: Sequence[float]) -> tuple[float, list[float]]:
+    """Return the root age and age ticks for an ultrametric tree in Ma."""
+    age = max(root_to_tip)
+    if not math.isclose(min(root_to_tip), age, rel_tol=1e-6, abs_tol=1e-8):
+        raise TreePredictionError("Age (Ma) requires an ultrametric tree with lengths in Ma.")
+    locator = MaxNLocator(nbins=4, steps=[1, 2, 2.5, 5, 10])
+    ticks = [float(value) for value in locator.tick_values(0, age) if 0 <= value <= age]
+    return age, ticks
+
+
 def _tree_table_canvas(
     tree: Any, tip_labels: list[str], *, table_width: int, header_height: int,
-    sidebar_width: int = 0, minimum_height: int = 0,
+    tree_width: int = 224,
 ) -> tuple[Any, Any, Any, int, Any]:
     """Use separate, aligned tree and table axes with dimensions in pixels.
 
-    Branch lengths must not control the space available to text or legends.
-    The right-hand sidebar is reserved exclusively for heatmap legends.
+    The header above the tree accommodates heatmap legends.
     """
     toyplot = importlib.import_module("toyplot")
-    width = 260 + table_width + sidebar_width
-    height = max(minimum_height, 280 if sidebar_width else 0,
-                 header_height + 18 * tree.ntips + 24)
+    tree_right = 12 + tree_width
+    table_left = tree_right + 12
+    width = table_left + table_width + 12
+    bottom = header_height + 18 * tree.ntips
+    show_age = figure_tree_axis.get() == "age" and tree.ntips > 1
+    height = bottom + (44 if show_age else 24)
     canvas = toyplot.Canvas(width=width, height=height, style={"background-color": "white"})
-    bottom = min(height - 16, header_height + 18 * tree.ntips)
-    tree_axes = canvas.cartesian(bounds=(12, 236, header_height, bottom), padding=0)
+    tree_axes = canvas.cartesian(bounds=(12, tree_right, header_height, bottom), padding=0)
     if tree.ntips > 1:
         # Pruning can move a surviving child when its parent edge is contracted.
         fixed_order = tip_labels if tip_labels != tree.get_tip_labels() else None
         tree.draw(axes=tree_axes, layout="r", tip_labels=False, node_sizes=0, scale_bar=False,
                   fixed_order=fixed_order)
-    tree_axes.show = False
+    tree_axes.show = show_age
+    if show_age:
+        root_height = tree.treenode.height
+        age, ticks = _dated_tree_axis([
+            root_height - tree[i].height for i in range(tree.ntips)
+        ])
+        # Toytree's right-facing layout uses negative node heights and present = 0.
+        tree_axes.x.domain.min = -(age or 0.1)
+        tree_axes.x.domain.max = 0
+        tree_axes.y.show = False
+        tree_axes.x.show = True
+        tree_axes.x.ticks.show = True
+        locator = importlib.import_module("toyplot.locator")
+        tree_axes.x.ticks.locator = locator.Explicit(
+            [-tick for tick in reversed(ticks)], [f"{tick:g}" for tick in reversed(ticks)],
+        )
+        tree_axes.x.label.text = "Age (Ma)"
     tree_axes.y.domain.min = -0.5
     tree_axes.y.domain.max = tree.ntips - 0.5
     axes = canvas.cartesian(
-        bounds=(248, 248 + table_width, header_height, bottom),
+        bounds=(table_left, table_left + table_width, header_height, bottom),
         padding=0, xmin=0, xmax=table_width, ymin=-0.5, ymax=tree.ntips - 0.5,
         show=False,
     )
     headers = canvas.cartesian(
-        bounds=(248, 248 + table_width, 12, header_height - 8),
+        bounds=(table_left, table_left + table_width, 12, header_height - 8),
         padding=0, xmin=0, xmax=table_width, ymin=0, ymax=1, show=False,
     )
     return canvas, axes, headers, width, tree_axes
@@ -1380,7 +1429,8 @@ def _draw_toytree_heatmap(
             values.append(_format_cell_value(track, value))
         cell_text_by_track[track] = values
     track_widths = [
-        _text_column_width_px([_track_label(track), *cell_text_by_track[track]])
+        _text_column_width_px(cell_text_by_track[track] if track == "prob" else
+                              [_track_label(track), *cell_text_by_track[track]])
         for track in tracks
     ]
     annotation_width = sum(track_widths)
@@ -1413,7 +1463,7 @@ def _draw_toytree_heatmap(
         headers.text(
             x,
             0,
-            _track_label(track),
+            _toyplot_trait_text(_track_label(track)),
             angle=90,
             color=_TEXT_COLOR,
             style={"font-size": "9px", "text-anchor": "start"},
@@ -1457,11 +1507,23 @@ def _feature_heatmap_title(feature: object, annotation: object) -> str:
 
 
 def _feature_label_depth_px(labels: list[str]) -> int:
-    longest_line = max(
-        (len(line) for label in labels for line in label.splitlines()),
-        default=0,
+    text = importlib.import_module("toyplot.text")
+    left, right, _, _ = text.extents(
+        labels, angle=0,
+        style={"font-family": "Helvetica", "font-size": "9px", "text-anchor": "start"},
     )
-    return max(0, math.ceil(5.5 * longest_line) + 10)
+    return math.ceil(float(max(right - left))) + 10
+
+
+def _feature_header_label(label: str) -> str:
+    """Fit a long rotated annotation into two lines without breaking words."""
+    words = label.split()
+    if len(label) <= 45 or len(words) < 2:
+        return html.escape(label)
+    split = min(range(1, len(words)), key=lambda i: abs(
+        len(" ".join(words[:i])) - len(" ".join(words[i:])),
+    ))
+    return "<br/>".join(html.escape(" ".join(part)) for part in (words[:split], words[split:]))
 
 
 def _draw_toytree_feature_heatmap(
@@ -1500,10 +1562,11 @@ def _draw_toytree_feature_heatmap(
         feature_titles = features
     if value_col == "residue":
         # Only descriptions may be shortened: the OG and original MSA site are essential.
-        feature_labels = [html.escape(_feature_heatmap_label(
+        feature_labels = [_feature_heatmap_label(
             row["feature"], row.get("orthogroup_annotation") if annotate_features else None,
             annotation_limit=80,
-        )) for row in feature_records]
+        ) for row in feature_records]
+    feature_labels = [_feature_header_label(label) for label in feature_labels]
     feature_step = 26.0
     context = annotation.unique("species")
     context_rows = {str(row["species"]): row for row in context.iter_rows(named=True)}
@@ -1513,7 +1576,10 @@ def _draw_toytree_feature_heatmap(
     cursor = 0.0
     for track in context_columns:
         values = [_format_cell_value(track, context_rows.get(s, {}).get(track)) for s in tip_labels]
-        cell_width = _text_column_width_px(values, min_width=34, padding=12)
+        heading = trait_heading(trait_name) if track == "true_label" else _track_label(track)
+        # The probability heading is vertical; only its cells determine column width.
+        width_labels = values if track == "prob" else [heading, *values]
+        cell_width = _text_column_width_px(width_labels, min_width=34, padding=12)
         context_widths.append(cell_width)
         context_xs.append(cursor + cell_width / 2)
         cursor += cell_width
@@ -1524,20 +1590,54 @@ def _draw_toytree_feature_heatmap(
     ]
     heatmap_end_x = feature_xs[-1] + feature_step / 2.0
     species_x = heatmap_end_x + 12
-    feature_label_depth_px = _feature_label_depth_px([*feature_labels, trait_name])
+    context_headings = [trait_heading(trait_name) if track == "true_label" else _track_label(track)
+                        for track in context_columns]
+    feature_label_depth_px = _feature_label_depth_px(
+        [*feature_labels, *(_toyplot_trait_text(heading) for heading in context_headings)],
+    )
     text = importlib.import_module("toyplot.text")
     left, right, _, _ = text.extents(
         tip_labels, angle=0,
         style={"font-family": "Helvetica", "font-size": "9px", "text-anchor": "start"},
     )
     species_width = max(80, math.ceil(float(max(right - left))) + 16)
-    trait_legend = [html.escape(f"{trait_name}: {value}") for value in [0, 1]]
+    trait_legend = [
+        _toyplot_trait_text(trait_label(value, f"{trait_name}: {value}")) for value in [0, 1]
+    ]
     left, right, _, _ = text.extents(trait_legend, angle=0, style={"font-size": "9px"})
-    sidebar_width = max(270, math.ceil(2 * (float(max(right - left)) + 32) + 35))
-    canvas, axes, headers, width, tree_axes = _tree_table_canvas(
+    trait_widths = [float(w) + 26 for w in right - left]
+    tree_width = max(224, math.ceil(max(trait_widths)) + 8)
+    trait_rows = 1 if sum(trait_widths) + 8 <= tree_width else 2
+    legend_left, legend_right = 12, 12 + tree_width
+    probability_y = 10 + 18 * trait_rows + 24
+    feature_legend_y = probability_y + 55
+    residue_left, residue_right, residue_top = legend_left, legend_right, feature_legend_y - 10
+    if value_col == "residue":
+        from phenoradar.residue_colors import ZAPPO_GROUPS
+
+        residue_groups = [*ZAPPO_GROUPS, ("- .", "Gap", "#ffffff"),
+                          ("Other", "Unknown residue", "#dddddd"), ("?", "Unavailable", "#dddddd")]
+        residue_height = 16 + 15 * len(residue_groups)
+        lefts, rights, _, _ = text.extents(
+            [f"{letters}: {label}" for letters, label, _ in residue_groups],
+            angle=0, style={"font-size": "9px"},
+        )
+        if species_width >= math.ceil(float(max(rights - lefts))) + 30:
+            residue_left = 24 + tree_width + int(species_x)
+            residue_right = residue_left + species_width
+            residue_top = 10
+        boundary_y = probability_y + 40
+        if residue_left == legend_left:
+            boundary_y = residue_top + residue_height + 8
+        legend_height = max(residue_top + residue_height, boundary_y + 16 * len(tracks)) + 12
+    else:
+        residue_groups = []
+        boundary_y = feature_legend_y + 40
+        legend_height = boundary_y + 16 * len(tracks) + 12
+    canvas, axes, headers, _width, tree_axes = _tree_table_canvas(
         tree, tip_labels, table_width=int(species_x) + species_width,
-        header_height=max(64, feature_label_depth_px + 16), sidebar_width=sidebar_width,
-        minimum_height=530 if value_col == "residue" else 380,
+        header_height=max(64, feature_label_depth_px + 16, legend_height),
+        tree_width=tree_width,
     )
 
     from phenoradar.residue_colors import residue_color
@@ -1556,13 +1656,15 @@ def _draw_toytree_feature_heatmap(
                 f"status={row.get('residue_status')}"
             )
     residues = value_col == "residue"
+    heatmap_cmap = cmap_name if residues else matplotlib.colormaps[cmap_name]
+    probability_cmap = trait_probability_colormap()
     finite_values = [] if residues else _finite_values(annotation, value_col)
     vmin, vmax = (0.0, 1.0) if residues else _heatmap_domain(value_col, finite_values)
     for x, cell_width, track in zip(context_xs, context_widths, context_columns, strict=True):
-        heading = trait_name if track == "true_label" else _track_label(track)
+        heading = trait_heading(trait_name) if track == "true_label" else _track_label(track)
         raw_values = [context_rows.get(s, {}).get(track) for s in tip_labels]
         cell_colors = ([_trait_color(v) for v in raw_values] if track == "true_label" else
-                  [_continuous_color(v, vmin=0, vmax=1, cmap_name=_PROBABILITY_CMAP)
+                  [_continuous_color(v, vmin=0, vmax=1, cmap_name=probability_cmap)
                    for v in raw_values] if track == "prob" else [])
         cell_titles = [f"{s} {heading}={_format_value(v)}"
                        for s, v in zip(tip_labels, raw_values, strict=True)]
@@ -1582,7 +1684,7 @@ def _draw_toytree_feature_heatmap(
             color=[_cell_text_color(c) for c in cell_colors] if cell_colors else _TEXT_COLOR,
             title=cell_titles, style={"font-size": "9px", "text-anchor": "middle"},
         )
-        headers.text(x, 0, html.escape(heading), angle=90, color=_TEXT_COLOR,
+        headers.text(x, 0, _toyplot_trait_text(heading), angle=90, color=_TEXT_COLOR,
                      style={"font-size": "9px", "text-anchor": "start"})
     boundaries = _draw_context_boundaries(
         axes, tip_labels, context_rows, tracks, end_x=species_x + species_width - 12,
@@ -1600,7 +1702,7 @@ def _draw_toytree_feature_heatmap(
         for species in tip_labels:
             value = value_lookup.get((species, feature))
             colors.append(residue_color(value) if residues else
-                          _continuous_color(value, vmin=vmin, vmax=vmax, cmap_name=cmap_name))
+                          _continuous_color(value, vmin=vmin, vmax=vmax, cmap_name=heatmap_cmap))
             titles.append(f"{species} {feature_title} {value_col}={_format_value(value)}"
                           + residue_details.get((species, feature), ""))
         axes.scatterplot(
@@ -1639,17 +1741,19 @@ def _draw_toytree_feature_heatmap(
     )
     if residues:
         _draw_residue_legend(
-            canvas=canvas, width=width, y_offset=170,
+            canvas=canvas, left=residue_left, right=residue_right, top=residue_top,
+            groups=residue_groups,
         )
     else:
         _draw_heatmap_legend(
-            canvas=canvas, width=width, value_col=value_col,
-            vmin=vmin, vmax=vmax, cmap_name=cmap_name,
-            y_offset=170,
+            canvas=canvas, left=legend_left, right=legend_right, value_col=value_col,
+            vmin=vmin, vmax=vmax, cmap_name=heatmap_cmap,
+            y=feature_legend_y,
         )
-    _draw_context_legend(canvas=canvas, width=width, sidebar_width=sidebar_width,
-                         labels=trait_legend)
-    _draw_boundary_legend(canvas, width, boundaries, y=465 if residues else 310)
+    _draw_context_legend(canvas=canvas, left=legend_left, right=legend_right,
+                         labels=trait_legend, trait_widths=trait_widths,
+                         trait_rows=trait_rows, probability_y=probability_y)
+    _draw_boundary_legend(canvas, boundaries, left=legend_left, right=legend_right, y=boundary_y)
     _save_toytree_figure(canvas=canvas, out_path=out_path, toytree_module=toytree_module)
 
 
@@ -1660,7 +1764,6 @@ def _save_toytree_figure(*, canvas: Any, out_path: Path, toytree_module: Any) ->
         toytree_module.save(canvas, str(path))
         if extension == "svg":
             _ensure_svg_white_background(path)
-        remove_legacy_figure(path)
 
 
 def _ensure_svg_white_background(svg_path: Path) -> None:
@@ -1717,8 +1820,9 @@ def _trait_color(value: object) -> str:
     try:
         numeric = float(value)  # type: ignore[arg-type]
     except (TypeError, ValueError):
-        return MISSING_TRAIT_COLOR
-    return BINARY_TRAIT_COLORS[int(numeric)] if numeric in {0, 1} else MISSING_TRAIT_COLOR
+        return figure_colors().unclassified
+    return (binary_trait_colors()[int(numeric)] if numeric in {0, 1}
+            else figure_colors().unclassified)
 
 
 def _cell_text_color(color: str) -> str:
@@ -1728,30 +1832,40 @@ def _cell_text_color(color: str) -> str:
     return "#000000" if luminance > .179 else "#ffffff"
 
 
-def _draw_context_legend(*, canvas: Any, width: int, sidebar_width: int, labels: list[str]) -> None:
-    legend_width = sidebar_width - 35
-    sidebar_x = width - sidebar_width
-    legend = canvas.cartesian(bounds=(sidebar_x, width - 35, 25, 85),
-                              show=False, xmin=0, xmax=legend_width, ymin=0, ymax=1)
+def _draw_context_legend(
+    *, canvas: Any, left: int, right: int, labels: list[str], trait_widths: list[float],
+    trait_rows: int, probability_y: int,
+) -> None:
+    legend = canvas.cartesian(bounds=(left, right, 10, 10 + 18 * trait_rows),
+                              show=False, padding=0, xmin=0, xmax=right - left,
+                              ymin=0, ymax=trait_rows)
     for value, label in enumerate(labels):
-        x = 4 + value * legend_width/2
-        legend.rectangle(x, x + 16, .35, .65, color=BINARY_TRAIT_COLORS[value],
+        x = 4 + sum(trait_widths[:value]) if trait_rows == 1 else 4
+        y = trait_rows - .5 if trait_rows == 1 else trait_rows - value - .5
+        legend.rectangle(x, x + 14, y - .27, y + .27, color=binary_trait_colors()[value],
                          style={"stroke": "none"})
-        legend.text(x + 23, .5, label, color=_TEXT_COLOR,
+        legend.text(x + 19, y, label, color=_TEXT_COLOR,
                     style={"font-size": "9px", "text-anchor": "start"})
     locator = importlib.import_module("toyplot.locator")
+    _draw_scale_label(
+        canvas, left, right, probability_y, _toyplot_trait_text(probability_heading()),
+    )
     canvas.color_scale(
-        _toyplot_linear_colormap(cmap_name=_PROBABILITY_CMAP, vmin=0, vmax=1),
-        x1=width - 270, x2=width - 80, y1=125, y2=125, width=12,
-        label="Predicted probability", min=0, max=1,
+        _toyplot_linear_colormap(cmap_name=trait_probability_colormap(), vmin=0, vmax=1),
+        x1=left + 4, x2=right - 15, y1=probability_y, y2=probability_y, width=10,
+        min=0, max=1,
         ticklocator=locator.Explicit([0, .5, 1], ["0", "0.5", "1"]),
     )
 
 
-_BOUNDARY_STYLES = {
-    "group_id": {"stroke": "#909090", "stroke-width": 0.8, "stroke-dasharray": "2,2"},
-    "fold_id": {"stroke": "#555555", "stroke-width": 0.8, "stroke-dasharray": "5,3"},
-}
+def _boundary_styles() -> dict[str, dict[str, str | float]]:
+    palette = figure_colors()
+    return {
+        "group_id": {"stroke": palette.block_boundary, "stroke-width": 1.4,
+                     "stroke-dasharray": "4,3"},
+        "fold_id": {"stroke": palette.fold_boundary, "stroke-width": 0.8,
+                    "stroke-dasharray": "5,3"},
+    }
 
 
 def _draw_context_boundaries(
@@ -1765,92 +1879,83 @@ def _draw_context_boundaries(
                    and _has_text(rows.get(species[i], {}).get(track))
                    and rows[species[i - 1]].get(track) != rows[species[i]].get(track)]
         if changed:
-            track = "fold_id" if "fold_id" in changed else changed[0]
-            axes.plot([0, end_x], [i - .5, i - .5], style=_BOUNDARY_STYLES[track])
+            track = "group_id" if "group_id" in changed else changed[0]
+            axes.plot([0, end_x], [i - .5, i - .5], style=_boundary_styles()[track])
             if tree_axes is not None:
-                tree_axes.hlines([i - .5], style=_BOUNDARY_STYLES[track])
+                tree_axes.hlines([i - .5], style=_boundary_styles()[track])
             used.add(track)
     return [track for track in tracks if track in used]
 
 
-def _draw_boundary_legend(canvas: Any, width: int, tracks: list[str], *, y: int) -> None:
+def _draw_boundary_legend(
+    canvas: Any, tracks: list[str], *, left: int, right: int, y: int,
+) -> None:
     if not tracks:
         return
-    legend = canvas.cartesian(bounds=(width - 270, width - 35, y, y + 44),
-                              show=False, xmin=0, xmax=1, ymin=0, ymax=2)
+    legend = canvas.cartesian(bounds=(left, right, y, y + 16 * len(tracks)),
+                              show=False, padding=0, xmin=0, xmax=right - left,
+                              ymin=0, ymax=len(tracks))
     for i, track in enumerate(tracks):
-        legend.plot([.02, .18], [1.5 - i, 1.5 - i], style=_BOUNDARY_STYLES[track])
-        legend.text(.23, 1.5 - i, f"{_track_label(track).capitalize()} boundary",
+        row = len(tracks) - .5 - i
+        legend.plot([4, 22], [row, row], style=_boundary_styles()[track])
+        legend.text(28, row, f"{_track_label(track).capitalize()} boundary",
                     color=_TEXT_COLOR, style={"font-size": "9px", "text-anchor": "start"})
 
 
 def _draw_heatmap_legend(
     *,
     canvas: Any,
-    width: int,
+    left: int,
+    right: int,
     value_col: str,
     vmin: float,
     vmax: float,
-    cmap_name: str,
-    y_offset: int = 0,
+    cmap_name: str | matplotlib.colors.Colormap,
+    y: int,
 ) -> None:
     toyplot_locator = importlib.import_module("toyplot.locator")
     tick_locations = [vmin] if vmin == vmax else [vmin, vmax]
     tick_labels = [_format_legend_value(value) for value in tick_locations]
+    _draw_scale_label(canvas, left, right, y, _heatmap_legend_label(value_col))
     canvas.color_scale(
         _toyplot_linear_colormap(cmap_name=cmap_name, vmin=vmin, vmax=vmax),
-        x1=width - 270,
-        y1=82 + y_offset,
-        x2=width - 105,
-        y2=82 + y_offset,
-        width=12,
-        label=_heatmap_legend_label(value_col),
-        min=vmin,
-        max=vmax,
+        x1=left + 4, y1=y, x2=right - 55, y2=y,
+        width=10, min=vmin, max=vmax,
         ticklocator=toyplot_locator.Explicit(tick_locations, tick_labels),
     )
     missing_axes = canvas.cartesian(
-        bounds=(width - 92, width - 35, 50 + y_offset, 112 + y_offset),
-        show=False,
-        xmin=0,
-        xmax=1,
-        ymin=0,
-        ymax=1,
+        bounds=(right - 45, right, y - 9, y + 9), show=False, padding=0,
+        xmin=0, xmax=45, ymin=0, ymax=1,
     )
-    missing_axes.show = False
-    missing_axes.rectangle(
-        [0.06],
-        [0.28],
-        [0.42],
-        [0.58],
-        color=[MISSING_TRAIT_COLOR],
-        title=["Missing value"],
-        style={"stroke": MISSING_TRAIT_EDGE_COLOR, "stroke-width": 0.65},
-    )
-    missing_axes.text(
-        0.36,
-        0.5,
-        "NA",
-        color=_TEXT_COLOR,
-        style={"font-size": "9px", "text-anchor": "start"},
-    )
+    missing_axes.rectangle(3, 15, .2, .8, color=figure_colors().unclassified,
+                           title="Missing value",
+                           style={"stroke": figure_colors().unclassified_edge,
+                                  "stroke-width": 0.65})
+    missing_axes.text(20, .5, "NA", color=_TEXT_COLOR,
+                      style={"font-size": "9px", "text-anchor": "start"})
 
 
-def _draw_residue_legend(*, canvas: Any, width: int, y_offset: int = 0) -> None:
-    from phenoradar.residue_colors import ZAPPO_GROUPS
+def _draw_scale_label(canvas: Any, left: int, right: int, y: int, label: str) -> None:
+    heading = canvas.cartesian(bounds=(left, right, y - 21, y - 7), show=False, padding=0,
+                               xmin=0, xmax=right - left, ymin=0, ymax=1)
+    heading.text(4, .5, label, color=_TEXT_COLOR,
+                 style={"font-size": "9px", "text-anchor": "start"})
 
-    legend = canvas.cartesian(bounds=(width - 270, width - 20, 35 + y_offset, 270 + y_offset),
-                              show=False, xmin=0, xmax=1, ymin=0, ymax=11)
-    legend.text(.02, 10.6, "Residues (Zappo)", color=_TEXT_COLOR,
+
+def _draw_residue_legend(*, canvas: Any, left: int, right: int, top: int,
+                         groups: list[tuple[str, str, str]]) -> None:
+    height = 16 + 15 * len(groups)
+    legend = canvas.cartesian(bounds=(left, right, top, top + height),
+                              show=False, padding=0, xmin=0, xmax=right - left, ymin=0, ymax=height)
+    legend.text(4, height - 6, "Residues (Zappo)", color=_TEXT_COLOR,
                 style={"font-size": "10px", "font-weight": "bold", "text-anchor": "start"})
-    groups = [*ZAPPO_GROUPS, ("- .", "Gap", "#ffffff"),
-              ("Other", "Unknown residue", "#dddddd"), ("?", "Unavailable", "#dddddd")]
     for i, (letters, label, color) in enumerate(groups):
-        y = 9.5 - i
-        legend.rectangle(.02, .08, y - .25, y + .25, color=color,
-                         style={"stroke": "#999999", "stroke-width": 0.5})
-        legend.text(.12, y, f"{letters}: {label}", color=_TEXT_COLOR,
+        y = height - 20 - 15 * i
+        legend.rectangle(4, 16, y - 5, y + 5, color=color,
+                         style={"stroke": "#999999", "stroke-width": "0.5"})
+        legend.text(22, y, f"{letters}: {label}", color=_TEXT_COLOR,
                     style={"font-size": "9px", "text-anchor": "start"})
+
 
 def _oof_confusion_group(true_label: object, probability: object) -> str | None:
     try:
@@ -1897,9 +2002,9 @@ def _continuous_color(
     try:
         numeric = float(value)  # type: ignore[arg-type]
     except (TypeError, ValueError):
-        return MISSING_TRAIT_COLOR
+        return figure_colors().unclassified
     if not math.isfinite(numeric):
-        return MISSING_TRAIT_COLOR
+        return figure_colors().unclassified
     ratio = 0.0 if vmax <= vmin else min(max((numeric - vmin) / (vmax - vmin), 0.0), 1.0)
     cmap = matplotlib.colormaps[cmap_name] if isinstance(cmap_name, str) else cmap_name
     return matplotlib.colors.to_hex(cmap(ratio))
@@ -1976,6 +2081,17 @@ def _has_text(value: object) -> bool:
     return value is not None and str(value).strip() != ""
 
 
+def _toyplot_trait_text(value: str) -> str:
+    # Toyplot's PDF backend uses Helvetica, which lacks Unicode subscript digits.
+    return re.sub(
+        r"[₀₁₂₃₄₅₆₇₈₉]+",
+        lambda match: "<sub>" + match[0].translate(
+            str.maketrans("₀₁₂₃₄₅₆₇₈₉", "0123456789")
+        ) + "</sub>",
+        html.escape(value),
+    )
+
+
 def _format_cell_value(track: str, value: object) -> str:
     if value is None:
         return "NA"
@@ -1983,7 +2099,7 @@ def _format_cell_value(track: str, value: object) -> str:
         if value == "abstained":
             return "abstained"
         label_value = _int_or_none(value)
-        return "NA" if label_value is None else str(label_value)
+        return "NA" if label_value is None else _toyplot_trait_text(trait_label(label_value))
     if track in {"prob", "uncertainty_std"}:
         try:
             numeric = float(value)  # type: ignore[arg-type]
@@ -1998,18 +2114,21 @@ def _format_cell_value(track: str, value: object) -> str:
 def _text_column_width_px(
     values: Iterable[str], *, min_width: int = 42, padding: int = 18
 ) -> int:
-    max_chars = max((len(value) for value in values), default=0)
+    max_chars = max(
+        (len(html.unescape(value.replace("<sub>", "").replace("</sub>", ""))) for value in values),
+        default=0,
+    )
     return max(min_width, padding + 7 * max_chars)
 
 
 def _track_label(track: str) -> str:
     return {
         "true_label": "trait",
-        "prob": "prob",
+        "prob": probability_heading(),
         "pred_label": "pred",
         "pred_label_fixed_threshold": "pred",
         "uncertainty_std": "uncert",
-        "group_id": "group",
+        "group_id": split_group_label(short=True),
         "fold_id": "fold",
     }.get(track, track)
 

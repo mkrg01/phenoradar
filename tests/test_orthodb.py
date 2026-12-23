@@ -40,7 +40,7 @@ def test_release_is_downloaded_once_and_reused_across_configs(
     annotations = load_orthogroup_annotations(annotation_path, feature_names=["1064at3193"])
     assert annotations is not None
     assert annotations["orthogroup_annotation"].to_list() == ["Example annotation"]
-    assert fit.dataset.orthogroup_annotation_path is None
+    assert "orthogroup_annotation_path" not in fit.dataset.model_dump()
 
 
 def test_truncated_download_is_retried(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -62,13 +62,19 @@ def test_truncated_download_is_retried(tmp_path: Path, monkeypatch: pytest.Monke
     assert urls == ["https://data.orthodb.org/v12-2/download/odb_data_dump/odb12v2_OGs.tab.gz"] * 2
 
 
-def test_local_annotation_table_wins_and_release_must_be_exact(tmp_path: Path) -> None:
+def test_local_annotation_override_is_removed_and_release_must_be_exact(tmp_path: Path) -> None:
     path = tmp_path / "config.yml"
     path.write_text(
         "dataset:\n  orthodb_release: v12.2\n  orthogroup_annotation_path: names.tsv\n",
         encoding="utf-8",
     )
-    assert load_and_resolve_config([path]).dataset.resolve_annotation_path() == Path("names.tsv")
+    with pytest.raises(ConfigError, match="orthogroup_annotation_path"):
+        load_and_resolve_config([path])
+    with pytest.raises(ConfigError, match="orthogroup_annotation_path"):
+        load_predict_config([path], require_tpm=False)
+    path.write_text("dataset:\n  orthodb_release: v12.2\n  orthogroup_annotation_path: null\n")
+    with pytest.raises(ConfigError, match="orthogroup_annotation_path"):
+        load_and_resolve_config([path])
     path.write_text("dataset:\n  orthodb_release: v12\n", encoding="utf-8")
     with pytest.raises(ConfigError, match="orthodb_release"):
         load_and_resolve_config([path])

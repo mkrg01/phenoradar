@@ -7,6 +7,9 @@ from xml.etree import ElementTree as ET
 import polars as pl
 import pytest
 
+from phenoradar.colors import use_figure_colors
+from phenoradar.config.schema import FigureColorsConfig
+from phenoradar.figure_runtime import use_trait_state_labels, use_tree_axis
 from phenoradar.timing import TimingRecorder
 from phenoradar.tree_prediction import (
     TreePredictionError,
@@ -78,6 +81,7 @@ def test_tree_heatmap_rotates_groups_and_keeps_order_when_pruning(tmp_path: Path
     for path, tips in [(out, ["B", "A", "D", "C"]),
                        (out.parent / "accepted_only" / out.name, ["B", "A", "D"])]:
         svg = path.read_text()
+        assert "stroke-width:1.4" in svg and "stroke-dasharray:4,3" in svg
         y_positions = [_svg_text_absolute_y(svg, tip) for tip in tips]
         assert y_positions == sorted(y_positions)
         assert len(set(y_positions)) == len(tips)
@@ -194,7 +198,7 @@ def test_load_expression_for_heatmap_rejects_invalid_tpm(
             tpm_path=tpm_path,
             species=["sp1"],
             features=["OG1"],
-            species_col="species",
+            sample_id_col="species",
             feature_col="orthogroup",
             value_col="tpm",
         )
@@ -218,7 +222,7 @@ def test_load_expression_for_heatmap_sums_valid_duplicate_rows(tmp_path: Path) -
         tpm_path=tpm_path,
         species=["sp1"],
         features=["OG1"],
-        species_col="species",
+        sample_id_col="species",
         feature_col="orthogroup",
         value_col="tpm",
     )
@@ -250,7 +254,7 @@ def test_load_expression_for_heatmap_rejects_non_finite_duplicate_sum(
             tpm_path=tpm_path,
             species=["sp1"],
             features=["OG1"],
-            species_col="species",
+            sample_id_col="species",
             feature_col="orthogroup",
             value_col="tpm",
         )
@@ -268,7 +272,7 @@ def test_load_expression_for_heatmap_wraps_ragged_expression_row(tmp_path: Path)
             tpm_path=tpm_path,
             species=["sp1"],
             features=["OG1"],
-            species_col="species",
+            sample_id_col="species",
             feature_col="orthogroup",
             value_col="tpm",
         )
@@ -327,7 +331,7 @@ def test_build_tree_feature_heatmap_annotation_outputs_log2_and_zscore(tmp_path:
     annotation = build_tree_feature_heatmap_annotation(
         metadata=metadata,
         tpm_path=tpm_path,
-        species_col="species",
+        sample_id_col="species",
         feature_col="orthogroup",
         value_col="tpm",
         group_col="contrast_pair_id",
@@ -361,7 +365,7 @@ def test_build_tree_feature_heatmap_annotation_reuses_complete_expression_cache(
     expected = build_tree_feature_heatmap_annotation(
         metadata=metadata,
         tpm_path=tpm_path,
-        species_col="species",
+        sample_id_col="species",
         feature_col="orthogroup",
         value_col="tpm",
         group_col="contrast_pair_id",
@@ -380,7 +384,7 @@ def test_build_tree_feature_heatmap_annotation_reuses_complete_expression_cache(
     cached = build_tree_feature_heatmap_annotation(
         metadata=metadata,
         tpm_path=tmp_path / "not_read.tsv",
-        species_col="species",
+        sample_id_col="species",
         feature_col="orthogroup",
         value_col="tpm",
         group_col="contrast_pair_id",
@@ -403,7 +407,7 @@ def test_build_tree_feature_heatmap_annotation_falls_back_for_incomplete_cache(
     annotation = build_tree_feature_heatmap_annotation(
         metadata=metadata,
         tpm_path=tpm_path,
-        species_col="species",
+        sample_id_col="species",
         feature_col="orthogroup",
         value_col="tpm",
         group_col="contrast_pair_id",
@@ -431,7 +435,7 @@ def test_build_tree_feature_heatmap_annotation_joins_orthogroup_annotations(
     annotation = build_tree_feature_heatmap_annotation(
         metadata=metadata,
         tpm_path=tpm_path,
-        species_col="species",
+        sample_id_col="species",
         feature_col="orthogroup",
         value_col="tpm",
         group_col="contrast_pair_id",
@@ -559,21 +563,16 @@ def test_write_run_tree_prediction_artifacts_writes_annotation_without_tree_extr
     tree_path.write_text("(sp1,sp2,sp3);\n", encoding="utf-8")
     figures_dir = tmp_path / "run" / "cv" / "figures"
     figures_dir.mkdir(parents=True)
-    for name in ["tree_group.svg", "tree_prediction_cv.svg",
-                 "tree_prediction_cv_accepted_only.svg"]:
-        (figures_dir / name).write_text("obsolete")
-    (figures_dir / "accepted_only").mkdir()
-    (figures_dir / "accepted_only/tree_prediction_cv.svg").write_text("obsolete")
 
     warnings = write_run_tree_prediction_artifacts(
         run_dir=tmp_path / "run",
         tree_path=tree_path,
         metadata_path=metadata_path,
         tpm_path=tpm_path,
-        species_col="species",
+        sample_id_col="species",
         feature_col="orthogroup",
         value_col="tpm",
-        trait_col="C4",
+        trait_state_col="C4",
         group_col="contrast_pair_id",
         oof_predictions=pl.DataFrame(
             {
@@ -610,11 +609,11 @@ def test_write_run_tree_prediction_artifacts_writes_annotation_without_tree_extr
         assert ">C4<" in svg_text
         assert "sp1 C4=0" in svg_text
         assert "sp2 C4=1" in svg_text
-        assert ">prob<" in svg_text
+        assert ">Probability<" in svg_text
         assert ">0.20<" in svg_text
         assert ">0.80<" in svg_text
-        assert "sp1 prob=0.2000" in svg_text
-        assert "sp2 prob=0.8000" in svg_text
+        assert "sp1 Probability=0.2000" in svg_text
+        assert "sp2 Probability=0.8000" in svg_text
         assert ">OG1<" in svg_text
         assert ">OG2<" in svg_text
         assert "linearGradient" in svg_text
@@ -652,44 +651,49 @@ def test_write_run_tree_prediction_artifacts_parallel_workers_write_outputs(
     tree_path = tmp_path / "tree.nwk"
     _metadata().write_csv(metadata_path, separator="\t")
     _write_tpm(tpm_path)
-    tree_path.write_text("(sp1,sp2,sp3);\n", encoding="utf-8")
+    tree_path.write_text("(sp1:80,sp2:80,sp3:80);\n", encoding="utf-8")
     timing = TimingRecorder()
 
-    warnings = write_run_tree_prediction_artifacts(
-        run_dir=tmp_path / "run",
-        tree_path=tree_path,
-        metadata_path=metadata_path,
-        tpm_path=tpm_path,
-        species_col="species",
-        feature_col="orthogroup",
-        value_col="tpm",
-        trait_col="C4",
-        group_col="contrast_pair_id",
-        oof_predictions=pl.DataFrame(
-            {
-                "fold_id": ["0", "0", "1"],
-                "species": ["sp1", "sp2", "sp3"],
-                "label": [0, 1, 0],
-                "prob": [0.2, 0.8, 0.9],
-            }
-        ),
-        thresholds=_thresholds(),
-        feature_importance=_feature_importance(),
-        coefficients=_coefficients(),
-        pred_external_test=pl.DataFrame(
-            {
-                "species": ["sp1", "sp2", "sp3"],
-                "true_label": [0, 1, 0],
-                "prob": [0.2, 0.8, 0.9],
-                "pred_label_fixed_threshold": [0, 1, 1],
-                "decision_status": ["accepted", "accepted", "abstained"],
-            }
-        ),
-        parallel_workers=2,
-        timing_recorder=timing,
-        final_feature_importance=_feature_importance(),
-        final_coefficients=_coefficients(),
-    )
+    with (
+        use_tree_axis("age"),
+        use_figure_colors(FigureColorsConfig(trait_0="#330099", trait_1="#996600")),
+        use_trait_state_labels({0: "C₃", 1: "C₄"}),
+    ):
+        warnings = write_run_tree_prediction_artifacts(
+            run_dir=tmp_path / "run",
+            tree_path=tree_path,
+            metadata_path=metadata_path,
+            tpm_path=tpm_path,
+            sample_id_col="species",
+            feature_col="orthogroup",
+            value_col="tpm",
+            trait_state_col="C4",
+            group_col="contrast_pair_id",
+            oof_predictions=pl.DataFrame(
+                {
+                    "fold_id": ["0", "0", "1"],
+                    "species": ["sp1", "sp2", "sp3"],
+                    "label": [0, 1, 0],
+                    "prob": [0.2, 0.8, 0.9],
+                }
+            ),
+            thresholds=_thresholds(),
+            feature_importance=_feature_importance(),
+            coefficients=_coefficients(),
+            pred_external_test=pl.DataFrame(
+                {
+                    "species": ["sp1", "sp2", "sp3"],
+                    "true_label": [0, 1, 0],
+                    "prob": [0.2, 0.8, 0.9],
+                    "pred_label_fixed_threshold": [0, 1, 1],
+                    "decision_status": ["accepted", "accepted", "abstained"],
+                }
+            ),
+            parallel_workers=2,
+            timing_recorder=timing,
+            final_feature_importance=_feature_importance(),
+            final_coefficients=_coefficients(),
+        )
 
     assert {"external_test_tree_feature_heatmap_log2_tpm",
             "external_test_tree_feature_heatmap_zscore"} <= set(
@@ -707,6 +711,21 @@ def test_write_run_tree_prediction_artifacts_parallel_workers_write_outputs(
         assert (cv_figures_dir / "tree_feature_heatmap_log2_tpm.svg").exists()
         external = tmp_path / "run" / "external_test" / "figures"
         assert not (external / "tree_prediction_external.svg").exists()
+        for path in (cv_figures_dir / "tree_feature_heatmap_zscore.svg",
+                     external / "tree_feature_heatmap_log2_tpm.svg",
+                     external / "accepted_only/tree_feature_heatmap_log2_tpm.svg"):
+            svg = path.read_text()
+            assert "Age (Ma)" in svg
+            assert "rgb(20%,0%,60%)" in svg
+            assert "rgb(60%,40%,0%)" in svg
+            assert "C₄ probability=" in svg
+            assert ">prob<" not in svg
+            root = ET.fromstring(svg)
+            assert any(
+                "rotate(-90.0)" in element.get("transform", "")
+                and "".join(element.itertext()) == "C4 probability"
+                for element in root.iter()
+            )
         full_tree = ET.parse(external / "tree_feature_heatmap_log2_tpm.svg").getroot()
         accepted_tree = ET.parse(
             external / "accepted_only" / "tree_feature_heatmap_log2_tpm.svg"
@@ -734,10 +753,10 @@ def test_write_run_tree_prediction_artifacts_uses_requested_feature_limit(
         tree_path=tree_path,
         metadata_path=metadata_path,
         tpm_path=tpm_path,
-        species_col="species",
+        sample_id_col="species",
         feature_col="orthogroup",
         value_col="tpm",
-        trait_col="C4",
+        trait_state_col="C4",
         group_col="contrast_pair_id",
         oof_predictions=pl.DataFrame(
             {
@@ -777,10 +796,10 @@ def test_write_run_tree_prediction_artifacts_uses_annotations_in_standard_heatma
         tree_path=tree_path,
         metadata_path=metadata_path,
         tpm_path=tpm_path,
-        species_col="species",
+        sample_id_col="species",
         feature_col="orthogroup",
         value_col="tpm",
-        trait_col="C4",
+        trait_state_col="C4",
         group_col="contrast_pair_id",
         oof_predictions=pl.DataFrame(
             {

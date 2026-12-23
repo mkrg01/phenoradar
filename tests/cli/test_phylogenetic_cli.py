@@ -43,13 +43,18 @@ def test_full_run_and_predict_phylogeny_leave_model_predictions_unchanged(
     tree.write_text("((a,c,u),(b,d,e));")
     config = {
         "dataset": {
-            "metadata": {"path": str(metadata), "trait_col": "phenotype"},
+            "metadata": {
+                "split_group_col": "contrast_pair_id", "path": str(metadata),
+                "trait_state_col": "phenotype",
+            },
             "orthogroup_tpm": {"path": str(tpm)},
             "tree_path": str(tree),
         },
-        "split": {"group_col": "contrast_pair_id"},
         "runtime": {"execution_stage": "full_run", "n_jobs": 2},
-        "report": {"phylogenetic_imputation": {"enabled": False, "branch_length_mode": "unit"}},
+        "report": {
+            "figures": {"formats": ["pdf", "svg"]},
+            "phylogenetic_imputation": {"enabled": False, "branch_length_mode": "unit"},
+        },
     }
     runner = CliRunner()
 
@@ -97,6 +102,9 @@ def test_full_run_and_predict_phylogeny_leave_model_predictions_unchanged(
     assert (evidence_dir / manifest["figure_path"][0]).is_file()
     assert manifest["figure_path"][0].startswith(f"{group}/")
     assert (enabled / "inference/figures/phylogenetic_imputation_tree.pdf").exists()
+    tree_svg = (enabled / "inference/figures/phylogenetic_imputation_tree.svg").read_text()
+    # Only the four training runs have no final prediction.
+    assert tree_svg.count(">NA</text>") == 4
     timing = pl.read_csv(enabled / "runtime/tables/timing.tsv", separator="\t")
     background = timing.filter(pl.col("stage") == "phylogenetic_background_fit")
     cv = timing.filter((pl.col("scope") == "run") & (pl.col("stage") == "outer_cv"))
@@ -163,10 +171,9 @@ def test_cv_only_does_not_invoke_imputation_or_require_a_tree(
         yaml.safe_dump(
             {
                 "dataset": {
-                    "metadata": {"path": str(metadata)},
+                    "metadata": {"split_group_col": "contrast_pair_id", "path": str(metadata)},
                     "orthogroup_tpm": {"path": str(tpm)},
                 },
-                "split": {"group_col": "contrast_pair_id"},
                 "report": {"phylogenetic_imputation": {"enabled": True}},
             }
         )

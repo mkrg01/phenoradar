@@ -13,7 +13,6 @@ import phenoradar.figures as figures_mod
 from phenoradar.figures import (
     FigureError,
     write_predict_figures,
-    write_report_figures,
     write_run_figures,
 )
 
@@ -86,25 +85,6 @@ def _minimal_metrics_cv() -> pl.DataFrame:
                 "n_valid_folds": 1,
             },
         ]
-    )
-
-
-def _minimal_group_bootstrap_metrics() -> pl.DataFrame:
-    return pl.DataFrame(
-        {
-            "metric": ["roc_auc", "brier"],
-            "point_estimate": [0.8, 0.15],
-            "ci_lower": [0.65, 0.1],
-            "ci_upper": [0.9, 0.22],
-            "confidence_level": [0.95, 0.95],
-            "n_resamples": [2000, 2000],
-            "n_valid_resamples": [1980, 2000],
-            "valid_resample_fraction": [0.99, 1.0],
-            "n_groups": [20, 20],
-            "group_col": ["family", "family"],
-            "bootstrap_method": ["percentile_group", "percentile_group"],
-            "seed": [123, 123],
-        }
     )
 
 
@@ -290,8 +270,7 @@ def _minimal_feature_filter_counts() -> pl.DataFrame:
             "sample_set_id": [0, 1, 0, 1],
             "n_features_before": [100, 100, 100, 100],
             "n_features_after_sparse_feature_filter": [80, 82, 78, 79],
-            "n_features_after_low_variance": [60, 61, 59, 60],
-            "n_features_after_correlation": [52, 53, 50, 52],
+            "n_features_after_ranked_feature_filter": [52, 53, 50, 52],
             "n_features_after_all": [52, 53, 50, 52],
         }
     )
@@ -300,28 +279,26 @@ def _minimal_feature_filter_counts() -> pl.DataFrame:
 def _minimal_feature_filter_counts_summary() -> pl.DataFrame:
     return pl.DataFrame(
         {
-            "scope": ["outer_fold"] * 6,
+            "scope": ["outer_fold"] * 4,
             "stage": [
                 "n_features_before",
                 "n_features_after_sparse_feature_filter",
-                "n_features_after_low_variance",
                 "n_features_after_ranked_feature_filter",
-                "n_features_after_correlation",
                 "n_features_after_all",
             ],
-            "n_records": [4, 4, 4, 4, 4, 4],
-            "n_features_min": [100, 78, 59, 58, 50, 50],
-            "n_features_q1": [100.0, 78.75, 59.75, 58.5, 51.5, 51.5],
-            "n_features_median": [100.0, 79.5, 60.0, 59.0, 52.0, 52.0],
-            "n_features_mean": [100.0, 79.75, 60.0, 59.0, 51.75, 51.75],
-            "n_features_q3": [100.0, 80.5, 60.25, 59.5, 52.25, 52.25],
-            "n_features_max": [100, 82, 61, 60, 53, 53],
-            "retained_ratio_min": [1.0, 0.78, 0.59, 0.58, 0.50, 0.50],
-            "retained_ratio_q1": [1.0, 0.7875, 0.5975, 0.585, 0.515, 0.515],
-            "retained_ratio_median": [1.0, 0.795, 0.60, 0.59, 0.52, 0.52],
-            "retained_ratio_mean": [1.0, 0.7975, 0.60, 0.59, 0.5175, 0.5175],
-            "retained_ratio_q3": [1.0, 0.805, 0.6025, 0.595, 0.5225, 0.5225],
-            "retained_ratio_max": [1.0, 0.82, 0.61, 0.60, 0.53, 0.53],
+            "n_records": [4, 4, 4, 4],
+            "n_features_min": [100, 78, 58, 58],
+            "n_features_q1": [100.0, 78.75, 58.5, 58.5],
+            "n_features_median": [100.0, 79.5, 59.0, 59.0],
+            "n_features_mean": [100.0, 79.75, 59.0, 59.0],
+            "n_features_q3": [100.0, 80.5, 59.5, 59.5],
+            "n_features_max": [100, 82, 60, 60],
+            "retained_ratio_min": [1.0, 0.78, 0.58, 0.58],
+            "retained_ratio_q1": [1.0, 0.7875, 0.585, 0.585],
+            "retained_ratio_median": [1.0, 0.795, 0.59, 0.59],
+            "retained_ratio_mean": [1.0, 0.7975, 0.59, 0.59],
+            "retained_ratio_q3": [1.0, 0.805, 0.595, 0.595],
+            "retained_ratio_max": [1.0, 0.82, 0.6, 0.6],
         }
     )
 
@@ -329,28 +306,26 @@ def _minimal_feature_filter_counts_summary() -> pl.DataFrame:
 def _minimal_final_refit_feature_filter_counts_summary() -> pl.DataFrame:
     return pl.DataFrame(
         {
-            "scope": ["final_refit"] * 6,
+            "scope": ["final_refit"] * 4,
             "stage": [
                 "n_features_before",
                 "n_features_after_sparse_feature_filter",
-                "n_features_after_low_variance",
                 "n_features_after_ranked_feature_filter",
-                "n_features_after_correlation",
                 "n_features_after_all",
             ],
-            "n_records": [2, 2, 2, 2, 2, 2],
-            "n_features_min": [120, 90, 70, 52, 48, 48],
-            "n_features_q1": [122.0, 94.0, 73.0, 53.0, 49.0, 49.0],
-            "n_features_median": [123.4, 98.7, 75.5, 54.3, 50.5, 50.5],
-            "n_features_mean": [123.4, 98.7, 75.5, 54.3, 50.5, 50.5],
-            "n_features_q3": [125.0, 101.0, 78.0, 55.0, 52.0, 52.0],
-            "n_features_max": [127, 104, 81, 56, 53, 53],
-            "retained_ratio_min": [1.0, 0.75, 0.58, 0.43, 0.40, 0.40],
-            "retained_ratio_q1": [1.0, 0.77, 0.60, 0.44, 0.41, 0.41],
-            "retained_ratio_median": [1.0, 0.80, 0.61, 0.44, 0.41, 0.41],
-            "retained_ratio_mean": [1.0, 0.80, 0.61, 0.44, 0.41, 0.41],
-            "retained_ratio_q3": [1.0, 0.82, 0.63, 0.45, 0.42, 0.42],
-            "retained_ratio_max": [1.0, 0.84, 0.65, 0.46, 0.43, 0.43],
+            "n_records": [2, 2, 2, 2],
+            "n_features_min": [120, 90, 52, 52],
+            "n_features_q1": [122.0, 94.0, 53.0, 53.0],
+            "n_features_median": [123.4, 98.7, 54.3, 54.3],
+            "n_features_mean": [123.4, 98.7, 54.3, 54.3],
+            "n_features_q3": [125.0, 101.0, 55.0, 55.0],
+            "n_features_max": [127, 104, 56, 56],
+            "retained_ratio_min": [1.0, 0.75, 0.43, 0.43],
+            "retained_ratio_q1": [1.0, 0.77, 0.44, 0.44],
+            "retained_ratio_median": [1.0, 0.8, 0.44, 0.44],
+            "retained_ratio_mean": [1.0, 0.8, 0.44, 0.44],
+            "retained_ratio_q3": [1.0, 0.82, 0.45, 0.45],
+            "retained_ratio_max": [1.0, 0.84, 0.46, 0.46],
         }
     )
 
@@ -363,6 +338,7 @@ def _minimal_model_sparsity() -> pl.DataFrame:
             "sample_set_id": [0, 1, 0, 1],
             "model_index": [0, 1, 2, 3],
             "model_name": ["logistic_elasticnet"] * 4,
+            "n_features_after_ranked_feature_filter": [52, 53, 50, 52],
             "n_features_after_all": [52, 53, 50, 52],
             "n_nonzero_features": [24, 25, 21, 22],
             "nonzero_ratio": [24 / 52, 25 / 53, 21 / 50, 22 / 52],
@@ -517,13 +493,14 @@ def test_write_run_figures_writes_top_feature_expression_by_confusion(
         text for text in _svg_text_values(figure_path) if "beta carbonic anhydrase" in text
     )
     upper_label_y = _svg_text_translate_y_values(figure_path, annotation_line)
-    count_label_y = _svg_text_translate_y_values(figure_path, "n=1/1")
+    assert "n=1/1" not in svg_text
+    group_label_y, _ = _svg_text_y_and_viewbox_height(figure_path, "TP")
     x_label_y, viewbox_height = _svg_text_y_and_viewbox_height(
         figure_path,
         "Classification outcome",
     )
     assert upper_label_y and min(upper_label_y) > 0
-    assert count_label_y and max(count_label_y) + 8 < x_label_y < viewbox_height
+    assert group_label_y + 8 < x_label_y < viewbox_height
     assert warnings == []
 
 
@@ -540,32 +517,6 @@ def test_top_feature_expression_by_confusion_rejects_duplicate_cv_species(
             coefficients=_minimal_coefficients(),
             out_path=tmp_path / "figure.svg",
         )
-
-
-def test_write_run_figures_writes_group_bootstrap_confidence_intervals(
-    tmp_path: Path,
-) -> None:
-    warnings = write_run_figures(
-        run_dir=tmp_path / "run",
-        metrics_cv=_minimal_metrics_cv(),
-        oof_predictions=_minimal_oof(),
-        feature_importance=_minimal_feature_importance(),
-        feature_importance_by_fold=_minimal_feature_importance_by_fold(),
-        coefficients=_minimal_coefficients(),
-        ensemble_model_probs=None,
-        model_selection_trials=None,
-        group_bootstrap_metrics=_minimal_group_bootstrap_metrics(),
-    )
-
-    figure_path = tmp_path / "run" / "cv" / "figures" / "performance_metrics_group_bootstrap.svg"
-    assert figure_path.exists()
-    svg_text = figure_path.read_text(encoding="utf-8")
-    assert "OOF group-bootstrap confidence intervals" not in svg_text
-    assert "Metric value" in svg_text
-    assert not figure_path.with_suffix(".caption.txt").exists()
-    for metadata in ("group_col=", "groups=", "resamples=", "minimum valid"):
-        assert metadata not in svg_text
-    assert warnings == []
 
 
 def test_write_run_figures_parallel_workers_write_required_artifacts(tmp_path: Path) -> None:
@@ -755,8 +706,12 @@ def test_write_run_figures_writes_external_trait_probability_when_available(tmp_
     inference_figures_dir = tmp_path / "run" / "inference" / "figures"
     final_refit_loss_path = external_figures_dir / "log_loss_by_split.svg"
     assert final_refit_loss_path.exists()
-    label_y, viewbox_height = _svg_text_y_and_viewbox_height(final_refit_loss_path, "Log Loss")
+    label_y, viewbox_height = _svg_text_y_and_viewbox_height(final_refit_loss_path, "Log loss")
     assert label_y < viewbox_height
+    loss_labels = _svg_text_values(final_refit_loss_path)
+    assert {"Training set", "External test set"}.issubset(loss_labels)
+    assert not {"train", "external_test", "0.32000000", "0.51000000"}.intersection(loss_labels)
+    assert "#666666" in final_refit_loss_path.read_text()
     assert (external_figures_dir / "species_probability_by_trait.svg").exists()
     assert (external_figures_dir / "confusion_matrix.svg").exists()
     assert (external_figures_dir / "roc_curve_pooled.svg").exists()
@@ -767,10 +722,8 @@ def test_write_run_figures_writes_external_trait_probability_when_available(tmp_
     final_coefficients_path = model_figures_dir / "feature_coefficients_signed_top.svg"
     assert final_importance_path.exists()
     assert final_coefficients_path.exists()
-    assert "Normalized feature importance per final model" in final_importance_path.read_text(
-        encoding="utf-8"
-    )
-    assert "Signed coefficient per final model" in final_coefficients_path.read_text(
+    assert "Feature importance" in _svg_text_values(final_importance_path)
+    assert "Signed coefficient" in final_coefficients_path.read_text(
         encoding="utf-8"
     )
     comparison_path = external_figures_dir / "performance_metrics_cv_vs_external_test.svg"
@@ -780,114 +733,17 @@ def test_write_run_figures_writes_external_trait_probability_when_available(tmp_
     assert "CV (macro)" in comparison_svg
     assert "Log loss" in comparison_svg
     assert "Test set" in comparison_svg
+    assert "0 (n = 1)" in comparison_svg
+    assert "1 (n = 1)" in comparison_svg
     assert "MCC" in comparison_svg
     assert (inference_figures_dir / "probability_distribution.svg").exists()
     cv_inference_path = inference_figures_dir / "species_probability_cv_and_inference.svg"
     assert cv_inference_path.exists()
     cv_inference_svg = cv_inference_path.read_text(encoding="utf-8")
-    assert "unannotated" in cv_inference_svg
+    assert "Unclassified" in cv_inference_svg
     assert "n=3" in cv_inference_svg
     assert not (tmp_path / "run" / "figures" / "performance_metrics.svg").exists()
     assert warnings == []
-
-
-def test_write_report_figures_stage_breakdown_is_conditional(tmp_path: Path) -> None:
-    report_dir_single = tmp_path / "report_single"
-    write_report_figures(
-        report_dir=report_dir_single,
-        report_runs=pl.DataFrame(
-            {
-                "run_id": ["r1"],
-                "metric_value": [0.9],
-                "primary_metric": ["mcc"],
-                "start_time": ["2026-01-01T00:00:00+00:00"],
-                "execution_stage": ["full_run"],
-            }
-        ),
-        report_ranking=pl.DataFrame(
-            {
-                "rank": [1],
-                "run_id": ["r1"],
-                "metric_name": ["mcc"],
-                "metric_value": [0.9],
-            }
-        ),
-    )
-    assert not (report_dir_single / "figures" / "report_stage_breakdown.svg").exists()
-
-    report_dir_multi = tmp_path / "report_multi"
-    write_report_figures(
-        report_dir=report_dir_multi,
-        report_runs=pl.DataFrame(
-            {
-                "run_id": ["r1", "r2"],
-                "metric_value": [0.9, 0.8],
-                "primary_metric": ["mcc", "mcc"],
-                "start_time": ["2026-01-01T00:00:00+00:00", "2026-01-02T00:00:00+00:00"],
-                "execution_stage": ["full_run", "predict"],
-            }
-        ),
-        report_ranking=pl.DataFrame(
-            {
-                "rank": [1, 2],
-                "run_id": ["r1", "r2"],
-                "metric_name": ["mcc", "mcc"],
-                "metric_value": [0.9, 0.8],
-            }
-        ),
-    )
-    assert (report_dir_multi / "figures" / "report_stage_breakdown.svg").exists()
-
-
-def test_report_metric_comparison_sorts_brier_lower_values_first() -> None:
-    report_runs = pl.DataFrame(
-        {
-            "run_id": ["run_mid", "run_worst", "run_best"],
-            "metric_value": [0.20, 0.40, 0.05],
-            "primary_metric": ["brier", "brier", "brier"],
-            "start_time": [
-                "2026-01-02T00:00:00+00:00",
-                "2026-01-03T00:00:00+00:00",
-                "2026-01-01T00:00:00+00:00",
-            ],
-        }
-    )
-
-    comparable = figures_mod._sorted_report_metric_rows(report_runs)
-
-    assert comparable.select("run_id").to_series().to_list() == [
-        "run_best",
-        "run_mid",
-        "run_worst",
-    ]
-    assert comparable.select("metric_value").to_series().to_list() == [0.05, 0.20, 0.40]
-    assert figures_mod._report_metric_axis_label("brier") == "brier (lower is better)"
-    assert (
-        figures_mod._report_metric_axis_label("brier", "Brier score loss")
-        == "Brier score loss [brier] (lower is better)"
-    )
-
-
-def test_write_report_figures_rejects_invalid_ranking_schema(tmp_path: Path) -> None:
-    with pytest.raises(FigureError):
-        write_report_figures(
-            report_dir=tmp_path / "report",
-            report_runs=pl.DataFrame(
-                {
-                    "run_id": ["r1"],
-                    "metric_value": [0.9],
-                    "primary_metric": ["mcc"],
-                    "start_time": ["2026-01-01T00:00:00+00:00"],
-                    "execution_stage": ["full_run"],
-                }
-            ),
-            report_ranking=pl.DataFrame(
-                {
-                    "run_id": ["r1"],
-                    "metric_value": [0.9],
-                }
-            ),
-        )
 
 
 def test_write_run_figures_ignores_empty_model_selection_trials_when_provided(
@@ -946,7 +802,7 @@ def test_write_run_figures_writes_model_selection_curve_when_summary_provided(
     figures_dir = tmp_path / "run" / "cv" / "figures"
     svg_text = (figures_dir / "model_selection_curve.svg").read_text(encoding="utf-8")
     assert (figures_dir / "model_selection_curve.svg").exists()
-    assert "Candidate index" in svg_text
+    assert "Setting index" in svg_text
     assert "one-SE" not in svg_text
     assert not (figures_dir / "model_selection_trials.svg").exists()
     assert warnings == []
@@ -980,7 +836,7 @@ def test_write_run_figures_uses_log_loss_axis_label_for_model_selection_curve(
 
     figures_dir = tmp_path / "run" / "cv" / "figures"
     svg_text = (figures_dir / "model_selection_curve.svg").read_text(encoding="utf-8")
-    assert "Log loss" in svg_text
+    assert "Mean validation log loss" in svg_text
     assert warnings == []
 
 
@@ -1113,12 +969,6 @@ def test_write_run_figures_writes_model_selection_figure_for_recorded_rule(
         }
     )
 
-    # Ensure regenerating a run also removes both retired and opposite-rule figures.
-    for stage, prefix in (("cv", ""), ("model", "final_refit_")):
-        directory = tmp_path / "run" / stage / "figures"
-        directory.mkdir(parents=True)
-        for stem in ("model_selection_trials", "model_selection", "model_selection_one_se_curve"):
-            (directory / f"{prefix}{stem}.svg").write_text("obsolete")
     final_summary = summary.filter(pl.col("fold_id") == "0").with_columns(
         pl.lit("NA").alias("fold_id")
     )
@@ -1142,10 +992,12 @@ def test_write_run_figures_writes_model_selection_figure_for_recorded_rule(
         assert ("one-SE threshold" in svg) == (rule == "one_se")
         assert ("Within one-SE" in svg) == (rule == "one_se")
         assert ("Best mean" in svg) == (rule == "one_se")
-        assert "Selected candidate" in svg
-        assert "Candidate mean ± SE" in svg
+        assert "Selected setting" in svg
+        assert "Inner CV mean ± SE" in svg
         assert r"$\log_{10}(\lambda)$" in svg
-        assert "Log loss mean" in svg
+        assert "Mean validation log loss" in svg
+        assert "Scope final_refit" not in svg
+        assert ("Fold 0" in svg) == (stage == "cv")
         assert sorted(directory.glob("*model_selection*.svg")) == [figure]
     assert warnings == []
 
@@ -1184,7 +1036,7 @@ def test_write_run_figures_limits_model_selection_sample_sets_per_fold(
 
     figures_dir = tmp_path / "run" / "cv" / "figures"
     svg_text = (figures_dir / "model_selection_curve.svg").read_text(encoding="utf-8")
-    assert "fold=0" in svg_text
+    assert "Fold 0" in svg_text
     assert "sample_set=" not in svg_text
     assert warnings == []
 
@@ -1310,53 +1162,6 @@ def test_write_predict_figures_rejects_empty_prediction_table(tmp_path: Path) ->
         )
 
 
-def test_write_report_figures_rejects_invalid_run_schema_for_metric_comparison(
-    tmp_path: Path,
-) -> None:
-    with pytest.raises(FigureError, match="report_runs.tsv schema is invalid"):
-        write_report_figures(
-            report_dir=tmp_path / "report",
-            report_runs=pl.DataFrame(
-                {
-                    "run_id": ["r1"],
-                    "start_time": ["2026-01-01T00:00:00+00:00"],
-                    "execution_stage": ["full_run"],
-                }
-            ),
-            report_ranking=pl.DataFrame(
-                {
-                    "rank": [1],
-                    "run_id": ["r1"],
-                    "metric_name": ["mcc"],
-                    "metric_value": [0.9],
-                }
-            ),
-        )
-
-
-def test_write_report_figures_rejects_missing_execution_stage_column(tmp_path: Path) -> None:
-    with pytest.raises(FigureError, match="report_stage_breakdown"):
-        write_report_figures(
-            report_dir=tmp_path / "report",
-            report_runs=pl.DataFrame(
-                {
-                    "run_id": ["r1"],
-                    "metric_value": [0.9],
-                    "primary_metric": ["mcc"],
-                    "start_time": ["2026-01-01T00:00:00+00:00"],
-                }
-            ),
-            report_ranking=pl.DataFrame(
-                {
-                    "rank": [1],
-                    "run_id": ["r1"],
-                    "metric_name": ["mcc"],
-                    "metric_value": [0.9],
-                }
-            ),
-        )
-
-
 def test_write_run_figures_ignores_ensemble_model_probs_for_figure_generation(
     tmp_path: Path,
 ) -> None:
@@ -1413,7 +1218,7 @@ def test_species_probability_by_trait_rejects_invalid_schema(tmp_path: Path) -> 
     with pytest.raises(FigureError, match="schema is invalid"):
         figures_mod._species_probability_by_trait(
             predictions=pl.DataFrame({"species": ["sp1"], "prob": [0.2]}),
-            trait_col="label",
+            trait_state_col="label",
             out_path=tmp_path / "species_probability_by_trait.svg",
             title="CV Species Probability by Trait",
             subtitle="test",
@@ -1449,7 +1254,7 @@ def test_species_probability_by_trait_writes_svg(tmp_path: Path) -> None:
                 "prob": [0.2, 0.4, 0.7, 0.9],
             }
         ),
-        trait_col="label",
+        trait_state_col="label",
         out_path=out_path,
         title="CV Species Probability by Trait",
         subtitle="test",
@@ -1486,7 +1291,7 @@ def test_species_probability_cv_and_inference_writes_svg(tmp_path: Path) -> None
     assert out_path.exists()
     svg_text = out_path.read_text(encoding="utf-8")
     assert "C4" in svg_text
-    assert "unannotated" in svg_text
+    assert "Unclassified" in svg_text
     assert "n=3" in svg_text
     assert "stroke-dasharray" in svg_text
     assert "#cbd0d6" in svg_text and "#737d89" in svg_text
@@ -1508,7 +1313,7 @@ def test_group_probability_figure_writes_all_groups(tmp_path: Path) -> None:
     figures_mod.write_group_probability_figure(
         grouped_predictions=pl.DataFrame(rows),
         out_path=out_path,
-        group_label="family",
+        group_display_name="family",
         source_table_name="prediction_inference.tsv",
         figure_name="probability_by_family.svg",
     )
@@ -1614,10 +1419,11 @@ def test_single_model_nonzero_counts_use_bars_without_redundant_labels(
                                                fold_groups={"1": "A", "2": "B", "10": "C"})
     ax = figures[0].axes[0]
     assert [bar.get_height() for bar in ax.containers[0]] == ([0, 0, 0] if zero else [10, 20, 30])
+    assert all(to_hex(bar.get_facecolor()) == "#666666" for bar in ax.containers[0])
     assert ax.get_ylim()[0] == 0
     assert [label.get_text() for label in ax.get_xticklabels()] == ["A", "B", "C"]
     text = _svg_text_values(path)
-    assert "Number of non-zero features" in text and "Group" in text
+    assert "Number of non-zero features" in text and "Held-out group" in text
     assert "Number of non-zero features per model" not in text
     assert not any(label.startswith("n=") for label in text)
 
@@ -1785,7 +1591,7 @@ def test_feature_importance_by_fold_heatmap_writes_annotation_labels(
 
 
 def test_feature_importance_by_fold_heatmap_colormap_starts_at_white() -> None:
-    cmap = figures_mod._FEATURE_IMPORTANCE_HEATMAP_CMAP
+    cmap = figures_mod.sequential_heatmap_colormap("phenoradar_feature_importance_blues")
 
     assert to_hex(cmap(0.0)) == "#ffffff"
     assert to_hex(cmap(0.5)) != "#ffffff"
@@ -1946,6 +1752,7 @@ def test_predict_probability_distribution_uses_contiguous_histogram_bins(
 
     def subplots_spy(*args, **kwargs):
         fig, ax = original_subplots(*args, **kwargs)
+        captured["count_labels"] = ax.texts
         original_hist = ax.hist
 
         def hist_spy(x, *hist_args, **hist_kwargs):
@@ -1963,7 +1770,7 @@ def test_predict_probability_distribution_uses_contiguous_histogram_bins(
     out_path = tmp_path / "probability_distribution.svg"
 
     figures_mod._predict_probability_distribution(
-        pred_predict=pl.DataFrame({"prob": [0.01, 0.11, 0.92]}),
+        pred_predict=pl.DataFrame({"prob": [0.01] * 3000 + [0.11, 0.92]}),
         out_path=out_path,
     )
 
@@ -1972,6 +1779,9 @@ def test_predict_probability_distribution_uses_contiguous_histogram_bins(
     bar_widths = np.asarray(captured["bar_widths"], dtype=float)
     np.testing.assert_allclose(bar_widths, np.diff(np.linspace(0.0, 1.0, 11)))
     np.testing.assert_allclose(bar_lefts[1:], bar_lefts[:-1] + bar_widths[:-1])
+    assert [label.get_text() for label in captured["count_labels"]] == [
+        "3,000", "1", "0", "0", "0", "0", "0", "0", "0", "1",
+    ]
 
     svg_text = out_path.read_text(encoding="utf-8")
     assert "Predicted probability" in svg_text
@@ -2085,8 +1895,10 @@ def test_roc_pr_curves_cv_use_square_publication_panels(tmp_path: Path) -> None:
         pr_out_path=tmp_path / "pr_curve_pooled.svg",
     )
 
-    assert _svg_viewbox_size(tmp_path / "roc_curve_pooled.svg") == pytest.approx((252.0, 252.0))
-    assert _svg_viewbox_size(tmp_path / "pr_curve_pooled.svg") == pytest.approx((252.0, 252.0))
+    for name in ("roc_curve_pooled.svg", "pr_curve_pooled.svg"):
+        width, height = _svg_viewbox_size(tmp_path / name)
+        assert width == pytest.approx(252.0, abs=10)
+        assert width < height < width + 45
     assert "Average precision = 1.0000" in (tmp_path / "pr_curve_pooled.svg").read_text()
 
 
@@ -2116,6 +1928,20 @@ def test_predict_uncertainty_optional_empty_table_returns_without_writing(
     )
 
     assert not out_path.exists()
+
+
+@pytest.mark.parametrize(("value", "expected"), [
+    (1.0, "1.0000"), (0.99996032, "0.99996"), (-0.9999999, "-0.9999999"),
+    (0.95341111, "0.9534"), (0.00000034, "3.4e-07"),
+])
+def test_performance_value_format_preserves_nonperfect_scores(value: float, expected: str) -> None:
+    assert figures_mod._format_performance_value(value) == expected
+
+
+def test_distribution_offsets_preserve_sorted_point_order() -> None:
+    offsets = figures_mod._deterministic_offsets(100, 0.18)
+    np.testing.assert_allclose(offsets, np.linspace(-0.18, 0.18, 100))
+    np.testing.assert_array_equal(figures_mod._deterministic_offsets(1, 0.18), [0.0])
 
 
 def test_mean_cv_curves_preserve_exact_fold_auc_and_ap() -> None:
@@ -2161,7 +1987,7 @@ def test_cv_metric_overview_retains_unequal_fold_scores_and_log_loss(tmp_path: P
             "Pooled"}.issubset(labels)
 
 
-@pytest.mark.parametrize("metric", ["balanced_accuracy", "roc_auc", "pr_auc"])
+@pytest.mark.parametrize("metric", ["balanced_accuracy", "roc_auc", "average_precision"])
 def test_performance_scores_use_full_unit_axis(metric: str) -> None:
     fig, ax = figures_mod.plt.subplots()
     try:

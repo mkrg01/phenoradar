@@ -34,8 +34,7 @@ Stage directories may exist without data. Conditional tables and figures require
 the corresponding pool, model support, or enabled setting. Missing or degenerate
 plot inputs are recorded as warnings.
 
-`predict` writes `runs/<timestamp>_predict_<id>/`;
-`report` writes `reports/<timestamp>_report_<id>/`.
+`predict` writes `runs/<timestamp>_predict_<id>/`.
 For multi-condition runs, see [studies](#studies).
 
 ## Predictions
@@ -65,7 +64,7 @@ estimates for those species.
 | Metric | Better | Interpretation |
 | --- | --- | --- |
 | `roc_auc` | Higher | Ranking across thresholds |
-| `pr_auc` | Higher | Average Precision (`sklearn.metrics.average_precision_score`), not trapezoidal PR area |
+| `average_precision` | Higher | Average Precision (`sklearn.metrics.average_precision_score`), not trapezoidal PR area |
 | `balanced_accuracy` | Higher | Mean sensitivity and specificity at 0.5 |
 | `mcc` | Higher | Matthews correlation coefficient at 0.5 |
 | `brier` | Lower | Mean squared probability error |
@@ -95,14 +94,12 @@ precision, recall, and F1. `full_run` adds pooled external-test results. Precisi
 positives; recall is `NA` without positive labels in the population; F1 is `NA`
 when precision/recall is undefined or both are zero.
 
-### Loss and group-bootstrap intervals
+### Loss
 
 | Table | Content / condition |
 | --- | --- |
 | `cv/tables/loss_by_split_cv.tsv` | `fold_id`, `split`, `metric`, `metric_value`; train vs validation log loss |
 | `external_test/tables/loss_by_split_final_refit.tsv` | Train vs external-test log loss in `full_run`; external row omitted if empty |
-| `cv/tables/group_bootstrap_metrics.tsv` | Pooled OOF estimates, percentile bounds, confidence level, valid replicate counts, group and seed metadata |
-| `cv/tables/group_bootstrap_replicates.tsv` | Per-replicate metric values, group counts, multiplicities, and label counts |
 
 Loss diagnostics average sampled-set ensemble losses when multiple sampled sets
 exist. Use the training/validation gap to inspect overfitting. The evaluation metrics
@@ -117,12 +114,6 @@ The macro ROC curve averages true-positive rates at common false-positive rates.
 The macro PR curve averages stepwise precision at common recall values, with the
 mean positive prevalence of eligible folds as its baseline. Each curve weights
 folds containing both labels equally and reports their mean AUC or AP.
-
-Bootstrap tables require `report.group_bootstrap.enabled: true`. Each
-replicate draws G groups with replacement from the G unique `split.group_col`
-values, retaining every species and repeated-group multiplicity. Models are not
-refitted. Check `n_valid_resamples` and `valid_resample_fraction`: single-label
-replicates cannot support all metrics.
 
 ## Abstention
 
@@ -163,7 +154,7 @@ Prediction/evaluation figures have all-species versions directly under
 `<stage>/figures/` and accepted-only versions with the same names under
 `<stage>/figures/accepted_only/`. These pairs are written even if nobody abstains;
 empty accepted sets receive explanatory figures. Model interpretation, selection,
-training loss, and bootstrap figures keep their original populations.
+and training loss figures keep their original populations.
 
 Neutral-expression evidence preserves raw TPM and adds `is_missing`. Missing
 plot values appear unavailable rather than as zero expression. Missing inputs
@@ -193,11 +184,9 @@ CV group; `contrast_group_id` is the separately configured contrast pair.
 External/inference rows have no fold ID.
 
 For convergence diagnostics, `fit_scope=candidate_evaluation` identifies search
-fits; `selected_model` identifies prediction models. `convergence_applicable=false`
-means no iterative convergence contract, as for random forest. Logistic native
-failures stop training; successful path counts include internal warm-start
-points and are shared by candidates on that path. For SVM, `converged=false`
-means at least one calibrated sub-estimator reached its iteration limit.
+fits; `selected_model` identifies prediction models. Native glmnet failures stop
+training; successful path counts include internal warm-start points and are
+shared by candidates on that path.
 
 ## Feature interpretation
 
@@ -212,10 +201,9 @@ means at least one calibrated sub-estimator reached its iteration limit.
 | `feature_stability_summary.tsv` | Overall selection, Jaccard, and sign-agreement summaries |
 
 Importances are normalized per model, averaged within each fold, then across
-folds. Standard deviations describe fold-level variation. Linear importance uses
-absolute coefficients; random forest uses native feature importance. Signed
-coefficients describe the configured transformed/scaled inputs; positive values
-push toward class 1. Nonlinear coefficients are `NA` with an explanatory reason. Importance and signed-coefficient figures
+folds. Standard deviations describe fold-level variation. Importance uses
+absolute coefficients. Signed coefficients describe the configured transformed/scaled
+inputs; positive values push toward class 1. Importance and signed-coefficient figures
 use the same features in descending mean-importance order within each scope.
 
 `selection_frequency` counts nonzero fold signals across all outer folds;
@@ -334,7 +322,7 @@ gray. In grouped probability plots, gray squares show abstained predictions.
 
 | Purpose | Figures under `cv/figures/` |
 | --- | --- |
-| Performance | `performance_metrics.pdf`, `confusion_matrix.pdf`, `roc_curve_pooled.pdf`, `pr_curve_pooled.pdf`, `roc_curve_macro.pdf`, `pr_curve_macro.pdf`, optional `performance_metrics_group_bootstrap.pdf` |
+| Performance | `performance_metrics.pdf`, `confusion_matrix.pdf`, `roc_curve_pooled.pdf`, `pr_curve_pooled.pdf`, `roc_curve_macro.pdf`, `pr_curve_macro.pdf` |
 | Training gap | `log_loss_by_split.pdf` |
 | Probability distributions | `species_probability_by_trait.pdf`, `species_probability_by_fold_and_trait.pdf`, `probability_by_<group>.pdf` |
 | Feature reliance | `feature_importance_top.pdf`, `feature_importance_by_fold_heatmap.pdf`, `feature_coefficients_signed_top.pdf`, `feature_importance_and_coefficients.pdf` (signed models with fold-level results) |
@@ -371,7 +359,7 @@ the mean prediction, observed positive fraction, and species counts per bin.
 
 With [an atlas configured](configuration.md#cell-type-expression),
 `cell_type_expression_cpm` and `cell_type_expression_zscore` are written
-to `cv/figures/` for CV-only runs and `model/figures/` for full runs. Both use
+to `cv/figures/cell_type/` for CV-only runs and `model/figures/cell_type/` for full runs. Both use
 `viridis` and label OGs with their IDs and any available OrthoDB annotations.
 Expression mode ranks OGs by mean model feature importance. Amino-acid mode
 sums within-model normalized position-specific scores (PSS) across sites and
@@ -388,10 +376,10 @@ divides by the sample standard deviation. Unmapped OGs and zero-count libraries
 are shown as NA. Rows with
 fewer than two observed cell types or no variation also have NA z-scores.
 
-In eligible full runs, `model/figures/cell_type_enrichment_null_<group>` shows the
+In eligible full runs, `model/figures/cell_type/cell_type_enrichment_null_<group>` shows the
 observed mean OG expression share (%) against the simulated null for each cell
 type and configured coefficient group (`positive`, `negative`, or `all`). The
-corresponding table is `model/tables/cell_type_enrichment_<group>.tsv`. Figures
+corresponding table is `model/tables/cell_type/cell_type_enrichment_<group>.tsv`. Figures
 follow `report.figures.formats`. Tables record the observed and expected
 shares, central 95% of the null distribution, and raw and Holm-adjusted one-sided
 p values.
@@ -459,8 +447,7 @@ probabilities, and sample sizes in a manuscript caption.
 Local features are ranked by mean absolute contribution. Absent member features
 contribute zero. The line above the contribution panel adds the intercept,
 shown OG contributions, and the sum for the remaining OGs. The result is the
-positive trait's log-odds for logistic regression and the decision score for a
-linear SVM. With multiple models, the equation uses the mean model score, while
+positive trait's log-odds. With multiple models, the equation uses the mean model score, while
 the probability panel shows the configured aggregation of model probabilities.
 The per-species tables record the score scale in `linear_score_kind`, the
 intercept in `linear_score_intercept`, and the sum over all OGs in
@@ -493,7 +480,7 @@ species or candidate manifest with relative paths and probability summaries.
 
 `<stage>/tables/group_summary_<group>.tsv` reports species/label counts, positive
 decision rates, probability quantiles, uncertainty, and top species. Group names
-come directly from `report.summary.group_col` in every feature mode. The matching figure
+come directly from `dataset.metadata.summary_group_col` in every feature mode. The matching figure
 is `probability_by_<group>.pdf`; for example, `order` produces
 `probability_by_order.pdf`. Filename suffixes are normalized to lowercase with
 underscores for punctuation.
@@ -544,10 +531,7 @@ Feature heatmaps include colored trait and probability columns, split-group IDs,
 and dashed boundaries between adjacent groups. Fold IDs and distinct fold boundaries
 are also shown when groups and folds do not correspond one-to-one. Group labels
 replace fold labels in CV figures only when that correspondence is verified.
-Standalone group and prediction trees (`tree_group.svg`, `tree_prediction_cv.svg`,
-`tree_prediction_external.svg`, `tree_prediction_predict.svg`) are retired across
-stages; regenerating figures removes earlier full and accepted-only variants.
-Annotation TSVs remain available.
+Tree annotation TSVs are available.
 Heatmap values and annotations are retained in
 the long-form table. Top features follow importance ranking; z-scores are within
 feature across included species. Optional
@@ -600,28 +584,13 @@ config, shared split, and full run artifacts under `conditions/`.
 | --- | --- |
 | `condition_manifest.tsv`, `config_differences.tsv` | Ordered conditions and changed settings |
 | `study_metadata.json` | Study status and provenance |
-| `tables/condition_metrics.tsv` | Absolute OOF metrics and available bootstrap intervals |
+| `tables/condition_metrics.tsv` | Pooled OOF metrics |
 | `tables/pairwise_comparisons.tsv` | Every unordered condition pair; positive `improvement_a_over_b` favors A, including losses |
 | `tables/training_group_sensitivity.tsv` | Group-count study summaries across subset repeats |
 | `figures/condition_metrics.pdf` | Metrics in configured condition order |
 | `figures/training_group_sensitivity.pdf` | Mean, IQR, and min–max across subset repeats |
 
-Pairwise intervals match bootstrap replicate IDs on the shared groups and seed.
 Sensitivity plots use effective mean training groups per fold.
-
-## `report` artifacts
-
-| File | Meaning |
-| --- | --- |
-| `report_manifest.json` | Selection, options, skipped runs, comparison compatibility, and report-generating build |
-| `report_runs.tsv` | Included runs, status/timing, software provenance, metric definitions/values, and fingerprints |
-| `report_ranking.tsv` | Runs with valid metrics, sorted by the selected better direction and assigned ranks |
-| `report_warnings.tsv` | `run_id`, `run_dir`, `warning_type`, `message` |
-| `report.md`, `report.html`, or `report.json` | Optional narrative selected by `--output-format` |
-| `figures/` | Metric ranking, comparison, and multi-stage breakdown in PDF by default |
-
-Unknown metric definitions are recorded as `NA`. The manifest records experiment
-compatibility and software version/build warnings. See [report controls](cli-reference.md#report).
 
 ## Model bundle
 
@@ -631,7 +600,7 @@ Expression `full_run` exports:
 | --- | --- |
 | `bundle_manifest.json` | Format, file inventory/checksums, threshold policy, exporting-build provenance |
 | `feature_schema.tsv` | Ordered union of model-consumed features |
-| `transform_feature_schema.tsv` | Complete raw schema required before rank transforms |
+| `transform_feature_schema.tsv` | Complete training input feature schema |
 | `preprocess_state.joblib` | Model-local selected features, transformations, scalers, missing/abstention policies |
 | `model_state.joblib` | Fitted models |
 | `thresholds.tsv`, `resolved_config.yml` | Saved decision contract and training settings |

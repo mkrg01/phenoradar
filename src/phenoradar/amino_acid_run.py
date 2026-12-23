@@ -16,10 +16,9 @@ from typing import Any, Literal
 
 import joblib
 import numpy as np
-import optuna
 import polars as pl
-from optuna.samplers import TPESampler
 
+from phenoradar import RANDOM_SEED
 from phenoradar.amino_acid import (
     ALPHABET,
     PREDICTION_BATCH_SIZE,
@@ -56,15 +55,14 @@ from phenoradar.cv import (
     InnerCvPreprocessedFold,
     SelectedCandidate,
     SourceSelectionResult,
-    _aggregate_probabilities,
     _build_estimator,
     _dedupe_ranked_candidates_by_params,
-    _deterministic_int_seed,
     _fit_sample_weights,
     _fit_selected_estimator,
     _fold_ids,
     _glmnet_candidate_params,
     _inner_cv_splits,
+    _mean_probability,
     _metric_rows,
     _metrics_dataframe,
     _rank_selected_candidates,
@@ -75,17 +73,13 @@ from phenoradar.cv import (
     _score_std_error_from_trial_rows,
     _select_training_groups,
     _selection_is_active,
-    _selection_metric_nan_sentinel,
-    _selection_metric_optuna_direction,
     _selection_source_sample_set_id,
-    _tpe_trial_params,
     _with_native_thread_limit,
     external_test_metrics,
 )
-from phenoradar.figure_runtime import use_figure_formats
-from phenoradar.fold_identity import configure_fold_seed_ids, seed_scope
+from phenoradar.figure_runtime import use_figure_settings
+from phenoradar.fold_identity import configure_fold_seed_ids
 from phenoradar.glmnet import SPARSE_INDEX_LIMIT, GlmnetLogisticRegression
-from phenoradar.group_bootstrap import run_oof_group_bootstrap
 from phenoradar.metrics import (
     binary_log_loss,
     binary_probability_metrics,
@@ -94,8 +88,6 @@ from phenoradar.metrics import (
 )
 from phenoradar.model_selection import (
     Candidate,
-    active_search_space,
-    expanded_search_space,
     generate_candidates,
 )
 from phenoradar.provenance import (
@@ -123,12 +115,12 @@ class AAMember:
 
     @property
     def expression_width(self) -> int:
-        expression = getattr(self, "expression", None)
+        expression = self.expression
         return len(expression.features) if expression is not None else 0
 
     @property
     def features(self) -> list[str]:
-        expression = getattr(self, "expression", None)
+        expression = self.expression
         return ([] if expression is None else expression.features) + self.transform.features
 
 
@@ -245,11 +237,6 @@ def _select(
             del prepared_fold
 
 
-    # TPE revisits the same folds for successive candidate batches. Grid paths
-    # can instead consume each fold once and immediately release its matrices.
-    prepared = (list(prepare()) if _selection_is_active(config)
-                and config.model_selection.search_strategy == "tpe" else None)
-
     def selection_progress(event: str, detail: str | None) -> None:
         if progress:
             progress(f"{scope}: {detail or event}")
@@ -257,12 +244,6 @@ def _select(
     def score(candidates: list[Candidate]) -> list[tuple[float, list[dict[str, Any]]]]:
         if progress:
             progress(f"{scope}: score {len(candidates)} candidates along glmnet paths.")
-        if prepared is not None:
-            return _score_glmnet_paths(
-                config=config, training_scope_id=scope, source_sample_set_id=sample_set_id,
-                candidates=candidates, preprocessed_folds=prepared,
-                progress_callback=selection_progress, timing_recorder=None, max_path_workers=1,
-            )
         collected: list[list[dict[str, Any]]] = [[] for _ in candidates]
         from phenoradar.amino_acid_inner import inner_workers, score_parallel
 
@@ -306,60 +287,26 @@ def _select(
 
     trials: list[dict[str, Any]] = []
     scored: list[SelectedCandidate] = []
-    if _selection_is_active(config) and config.model_selection.search_strategy == "tpe":
-        discrete, continuous = expanded_search_space(active_search_space(config))
-        study = optuna.create_study(
-            direction=_selection_metric_optuna_direction(config.model_selection.selection_metric),
-            sampler=TPESampler(
-                seed=_deterministic_int_seed(
-                    f"{config.runtime.seed}|{seed_scope(config, scope)}|{sample_set_id}|aa_tpe"
-                )
-            ),
+    candidates = generate_candidates(
+        config=config,
+        training_scope_id=scope,
+        source_sample_set_id=sample_set_id,
+        warnings=warnings,
+    )
+    if not _selection_is_active(config):
+        return _dedupe_ranked_candidates_by_params(
+            [SelectedCandidate(c, None) for c in candidates]
+        ), []
+    for candidate, (mean, detail) in zip(candidates, score(candidates), strict=True):
+        trials.extend(detail)
+        scored.append(
+            SelectedCandidate(
+                candidate,
+                mean,
+                _score_std_error_from_trial_rows(detail),
+                config.model_selection.selection_rule,
+            )
         )
-
-        def objective(trial: optuna.Trial) -> float:
-            candidate = Candidate(
-                trial.number,
-                _tpe_trial_params(trial, discrete_values=discrete, continuous_values=continuous),
-            )
-            mean, detail = score([candidate])[0]
-            trials.extend(detail)
-            scored.append(
-                SelectedCandidate(
-                    candidate,
-                    mean,
-                    _score_std_error_from_trial_rows(detail),
-                    config.model_selection.selection_rule,
-                )
-            )
-            return (
-                mean
-                if np.isfinite(mean)
-                else _selection_metric_nan_sentinel(config.model_selection.selection_metric)
-            )
-
-        study.optimize(objective, n_trials=int(config.model_selection.trial_count or 1))
-    else:
-        candidates = generate_candidates(
-            config=config,
-            training_scope_id=scope,
-            source_sample_set_id=sample_set_id,
-            warnings=warnings,
-        )
-        if not _selection_is_active(config):
-            return _dedupe_ranked_candidates_by_params(
-                [SelectedCandidate(c, None) for c in candidates]
-            ), []
-        for candidate, (mean, detail) in zip(candidates, score(candidates), strict=True):
-            trials.extend(detail)
-            scored.append(
-                SelectedCandidate(
-                    candidate,
-                    mean,
-                    _score_std_error_from_trial_rows(detail),
-                    config.model_selection.selection_rule,
-                )
-            )
     return _selected_from_scores(config, scored), trials
 
 
@@ -458,7 +405,7 @@ def fit_scope(
         train_probabilities = []
         for result in selected:
             model = _build_estimator(
-                config, config.runtime.seed, y[indices], model_params=result.candidate.params
+                config, model_params=result.candidate.params
             )
             assert isinstance(model, GlmnetLogisticRegression)
             if expr is not None:
@@ -513,8 +460,8 @@ def fit_scope(
                 write_combined_coefficients(tables, members[-1])
         _write(tables / "training_loss_by_sample_set.tsv", [{
             **context, "metric": "log_loss", "n_species": len(indices),
-            "metric_value": binary_log_loss(y[indices], _aggregate_probabilities(
-                train_probabilities, config.model.probability_aggregation)),
+            "metric_value": binary_log_loss(y[indices], _mean_probability(
+                train_probabilities)),
         }])
         write_preprocessing_summary(tables, fitted, context, audit=audit)
         selected_indices: set[int] = set()
@@ -685,9 +632,7 @@ def predict_members(
                                 **tpm_evidence,
                             }
                         )
-        probability = _aggregate_probabilities(
-            probabilities, config.model.probability_aggregation
-        )
+        probability = _mean_probability(probabilities)
         coverage = np.mean(coverages, axis=0)
         uncertainty = np.std(probabilities, axis=0)
         for i, sample in enumerate(samples):
@@ -834,7 +779,7 @@ def run_amino_acid(
     manifest = splits.split_manifest
     metadata = pl.read_csv(config.dataset.metadata.path, separator="\t")
     all_species = (
-        metadata[config.dataset.metadata.species_col].cast(pl.String).str.strip_chars().to_list()
+        metadata[config.dataset.metadata.sample_id_col].cast(pl.String).str.strip_chars().to_list()
     )
     training_species = sorted(
         manifest.filter(pl.col("pool").is_in(["train", "validation"]))["species"].unique().to_list()
@@ -864,7 +809,12 @@ def run_amino_acid(
     sequence = config.dataset.amino_acid
     weighted = config.preprocess.amino_acid.aggregation == "tpm_weighted_frequency"
     tpm_path = sequence.sequence_tpm_path if weighted else None
-    with use_figure_formats(config.report.figures.formats), ExitStack() as stack:
+    with (
+        use_figure_settings(
+            config.report.figures, group_col=config.dataset.metadata.split_group_col,
+        ),
+        ExitStack() as stack,
+    ):
         reports = stack.enter_context(AAReportWriter(tables))
         expression = (
             stack.enter_context(ExpressionInput(config, all_species, training_species))
@@ -970,18 +920,6 @@ def run_amino_acid(
             tables / "selected_site_sequence_map.tsv",
             _coordinate_rows(store, coordinate_members, training_species),
         )
-        if config.report.group_bootstrap.enabled:
-            boot = run_oof_group_bootstrap(
-                oof_predictions=predictions,
-                split_manifest=manifest,
-                group_col=config.split.group_col,
-                n_resamples=config.report.group_bootstrap.n_resamples,
-                confidence_level=config.report.group_bootstrap.confidence_level,
-                runtime_seed=config.runtime.seed,
-            )
-            boot.summary.write_csv(tables / "group_bootstrap_metrics.tsv", separator="\t")
-            boot.replicates.write_csv(tables / "group_bootstrap_replicates.tsv", separator="\t")
-            warnings.extend(boot.warnings)
         if config.runtime.execution_stage == "full_run":
             if progress:
                 progress("Fit final sequence ensemble and predict external/inference species.")
@@ -1114,8 +1052,8 @@ def run_amino_acid(
         contract = {
             "evaluation_contract_version": 1,
             "label_unit": "species",
-            "trait_col": config.dataset.metadata.trait_col,
-            "group_col": config.split.group_col,
+            "trait_state_col": config.dataset.metadata.trait_state_col,
+            "group_col": config.dataset.metadata.split_group_col,
             "metric_contract": evaluation_metric_contract(),
         }
         input_hashes = {
@@ -1141,6 +1079,7 @@ def run_amino_acid(
             if config.runtime.execution_stage == "full_run"
             else "cv_completed",
             "execution_stage": config.runtime.execution_stage,
+            "seed_policy": {"runtime_seed": RANDOM_SEED},
             "start_time": started.isoformat(),
             "end_time": datetime.now(UTC).isoformat(),
             "duration_sec": (datetime.now(UTC) - started).total_seconds(),
@@ -1204,20 +1143,9 @@ def _save_bundle(
                                 writer.writerow([*key, float(og.tpm[row])])
                                 seen.add(key)
         payload_files.append("sequence_tpm.tsv.gz")
-    combined_version = (
-        "combined-2" if config.preprocess.expression.feature_scaling.clip_to_training_range
-        else "combined-1"
-    )
     manifest = {
         "feature_mode": config.feature_mode,
-        "bundle_format_version": (
-            combined_version if config.feature_mode == "combined" else
-            "aa-3"
-            if any(member.transform.representative_columns is not None for member in members)
-            else "aa-2"
-            if weighted
-            else "aa-1"
-        ),
+        "bundle_format_version": "combined-4" if config.feature_mode == "combined" else "aa-5",
         "sequence_tpm_source": store.tpm_identity,
         "expression_source": (
             file_identity(Path(config.dataset.orthogroup_tpm.path))
@@ -1225,8 +1153,6 @@ def _save_bundle(
         ),
         "representative_selection": (
             "quality_filtered_sites"
-            if any(member.transform.representative_columns is not None for member in members)
-            else "retained_sites"
             if config.preprocess.amino_acid.aggregation == "best_covered"
             else None
         ),
@@ -1257,18 +1183,18 @@ def predict_amino_acid(
     sequence_tpm_path: Path | None = None,
     n_jobs: int | None = None,
     tpm_path: Path | None = None,
-    summary_group_col: str | None = None,
     warning_messages: list[str] | None = None,
     tree_path: Path | None = None,
     figure_formats: Sequence[FigureFormat] = DEFAULT_FIGURE_FORMATS,
+    trait_state_labels: dict[int, str] | None = None,
+    group_display_name: str | None = None,
+    group_short_display_name: str | None = None,
     prediction_dataset: PredictDatasetConfig | None = None,
 ) -> Path:
     from phenoradar.config import load_and_resolve_config
 
     manifest = json.loads((bundle / "bundle_manifest.json").read_text())
-    if manifest.get("bundle_format_version") not in {
-        "aa-1", "aa-2", "aa-3", "combined-1", "combined-2",
-    }:
+    if manifest.get("bundle_format_version") not in {"aa-5", "combined-4"}:
         raise AlignmentError("Unsupported amino-acid bundle version")
     for name in [
         "model_state.joblib",
@@ -1279,6 +1205,12 @@ def predict_amino_acid(
             raise AlignmentError(f"Bundle checksum mismatch: {name}")
     config = load_and_resolve_config([bundle / "resolved_config.yml"])
     config.report.figures.formats = list(figure_formats)
+    if trait_state_labels is not None:
+        config.report.figures.trait_state_labels = trait_state_labels
+    if group_display_name is not None:
+        config.report.figures.group_display_name = group_display_name
+    if group_short_display_name is not None:
+        config.report.figures.group_short_display_name = group_short_display_name
     if prediction_dataset is not None:
         config.dataset.metadata = config.dataset.metadata.model_copy(
             update=prediction_dataset.metadata.model_dump(exclude={"path"}, exclude_unset=True)
@@ -1288,9 +1220,7 @@ def predict_amino_acid(
                 exclude={"path"}, exclude_unset=True,
             )
         )
-        annotation_path = prediction_dataset.orthogroup_annotation_path
-        if annotation_path is not None or prediction_dataset.orthodb_release is not None:
-            config.dataset.orthogroup_annotation_path = annotation_path
+        if prediction_dataset.orthodb_release is not None:
             config.dataset.orthodb_release = prediction_dataset.orthodb_release
     if tree_path is not None:
         config.dataset.tree_path = str(tree_path)
@@ -1317,7 +1247,7 @@ def predict_amino_acid(
     targets = (
         species
         if metadata_path is None
-        else pl.read_csv(metadata_path, separator="\t")[config.dataset.metadata.species_col]
+        else pl.read_csv(metadata_path, separator="\t")[config.dataset.metadata.sample_id_col]
         .cast(pl.String)
         .str.strip_chars()
         .to_list()
@@ -1328,7 +1258,12 @@ def predict_amino_acid(
         raise AlignmentError(
             "Initial sequence prediction requires species in the frozen alignments"
         )
-    with use_figure_formats(config.report.figures.formats), ExitStack() as stack:
+    with (
+        use_figure_settings(
+            config.report.figures, group_col=config.dataset.metadata.split_group_col,
+        ),
+        ExitStack() as stack,
+    ):
         expression = (
             stack.enter_context(ExpressionInput(config, targets, [])) if combined else None
         )
@@ -1378,8 +1313,6 @@ def predict_amino_acid(
         summary_config = config.model_copy(deep=True)
         if metadata_path is not None:
             summary_config.dataset.metadata.path = str(metadata_path)
-        if summary_group_col is not None:
-            summary_config.report.summary.group_col = summary_group_col
         summary_warnings = write_group_summary_artifacts(
             run_dir=destination, stage="predict", predictions=predictions,
             source_table_name="pred_predict.tsv", config=summary_config,

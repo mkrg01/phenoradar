@@ -205,13 +205,13 @@ def _build(request: Mapping[str, Any]) -> None:
     from phenoradar.config import AppConfig
     from phenoradar.cv import ExpressionMatrixBuilder
 
-    species_col, feature_col, value_col = request["columns"]
+    sample_id_col, feature_col, value_col = request["columns"]
     config = AppConfig.model_validate(
         {
             "dataset": {
                 "orthogroup_tpm": {
                     "path": request["path"],
-                    "species_col": species_col,
+                    "sample_id_col": sample_id_col,
                     "orthogroup_col": feature_col,
                     "value_col": value_col,
                 },

@@ -131,10 +131,7 @@ def _run_inputs(run: Path) -> tuple[dict[str, Any], list[str], list[str]]:
 def _run_orthodb_release(
     config: dict[str, Any], explicit_release: str | None, *, required: bool = True,
 ) -> str | None:
-    match = re.search(
-        r"odb(\d+)v(\d+)_OGs", str(config["dataset"].get("orthogroup_annotation_path", ""))
-    )
-    inferred = f"v{match[1]}.{match[2]}" if match else config["dataset"].get("orthodb_release")
+    inferred = config["dataset"].get("orthodb_release")
     release = explicit_release or inferred
     if release is None:
         if not required:
@@ -534,17 +531,11 @@ def annotate_sites(
     annotation_source = data.get("orthogroup_annotation_source")
     if annotations is None:
         annotations = {}
-        dataset = config["dataset"]
-        raw_path = dataset.get("orthogroup_annotation_path")
         annotation_path = None
-        if raw_path:
-            annotation_path = Path(raw_path)
-            if not annotation_path.is_absolute() and not annotation_path.is_file():
-                annotation_path = run.parent.parent / annotation_path
-        elif (annotation_release := dataset.get("orthodb_release")) is not None:
+        if release is not None:
             annotation_path = (
-                orthodb_annotations_path(annotation_release)
-                if cache.offline else fetch_orthodb_annotations(annotation_release)
+                orthodb_annotations_path(release)
+                if cache.offline else fetch_orthodb_annotations(release)
             )
         if annotation_path is not None and annotation_path.is_file():
             table = load_orthogroup_annotations(annotation_path, feature_names=names)

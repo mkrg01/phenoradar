@@ -40,9 +40,9 @@ def test_confusion_and_comparison_evaluate_the_same_population(
     rendered: dict[Path, Figure] = {}
     save_svg = figures._save_figure
 
-    def capture(fig: Figure, path: Path) -> None:
+    def capture(fig: Figure, path: Path, **kwargs) -> None:
         rendered[path] = fig
-        save_svg(fig, path)
+        save_svg(fig, path, **kwargs)
 
     monkeypatch.setattr(figures, "_save_figure", capture)
     figures._prediction_confusion_matrix(
@@ -62,8 +62,9 @@ def test_confusion_and_comparison_evaluate_the_same_population(
         comparison = tmp_path / subdir / "comparison.svg"
         assert rendered[confusion].axes[0].images[0].get_array().tolist() == matrix
         axes = rendered[comparison].axes
+        n = 1 if subdir == "accepted_only" else 2
         assert [label.get_text() for label in axes[0].get_yticklabels()] == [
-            "CV (macro)", "CV (pooled)", "Test set",
+            "CV (macro)", "CV (pooled)", f"Test set\n0 (n = {n})\n1 (n = {n})",
         ]
         assert [ax.get_title().replace("\n", " ") for ax in axes] == metric_titles
         # The one CV fold and the external test contain identical predictions.
@@ -105,7 +106,7 @@ def test_histogram_and_group_counts_exclude_abstained_species(tmp_path: Path) ->
     figures.write_group_probability_figure(
         grouped_predictions=frame,
         out_path=tmp_path / "group.svg",
-        group_label="Family",
+        group_display_name="Family",
         source_table_name="prediction.tsv",
         figure_name="group.svg",
     )
@@ -167,7 +168,7 @@ def test_expression_confusion_uses_raw_decisions_and_external_axis(tmp_path: Pat
         assert not (tmp_path / subdir / "expression.caption.txt").exists()
         assert "OOF confusion group" not in values
         assert "FP" in values
-        assert (any(value.startswith("n=0/") for value in values)) == bool(subdir)
+        assert not any(value.startswith("n=") for value in values)
 
 
 def test_tree_population_filters_tips_and_restores_raw_labels(tmp_path: Path) -> None:
@@ -189,32 +190,15 @@ def test_tree_population_filters_tips_and_restores_raw_labels(tmp_path: Path) ->
     assert "abstained" not in text(tmp_path / "tree.svg")
 
 
-def test_regeneration_removes_legacy_flat_duplicate_only_after_success(tmp_path: Path) -> None:
-    legacy = tmp_path / "hist_accepted_only.svg"
-    legacy.write_text("legacy")
-    figures._predict_probability_distribution(predictions(), tmp_path / "hist.svg")
-    assert (tmp_path / "accepted_only/hist.svg").exists()
-    assert not legacy.exists()
-    assert (tmp_path / "hist.svg").exists()
-
-
-def test_renamed_figures_remove_obsolete_names_in_matching_populations(tmp_path: Path) -> None:
+def test_figures_use_matching_population_directories(tmp_path: Path) -> None:
     full = tmp_path / "cv/figures"
     accepted = full / "accepted_only"
     accepted.mkdir(parents=True)
-    stale = [
-        full / "cv_confusion_matrix.svg", full / "cv_confusion_matrix.pdf",
-        accepted / "cv_confusion_matrix.svg", accepted / "cv_confusion_matrix.pdf",
-        full / "cv_confusion_matrix_accepted_only.svg",
-        full / "cv_confusion_matrix_accepted_only.pdf",
-    ]
     unrelated = full / "unrelated.pdf"
-    for path in [*stale, unrelated]:
-        path.write_text("old")
+    unrelated.write_text("old")
     figures._prediction_confusion_matrix(
         predictions(), full / "confusion_matrix.svg", label_col="true_label",
     )
     assert (full / "confusion_matrix.svg").exists()
     assert (accepted / "confusion_matrix.svg").exists()
-    assert all(not path.exists() for path in stale)
     assert unrelated.read_text() == "old"

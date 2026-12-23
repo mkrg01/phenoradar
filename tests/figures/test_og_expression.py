@@ -43,11 +43,11 @@ def test_selected_reader_custom_columns_gzip_duplicates_and_explicit_zero(tmp_pa
         "dataset": {
             "orthogroup_tpm": {
                 "path": str(path),
-                "species_col": "sample",
+                "sample_id_col": "sample",
                 "orthogroup_col": "og",
                 "value_col": "value",
             },
-            "metadata": {"species_col": "sample"},
+            "metadata": {"sample_id_col": "sample"},
         },
     })
     values = read_og_expression(config, ["s0", "s1", "s2"], ["OG1"])
@@ -102,11 +102,6 @@ def test_per_og_figures_full_names_populations_and_stale_outputs(tmp_path: Path)
     for folder in ["", "accepted_only"]:
         figures = tmp_path / "cv/figures" / folder
         figures.mkdir(parents=True, exist_ok=True)
-        (figures / "og_expression_by_group_trait_01.svg").write_text("retired page")
-        (figures / "og_expression_by_group_trait_02.svg").write_text("retired page")
-        (figures / "og_expression_by_group_trait.pdf").write_text("retired PDF")
-        (figures / "og_expression_group_trait_heatmap.svg").write_text("retired heatmap")
-        (figures / "og_expression_group_trait_heatmap.pdf").write_text("retired heatmap")
         og_dir = figures / "og_expression_by_group_trait"
         og_dir.mkdir()
         (og_dir / "OLD_OG.svg").write_text("retired OG")
@@ -128,6 +123,7 @@ def test_per_og_figures_full_names_populations_and_stale_outputs(tmp_path: Path)
         assert (figures / "og_expression_by_group_trait_heatmap.pdf").exists()
         heatmap_svg = (figures / "og_expression_by_group_trait_heatmap.svg").read_text()
         assert r"Median $\log_2(\mathrm{TPM}+1)$" in heatmap_svg
+        assert "Gray: no observed TPM" not in heatmap_svg
         assert r"$\log_2(\mathrm{TPM}+1)$" in (og_dir / "01_OG1.svg").read_text()
         summary = pl.read_csv(tables / "og_expression_group_trait_summary.tsv", separator="\t")
         points = pl.read_csv(tables / "og_expression_species.tsv", separator="\t")

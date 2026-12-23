@@ -14,7 +14,7 @@ from matplotlib.layout_engine import ConstrainedLayoutEngine
 from matplotlib.lines import Line2D
 from matplotlib.ticker import FuncFormatter, MaxNLocator, NullLocator
 
-from phenoradar.colors import COEFFICIENT_GROUP_COLORS
+from phenoradar.colors import coefficient_group_colors, figure_colors
 from phenoradar.config.schema import CoefficientGroup, FigureFormat
 
 if TYPE_CHECKING:
@@ -25,11 +25,6 @@ if TYPE_CHECKING:
 _MAX_DISPLAY_TERMS = 12
 _FIGURE_WIDTH = 180 / 25.4
 _AXIS_COLOR = "#29343C"
-_SIGNIFICANT_TERM_COLOR = "#A5293A"
-_P_VALUE_CMAP = LinearSegmentedColormap.from_list(
-    "adjusted_p_blue",
-    ["#C4DCEB", "#73A8CB", "#3676A3", "#163F62"],
-)
 _FIGURE_STYLE = {
     "pdf.fonttype": 42,
     "svg.fonttype": "none",
@@ -133,7 +128,9 @@ def _plot_scope(
         centers,
         c=[-log10(max(test.adjusted_p_value, 1e-300)) for test in shown],
         s=[area_per_og * test.selected_hits for test in shown],
-        cmap=_P_VALUE_CMAP,
+        cmap=LinearSegmentedColormap.from_list(
+            "adjusted_p_blue", figure_colors().enrichment_pvalue_scale,
+        ),
         vmin=0,
         vmax=color_max,
         edgecolors="none",
@@ -143,7 +140,7 @@ def _plot_scope(
     _set_term_axis(ax, labels, centers, height)
     for label, test in zip(ax.get_yticklabels(), shown, strict=True):
         if test.adjusted_p_value < fdr:
-            label.set_color(_SIGNIFICANT_TERM_COLOR)
+            label.set_color(figure_colors().enrichment_significant)
     ax.grid(axis="y")
     ax.set_xlim(left=0)
     ax.set_xlabel("Fold enrichment")
@@ -189,7 +186,7 @@ def _plot_scope(
         transform=legend_ax.transAxes,
         ha="right",
         va="center",
-        color=_SIGNIFICANT_TERM_COLOR,
+        color=figure_colors().enrichment_significant,
         fontsize=7,
     )
     _save(fig, destination, formats)
@@ -242,11 +239,12 @@ def plot_fold_summary(
             return
 
         labels, centers, height = _term_rows([row[0] for row in shown], terms)
-        fig = _figure(max(1.5, height + 0.44))
+        fig = _figure(height + 0.44)
         ax = fig.subplots()
         _set_term_axis(ax, labels, centers, height)
         ax.barh(
-            centers, [row[1] for row in shown], color=COEFFICIENT_GROUP_COLORS[group], height=0.13,
+            centers, [row[1] for row in shown],
+            color=coefficient_group_colors()[group], height=0.13,
         )
         ax.grid(axis="x")
         for position, (_, significant, tested, _) in zip(centers, shown, strict=True):
@@ -297,18 +295,22 @@ def plot_enrichment_summary(
         # Add a small heading band at each coefficient-group boundary.
         offset = 0.0
         previous = None
-        ticks, tick_labels = [], []
+        ticks, tick_labels, tick_colors = [], [], []
+        group_colors = coefficient_group_colors()
         for index, (row, label) in enumerate(zip(rows, labels, strict=True)):
             if row[0] != previous:
                 ticks.append(centers[index] + offset)
                 tick_labels.append(f"{row[0].capitalize()} coefficients")
+                tick_colors.append(group_colors[row[0]])
                 offset += .25
                 previous = row[0]
             centers[index] += offset
             ticks.append(centers[index])
             tick_labels.append(label)
+            tick_colors.append(_AXIS_COLOR)
         left.set_yticks(ticks, tick_labels)
-        for label in left.get_yticklabels():
+        for label, color in zip(left.get_yticklabels(), tick_colors, strict=True):
+            label.set_color(color)
             if label.get_text().endswith(" coefficients"):
                 label.set_fontweight("bold")
         left.set_ylim(height + offset, 0)
@@ -324,10 +326,10 @@ def plot_enrichment_summary(
             left.set_xlim(min(.9, minimum * .8), max(2., maximum * 3))
         left.xaxis.set_major_formatter(FuncFormatter(lambda value, _: f"{value:g}"))
         left.xaxis.set_minor_locator(NullLocator())
-        left.axvline(1, color="#999999", ls="--", lw=.65)
+        left.axvline(1, color=figure_colors().threshold, ls="--", lw=.65)
         for y, row in zip(centers, rows, strict=True):
             group, _, test, significant_count, tested, count = row
-            color = COEFFICIENT_GROUP_COLORS[group]
+            color = group_colors[group]
             if test is not None:
                 left.scatter(test.fold_enrichment, y, s=35, edgecolors=color,
                              facecolors=color if test.adjusted_p_value < fdr else "white",

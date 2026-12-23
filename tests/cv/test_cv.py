@@ -6,8 +6,6 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 import pytest
-from sklearn import config_context
-from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import (
     auc,
     average_precision_score,
@@ -21,20 +19,17 @@ from phenoradar.config import ConfigError, load_and_resolve_config
 from phenoradar.cv import (
     CVError,
     ExpressionMatrixBuilder,
-    _aggregate_probabilities,
-    _apply_correlation_filter,
     _build_estimator,
     _build_prediction_table,
     _compute_fold_metrics,
     _fit_estimator,
-    _group_label_inverse_weights,
     _inner_cv_splits,
     _predict_positive_probability,
     _prepare_source_selection,
-    _prepare_source_selection_tpe,
     _preprocess_fold,
     _preprocess_train_and_target,
     _select_feature_indices,
+    _split_group_trait_state_equal_weights,
     apply_expression_transform,
     run_final_refit,
     run_outer_cv,
@@ -244,9 +239,7 @@ def test_run_outer_cv_generates_metrics_and_thresholds(tmp_path: Path) -> None:
         "sample_set_id",
         "n_features_before",
         "n_features_after_sparse_feature_filter",
-        "n_features_after_low_variance",
         "n_features_after_ranked_feature_filter",
-        "n_features_after_correlation",
         "n_features_after_all",
     }.issubset(cv_artifacts.feature_filter_counts.columns)
     assert cv_artifacts.feature_filter_counts_summary.height > 0
@@ -350,58 +343,6 @@ def test_run_outer_cv_generates_metrics_and_thresholds(tmp_path: Path) -> None:
     assert cv_artifacts.timing.filter(pl.col("duration_sec") < 0.0).height == 0
 
 
-def test_run_outer_cv_random_forest_preserves_absent_coordinates_as_nan(
-    tmp_path: Path,
-) -> None:
-    metadata, _ = _write_fixture(tmp_path)
-    tpm = _write(
-        tmp_path / "tpm_with_absent_coordinates.tsv",
-        "\n".join(
-            [
-                "species\torthogroup\ttpm",
-                "sp1\tOG1\t1.0",
-                "sp1\tOG2\t0.5",
-                "sp2\tOG1\t2.0",
-                "sp3\tOG2\t2.0",
-                "sp4\tOG1\t4.0",
-                "sp4\tOG2\t0.1",
-                "sp5\tOG1\t5.0",
-                "sp6\tOG1\t6.0",
-            ]
-        )
-        + "\n",
-    )
-    config = load_and_resolve_config(
-        [
-            _config_path(
-                tmp_path,
-                metadata,
-                tpm,
-                extra="""
-sampling:
-  strategy: all_samples
-  max_samples_per_label_per_group: null
-  sampled_set_count: 1
-preprocess:
-  expression:
-    absent_feature_fill: nan
-model:
-  name: random_forest
-model_selection:
-  search_space:
-    n_estimators: [5]
-""".strip(),
-            )
-        ]
-    )
-    split_artifacts = build_split_artifacts(config)
-
-    artifacts = run_outer_cv(config, split_artifacts.split_manifest)
-
-    assert artifacts.oof_predictions.height == 4
-    assert artifacts.oof_predictions.get_column("prob").is_finite().all()
-
-
 def test_run_outer_cv_predicts_inference_species_with_each_fold_model(
     tmp_path: Path,
 ) -> None:
@@ -431,19 +372,18 @@ runtime:
 
 
 @pytest.mark.parametrize(
-    ("method", "expected", "transform_applied"),
+    ("method", "expected"),
     [
-        ("none", [6.0, 0.2], False),
-        ("log1p", [6.0, 0.2], False),
-        ("sample_rank", [2.0, 1.0], True),
-        ("sample_percentile_rank", [1.0, 0.5], True),
+        ("none", [6.0, 0.2]),
+        ("log1p", [6.0, 0.2]),
+
+
     ],
 )
 def test_outer_cv_inference_matrix_is_a_shared_read_only_view(
     tmp_path: Path,
     method: str,
     expected: list[float],
-    transform_applied: bool,
 ) -> None:
     metadata, tpm = _write_fixture(tmp_path)
     config = load_and_resolve_config(
@@ -468,13 +408,11 @@ runtime:
     cache = cv_mod._build_outer_cv_matrix_cache(config, split_artifacts.split_manifest)
     inference_matrix = cv_mod._slice_outer_cv_inference_matrix(cache, species=["sp6"])
 
-    assert cache.inference_transform_applied is transform_applied
     assert cache.inference_matrix.flags.c_contiguous
     assert not cache.inference_matrix.flags.writeable
     assert not inference_matrix.flags.writeable
     assert np.shares_memory(inference_matrix, cache.inference_matrix)
-    if not transform_applied:
-        assert np.shares_memory(cache.inference_matrix, cache.matrix)
+    assert np.shares_memory(cache.inference_matrix, cache.matrix)
     assert cache.matrix[cache.species_to_index["sp6"], :] == pytest.approx(
         np.array([6.0, 0.2], dtype=float)
     )
@@ -485,7 +423,7 @@ runtime:
     ("method", "expected_shapes"),
     [
         ("log1p", [(1, 1), (1, 1)]),
-        ("sample_percentile_rank", [(1, 2)]),
+
     ],
 )
 def test_outer_cv_avoids_full_inference_transform_per_fold(
@@ -657,7 +595,7 @@ dataset:
     path: {tpm}
 sampling:
   strategy: all_samples
-  max_samples_per_label_per_group: null
+  max_samples_per_trait_state_per_group: null
   sampled_set_count: 1
 """.strip()
         + "\n",
@@ -677,7 +615,7 @@ sampling:
     )
     assert (
         single_class_folds.filter(
-            pl.col("metric").is_in(["roc_auc", "pr_auc", "balanced_accuracy", "mcc"])
+            pl.col("metric").is_in(["roc_auc", "average_precision", "balanced_accuracy", "mcc"])
         )
         .select(pl.col("metric_value").is_nan().all())
         .item()
@@ -690,7 +628,7 @@ sampling:
         "brier": 3,
         "log_loss": 3,
         "mcc": 1,
-        "pr_auc": 1,
+        "average_precision": 1,
         "roc_auc": 1,
     }
 
@@ -862,7 +800,7 @@ def test_outer_cv_emits_ensemble_artifacts_when_ensemble_size_gt_one(tmp_path: P
                 extra="""
 sampling:
   strategy: group_balanced
-  max_samples_per_label_per_group: 1
+  max_samples_per_trait_state_per_group: 1
   sampled_set_count: 2
 """.strip(),
             )
@@ -1000,96 +938,6 @@ model_selection:
         "metric_value_std",
         "metric_value_se",
     }.issubset(cv_artifacts.model_selection_trials_summary.columns)
-
-
-def test_outer_cv_tpe_selection_active_bypasses_generic_candidate_generation(
-    tmp_path: Path, monkeypatch
-) -> None:
-    metadata = _write(
-        tmp_path / "species_metadata.tsv",
-        "\n".join(
-            [
-                "species\tC4\tcontrast_pair_id",
-                "g1_pos\t1\tg1",
-                "g1_neg\t0\tg1",
-                "g2_pos\t1\tg2",
-                "g2_neg\t0\tg2",
-                "g3_pos\t1\tg3",
-                "g3_neg\t0\tg3",
-                "g4_pos\t1\tg4",
-                "g4_neg\t0\tg4",
-            ]
-        )
-        + "\n",
-    )
-    tpm = _write(
-        tmp_path / "tpm.tsv",
-        "\n".join(
-            [
-                "species\torthogroup\ttpm",
-                "g1_pos\tOG1\t5.0",
-                "g1_pos\tOG2\t1.5",
-                "g1_neg\tOG1\t1.0",
-                "g1_neg\tOG2\t0.2",
-                "g2_pos\tOG1\t4.8",
-                "g2_pos\tOG2\t1.7",
-                "g2_neg\tOG1\t0.8",
-                "g2_neg\tOG2\t0.4",
-                "g3_pos\tOG1\t5.2",
-                "g3_pos\tOG2\t1.8",
-                "g3_neg\tOG1\t1.1",
-                "g3_neg\tOG2\t0.3",
-                "g4_pos\tOG1\t5.1",
-                "g4_pos\tOG2\t1.6",
-                "g4_neg\tOG1\t0.9",
-                "g4_neg\tOG2\t0.1",
-            ]
-        )
-        + "\n",
-    )
-    config = load_and_resolve_config(
-        [
-            _config_path(
-                tmp_path,
-                metadata,
-                tpm,
-                extra="""
-split:
-  outer_cv_strategy: group_kfold
-  outer_cv_n_splits: 2
-model_selection:
-  search_strategy: tpe
-  trial_count: 3
-  search_space:
-    lambda:
-      type: continuous_log_range
-      base: 10
-      start_exp: -1
-      end_exp: 1
-    alpha:
-      type: continuous_range
-      start: 0.0
-      end: 1.0
-  selected_candidate_count: 2
-  inner_cv_strategy: logo
-""".strip(),
-            )
-        ]
-    )
-    split_artifacts = build_split_artifacts(config)
-
-    def _fail_generate_candidates(**_kwargs) -> list[object]:
-        raise AssertionError("generate_candidates should not be called for active TPE selection")
-
-    monkeypatch.setattr("phenoradar.cv.generate_candidates", _fail_generate_candidates)
-    cv_artifacts = run_outer_cv(config, split_artifacts.split_manifest)
-
-    assert cv_artifacts.model_selection_selected is not None
-    assert cv_artifacts.model_selection_trials is not None
-    assert cv_artifacts.model_selection_trials_summary is not None
-    assert cv_artifacts.model_selection_selected.height > 0
-    assert cv_artifacts.model_selection_trials.height > 0
-    assert cv_artifacts.model_selection_trials_summary.height > 0
 
 
 def test_outer_cv_selection_active_with_percent_emits_selected_and_trials_tables(
@@ -1451,11 +1299,11 @@ def test_summarize_retained_features_aggregates_count_and_rate() -> None:
     ]
 
 
-def test_group_label_inverse_weights_are_normalized_and_group_label_balanced() -> None:
+def test_split_group_trait_state_equal_weights_are_normalized_and_group_label_balanced() -> None:
     y = np.array([1, 1, 0, 0, 1, 0, 0, 0], dtype=int)
     groups = np.array(["g1", "g1", "g1", "g2", "g2", "g2", "g2", "g2"], dtype=str)
 
-    weights = _group_label_inverse_weights(y, groups)
+    weights = _split_group_trait_state_equal_weights(y, groups)
 
     assert weights.shape == (8,)
     assert np.mean(weights) == pytest.approx(1.0)
@@ -1472,13 +1320,13 @@ def test_group_label_inverse_weights_are_normalized_and_group_label_balanced() -
 
 
 @pytest.mark.parametrize("single_label", [0, 1])
-def test_group_label_inverse_weights_balance_observed_cells_with_single_label_groups(
+def test_split_group_trait_state_equal_weights_balance_observed_cells_with_single_label_groups(
     single_label: int,
 ) -> None:
     y = np.array([0, 1, 1, single_label, single_label, single_label, single_label])
     groups = np.array(["both"] * 3 + ["single"] * 4)
 
-    weights = _group_label_inverse_weights(y, groups)
+    weights = _split_group_trait_state_equal_weights(y, groups)
 
     assert np.mean(weights) == pytest.approx(1.0)
     cell_weight = len(y) / 3  # Three observed group-label cells.
@@ -1550,7 +1398,7 @@ def test_outer_cv_selection_runs_per_sample_set(
                 extra="""
 sampling:
   strategy: group_balanced
-  max_samples_per_label_per_group: 1
+  max_samples_per_trait_state_per_group: 1
   sampled_set_count: 2
 model_selection:
   search_strategy: grid
@@ -1651,7 +1499,7 @@ def test_outer_cv_selection_can_reuse_first_sample_set(
                 extra="""
 sampling:
   strategy: group_balanced
-  max_samples_per_label_per_group: 1
+  max_samples_per_trait_state_per_group: 1
   sampled_set_count: 2
 model_selection:
   search_strategy: grid
@@ -1687,8 +1535,6 @@ def test_logistic_invalid_search_space_is_rejected_before_outer_cv(tmp_path: Pat
         metadata,
         tpm,
         extra="""
-model:
-  name: logistic_elasticnet
 model_selection:
   search_strategy: grid
   search_space:
@@ -1726,8 +1572,6 @@ def test_run_outer_cv_parallel_fold_budget_applies_to_selection_and_models(
                 metadata,
                 tpm,
                 extra="""
-model:
-  name: random_forest
 model_selection:
   search_strategy: grid
   selected_candidate_count: 1
@@ -1751,7 +1595,7 @@ runtime:
         return cv_mod.SourceSelectionResult(
             selected_candidates=[
                 cv_mod.SelectedCandidate(
-                    candidate=Candidate(candidate_index=0, params={"n_estimators": 5}),
+                    candidate=Candidate(candidate_index=0, params={"lambda": 0.01}),
                     score=None,
                 )
             ],
@@ -1767,20 +1611,14 @@ runtime:
 
     def _wrapped_build_estimator(
         config: object,
-        model_seed: int,
-        y_train: np.ndarray,
         model_params: dict[str, object] | None = None,
-        rf_n_jobs: int | None = None,
     ) -> object:
         if not hasattr(config, "runtime"):
             raise AssertionError("config argument must have runtime")
         estimator_n_jobs.append(int(config.runtime.n_jobs))
         return original_build_estimator(
             config,
-            model_seed,
-            y_train,
             model_params=model_params,
-            rf_n_jobs=rf_n_jobs,
         )
 
     monkeypatch.setattr(cv_mod, "_prepare_source_selection", _fake_prepare_source_selection)
@@ -1802,7 +1640,7 @@ def test_compute_fold_metrics_returns_nan_when_metrics_are_undefined() -> None:
     metrics = _compute_fold_metrics(y_true, prob, threshold=0.5)
 
     assert np.isnan(metrics["roc_auc"])
-    assert np.isnan(metrics["pr_auc"])
+    assert np.isnan(metrics["average_precision"])
     assert np.isnan(metrics["balanced_accuracy"])
     assert np.isnan(metrics["mcc"])
     assert np.isnan(metrics["brier"])
@@ -1815,7 +1653,7 @@ def test_compute_fold_metrics_single_class_keeps_only_brier(label: int) -> None:
 
     metrics = _compute_fold_metrics(y_true, prob, threshold=0.5)
 
-    for metric_name in ("roc_auc", "pr_auc", "balanced_accuracy", "mcc"):
+    for metric_name in ("roc_auc", "average_precision", "balanced_accuracy", "mcc"):
         assert np.isnan(metrics[metric_name])
     assert metrics["brier"] == pytest.approx(brier_score_loss(y_true, prob))
 
@@ -1828,90 +1666,8 @@ def test_compute_fold_metrics_pr_auc_key_is_average_precision_not_trapezoidal_au
     precision, recall, _ = precision_recall_curve(y_true, prob)
     trapezoidal_pr_auc = auc(recall, precision)
 
-    assert metrics["pr_auc"] == pytest.approx(average_precision_score(y_true, prob))
-    assert metrics["pr_auc"] != pytest.approx(trapezoidal_pr_auc)
-
-
-def test_apply_correlation_filter_drops_highly_correlated_feature_pearson(
-    tmp_path: Path,
-) -> None:
-    metadata, tpm = _write_fixture(tmp_path)
-    config = load_and_resolve_config(
-        [
-            _config_path(
-                tmp_path,
-                metadata,
-                tpm,
-                extra="""
-preprocess:
-  expression:
-    correlation_filter:
-      enabled: true
-      method: pearson
-      max_abs_correlation: 0.9
-""".strip(),
-            )
-        ]
-    )
-    x_train_log = np.array(
-        [
-            [0.0, 0.0, 0.1],
-            [1.0, 1.0, 0.3],
-            [2.0, 2.0, 0.2],
-            [3.0, 3.0, 0.4],
-        ],
-        dtype=float,
-    )
-
-    kept = _apply_correlation_filter(
-        config=config,
-        x_train_log=x_train_log,
-        selected=np.array([0, 1, 2], dtype=int),
-        feature_names=["OG1", "OG2", "OG3"],
-    )
-
-    assert kept.tolist() == [0, 2]
-
-
-def test_apply_correlation_filter_drops_highly_correlated_feature_spearman(
-    tmp_path: Path,
-) -> None:
-    metadata, tpm = _write_fixture(tmp_path)
-    config = load_and_resolve_config(
-        [
-            _config_path(
-                tmp_path,
-                metadata,
-                tpm,
-                extra="""
-preprocess:
-  expression:
-    correlation_filter:
-      enabled: true
-      method: spearman
-      max_abs_correlation: 0.9
-""".strip(),
-            )
-        ]
-    )
-    x_train_log = np.array(
-        [
-            [0.0, 0.0, 0.1],
-            [1.0, 1.0, 0.3],
-            [2.0, 2.0, 0.2],
-            [3.0, 3.0, 0.4],
-        ],
-        dtype=float,
-    )
-
-    kept = _apply_correlation_filter(
-        config=config,
-        x_train_log=x_train_log,
-        selected=np.array([0, 1, 2], dtype=int),
-        feature_names=["OG1", "OG2", "OG3"],
-    )
-
-    assert kept.tolist() == [0, 2]
+    assert metrics["average_precision"] == pytest.approx(average_precision_score(y_true, prob))
+    assert metrics["average_precision"] != pytest.approx(trapezoidal_pr_auc)
 
 
 def test_preprocess_fold_rejects_negative_tpm_values(tmp_path: Path) -> None:
@@ -2140,8 +1896,8 @@ def test_expression_matrix_builder_can_fill_absent_coordinates_with_nan(
 preprocess:
   expression:
     absent_feature_fill: nan
-model:
-  name: random_forest
+    missing_expression:
+      method: neutral
 """.strip(),
             )
         ]
@@ -2518,40 +2274,6 @@ def test_log1p_with_pseudocount_preserves_observation_status(zero_as_missing: bo
     assert raw[0, 0] == 0.0
 
 
-def test_sample_percentile_rank_transform_preserves_zero_values() -> None:
-    raw = np.array(
-        [
-            [0.0, 10.0, 5.0],
-            [2.0, 0.0, 2.0],
-            [0.0, 0.0, 0.0],
-        ],
-        dtype=float,
-    )
-
-    transformed = apply_expression_transform(raw, "sample_percentile_rank")
-
-    expected = np.array(
-        [
-            [0.0, 1.0, 0.5],
-            [0.75, 0.0, 0.75],
-            [0.0, 0.0, 0.0],
-        ],
-        dtype=float,
-    )
-    assert transformed == pytest.approx(expected)
-
-
-@pytest.mark.parametrize("method", ["sample_rank", "sample_percentile_rank"])
-def test_sample_rank_transforms_preserve_nan_values(method: str) -> None:
-    raw = np.array([[0.0, 10.0, np.nan, 5.0]], dtype=float)
-
-    transformed = apply_expression_transform(raw, method)
-
-    assert transformed[0, 0] == 0.0
-    assert np.isnan(transformed[0, 2])
-    assert transformed[0, 1] > transformed[0, 3] > 0.0
-
-
 @pytest.mark.parametrize("clipping", [True, False])
 def test_preprocess_train_and_target_can_disable_feature_scaling(
     tmp_path: Path, clipping: bool,
@@ -2567,7 +2289,7 @@ def test_preprocess_train_and_target_can_disable_feature_scaling(
 preprocess:
   expression:
     expression_transform:
-      method: sample_percentile_rank
+      method: none
     sparse_feature_filter:
       enabled: false
     feature_scaling:
@@ -2598,13 +2320,13 @@ preprocess:
     assert x_train == pytest.approx(
         np.array(
             [
-                [0.0, 1.0, 0.5],
-                [0.75, 0.0, 0.75],
+                [0.0, 10.0, 5.0],
+                [2.0, 0.0, 2.0],
             ],
             dtype=float,
         )
     )
-    assert x_target == pytest.approx(np.array([[0.5, 1.0, 0.5 if clipping else 0.0]]))
+    assert x_target == pytest.approx(np.array([[1.0, 3.0, 2.0 if clipping else 0.0]]))
 
 
 def test_build_prediction_table_rejects_probability_length_mismatch() -> None:
@@ -2651,81 +2373,6 @@ def test_build_prediction_table_can_include_empty_true_label_column() -> None:
     assert table.get_column("true_label").null_count() == 2
 
 
-def test_fit_estimator_rejects_unsupported_sample_weight_before_fit() -> None:
-    class _NoWeightEstimator:
-        def __init__(self) -> None:
-            self.call_count = 0
-
-        def fit(self, _x: np.ndarray, _y: np.ndarray) -> None:
-            self.call_count += 1
-
-    estimator = _NoWeightEstimator()
-    x = np.array([[0.0], [1.0]], dtype=float)
-    y = np.array([0, 1], dtype=int)
-    sample_weight = np.array([1.0, 1.0], dtype=float)
-
-    with pytest.raises(CVError, match="does not support sample_weight"):
-        _fit_estimator(estimator, x, y, sample_weight)  # type: ignore[arg-type]
-
-    assert estimator.call_count == 0
-
-
-def test_fit_estimator_does_not_hide_internal_type_error_or_retry() -> None:
-    class _BrokenWeightEstimator:
-        def __init__(self) -> None:
-            self.call_count = 0
-
-        def fit(
-            self,
-            _x: np.ndarray,
-            _y: np.ndarray,
-            sample_weight: np.ndarray | None = None,
-        ) -> None:
-            self.call_count += 1
-            assert sample_weight is not None
-            raise TypeError("internal fit failure")
-
-    estimator = _BrokenWeightEstimator()
-    x = np.array([[0.0], [1.0]], dtype=float)
-    y = np.array([0, 1], dtype=int)
-    sample_weight = np.array([1.0, 1.0], dtype=float)
-
-    with pytest.raises(
-        CVError,
-        match="fit failed while applying sample_weight: internal fit failure",
-    ) as exc_info:
-        _fit_estimator(estimator, x, y, sample_weight)  # type: ignore[arg-type]
-
-    assert estimator.call_count == 1
-    assert isinstance(exc_info.value.__cause__, TypeError)
-
-
-def test_fit_estimator_passes_sample_weight_once_without_modification() -> None:
-    class _WeightEstimator:
-        def __init__(self) -> None:
-            self.call_count = 0
-            self.received_sample_weight: np.ndarray | None = None
-
-        def fit(
-            self,
-            _x: np.ndarray,
-            _y: np.ndarray,
-            sample_weight: np.ndarray | None = None,
-        ) -> None:
-            self.call_count += 1
-            self.received_sample_weight = sample_weight
-
-    estimator = _WeightEstimator()
-    x = np.array([[0.0], [1.0]], dtype=float)
-    y = np.array([0, 1], dtype=int)
-    sample_weight = np.array([0.5, 1.5], dtype=float)
-
-    _fit_estimator(estimator, x, y, sample_weight)  # type: ignore[arg-type]
-
-    assert estimator.call_count == 1
-    assert estimator.received_sample_weight is sample_weight
-
-
 def test_fit_estimator_captures_logistic_convergence_diagnostic() -> None:
     estimator = GlmnetLogisticRegression(lambda_=0.01, alpha=0.5)
     x = np.array(
@@ -2755,34 +2402,6 @@ def test_fit_estimator_captures_logistic_convergence_diagnostic() -> None:
         _fit_estimator(estimator, x, y, sample_weight=None)
 
 
-def test_linear_svm_accepts_sample_weight_with_metadata_routing_enabled(
-    tmp_path: Path,
-) -> None:
-    metadata, tpm = _write_fixture(tmp_path)
-    config = load_and_resolve_config(
-        [
-            _config_path(
-                tmp_path,
-                metadata,
-                tpm,
-                extra="""
-model:
-  name: linear_svm
-""".strip(),
-            )
-        ]
-    )
-    x = np.arange(12, dtype=float).reshape(6, 2)
-    y = np.array([0, 0, 0, 1, 1, 1], dtype=int)
-    sample_weight = np.array([1.0, 1.5, 0.5, 1.0, 1.5, 0.5], dtype=float)
-    estimator = _build_estimator(config, model_seed=42, y_train=y)
-
-    with config_context(enable_metadata_routing=True):
-        _fit_estimator(estimator, x, y, sample_weight)
-
-    assert hasattr(estimator, "calibrated_classifiers_")
-
-
 def test_predict_positive_probability_rejects_invalid_shape() -> None:
     class _BadEstimator:
         def predict_proba(self, _x: np.ndarray) -> np.ndarray:
@@ -2790,33 +2409,6 @@ def test_predict_positive_probability_rejects_invalid_shape() -> None:
 
     with pytest.raises(CVError, match="unexpected shape"):
         _predict_positive_probability(_BadEstimator(), np.array([[0.0], [1.0]], dtype=float))
-
-
-def test_aggregate_probabilities_rejects_unknown_aggregation() -> None:
-    with pytest.raises(CVError, match="Unsupported model.probability_aggregation"):
-        _aggregate_probabilities([np.array([0.2, 0.8], dtype=float)], "invalid")
-
-
-def test_build_estimator_linear_svm_rejects_single_class_training_fold(
-    tmp_path: Path,
-) -> None:
-    metadata, tpm = _write_fixture(tmp_path)
-    config = load_and_resolve_config(
-        [
-            _config_path(
-                tmp_path,
-                metadata,
-                tpm,
-                extra="""
-model:
-  name: linear_svm
-""".strip(),
-            )
-        ]
-    )
-
-    with pytest.raises(CVError, match="calibration requires at least 2 samples per class"):
-        _build_estimator(config, model_seed=123, y_train=np.array([1, 1, 1], dtype=int))
 
 
 def test_build_estimator_logistic_elasticnet_uses_alpha_semantics() -> None:
@@ -2837,16 +2429,10 @@ def test_build_estimator_logistic_elasticnet_uses_alpha_semantics() -> None:
     y_train = np.array([0, 0, 0, 1, 0, 1, 1, 1], dtype=int)
 
     l2_estimator = _build_estimator(
-        config,
-        model_seed=123,
-        y_train=y_train,
-        model_params={"lambda": 0.07, "alpha": 0.0, "maxit": 2000000},
+        config, model_params={"lambda": 0.07, "alpha": 0.0, "maxit": 2000000},
     )
     elasticnet_estimator = _build_estimator(
-        config,
-        model_seed=123,
-        y_train=y_train,
-        model_params={"lambda": 0.07, "alpha": 0.5, "maxit": 2000000},
+        config, model_params={"lambda": 0.07, "alpha": 0.5, "maxit": 2000000},
     )
 
     assert isinstance(l2_estimator, GlmnetLogisticRegression)
@@ -2866,8 +2452,6 @@ def test_build_estimator_logistic_glmnet_supports_l1_and_sample_weight(
     config_path = _write(
         tmp_path / "glmnet.yml",
         """
-model:
-  name: logistic_elasticnet
 model_selection:
   search_space:
     alpha: [1]
@@ -2882,10 +2466,7 @@ model_selection:
     y_train = np.array([0, 0, 0, 1, 1, 1], dtype=int)
     sample_weight = np.array([1.0, 0.5, 1.5, 1.0, 0.5, 1.5], dtype=float)
     estimator = _build_estimator(
-        config,
-        model_seed=123,
-        y_train=y_train,
-        model_params={"lambda": 0.01, "alpha": 1.0, "maxit": 2000000},
+        config, model_params={"lambda": 0.01, "alpha": 1.0, "maxit": 2000000},
     )
 
     diagnostic = _fit_estimator(estimator, x_train, y_train, sample_weight)
@@ -2896,71 +2477,6 @@ model_selection:
     assert diagnostic.convergence_applicable is True
     assert diagnostic.converged is True
     assert _predict_positive_probability(estimator, x_train).shape == (6,)
-
-
-def test_build_estimator_random_forest_respects_explicit_n_jobs(tmp_path: Path) -> None:
-    metadata, tpm = _write_fixture(tmp_path)
-    config = load_and_resolve_config(
-        [
-            _config_path(
-                tmp_path,
-                metadata,
-                tpm,
-                extra="""
-model:
-  name: random_forest
-""".strip(),
-            )
-        ]
-    )
-
-    estimator = _build_estimator(
-        config,
-        model_seed=123,
-        y_train=np.array([0, 1], dtype=int),
-        rf_n_jobs=2,
-    )
-
-    assert isinstance(estimator, RandomForestClassifier)
-    assert estimator.n_jobs == 2
-
-
-def test_random_forest_fit_and_prediction_accept_nan_features(tmp_path: Path) -> None:
-    metadata, tpm = _write_fixture(tmp_path)
-    config = load_and_resolve_config(
-        [
-            _config_path(
-                tmp_path,
-                metadata,
-                tpm,
-                extra="""
-preprocess:
-  expression:
-    absent_feature_fill: nan
-model:
-  name: random_forest
-""".strip(),
-            )
-        ]
-    )
-    y = np.array([0, 0, 1, 1], dtype=int)
-    estimator = _build_estimator(
-        config,
-        model_seed=42,
-        y_train=y,
-        model_params={"n_estimators": 10},
-        rf_n_jobs=1,
-    )
-    x = np.array(
-        [[0.0, np.nan], [1.0, 0.5], [2.0, np.nan], [3.0, 1.5]],
-        dtype=float,
-    )
-
-    _fit_estimator(estimator, x, y, sample_weight=None)
-    probabilities = _predict_positive_probability(estimator, x)
-
-    assert probabilities.shape == (4,)
-    assert np.isfinite(probabilities).all()
 
 
 def test_inner_cv_splits_requires_strategy_when_mutated_to_none(tmp_path: Path) -> None:
@@ -3031,7 +2547,7 @@ def test_inner_cv_splits_wraps_value_error_from_splitter(
         )
 
 
-@pytest.mark.parametrize("method", ["none", "log1p", "sample_rank", "sample_percentile_rank"])
+@pytest.mark.parametrize("method", ["none", "log1p"])
 def test_inner_cv_preprocessing_applies_row_local_expression_transform_once(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -3304,8 +2820,8 @@ model_selection:
     )
     monkeypatch.setattr(
         cv_mod,
-        "_score_candidate_inner_cv",
-        lambda **_kwargs: (0.5, []),
+        "_score_glmnet_paths",
+        lambda **_kwargs: [(0.5, [])],
     )
     warnings: list[str] = []
 
@@ -3456,67 +2972,6 @@ model_selection:
     assert [item.candidate.candidate_index for item in result.selected_candidates] == [0, 1]
 
 
-def test_prepare_source_selection_parallel_scoring_caps_rf_n_jobs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    metadata, tpm = _write_fixture(tmp_path)
-    x_train_raw, y_train, groups_train = _selection_source_arrays()
-    config = load_and_resolve_config(
-        [
-            _config_path(
-                tmp_path,
-                metadata,
-                tpm,
-                extra="""
-model:
-  name: random_forest
-model_selection:
-  search_strategy: grid
-  selected_candidate_count: 1
-  inner_cv_strategy: logo
-  selection_metric: mcc
-runtime:
-  n_jobs: 5
-""".strip(),
-            )
-        ]
-    )
-    monkeypatch.setattr(
-        cv_mod,
-        "generate_candidates",
-        lambda **_kwargs: [
-            Candidate(candidate_index=0, params={"n_estimators": 10}),
-            Candidate(candidate_index=1, params={"n_estimators": 20}),
-        ],
-    )
-    captured_n_jobs: list[int] = []
-
-    def _fake_score_candidate_inner_cv(**kwargs: object) -> tuple[float, list[dict[str, object]]]:
-        captured_n_jobs.append(int(kwargs["estimator_n_jobs"]))
-        candidate = kwargs["candidate"]
-        if not isinstance(candidate, Candidate):
-            raise AssertionError("candidate must be a Candidate instance")
-        return float(candidate.candidate_index), []
-
-    monkeypatch.setattr(cv_mod, "_score_candidate_inner_cv", _fake_score_candidate_inner_cv)
-
-    result = _prepare_source_selection(
-        config=config,
-        training_scope_id="fold_0",
-        source_sample_set_id=0,
-        sampled_idx=np.array([0, 1, 2, 3], dtype=int),
-        x_train_raw=x_train_raw,
-        y_train=y_train,
-        groups_train=groups_train,
-        feature_names=["OG1"],
-        warnings=[],
-    )
-
-    assert captured_n_jobs == [2, 2]
-    assert result.selected_candidates[0].candidate.candidate_index == 1
-    assert result.selected_candidate_count_effective == 1
-
-
 def test_prepare_source_selection_prefers_lower_log_loss(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -3665,76 +3120,6 @@ model_selection:
     assert selected.selection_rule == selection_rule
 
 
-def test_score_candidate_inner_cv_uses_estimator_n_jobs_for_native_thread_limit(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    metadata, tpm = _write_fixture(tmp_path)
-    config = load_and_resolve_config(
-        [
-            _config_path(
-                tmp_path,
-                metadata,
-                tpm,
-                extra="""
-model:
-  name: random_forest
-model_selection:
-  selected_candidate_count: 1
-  inner_cv_strategy: logo
-runtime:
-  n_jobs: 5
-""".strip(),
-            )
-        ]
-    )
-    captured_native_limits: list[int] = []
-
-    def _fake_with_native_thread_limit(
-        n_jobs: int, func: object, *args: object, **kwargs: object
-    ) -> tuple[float, list[dict[str, object]]]:
-        captured_native_limits.append(int(n_jobs))
-        if not callable(func):
-            raise AssertionError("func must be callable")
-        result = func(*args, **kwargs)
-        if not isinstance(result, tuple):
-            raise AssertionError("expected tuple result")
-        return result
-
-    monkeypatch.setattr(cv_mod, "_with_native_thread_limit", _fake_with_native_thread_limit)
-
-    preprocessed_folds = [
-        cv_mod.InnerCvPreprocessedFold(
-            inner_fold_id="0",
-            x_train=np.array([[0.0], [1.0]], dtype=float),
-            x_valid=np.array([[0.5], [1.5]], dtype=float),
-            y_train=np.array([0, 1], dtype=int),
-            y_valid=np.array([0, 1], dtype=int),
-            sample_weight=None,
-        ),
-        cv_mod.InnerCvPreprocessedFold(
-            inner_fold_id="1",
-            x_train=np.array([[1.0], [2.0]], dtype=float),
-            x_valid=np.array([[1.5], [2.5]], dtype=float),
-            y_train=np.array([0, 1], dtype=int),
-            y_valid=np.array([0, 1], dtype=int),
-            sample_weight=None,
-        ),
-    ]
-
-    score, trial_rows = cv_mod._score_candidate_inner_cv(
-        config=config,
-        training_scope_id="fold_0",
-        source_sample_set_id=0,
-        candidate=Candidate(candidate_index=0, params={"n_estimators": 10}),
-        preprocessed_folds=preprocessed_folds,
-        estimator_n_jobs=2,
-    )
-
-    assert not np.isnan(score)
-    assert len(trial_rows) == 2
-    assert captured_native_limits == [2]
-
-
 def test_with_native_thread_limit_reuses_threadpool_controller(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -3810,8 +3195,6 @@ def test_fit_final_refit_sample_set_parallel_models_use_per_model_native_thread_
                 metadata,
                 tpm,
                 extra="""
-model:
-  name: logistic_elasticnet
 runtime:
   n_jobs: 2
 """.strip(),
@@ -3943,447 +3326,6 @@ def test_run_outer_cv_wraps_interpretation_error(
 
     with pytest.raises(CVError, match="forced interp fail"):
         run_outer_cv(config, split_artifacts.split_manifest)
-
-
-def test_prepare_source_selection_tpe_requires_selection_setting(
-    tmp_path: Path,
-) -> None:
-    metadata, tpm = _write_fixture(tmp_path)
-    config = load_and_resolve_config([_config_path(tmp_path, metadata, tpm)])
-    config_missing_selected = config.model_copy(
-        update={
-            "model_selection": config.model_selection.model_copy(
-                update={
-                    "search_strategy": "tpe",
-                    "trial_count": 1,
-                    "selected_candidate_count": None,
-                }
-            )
-        }
-    )
-
-    with pytest.raises(
-        CVError,
-        match="selected_candidate_count/selected_candidate_percent is required",
-    ):
-        _prepare_source_selection_tpe(
-            config=config_missing_selected,
-            training_scope_id="outer_fold_0",
-            source_sample_set_id=0,
-            sampled_idx=np.array([0, 1], dtype=int),
-            x_train_raw=np.array([[1.0], [2.0]], dtype=float),
-            y_train=np.array([0, 1], dtype=int),
-            groups_train=np.array(["g1", "g2"], dtype=str),
-            feature_names=["OG1"],
-            warnings=[],
-        )
-
-
-def test_prepare_source_selection_tpe_requires_trial_count(tmp_path: Path) -> None:
-    metadata, tpm = _write_fixture(tmp_path)
-    config = load_and_resolve_config([_config_path(tmp_path, metadata, tpm)])
-    config_missing_trial_count = config.model_copy(
-        update={
-            "model_selection": config.model_selection.model_copy(
-                update={
-                    "search_strategy": "tpe",
-                    "selected_candidate_count": 1,
-                    "trial_count": None,
-                }
-            )
-        }
-    )
-
-    with pytest.raises(CVError, match="trial_count is required for TPE strategy"):
-        _prepare_source_selection_tpe(
-            config=config_missing_trial_count,
-            training_scope_id="outer_fold_0",
-            source_sample_set_id=0,
-            sampled_idx=np.array([0, 1], dtype=int),
-            x_train_raw=np.array([[1.0], [2.0]], dtype=float),
-            y_train=np.array([0, 1], dtype=int),
-            groups_train=np.array(["g1", "g2"], dtype=str),
-            feature_names=["OG1"],
-            warnings=[],
-        )
-
-
-def test_prepare_source_selection_tpe_rejects_single_class_source_set(
-    tmp_path: Path,
-) -> None:
-    metadata, tpm = _write_fixture(tmp_path)
-    config = load_and_resolve_config([_config_path(tmp_path, metadata, tpm)])
-    config_tpe = config.model_copy(
-        update={
-            "model_selection": config.model_selection.model_copy(
-                update={"search_strategy": "tpe", "selected_candidate_count": 1, "trial_count": 1}
-            )
-        }
-    )
-
-    with pytest.raises(CVError, match="Selection source sampled set became single-class"):
-        _prepare_source_selection_tpe(
-            config=config_tpe,
-            training_scope_id="outer_fold_0",
-            source_sample_set_id=0,
-            sampled_idx=np.array([0, 1], dtype=int),
-            x_train_raw=np.array([[1.0], [2.0]], dtype=float),
-            y_train=np.array([1, 1], dtype=int),
-            groups_train=np.array(["g1", "g2"], dtype=str),
-            feature_names=["OG1"],
-            warnings=[],
-        )
-
-
-def test_prepare_source_selection_tpe_emits_capping_warnings_for_trials_and_selection(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    class _FakeTrial:
-        def __init__(self, number: int) -> None:
-            self.number = number
-            self.user_attrs: dict[str, object] = {}
-            self.value: float | None = None
-
-        def suggest_categorical(self, _name: str, values: list[object]) -> object:
-            return values[0]
-
-        def suggest_float(self, _name: str, low: float, _high: float) -> float:
-            return low
-
-        def set_user_attr(self, key: str, value: object) -> None:
-            self.user_attrs[key] = value
-
-    class _FakeStudy:
-        def __init__(self) -> None:
-            self.trials: list[_FakeTrial] = []
-
-        def optimize(self, objective: object, n_trials: int) -> None:
-            for number in range(n_trials):
-                trial = _FakeTrial(number)
-                score = objective(trial)  # type: ignore[misc]
-                trial.value = float(score)
-                self.trials.append(trial)
-
-    metadata, tpm = _write_fixture(tmp_path)
-    x_train_raw, y_train, groups_train = _selection_source_arrays()
-    config = load_and_resolve_config([_config_path(tmp_path, metadata, tpm)])
-    config_tpe = config.model_copy(
-        update={
-            "model_selection": config.model_selection.model_copy(
-                update={
-                    "search_strategy": "tpe",
-                    "trial_count": 5,
-                    "search_space": {"lambda": [0.1]},
-                    "selected_candidate_count": 3,
-                    "inner_cv_strategy": "logo",
-                }
-            )
-        }
-    )
-    monkeypatch.setattr(cv_mod.optuna, "create_study", lambda **_kwargs: _FakeStudy())
-    monkeypatch.setattr(cv_mod, "_score_candidate_inner_cv", lambda **_kwargs: (0.5, []))
-    warnings: list[str] = []
-
-    result = _prepare_source_selection_tpe(
-        config=config_tpe,
-        training_scope_id="outer_fold_0",
-        source_sample_set_id=0,
-        sampled_idx=np.array([0, 1, 2, 3], dtype=int),
-        x_train_raw=x_train_raw,
-        y_train=y_train,
-        groups_train=groups_train,
-        feature_names=["OG1"],
-        warnings=warnings,
-    )
-
-    assert result.n_available_candidates == 1
-    assert result.selected_candidate_count_effective == 1
-    assert any("trial_count exceeded discrete candidate space" in item for item in warnings)
-    assert any(
-        "selected_candidate_count exceeded available candidates" in item for item in warnings
-    )
-
-
-def test_prepare_source_selection_tpe_deduplicates_selected_candidates_by_params(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    class _FakeTrial:
-        def __init__(self, number: int) -> None:
-            self.number = number
-            self.user_attrs: dict[str, object] = {}
-            self.value: float | None = None
-
-        def suggest_categorical(self, _name: str, values: list[object]) -> object:
-            return values[0]
-
-        def suggest_float(self, _name: str, low: float, _high: float) -> float:
-            return low
-
-        def set_user_attr(self, key: str, value: object) -> None:
-            self.user_attrs[key] = value
-
-    class _FakeStudy:
-        def __init__(self) -> None:
-            self.trials: list[_FakeTrial] = []
-
-        def optimize(self, objective: object, n_trials: int) -> None:
-            for number in range(n_trials):
-                trial = _FakeTrial(number)
-                trial.value = float(objective(trial))  # type: ignore[misc]
-                self.trials.append(trial)
-
-    metadata, tpm = _write_fixture(tmp_path)
-    x_train_raw, y_train, groups_train = _selection_source_arrays()
-    config = load_and_resolve_config([_config_path(tmp_path, metadata, tpm)])
-    config_tpe = config.model_copy(
-        update={
-            "model_selection": config.model_selection.model_copy(
-                update={
-                    "search_strategy": "tpe",
-                    "trial_count": 2,
-                    "search_space": {"lambda": [0.1, 1.0]},
-                    "selected_candidate_count": 2,
-                    "inner_cv_strategy": "logo",
-                }
-            )
-        }
-    )
-    monkeypatch.setattr(cv_mod.optuna, "create_study", lambda **_kwargs: _FakeStudy())
-
-    def _fake_score_candidate_inner_cv(**kwargs: object) -> tuple[float, list[dict[str, object]]]:
-        candidate = kwargs["candidate"]
-        if not isinstance(candidate, Candidate):
-            raise AssertionError("candidate must be a Candidate instance")
-        if candidate.candidate_index == 0:
-            return 0.50, []
-        return 0.30, []
-
-    monkeypatch.setattr(cv_mod, "_score_candidate_inner_cv", _fake_score_candidate_inner_cv)
-    warnings: list[str] = []
-
-    result = _prepare_source_selection_tpe(
-        config=config_tpe,
-        training_scope_id="outer_fold_0",
-        source_sample_set_id=0,
-        sampled_idx=np.array([0, 1, 2, 3], dtype=int),
-        x_train_raw=x_train_raw,
-        y_train=y_train,
-        groups_train=groups_train,
-        feature_names=["OG1"],
-        warnings=warnings,
-    )
-
-    assert result.n_scored_candidates == 2
-    assert result.n_available_candidates == 1
-    assert result.selected_candidate_count_effective == 1
-    assert len(result.selected_candidates) == 1
-    assert result.selected_candidates[0].candidate.candidate_index == 1
-    assert any("deduplicated candidates with identical params" in item for item in warnings)
-    assert any(
-        "selected_candidate_count exceeded available candidates" in item for item in warnings
-    )
-
-
-def test_prepare_source_selection_tpe_supports_selected_candidate_percent(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    class _FakeTrial:
-        def __init__(self, number: int) -> None:
-            self.number = number
-            self.user_attrs: dict[str, object] = {}
-            self.value: float | None = None
-
-        def suggest_categorical(self, _name: str, values: list[object]) -> object:
-            return values[min(self.number, len(values) - 1)]
-
-        def suggest_float(self, _name: str, low: float, _high: float) -> float:
-            return low
-
-        def set_user_attr(self, key: str, value: object) -> None:
-            self.user_attrs[key] = value
-
-    class _FakeStudy:
-        def __init__(self) -> None:
-            self.trials: list[_FakeTrial] = []
-
-        def optimize(self, objective: object, n_trials: int) -> None:
-            for number in range(n_trials):
-                trial = _FakeTrial(number)
-                trial.value = float(objective(trial))  # type: ignore[misc]
-                self.trials.append(trial)
-
-    metadata, tpm = _write_fixture(tmp_path)
-    x_train_raw, y_train, groups_train = _selection_source_arrays()
-    config = load_and_resolve_config([_config_path(tmp_path, metadata, tpm)])
-    config_tpe = config.model_copy(
-        update={
-            "model_selection": config.model_selection.model_copy(
-                update={
-                    "search_strategy": "tpe",
-                    "trial_count": 3,
-                    "search_space": {"lambda": [0.1, 1.0, 10.0]},
-                    "selected_candidate_count": None,
-                    "selected_candidate_percent": 50,
-                    "inner_cv_strategy": "logo",
-                }
-            )
-        }
-    )
-    monkeypatch.setattr(cv_mod.optuna, "create_study", lambda **_kwargs: _FakeStudy())
-
-    def _fake_score_candidate_inner_cv(**kwargs: object) -> tuple[float, list[dict[str, object]]]:
-        candidate = kwargs["candidate"]
-        if not isinstance(candidate, Candidate):
-            raise AssertionError("candidate must be a Candidate instance")
-        return float(candidate.candidate_index), []
-
-    monkeypatch.setattr(cv_mod, "_score_candidate_inner_cv", _fake_score_candidate_inner_cv)
-
-    result = _prepare_source_selection_tpe(
-        config=config_tpe,
-        training_scope_id="outer_fold_0",
-        source_sample_set_id=0,
-        sampled_idx=np.array([0, 1, 2, 3], dtype=int),
-        x_train_raw=x_train_raw,
-        y_train=y_train,
-        groups_train=groups_train,
-        feature_names=["OG1"],
-        warnings=[],
-    )
-
-    assert result.n_available_candidates == 3
-    assert result.selected_candidate_count_requested == 2
-    assert result.selected_candidate_count_effective == 2
-    assert [item.candidate.candidate_index for item in result.selected_candidates] == [0, 1]
-
-
-def test_prepare_source_selection_tpe_uses_minimize_direction_for_log_loss(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    class _FakeTrial:
-        def __init__(self, number: int) -> None:
-            self.number = number
-            self.user_attrs: dict[str, object] = {}
-            self.value: float | None = None
-
-        def suggest_categorical(self, _name: str, values: list[object]) -> object:
-            return values[min(self.number, len(values) - 1)]
-
-        def suggest_float(self, _name: str, low: float, _high: float) -> float:
-            return low
-
-        def set_user_attr(self, key: str, value: object) -> None:
-            self.user_attrs[key] = value
-
-    class _FakeStudy:
-        def __init__(self) -> None:
-            self.trials: list[_FakeTrial] = []
-
-        def optimize(self, objective: object, n_trials: int) -> None:
-            for number in range(n_trials):
-                trial = _FakeTrial(number)
-                trial.value = float(objective(trial))  # type: ignore[misc]
-                self.trials.append(trial)
-
-    metadata, tpm = _write_fixture(tmp_path)
-    x_train_raw, y_train, groups_train = _selection_source_arrays()
-    config = load_and_resolve_config([_config_path(tmp_path, metadata, tpm)])
-    config_tpe = config.model_copy(
-        update={
-            "model_selection": config.model_selection.model_copy(
-                update={
-                    "search_strategy": "tpe",
-                    "selection_metric": "log_loss",
-                    "trial_count": 2,
-                    "search_space": {"lambda": [0.1, 1.0]},
-                    "selected_candidate_count": 1,
-                    "inner_cv_strategy": "logo",
-                }
-            )
-        }
-    )
-    directions: list[str] = []
-
-    def _fake_create_study(**kwargs: object) -> _FakeStudy:
-        direction = kwargs.get("direction")
-        if not isinstance(direction, str):
-            raise AssertionError("direction must be provided")
-        directions.append(direction)
-        return _FakeStudy()
-
-    monkeypatch.setattr(cv_mod.optuna, "create_study", _fake_create_study)
-
-    def _fake_score_candidate_inner_cv(**kwargs: object) -> tuple[float, list[dict[str, object]]]:
-        candidate = kwargs["candidate"]
-        if not isinstance(candidate, Candidate):
-            raise AssertionError("candidate must be a Candidate instance")
-        if candidate.candidate_index == 0:
-            return 0.2, []
-        return 0.8, []
-
-    monkeypatch.setattr(cv_mod, "_score_candidate_inner_cv", _fake_score_candidate_inner_cv)
-
-    result = _prepare_source_selection_tpe(
-        config=config_tpe,
-        training_scope_id="outer_fold_0",
-        source_sample_set_id=0,
-        sampled_idx=np.array([0, 1, 2, 3], dtype=int),
-        x_train_raw=x_train_raw,
-        y_train=y_train,
-        groups_train=groups_train,
-        feature_names=["OG1"],
-        warnings=[],
-    )
-
-    assert directions == ["minimize"]
-    assert result.selected_candidates[0].candidate.candidate_index == 0
-
-
-def test_prepare_source_selection_tpe_rejects_trials_missing_candidate_params(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    class _TrialWithoutParams:
-        def __init__(self) -> None:
-            self.number = 0
-            self.user_attrs: dict[str, object] = {}
-            self.value = 0.5
-
-    class _StudyWithoutParams:
-        def __init__(self) -> None:
-            self.trials = [_TrialWithoutParams()]
-
-        def optimize(self, _objective: object, n_trials: int) -> None:
-            _ = n_trials
-
-    metadata, tpm = _write_fixture(tmp_path)
-    x_train_raw, y_train, groups_train = _selection_source_arrays()
-    config = load_and_resolve_config([_config_path(tmp_path, metadata, tpm)])
-    config_tpe = config.model_copy(
-        update={
-            "model_selection": config.model_selection.model_copy(
-                update={
-                    "search_strategy": "tpe",
-                    "trial_count": 1,
-                    "selected_candidate_count": 1,
-                    "inner_cv_strategy": "logo",
-                }
-            )
-        }
-    )
-    monkeypatch.setattr(cv_mod.optuna, "create_study", lambda **_kwargs: _StudyWithoutParams())
-
-    with pytest.raises(CVError, match="missing candidate_params user attribute"):
-        _prepare_source_selection_tpe(
-            config=config_tpe,
-            training_scope_id="outer_fold_0",
-            source_sample_set_id=0,
-            sampled_idx=np.array([0, 1, 2, 3], dtype=int),
-            x_train_raw=x_train_raw,
-            y_train=y_train,
-            groups_train=groups_train,
-            feature_names=["OG1"],
-            warnings=[],
-        )
 
 
 def test_expression_matrix_builder_rejects_empty_matrix_for_selected_species(
@@ -4568,61 +3510,7 @@ preprocess:
         )
 
 
-def test_select_feature_indices_rejects_missing_low_variance_threshold_when_mutated(
-    tmp_path: Path,
-) -> None:
-    metadata, tpm = _write_fixture(tmp_path)
-    config = load_and_resolve_config([_config_path(tmp_path, metadata, tpm)])
-    config_bad = config.model_copy(deep=True)
-    config_bad.preprocess.expression.sparse_feature_filter.enabled = False
-    config_bad.preprocess.expression.low_variance_filter.enabled = True
-    config_bad.preprocess.expression.low_variance_filter.min_variance = None
-
-    with pytest.raises(CVError, match="min_variance is missing"):
-        _select_feature_indices(
-            config_bad,
-            np.array([[0.0, 0.1], [0.2, 0.3]], dtype=float),
-            ["OG1", "OG2"],
-        )
-
-
-def test_select_feature_indices_applies_low_variance_filter(tmp_path: Path) -> None:
-    metadata, tpm = _write_fixture(tmp_path)
-    config = load_and_resolve_config(
-        [
-            _config_path(
-                tmp_path,
-                metadata,
-                tpm,
-                extra="""
-preprocess:
-  expression:
-    sparse_feature_filter:
-      enabled: false
-    low_variance_filter:
-      enabled: true
-      min_variance: 0.01
-""".strip(),
-            )
-        ]
-    )
-    selected = _select_feature_indices(
-        config,
-        np.array(
-            [
-                [1.0, 0.0],
-                [1.0, 1.0],
-                [1.0, 2.0],
-            ],
-            dtype=float,
-        ),
-        ["OG1", "OG2"],
-    )
-
-    assert selected.tolist() == [1]
-
-
-def test_select_feature_indices_pair_aware_filter_prefers_consistent_signal(
+def test_select_feature_indices_within_contrast_group_filter_prefers_consistent_signal(
     tmp_path: Path,
 ) -> None:
     metadata, tpm = _write_fixture(tmp_path)
@@ -4638,7 +3526,7 @@ preprocess:
     sparse_feature_filter:
       enabled: false
     ranked_feature_filter:
-      method: pair_aware
+      method: within_contrast_group
       max_features: 1
 """.strip(),
             )
@@ -4671,7 +3559,7 @@ preprocess:
     assert warnings == []
 
 
-def test_pair_aware_filter_higher_in_trait_1_excludes_trait_0_signal(
+def test_within_contrast_group_filter_higher_in_trait_1_excludes_trait_0_signal(
     tmp_path: Path,
 ) -> None:
     metadata, tpm = _write_fixture(tmp_path)
@@ -4687,7 +3575,7 @@ preprocess:
     sparse_feature_filter:
       enabled: false
     ranked_feature_filter:
-      method: pair_aware
+      method: within_contrast_group
       max_features: 2
       higher_in_trait: 1
 """.strip(),
@@ -4715,7 +3603,7 @@ preprocess:
     assert selected.tolist() == [1]
 
 
-def test_pair_aware_filter_breaks_score_ties_by_feature_name(
+def test_within_contrast_group_filter_breaks_score_ties_by_feature_name(
     tmp_path: Path,
 ) -> None:
     metadata, tpm = _write_fixture(tmp_path)
@@ -4731,7 +3619,7 @@ preprocess:
     sparse_feature_filter:
       enabled: false
     ranked_feature_filter:
-      method: pair_aware
+      method: within_contrast_group
       max_features: 2
 """.strip(),
             )
@@ -4750,7 +3638,7 @@ preprocess:
     assert selected.tolist() == [1, 2]
 
 
-def test_select_feature_indices_pair_aware_filter_uses_available_valid_contrast_pairs(
+def test_select_feature_indices_within_contrast_group_filter_uses_available_valid_contrast_groups(
     tmp_path: Path,
 ) -> None:
     metadata, tpm = _write_fixture(tmp_path)
@@ -4766,7 +3654,7 @@ preprocess:
     sparse_feature_filter:
       enabled: false
     ranked_feature_filter:
-      method: pair_aware
+      method: within_contrast_group
       max_features: 1
       min_contrast_groups: 2
 """.strip(),
@@ -4798,7 +3686,7 @@ preprocess:
     assert warnings == []
 
 
-def test_select_feature_indices_pair_aware_filter_uses_single_valid_pair_by_default(
+def test_select_feature_indices_within_contrast_group_filter_uses_single_valid_pair_by_default(
     tmp_path: Path,
 ) -> None:
     metadata, tpm = _write_fixture(tmp_path)
@@ -4814,7 +3702,7 @@ preprocess:
     sparse_feature_filter:
       enabled: false
     ranked_feature_filter:
-      method: pair_aware
+      method: within_contrast_group
       max_features: 1
 """.strip(),
             )
@@ -4841,7 +3729,7 @@ preprocess:
     assert any("standard errors were unavailable" in item for item in warnings)
 
 
-def test_select_feature_indices_pair_aware_filter_skips_when_too_few_groups(
+def test_select_feature_indices_within_contrast_group_filter_skips_when_too_few_groups(
     tmp_path: Path,
 ) -> None:
     metadata, tpm = _write_fixture(tmp_path)
@@ -4857,7 +3745,7 @@ preprocess:
     sparse_feature_filter:
       enabled: false
     ranked_feature_filter:
-      method: pair_aware
+      method: within_contrast_group
       max_features: 1
       min_contrast_groups: 2
 """.strip(),
@@ -4882,10 +3770,10 @@ preprocess:
     )
 
     assert selected.tolist() == [0, 1]
-    assert any("too few valid contrast pairs" in item for item in warnings)
+    assert any("too few valid contrast groups" in item for item in warnings)
 
 
-def test_pair_aware_higher_in_trait_fails_closed_when_too_few_groups(
+def test_within_contrast_group_higher_in_trait_fails_closed_when_too_few_groups(
     tmp_path: Path,
 ) -> None:
     metadata, tpm = _write_fixture(tmp_path)
@@ -4901,7 +3789,7 @@ preprocess:
     sparse_feature_filter:
       enabled: false
     ranked_feature_filter:
-      method: pair_aware
+      method: within_contrast_group
       max_features: 1
       min_contrast_groups: 2
       higher_in_trait: 1
@@ -5151,7 +4039,7 @@ preprocess:
     assert selected.tolist() == [1]
 
 
-def test_low_variance_and_ranked_filters_use_observed_nan_values(tmp_path: Path) -> None:
+def test_ranked_filter_uses_observed_nan_values(tmp_path: Path) -> None:
     metadata, tpm = _write_fixture(tmp_path)
     config = load_and_resolve_config(
         [
@@ -5163,16 +4051,13 @@ def test_low_variance_and_ranked_filters_use_observed_nan_values(tmp_path: Path)
 preprocess:
   expression:
     absent_feature_fill: nan
+    missing_expression:
+      method: neutral
     sparse_feature_filter:
       enabled: false
-    low_variance_filter:
-      enabled: true
-      min_variance: 0.1
     ranked_feature_filter:
       method: variance
       max_features: 1
-model:
-  name: random_forest
 """.strip(),
             )
         ]
@@ -5227,143 +4112,6 @@ preprocess:
     assert selected.tolist() == [0, 1]
     assert all(row["retained"] is True for row in score_rows)
     assert all(row["skip_reason"] == "method_none" for row in score_rows)
-
-
-def test_select_feature_indices_calls_correlation_filter_when_enabled(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    metadata, tpm = _write_fixture(tmp_path)
-    config = load_and_resolve_config(
-        [
-            _config_path(
-                tmp_path,
-                metadata,
-                tpm,
-                extra="""
-preprocess:
-  expression:
-    sparse_feature_filter:
-      enabled: false
-    correlation_filter:
-      enabled: true
-      max_abs_correlation: 0.9
-""".strip(),
-            )
-        ]
-    )
-    called = {"value": False}
-
-    def _fake_apply(*_args: object, **_kwargs: object) -> np.ndarray:
-        called["value"] = True
-        return np.array([1], dtype=int)
-
-    monkeypatch.setattr(cv_mod, "_apply_correlation_filter", _fake_apply)
-    selected = _select_feature_indices(
-        config,
-        np.array([[0.0, 0.1], [0.2, 0.3]], dtype=float),
-        ["OG1", "OG2"],
-    )
-
-    assert called["value"] is True
-    assert selected.tolist() == [1]
-
-
-def test_apply_correlation_filter_prefers_pair_aware_priority_when_provided(
-    tmp_path: Path,
-) -> None:
-    metadata, tpm = _write_fixture(tmp_path)
-    config = load_and_resolve_config(
-        [
-            _config_path(
-                tmp_path,
-                metadata,
-                tpm,
-                extra="""
-preprocess:
-  expression:
-    correlation_filter:
-      enabled: true
-      max_abs_correlation: 0.9
-""".strip(),
-            )
-        ]
-    )
-
-    kept = _apply_correlation_filter(
-        config,
-        x_train_log=np.array(
-            [
-                [0.0, 0.0],
-                [2.0, 1.0],
-                [4.0, 2.0],
-                [6.0, 3.0],
-            ],
-            dtype=float,
-        ),
-        selected=np.array([0, 1], dtype=int),
-        feature_names=["OG1", "OG2"],
-        priority_scores=np.array([0.1, 0.9], dtype=float),
-    )
-
-    assert kept.tolist() == [1]
-
-
-def test_apply_correlation_filter_uses_pairwise_complete_nan_observations(
-    tmp_path: Path,
-) -> None:
-    metadata, tpm = _write_fixture(tmp_path)
-    config = load_and_resolve_config(
-        [
-            _config_path(
-                tmp_path,
-                metadata,
-                tpm,
-                extra="""
-preprocess:
-  expression:
-    absent_feature_fill: nan
-    correlation_filter:
-      enabled: true
-      max_abs_correlation: 0.9
-model:
-  name: random_forest
-""".strip(),
-            )
-        ]
-    )
-
-    kept = _apply_correlation_filter(
-        config,
-        x_train_log=np.array(
-            [
-                [0.0, 0.0],
-                [1.0, 1.0],
-                [2.0, np.nan],
-                [np.nan, 2.0],
-            ],
-            dtype=float,
-        ),
-        selected=np.array([0, 1], dtype=int),
-        feature_names=["OG1", "OG2"],
-    )
-
-    assert kept.tolist() == [0]
-
-
-def test_apply_correlation_filter_rejects_missing_threshold_when_mutated(tmp_path: Path) -> None:
-    metadata, tpm = _write_fixture(tmp_path)
-    config = load_and_resolve_config([_config_path(tmp_path, metadata, tpm)])
-    config_bad = config.model_copy(deep=True)
-    config_bad.preprocess.expression.correlation_filter.enabled = True
-    config_bad.preprocess.expression.correlation_filter.max_abs_correlation = None
-
-    with pytest.raises(CVError, match="max_abs_correlation is missing"):
-        _apply_correlation_filter(
-            config_bad,
-            x_train_log=np.array([[0.0, 0.1], [0.2, 0.3]], dtype=float),
-            selected=np.array([0, 1], dtype=int),
-            feature_names=["OG1", "OG2"],
-        )
 
 
 def test_sample_training_sets_rejects_group_without_both_labels(tmp_path: Path) -> None:
@@ -5476,7 +4224,7 @@ def test_sample_training_sets_uses_only_selected_groups(tmp_path: Path) -> None:
                 extra="""
 sampling:
   strategy: all_samples
-  max_samples_per_label_per_group: null
+  max_samples_per_trait_state_per_group: null
   sampled_set_count: 1
   training_group_count: 1
 """.strip(),
@@ -5508,7 +4256,7 @@ def test_sample_training_sets_rejects_k_zero_when_mutated(tmp_path: Path) -> Non
                 extra="""
 sampling:
   strategy: group_balanced
-  max_samples_per_label_per_group: 1
+  max_samples_per_trait_state_per_group: 1
 """.strip(),
             )
         ]
@@ -5516,7 +4264,7 @@ sampling:
     config_bad = config.model_copy(
         update={
             "sampling": config.sampling.model_copy(
-                update={"strategy": "group_balanced", "max_samples_per_label_per_group": 0}
+                update={"strategy": "group_balanced", "max_samples_per_trait_state_per_group": 0}
             )
         }
     )
@@ -5549,7 +4297,7 @@ def test_sample_training_sets_rejects_when_unique_generation_does_not_progress(
                 extra="""
 sampling:
   strategy: group_balanced
-  max_samples_per_label_per_group: 1
+  max_samples_per_trait_state_per_group: 1
   sampled_set_count: 2
 """.strip(),
             )
@@ -5567,19 +4315,19 @@ sampling:
         )
 
 
-def test_group_label_inverse_weights_rejects_non_positive_mean(
+def test_split_group_trait_state_equal_weights_rejects_non_positive_mean(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(cv_mod.np, "mean", lambda _values: 0.0)
 
     with pytest.raises(CVError, match="non-positive mean"):
-        _group_label_inverse_weights(
+        _split_group_trait_state_equal_weights(
             np.array([0, 1, 0, 1], dtype=int),
             np.array(["g1", "g1", "g2", "g2"], dtype=str),
         )
 
 
-def test_fit_sample_weights_returns_group_label_inverse_weights(tmp_path: Path) -> None:
+def test_fit_sample_weights_returns_split_group_trait_state_equal_weights(tmp_path: Path) -> None:
     metadata, tpm = _write_fixture(tmp_path)
     config = load_and_resolve_config(
         [
@@ -5589,7 +4337,7 @@ def test_fit_sample_weights_returns_group_label_inverse_weights(tmp_path: Path) 
                 tpm,
                 extra="""
 model:
-  weighting: group_label_inverse
+  weighting: split_group_trait_state_equal
 """.strip(),
             )
         ]
@@ -5603,18 +4351,6 @@ model:
 
     assert weights is not None
     assert float(np.mean(weights)) == pytest.approx(1.0)
-
-
-def test_aggregate_probabilities_supports_median() -> None:
-    result = _aggregate_probabilities(
-        [
-            np.array([0.1, 0.8, 0.7], dtype=float),
-            np.array([0.2, 0.5, 0.9], dtype=float),
-            np.array([0.0, 0.6, 0.8], dtype=float),
-        ],
-        "median",
-    )
-    assert result.tolist() == pytest.approx([0.1, 0.6, 0.8])
 
 
 def test_selection_metric_from_probability_supports_balanced_accuracy(tmp_path: Path) -> None:
@@ -5758,125 +4494,6 @@ def test_inner_cv_splits_rejects_zero_fold_output(
             config_logo,
             np.array([0, 1], dtype=int),
             np.array(["g1", "g2"], dtype=str),
-        )
-
-
-def test_score_candidate_inner_cv_returns_nan_when_no_inner_folds(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    metadata, tpm = _write_fixture(tmp_path)
-    config = load_and_resolve_config([_config_path(tmp_path, metadata, tpm)])
-
-    score, rows = cv_mod._score_candidate_inner_cv(
-        config=config,
-        training_scope_id="fold_0",
-        source_sample_set_id=0,
-        candidate=Candidate(candidate_index=0, params={}),
-        preprocessed_folds=[],
-    )
-
-    assert np.isnan(score)
-    assert rows == []
-
-
-def test_prepare_source_selection_tpe_maps_nan_objective_score_to_none(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    class _FakeTrial:
-        def __init__(self, number: int) -> None:
-            self.number = number
-            self.user_attrs: dict[str, object] = {}
-            self.value: float | None = None
-
-        def suggest_categorical(self, _name: str, values: list[object]) -> object:
-            return values[0]
-
-        def suggest_float(self, _name: str, low: float, _high: float) -> float:
-            return low
-
-        def set_user_attr(self, key: str, value: object) -> None:
-            self.user_attrs[key] = value
-
-    class _FakeStudy:
-        def __init__(self) -> None:
-            self.trials: list[_FakeTrial] = []
-
-        def optimize(self, objective: object, n_trials: int) -> None:
-            for number in range(n_trials):
-                trial = _FakeTrial(number)
-                trial.value = float(objective(trial))  # type: ignore[misc]
-                self.trials.append(trial)
-
-    metadata, tpm = _write_fixture(tmp_path)
-    x_train_raw, y_train, groups_train = _selection_source_arrays()
-    config = load_and_resolve_config([_config_path(tmp_path, metadata, tpm)])
-    config_tpe = config.model_copy(
-        update={
-            "model_selection": config.model_selection.model_copy(
-                update={
-                    "search_strategy": "tpe",
-                    "trial_count": 1,
-                    "search_space": {"lambda": [0.1]},
-                    "selected_candidate_count": 1,
-                    "inner_cv_strategy": "logo",
-                }
-            )
-        }
-    )
-    monkeypatch.setattr(cv_mod.optuna, "create_study", lambda **_kwargs: _FakeStudy())
-    monkeypatch.setattr(cv_mod, "_score_candidate_inner_cv", lambda **_kwargs: (np.nan, []))
-
-    result = _prepare_source_selection_tpe(
-        config=config_tpe,
-        training_scope_id="outer_fold_0",
-        source_sample_set_id=0,
-        sampled_idx=np.array([0, 1, 2, 3], dtype=int),
-        x_train_raw=x_train_raw,
-        y_train=y_train,
-        groups_train=groups_train,
-        feature_names=["OG1"],
-        warnings=[],
-    )
-
-    assert len(result.selected_candidates) == 1
-    assert result.selected_candidates[0].score is None
-
-
-def test_prepare_source_selection_non_tpe_rejects_single_class_source_set(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    metadata, tpm = _write_fixture(tmp_path)
-    config = load_and_resolve_config(
-        [
-            _config_path(
-                tmp_path,
-                metadata,
-                tpm,
-                extra="""
-model_selection:
-  selected_candidate_count: 1
-  inner_cv_strategy: logo
-""".strip(),
-            )
-        ]
-    )
-    monkeypatch.setattr(
-        cv_mod,
-        "generate_candidates",
-        lambda **_kwargs: [Candidate(candidate_index=0, params={"lambda": 1.0})],
-    )
-
-    with pytest.raises(CVError, match="Selection source sampled set became single-class"):
-        _prepare_source_selection(
-            config=config,
-            training_scope_id="outer_fold_0",
-            source_sample_set_id=0,
-            sampled_idx=np.array([0, 1], dtype=int),
-            x_train_raw=np.array([[1.0], [2.0]], dtype=float),
-            y_train=np.array([1, 1], dtype=int),
-            groups_train=np.array(["g1", "g2"], dtype=str),
-            feature_names=["OG1"],
-            warnings=[],
         )
 
 
@@ -6050,7 +4667,7 @@ def test_run_outer_cv_sets_macro_metric_to_nan_when_all_fold_values_are_nan(
     ) -> dict[str, float]:
         return {
             "roc_auc": np.nan,
-            "pr_auc": np.nan,
+            "average_precision": np.nan,
             "balanced_accuracy": np.nan,
             "mcc": np.nan,
             "brier": np.nan,

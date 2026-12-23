@@ -51,9 +51,7 @@ def _worker_threads(n_jobs: int) -> Iterator[None]:
 
 def fold_workers(config: AppConfig, n_species: int, n_features: int, n_folds: int,
                  usage: SparseUsage | None = None) -> int:
-    retained = ((config.model_selection.inner_cv_n_splits or n_species)
-                if config.model_selection.search_strategy == "tpe" else 1)
-    per_worker = worker_bytes(usage or SparseUsage(), n_species, n_features, retained)
+    per_worker = worker_bytes(usage or SparseUsage(), n_species, n_features, 1)
     return max(1, min(_runtime_n_jobs(config), n_folds, int(memory_budget() * .7) // per_worker))
 
 

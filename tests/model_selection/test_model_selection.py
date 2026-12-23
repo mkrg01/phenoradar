@@ -16,8 +16,6 @@ from phenoradar.config.schema import (
 from phenoradar.model_selection import (
     Candidate,
     ModelSelectionError,
-    discrete_candidate_space_size,
-    expanded_search_space,
     generate_candidates,
 )
 
@@ -32,8 +30,6 @@ def _config(tmp_path: Path, extra: str) -> AppConfig:
     config_path = _write(
         tmp_path / "config.yml",
         f"""
-runtime:
-  seed: 123
 model_selection:
 {extra_block}
 """.rstrip()
@@ -157,77 +153,10 @@ def test_generate_candidates_random_with_continuous_space_is_deterministic(
         assert 0.0 <= float(params["alpha"]) <= 1.0
 
 
-def test_generate_candidates_tpe_with_continuous_space_is_deterministic(tmp_path: Path) -> None:
+def test_generate_candidates_uses_fixed_seed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     config = _config(
-        tmp_path,
-        extra="""
-  search_strategy: tpe
-  trial_count: 4
-  search_space:
-    lambda:
-      type: continuous_log_range
-      base: 10
-      start_exp: -1
-      end_exp: 1
-    alpha:
-      type: continuous_range
-      start: 0.0
-      end: 1.0
-""",
-    )
-    warnings_first: list[str] = []
-    warnings_second: list[str] = []
-    first = generate_candidates(
-        config=config,
-        training_scope_id="outer_fold_0",
-        source_sample_set_id=0,
-        warnings=warnings_first,
-    )
-    second = generate_candidates(
-        config=config,
-        training_scope_id="outer_fold_0",
-        source_sample_set_id=0,
-        warnings=warnings_second,
-    )
-
-    first_params = _params(first)
-    second_params = _params(second)
-    assert len(first_params) == 4
-    assert warnings_first == []
-    assert warnings_second == []
-    for first_item, second_item in zip(first_params, second_params, strict=True):
-        assert first_item["lambda"] == pytest.approx(float(second_item["lambda"]))
-        assert first_item["alpha"] == pytest.approx(float(second_item["alpha"]))
-        assert 0.1 <= float(first_item["lambda"]) <= 10.0
-        assert 0.0 <= float(first_item["alpha"]) <= 1.0
-
-
-def test_generate_candidates_tpe_caps_discrete_space_and_warns(tmp_path: Path) -> None:
-    config = _config(
-        tmp_path,
-        extra="""
-  search_strategy: tpe
-  trial_count: 10
-  search_space:
-    lambda: [0.1, 1.0]
-    alpha: [0.0, 0.5]
-""",
-    )
-    warnings: list[str] = []
-
-    candidates = generate_candidates(
-        config=config,
-        training_scope_id="outer_fold_0",
-        source_sample_set_id=0,
-        warnings=warnings,
-    )
-
-    assert len(candidates) == 4
-    assert any("capped from 10 to 4" in warning for warning in warnings)
-
-
-def test_generate_candidates_uses_runtime_seed(tmp_path: Path) -> None:
-    config_seed_123 = _config(
         tmp_path,
         extra="""
   search_strategy: random
@@ -239,28 +168,22 @@ def test_generate_candidates_uses_runtime_seed(tmp_path: Path) -> None:
       end: 1.0
 """,
     )
-    config_seed_124 = config_seed_123.model_copy(
-        update={"runtime": config_seed_123.runtime.model_copy(update={"seed": 124})}
+    seed_texts: list[str] = []
+    original = model_selection_mod._deterministic_int_seed
+
+    def record_seed(text: str) -> int:
+        seed_texts.append(text)
+        return original(text)
+
+    monkeypatch.setattr(model_selection_mod, "_deterministic_int_seed", record_seed)
+    generate_candidates(
+        config=config,
+        training_scope_id="outer_fold_0",
+        source_sample_set_id=0,
+        warnings=[],
     )
 
-    params_seed_123 = _params(
-        generate_candidates(
-            config=config_seed_123,
-            training_scope_id="outer_fold_0",
-            source_sample_set_id=0,
-            warnings=[],
-        )
-    )
-    params_seed_124 = _params(
-        generate_candidates(
-            config=config_seed_124,
-            training_scope_id="outer_fold_0",
-            source_sample_set_id=0,
-            warnings=[],
-        )
-    )
-
-    assert params_seed_123 != params_seed_124
+    assert seed_texts == ["42|outer_fold_0|sample_set_0|random"]
 
 
 def test_generate_candidates_fails_when_discrete_range_expands_to_zero_values(
@@ -290,39 +213,6 @@ def test_generate_candidates_fails_when_discrete_range_expands_to_zero_values(
         )
 
 
-def test_expanded_search_space_and_discrete_size_helpers(tmp_path: Path) -> None:
-    config = _config(
-        tmp_path,
-        extra="""
-  search_strategy: random
-  trial_count: 2
-  search_space:
-    lambda:
-      type: log_range
-      base: 10
-      start_exp: -1
-      end_exp: 1
-      step_exp: 1
-      inclusive_end: true
-    alpha: [0.0, 0.5]
-    thresh:
-      type: continuous_range
-      start: 1.0e-8
-      end: 1.0e-4
-""",
-    )
-
-    discrete, continuous = expanded_search_space(config.model_selection.search_space)
-
-    assert sorted(discrete.keys()) == ["alpha", "lambda"]
-    assert discrete_candidate_space_size(discrete) == 6
-    assert list(continuous.keys()) == ["thresh"]
-
-
-def test_discrete_candidate_space_size_returns_one_for_empty_space() -> None:
-    assert discrete_candidate_space_size({}) == 1
-
-
 def test_generate_candidates_random_requires_trial_count_when_mutated_to_none(
     tmp_path: Path,
 ) -> None:
@@ -342,33 +232,6 @@ def test_generate_candidates_random_requires_trial_count_when_mutated_to_none(
     )
 
     with pytest.raises(ModelSelectionError, match="trial_count is required for random strategy"):
-        generate_candidates(
-            config=config_missing_trial_count,
-            training_scope_id="outer_fold_0",
-            source_sample_set_id=0,
-            warnings=[],
-        )
-
-
-def test_generate_candidates_tpe_requires_trial_count_when_mutated_to_none(
-    tmp_path: Path,
-) -> None:
-    config = _config(
-        tmp_path,
-        extra="""
-  search_strategy: tpe
-  trial_count: 3
-  search_space:
-    lambda: [0.1, 1.0]
-""",
-    )
-    config_missing_trial_count = config.model_copy(
-        update={
-            "model_selection": config.model_selection.model_copy(update={"trial_count": None}),
-        }
-    )
-
-    with pytest.raises(ModelSelectionError, match="trial_count is required for tpe strategy"):
         generate_candidates(
             config=config_missing_trial_count,
             training_scope_id="outer_fold_0",
@@ -440,45 +303,6 @@ def test_generate_candidates_random_with_continuous_log_space_is_deterministic(
     assert len(first_params) == 5
     for params in first_params:
         assert 0.01 <= float(params["lambda"]) <= 1.0
-
-
-def test_generate_candidates_tpe_raises_when_trial_did_not_store_params(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    class _FakeTrial:
-        def __init__(self) -> None:
-            self.number = 0
-            self.user_attrs: dict[str, object] = {}
-
-    class _FakeStudy:
-        def __init__(self) -> None:
-            self.trials = [_FakeTrial()]
-
-        def optimize(self, _objective: object, n_trials: int) -> None:
-            _ = n_trials
-
-    monkeypatch.setattr(
-        model_selection_mod.optuna,
-        "create_study",
-        lambda **_kwargs: _FakeStudy(),
-    )
-    config = _config(
-        tmp_path,
-        extra="""
-  search_strategy: tpe
-  trial_count: 1
-  search_space:
-    lambda: [0.1]
-""",
-    )
-
-    with pytest.raises(ModelSelectionError, match="TPE trial did not record params"):
-        generate_candidates(
-            config=config,
-            training_scope_id="outer_fold_0",
-            source_sample_set_id=0,
-            warnings=[],
-        )
 
 
 def test_expand_float_range_inclusive_end_includes_endpoint() -> None:

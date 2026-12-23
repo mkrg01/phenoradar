@@ -258,7 +258,7 @@ def test_representatives_are_frozen_before_ranking_and_ignore_held_out(tmp_path:
                 settings(
                     "best_covered",
                     ranked_site_filter={
-                        "method": "pair_aware",
+                        "method": "within_contrast_group",
                         "max_sites": 1,
                         "min_contrast_groups": 2,
                     },
@@ -277,9 +277,6 @@ def test_representatives_are_frozen_before_ranking_and_ignore_held_out(tmp_path:
             assert [row["n_valid_scoring_sites"] for row in chosen] == [3, 3]
             assert [row["n_valid_model_sites"] for row in chosen] == [1, 1]
             assert raw[1, 0, 0 if held == "AAA" else 17] == 1
-            # A pre-aa-3 fitted object has no scoring-mask attribute in its pickle.
-            del state.__dict__["representative_columns"]
-            assert state.raw(store, ["held"])[2][0]["sequence_id"] == "held_a"
     assert signatures[0] == signatures[1]
 
 
@@ -337,7 +334,7 @@ def fixture_config(tmp_path: Path, aggregation: str, *, full: bool = True) -> Pa
     config = {
         "feature_mode": "amino_acid",
         "dataset": {
-            "metadata": {"path": str(metadata)},
+            "metadata": {"split_group_col": "contrast_pair_id", "path": str(metadata)},
             "amino_acid": {"alignment_dir": str(aa)},
         },
         "preprocess": {
@@ -345,7 +342,7 @@ def fixture_config(tmp_path: Path, aggregation: str, *, full: bool = True) -> Pa
                 "aggregation": aggregation,
                 "site_filter": {"min_sample_fraction": 0.5},
                 "ranked_site_filter": {
-                        "method": "pair_aware",
+                        "method": "within_contrast_group",
                         "max_sites": 10,
                         "min_contrast_groups": 1,
                     },
@@ -354,19 +351,18 @@ def fixture_config(tmp_path: Path, aggregation: str, *, full: bool = True) -> Pa
         "sampling": {
                 "strategy": "all_samples",
                 "sampled_set_count": 1,
-                "max_samples_per_label_per_group": None,
+                "max_samples_per_trait_state_per_group": None,
             },
         "model_selection": {
                 "selected_candidate_count": 1,
                 "inner_cv_strategy": "logo",
                 "search_space": {"lambda": [0.01, 0.1], "alpha": [0.95]},
             },
-        "split": {"group_col": "contrast_pair_id"},
         "runtime": {
             "execution_stage": "full_run" if full else "cv_only",
             "n_jobs": 1,
         },
-        "report": {"group_bootstrap": {"enabled": True, "n_resamples": 10}},
+        "report": {},
     }
     if aggregation == "tpm_weighted_frequency":
         tpm = tmp_path / "sequence_tpm.tsv.gz"
@@ -397,7 +393,6 @@ def test_nested_cv_refit_bundle_and_coordinates(
     assert oof.height == 8
     assert oof["prob"].is_finite().all()
     assert (destination / "cv/tables/model_selection_trials.tsv").exists()
-    assert (destination / "cv/tables/group_bootstrap_metrics.tsv").exists()
     assert (destination / "cv/tables/amino_acid_site_stability.tsv").exists()
     assert not (destination / "cv/figures/amino_acid_frequency_heatmap.svg").exists()
     assert (destination / "cv/tables/top_amino_acid_frequencies.tsv").exists()
@@ -453,7 +448,7 @@ def test_representative_bundle_and_coordinates_keep_pre_rank_gene_choices(tmp_pa
     config_path.write_text(yaml.safe_dump(payload))
     destination = run_amino_acid(load_and_resolve_config([config_path]), tmp_path / "run")
     manifest = json.loads((destination / "model_bundle/bundle_manifest.json").read_text())
-    assert manifest["bundle_format_version"] == "aa-3"
+    assert manifest["bundle_format_version"] == "aa-5"
     assert manifest["representative_selection"] == "quality_filtered_sites"
     subset = tmp_path / "subset.tsv"
     subset.write_text("species\nunknown\n")
@@ -735,7 +730,7 @@ def test_default_weighted_aggregation_requires_tpm_only_when_active(mode: str) -
     assert config.preprocess.amino_acid.aggregation == "tpm_weighted_frequency"
 
 
-@pytest.mark.parametrize("strategy", ["grid", "random", "tpe"])
+@pytest.mark.parametrize("strategy", ["grid", "random"])
 def test_shared_search_strategies(tmp_path: Path, strategy: str) -> None:
     config_path = fixture_config(tmp_path, "aa_frequency", full=False)
     payload = yaml.safe_load(config_path.read_text())

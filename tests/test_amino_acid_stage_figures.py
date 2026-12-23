@@ -35,8 +35,8 @@ def test_unknown_prediction_context_uses_no_synthetic_traits_groups_or_folds(
     path.write_text("species\nx\ny\n")
     predictions = pl.DataFrame({"species": ["x", "y"], "prob": [.1, .9],
                                 "fold_id": ["bad", "bad"]})
-    context = with_prediction_context(predictions, metadata_path=path, species_col="species",
-                                      group_col="family", trait_col="trait")
+    context = with_prediction_context(predictions, metadata_path=path, sample_id_col="species",
+                                      group_col="family", trait_state_col="trait")
     assert context["group_id"].null_count() == 2 and context["true_label"].null_count() == 2
     assert "fold_id" not in context.columns
     assert context["prob"].to_list() == [.1, .9]
@@ -55,7 +55,7 @@ def test_external_group_trait_composition_has_final_prediction_labels(tmp_path: 
                         separator="\t")
     assert "mean_probability" in table.columns and "mean_oof_probability" not in table.columns
     svg = (tmp_path / "external_test/figures/amino_acid_composition_by_group_trait.svg").read_text()
-    assert "Mean p" in svg and "OOF" not in svg and ">C4<" in svg
+    assert "Mean" in svg and "Probability" in svg and "OOF" not in svg and ">C4<" in svg
 
 
 def test_external_composition_without_groups_uses_all_observed_species(tmp_path: Path) -> None:

@@ -12,6 +12,7 @@ species metadata and expression tables.
 
 For prediction from orthogroup amino-acid alignments, alone or jointly with
 expression, see [amino-acid and combined modes](docs/amino-acid.md).
+The [amino-acid example](config_amino_acid.yml) uses TPM-weighted residue frequencies.
 
 ## Quickstart
 

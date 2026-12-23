@@ -44,8 +44,6 @@ def test_grid_queue_bounds_both_pools_and_falls_back_when_memory_is_small(monkey
     assert not queue.enabled(config)
     config.model_selection.selected_candidate_count = 1
     assert queue.enabled(config)
-    config.model_selection.search_strategy = "tpe"
-    assert not queue.enabled(config)
 
 
 @pytest.mark.parametrize("policy", ["per_sample_set", "reuse_first_sample_set"])
@@ -59,7 +57,7 @@ def test_queued_sample_ensembles_match_serial_all_public_tables(
     monkeypatch.setattr(amino_acid_queue, "memory_budget", lambda: 16 * 1024**3)
     config = load_and_resolve_config([fixture_config(tmp_path, "aa_frequency")])
     config.sampling.strategy = "group_balanced"
-    config.sampling.max_samples_per_label_per_group = 1
+    config.sampling.max_samples_per_trait_state_per_group = 1
     config.sampling.sampled_set_count = 2
     config.model_selection.selected_candidate_count = 2
     config.model_selection.candidate_source_policy = policy

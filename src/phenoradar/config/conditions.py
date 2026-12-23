@@ -12,7 +12,7 @@ from typing import Any, get_args
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
-from .io import ConfigError, _deep_merge_dicts, _load_yaml_mapping, _require_group_col
+from .io import ConfigError, _deep_merge_dicts, _load_yaml_mapping, _require_split_group_col
 from .schema import AppConfig, ExecutionStage
 
 
@@ -263,22 +263,8 @@ def _differs_only_by_inactive_fields(
 
 
 def _config_sha256(config: AppConfig) -> str:
-    payload = config.model_dump(mode="json")
-    # Preserve condition IDs for studies created before automatic annotation downloads.
-    if config.dataset.orthodb_release is None:
-        payload["dataset"].pop("orthodb_release")
-    # Match the original hashes for either value of the former boolean setting.
-    if config.model.coefficient_constraint != "nonpositive":
-        model = payload["model"]
-        model["nonnegative_coefficients"] = model.pop("coefficient_constraint") == "nonnegative"
-    expression_transform = payload["preprocess"]["expression"]["expression_transform"]
-    if expression_transform["pseudocount"] == 1.0:
-        expression_transform.pop("pseudocount")
-    sparse_filter = payload["preprocess"]["expression"]["sparse_feature_filter"]
-    if sparse_filter["weighting"] == "species":
-        sparse_filter.pop("weighting")
     canonical = json.dumps(
-        payload,
+        config.model_dump(mode="json"),
         ensure_ascii=True,
         sort_keys=True,
         separators=(",", ":"),
@@ -303,7 +289,7 @@ def load_config_conditions(
     config_paths: list[Path],
     execution_stage_override: ExecutionStage | None = None,
     *,
-    require_group_col: bool = False,
+    require_split_group_col: bool = False,
 ) -> ConfigConditionSet:
     """Expand and validate all ordered study conditions in a config."""
     raw = _merged_raw_config(config_paths, execution_stage_override)
@@ -353,8 +339,8 @@ def load_config_conditions(
         except ValidationError as exc:
             details = ", ".join(f"{path}={_display_value(value)}" for path, value in values)
             raise ConfigError(f"Invalid generated condition {index} ({details}): {exc}") from exc
-        if require_group_col:
-            _require_group_col(resolved)
+        if require_split_group_col:
+            _require_split_group_col(resolved)
         digest = _config_sha256(resolved)
         duplicate = seen_hashes.get(digest)
         if duplicate is not None:

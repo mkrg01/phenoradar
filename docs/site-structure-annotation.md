@@ -204,7 +204,7 @@ QC failures, chosen species genes, commands and tool versions are retained.
 
 Each OG has `reference_candidates.tsv`, `reference_species_matches.tsv`,
 `selected_reference.json`, `reference.fa`, `site_reference_map.tsv`, and structure
-screening/selection tables. When `dataset.orthogroup_annotation_path` has a name for
+screening/selection tables. When the cached OrthoDB release has a name for
 the OG, the mapping tables, PDF header and PyMOL group include that name alongside
 the OG ID. The portable catalog retains the names for offline replay.
 Each structure folder contains the copied coordinates,

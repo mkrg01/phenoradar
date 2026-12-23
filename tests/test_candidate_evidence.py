@@ -15,15 +15,9 @@ from phenoradar import figures
 from phenoradar.candidate_evidence import build_candidate_evidence_artifacts
 from phenoradar.config import load_and_resolve_config
 from phenoradar.cv import (
-    ExpressionMatrixBuilder,
     FinalModelEntry,
-    OuterInferencePlan,
-    OuterInferenceSampleSet,
-    OuterPredictionContext,
     RunExpressionCache,
     _build_cv_species_evidence,
-    apply_expression_transform,
-    predict_external_cv_members,
 )
 from phenoradar.figure_runtime import FigureWorkers
 from phenoradar.figures import (
@@ -100,7 +94,7 @@ def test_build_candidate_evidence_uses_candidate_local_contribution(
 ) -> None:
     _metadata, _tpm, config_path = _candidate_fixture(tmp_path)
     config = load_and_resolve_config([config_path])
-    config.report.summary.group_col = group_col
+    config.dataset.metadata.summary_group_col = group_col
     split_manifest = pl.DataFrame(
         {
             "species": ["known_0a", "known_0b", "known_1a", "known_1b"],
@@ -255,78 +249,36 @@ def test_reference_snapshot_is_available_without_positive_inference(tmp_path: Pa
     assert "candidate_a" not in evidence.reference_expression["species"].to_list()
 
 
-def test_candidate_rank_model_inputs_keep_the_full_rank_context(tmp_path: Path) -> None:
-    _, _, path = _candidate_fixture(tmp_path)
-    config = load_and_resolve_config([path])
-    config.preprocess.expression.expression_transform.method = "sample_rank"
-    config.preprocess.expression.feature_scaling.method = "none"
-    split = pl.DataFrame({
-        "species": ["known_0a", "known_0b", "known_1a", "known_1b"],
-        "pool": ["train", "validation", "train", "validation"],
-        "label": [0, 0, 1, 1],
-    })
-    model = GlmnetLogisticRegression()
-    model.coef_ = np.array([1.0])
-    refit = SimpleNamespace(
-        pred_inference=pl.DataFrame({
-            "species": ["candidate_a"], "prob": [0.9], "pred_label_fixed_threshold": [1],
-        }),
-        transform_feature_names=["OG1", "OG2"],
-        model_entries=[FinalModelEntry(["OG1"], None, model)],
-    )
-    evidence = build_candidate_evidence_artifacts(
-        config=config, split_manifest=split, final_refit=refit,
-        cross_fold_predictions=None, top_features=1, include_model_reference=True,
-    )
-    transformed = apply_expression_transform(
-        np.array([[1., 10.], [2., 8.], [8., 2.], [9., 1.], [16., 1.]]), "sample_rank",
-    )[:, 0]
-    assert evidence.reference_expression["feature"].unique().to_list() == ["OG1"]
-    np.testing.assert_array_equal(evidence.reference_expression["model_input"], transformed[:4])
-    np.testing.assert_array_equal(
-        evidence.reference_expression["transformed_expression"], transformed[:4],
-    )
-    assert evidence.features.item(0, "target_model_input") == transformed[-1]
-
-
-def test_external_cv_members_keep_full_rank_schema_and_member_identity(tmp_path: Path) -> None:
-    _, _, path = _candidate_fixture(tmp_path)
-    config = load_and_resolve_config([path])
-    config.preprocess.expression.expression_transform.method = "sample_rank"
-    config.preprocess.expression.feature_scaling.method = "none"
-    models = []
-    for coefficient in (1.5, -0.4):
-        model = GlmnetLogisticRegression()
-        model.coef_ = np.array([coefficient])
-        model.intercept_ = 0.0
-        model.n_features_in_ = 1
-        models.append(model)
-    context = OuterPredictionContext(
-        plans=(OuterInferencePlan(
-            fold_id="2", sample_sets=[OuterInferenceSampleSet(
-                sample_set_id=3, feature_names=["OG1"], scaler=None,
-                models=models, candidate_indices=[6, 8],
-            )],
-        ),),
-        feature_names=["OG1", "OG2"],
-    )
-    predictions = predict_external_cv_members(
-        config, context, ExpressionMatrixBuilder(config), ["candidate_a"],
-    )
-    expected_rank = apply_expression_transform(np.array([[16.0, 1.0]]), "sample_rank")[:, :1]
-    assert predictions["fold_id"].to_list() == ["2", "2"]
-    assert predictions["model_index"].to_list() == [0, 1]
-    assert predictions["sample_set_id"].to_list() == [3, 3]
-    assert predictions["candidate_index"].to_list() == [6, 8]
-    np.testing.assert_allclose(
-        predictions["prob"], [model.predict_proba(expected_rank)[0, 1] for model in models],
-    )
-
-
 def test_evidence_score_equation_rounds_the_subtotals_to_the_displayed_total() -> None:
     assert figures._evidence_score_equation(
         -4.97498857, 5.458085, 5.25840211,
     ) == "−4.97 (intercept) + 5.45 (shown OGs) − 0.20 (other OGs) = +0.28"
+
+
+def test_evidence_pdf_has_equal_horizontal_margins(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fig = Figure(figsize=(6, 3))
+    ax = fig.add_axes((0.18, 0.2, 0.78, 0.7))
+    ax.set_ylabel("Probability")
+    ax.plot([0, 1], [0, 1])
+    canvas = FigureCanvasAgg(fig)
+    canvas.draw()
+    content = fig.get_tightbbox(canvas.get_renderer())
+    savefig = fig.savefig
+
+    def verify_and_save(*args, **kwargs) -> None:
+        bounds = kwargs["bbox_inches"]
+        pad = 0.025 * fig.get_figwidth()
+        assert content.x0 - bounds.x0 == pytest.approx(pad)
+        assert bounds.x1 - content.x1 == pytest.approx(pad)
+        assert bounds.width < fig.get_figwidth()
+        savefig(*args, **kwargs)
+
+    monkeypatch.setattr(fig, "savefig", verify_and_save)
+    output = tmp_path / "evidence.pdf"
+    figures._save_pdf_figure(fig, output, title="Evidence")
+    assert output.read_bytes().startswith(b"%PDF")
 
 
 @pytest.mark.parametrize("context", ["candidate", "external_test"])
@@ -410,6 +362,14 @@ def test_write_candidate_evidence_figures_writes_probability_bin_pdf_and_manifes
         canvas = FigureCanvasAgg(fig)
         canvas.draw()
         renderer = canvas.get_renderer()
+        title_box = fig.artists[0]
+        title_bounds = title_box.get_window_extent(renderer)
+        legend_top = max(
+            legend.get_window_extent(renderer).y1
+            for ax in fig.axes if (legend := ax.get_legend()) is not None
+        )
+        assert title_bounds.x0 == pytest.approx(probability.bbox.x0, abs=0.5)
+        assert 0 < (title_bounds.y0 - legend_top) * 72 / fig.dpi < 8
         equation_bottom = equation.get_window_extent(renderer).y0
         for panel in (probability, expression):
             label = panel.get_legend().get_texts()[0]
@@ -428,6 +388,8 @@ def test_write_candidate_evidence_figures_writes_probability_bin_pdf_and_manifes
         np.testing.assert_allclose(model_input.collections[-1].get_offsets()[:, 0], [1.6, -1.4])
         first_label = contribution.get_yticklabels()[0].get_text()
         assert " ".join(first_label.split()) == f"{long_annotation} OG1"
+        target_label = "External test species" if context == "external_test" else "Focal sample"
+        assert target_label in [text.get_text() for text in expression.get_legend().get_texts()]
         assert len(expression.patches) == 4
         assert [len(points.get_offsets()) for points in expression.collections] == [4, 4, 2]
         save_pdf(fig, path, title=title)

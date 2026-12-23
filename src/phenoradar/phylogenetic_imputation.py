@@ -567,14 +567,15 @@ def background_phylogenetic_fit(
     with TemporaryDirectory(prefix="phenoradar-asr-") as scratch:
         try:
             reference = read_observed_traits(
-                config.dataset.metadata.path, species_col=config.dataset.metadata.species_col,
-                trait_col=config.dataset.metadata.trait_col, exclude_col=config.split.exclude_col,
+                config.dataset.metadata.path, sample_id_col=config.dataset.metadata.sample_id_col,
+                trait_state_col=config.dataset.metadata.trait_state_col,
+                exclude_col=config.dataset.metadata.exclude_col,
             )
             prepared = _prepare_phylogenetic_fit(
                 settings=config.report.phylogenetic_imputation, target_species=targets,
                 reference=reference, tree_path=config.dataset.tree_path,
                 directory=Path(scratch) / "phylogenetic_imputation",
-                trait_name=config.dataset.metadata.trait_col,
+                trait_name=config.dataset.metadata.trait_state_col,
             )
         except (OSError, ValueError, pl.exceptions.PolarsError):
             # Report input errors in the normal inference stage using actual predictions.
@@ -611,6 +612,7 @@ def interpret_unknown_predictions(
     trait_name: str | None = None,
     background_fit: Future[_PreparedPhylogeneticFit] | None = None,
     fold_predictions: pl.DataFrame | None = None,
+    external_test_predictions: pl.DataFrame | None = None,
 ) -> PhylogeneticImputationArtifacts:
     """Shared inference-stage entry point, deliberately absent from CV and testing."""
     if not config.report.phylogenetic_imputation.enabled or predictions.height == 0:
@@ -619,22 +621,23 @@ def interpret_unknown_predictions(
         return PhylogeneticImputationArtifacts(
             warnings=["Skipped phylogenetic imputation: dataset.tree_path is unset."]
         )
-    from phenoradar.figure_runtime import use_figure_formats
+    from phenoradar.figure_runtime import use_figure_settings
     from phenoradar.phylogenetic_figures import write_phylogenetic_figures
 
-    metadata_trait = config.dataset.metadata.trait_col
+    metadata_trait = config.dataset.metadata.trait_state_col
     if (
         isinstance(config, PredictConfig)
-        and "trait_col" not in config.dataset.metadata.model_fields_set
+        and "trait_state_col" not in config.dataset.metadata.model_fields_set
     ):
         metadata_trait = trait_name or metadata_trait
     reference = merge_observed_traits(
         bundled_traits,
         read_observed_traits(
             config.dataset.metadata.path,
-            species_col=config.dataset.metadata.species_col,
-            trait_col=metadata_trait,
-            exclude_col=config.split.exclude_col if isinstance(config, AppConfig) else None,
+            sample_id_col=config.dataset.metadata.sample_id_col,
+            trait_state_col=metadata_trait,
+            exclude_col=(config.dataset.metadata.exclude_col if isinstance(config, AppConfig)
+                         else None),
         ),
     )
     try:
@@ -644,20 +647,21 @@ def interpret_unknown_predictions(
             observed_traits=reference,
             tree_path=config.dataset.tree_path,
             run_dir=run_dir,
-            trait_name=trait_name or config.dataset.metadata.trait_col,
+            trait_name=trait_name or config.dataset.metadata.trait_state_col,
             prepared_fit=background_fit.result() if background_fit is not None else None,
         )
     except PhylogeneticImputationUnavailable as exc:
         return PhylogeneticImputationArtifacts(
             warnings=[f"Skipped phylogenetic imputation: {exc}"]
         )
-    with use_figure_formats(config.report.figures.formats):
+    with use_figure_settings(config.report.figures):
         write_phylogenetic_figures(
             artifacts,
             run_dir=run_dir,
             branch_length_mode=config.report.phylogenetic_imputation.branch_length_mode,
             metadata_path=config.dataset.metadata.path,
-            species_col=config.dataset.metadata.species_col,
+            sample_id_col=config.dataset.metadata.sample_id_col,
             fold_predictions=fold_predictions,
+            external_test_predictions=external_test_predictions,
         )
     return artifacts

@@ -48,17 +48,19 @@ def test_tree_context_color_and_partition_identity(tmp_path: Path, shared: bool)
         trait_name="C4") == []
     assert annotation.equals(original)
     for path in [output, tmp_path / "accepted_only/heatmap.svg"]:
+        root = ET.parse(path).getroot()
+        assert float(root.attrib["width"].removesuffix("px")) < 600
         text = visible(path)
         assert "Classification outcome" not in text
         assert "OOF confusion group" not in path.read_text()
-        assert {"C4", "prob", "group", "C4: 0", "C4: 1", "Predicted probability"} <= text
+        assert {"C4", "Probability", "Group", "C4: 0", "C4: 1"} <= text
         assert ("fold" in text) != shared
         # Non-LOGO must retain Fold even when the accepted subset happens to be bijective.
         assert "stroke-dasharray" in path.read_text()
         rectangles = [e for e in ET.parse(path).getroot().iter() if e.tag.endswith("}rect")]
         context_cells = [e for e in rectangles if any(
             child.tag.endswith("}title") and (" C4=" in (child.text or "")
-                                             or " prob=" in (child.text or ""))
+                                             or " Probability=" in (child.text or ""))
             for child in e)]
         assert len(context_cells) == (6 if path.parent.name == "accepted_only" else 8)
         assert len({e.get("style") for e in context_cells}) >= 4
@@ -70,6 +72,8 @@ def test_tree_context_color_and_partition_identity(tmp_path: Path, shared: bool)
                     for e in root.iter()
                     if e.tag.endswith("}path") and "stroke-dasharray" in e.get("style", "")]
         lines = [tuple(map(float, match.groups())) for match in segments if match]
+        # The compact header legend also contains short dashed example segments.
+        lines = [line for line in lines if abs(line[2] - line[0]) > 50]
         start_x = min(line[0] for line in lines)
         table_ys = {line[1] for line in lines if line[0] == start_x and line[1] == line[3]}
         assert tree_ys and tree_ys == table_ys
@@ -85,7 +89,7 @@ def test_probability_axis_uses_actual_group_ids_and_freezes_population_mapping(
     pl.DataFrame({"species": frame["species"], "family": ["Alpha", "Beta", "Gamma", "Gamma"]}
                  ).write_csv(metadata, separator="\t")
     grouped = with_cv_groups(
-        frame, metadata_path=metadata, species_col="species", group_col="family")
+        frame, metadata_path=metadata, sample_id_col="species", group_col="family")
     figures._cv_fold_trait_probability(grouped, tmp_path / "nonlogo.svg")
     assert "CV fold" in visible(tmp_path / "nonlogo.svg")
     assert "CV fold" in visible(tmp_path / "accepted_only/nonlogo.svg")

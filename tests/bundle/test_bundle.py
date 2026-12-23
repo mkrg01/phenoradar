@@ -156,46 +156,6 @@ def _rewrite_manifest_to_current_files(
     manifest_path.write_text(_render(manifest, self_sha, size), encoding="utf-8")
 
 
-def _rewrite_bundle_as_v1(bundle_dir: Path) -> None:
-    (bundle_dir / "transform_feature_schema.tsv").unlink()
-    preprocess_state = joblib.load(bundle_dir / "preprocess_state.joblib")
-    preprocess_state.pop("transform_feature_names", None)
-    joblib.dump(preprocess_state, bundle_dir / "preprocess_state.joblib")
-
-    def _set_v1(manifest: dict[str, object]) -> None:
-        manifest["bundle_format_version"] = "1"
-
-    _rewrite_manifest_to_current_files(bundle_dir, manifest_mutator=_set_v1)
-
-
-def test_v2_bundle_without_missing_expression_policy_keeps_legacy_predictions(
-    tmp_path: Path,
-) -> None:
-    metadata, tpm = _fixture_data(tmp_path)
-    config, bundle = _export_and_load_bundle(tmp_path, metadata, tpm, """
-preprocess:
-  expression:
-    feature_scaling:
-      clip_to_training_range: false
-""")
-    expected, _ = predict_with_bundle(config, bundle)
-    state_path = bundle.bundle_dir / "preprocess_state.joblib"
-    state = joblib.load(state_path)
-    for key in ("missing_expression", "abstention", "abstention_top_features"):
-        state.pop(key, None)
-    joblib.dump(state, state_path)
-    _rewrite_manifest_to_current_files(
-        bundle.bundle_dir,
-        manifest_mutator=lambda manifest: manifest.update(bundle_format_version="2"),
-    )
-    legacy = load_model_bundle(bundle.bundle_dir)
-    assert legacy.missing_expression_method == "none"
-    assert not legacy.abstention_enabled
-    config.preprocess.expression.feature_scaling.clip_to_training_range = True
-    actual, _ = predict_with_bundle(config, legacy)
-    assert actual.equals(expected)
-
-
 def test_bundle_export_load_and_predict(tmp_path: Path) -> None:
     metadata, tpm = _fixture_data(tmp_path)
     config = load_and_resolve_config([_config(tmp_path, metadata, tpm)])
@@ -262,7 +222,6 @@ def test_bundle_export_load_and_predict(tmp_path: Path) -> None:
         scaler=refit.scaler,
         model_preprocess=refit_model_preprocess,
         models=refit.models,
-        probability_aggregation=config.model.probability_aggregation,
         threshold_fixed=float(threshold_fixed),
         source_run_id=run_dir.name,
         expression_transform=config.preprocess.expression.expression_transform.method,
@@ -321,7 +280,7 @@ model_selection:
   search_space:
     lambda: [0.001]
 """)
-    assert bundle.manifest["bundle_format_version"] == "5"
+    assert bundle.manifest["bundle_format_version"] == "7"
     assert any(np.any(model.coef_) for model in bundle.models)
     # Prediction uses the saved bounds even with a conflicting run-time setting.
     config.preprocess.expression.feature_scaling.clip_to_training_range = False
@@ -346,7 +305,7 @@ preprocess:
       clip_to_training_range: false
 """,
     )
-    assert bundle.manifest["bundle_format_version"] == "4"
+    assert bundle.manifest["bundle_format_version"] == "7"
     assert bundle.expression_pseudocount == 10.0
     config.preprocess.expression.expression_transform.pseudocount = 1.0
     raw, transformed, _, _ = bundle_mod.prepare_bundle_input(config, bundle, ["sp1", "sp2"])
@@ -372,39 +331,9 @@ preprocess:
     expected = np.median(1e6 / np.array([3, 2, 4, 2]))
     assert config.preprocess.expression.expression_transform.pseudocount == "auto"
     assert bundle.expression_pseudocount == pytest.approx(expected)
-    assert bundle.manifest["bundle_format_version"] == "5"
+    assert bundle.manifest["bundle_format_version"] == "7"
     raw, transformed, _, _ = bundle_mod.prepare_bundle_input(config, bundle, ["sp6"])
     np.testing.assert_allclose(transformed, np.log1p(raw / expected))
-
-
-def test_bundle_export_load_and_predict_with_rank_transform_no_scaling(tmp_path: Path) -> None:
-    metadata, tpm = _fixture_data(tmp_path)
-    config, bundle = _export_and_load_bundle(
-        tmp_path,
-        metadata,
-        tpm,
-        """
-sampling:
-  sampled_set_count: 1
-preprocess:
-  expression:
-    expression_transform:
-      method: sample_percentile_rank
-    feature_scaling:
-      method: none
-""",
-    )
-
-    pred_df, warnings = predict_with_bundle(config, bundle)
-
-    assert bundle.expression_transform == "sample_percentile_rank"
-    assert bundle.feature_scaling == "none"
-    assert bundle_mod.underlying_scaler(bundle.scaler) is None
-    assert all(
-        bundle_mod.underlying_scaler(entry.scaler) is None for entry in bundle.model_preprocess
-    )
-    assert pred_df.height == 6
-    assert warnings == []
 
 
 def test_load_model_bundle_reads_nan_absent_feature_fill(tmp_path: Path) -> None:
@@ -419,107 +348,6 @@ def test_load_model_bundle_reads_nan_absent_feature_fill(tmp_path: Path) -> None
     loaded = load_model_bundle(bundle.bundle_dir)
 
     assert loaded.absent_feature_fill == "nan"
-
-
-@pytest.mark.parametrize("rank_method", ["sample_rank", "sample_percentile_rank"])
-def test_rank_bundle_prediction_ignores_features_outside_transform_schema(
-    tmp_path: Path,
-    rank_method: str,
-) -> None:
-    metadata, _tpm = _fixture_data(tmp_path)
-    rank_tpm = _write(
-        tmp_path / "rank_tpm.tsv",
-        "\n".join(
-            [
-                "species\torthogroup\ttpm",
-                "sp1\tOG1\t1.0",
-                "sp1\tOG2\t3.0",
-                "sp2\tOG1\t3.0",
-                "sp2\tOG2\t1.0",
-                "sp3\tOG1\t1.0",
-                "sp3\tOG2\t4.0",
-                "sp4\tOG1\t4.0",
-                "sp4\tOG2\t1.0",
-                "sp5\tOG1\t2.0",
-                "sp5\tOG2\t3.0",
-                "sp6\tOG1\t3.0",
-                "sp6\tOG2\t2.0",
-            ]
-        )
-        + "\n",
-    )
-    config, bundle = _export_and_load_bundle(
-        tmp_path,
-        metadata,
-        rank_tpm,
-        f"""
-sampling:
-  sampled_set_count: 1
-preprocess:
-  expression:
-    expression_transform:
-      method: {rank_method}
-    ranked_feature_filter:
-      method: pair_aware
-      max_features: 1
-    feature_scaling:
-      method: none
-""",
-    )
-    baseline, baseline_warnings = predict_with_bundle(config, bundle)
-    refit = run_final_refit(
-        config,
-        build_split_artifacts(config).split_manifest,
-    )
-    refit_targets = pl.concat(
-        [
-            refit.pred_external_test.select("species", "prob"),
-            refit.pred_inference.select("species", "prob"),
-        ]
-    ).sort("species")
-    baseline_targets = baseline.join(
-        refit_targets.select("species"),
-        on="species",
-        how="inner",
-    ).sort("species")
-
-    extra_tpm = _write(
-        tmp_path / "rank_tpm_extra.tsv",
-        rank_tpm.read_text(encoding="utf-8")
-        + "\n".join(
-            [
-                "sp1\tOGX\t2.0",
-                "sp2\tOGX\t2.0",
-                "sp3\tOGX\t2.5",
-                "sp4\tOGX\t2.5",
-                "sp5\tOGX\t2.5",
-                "sp6\tOGX\t2.5",
-            ]
-        )
-        + "\n",
-    )
-    extra_config = load_and_resolve_config([_config(tmp_path, metadata, extra_tpm)])
-    with_extra, extra_warnings = predict_with_bundle(extra_config, bundle)
-
-    assert bundle.transform_feature_names == ["OG1", "OG2"]
-    assert len(bundle.feature_names) == 1
-    assert baseline_warnings == []
-    assert baseline_targets.get_column("species").to_list() == refit_targets.get_column(
-        "species"
-    ).to_list()
-    np.testing.assert_allclose(
-        baseline_targets.get_column("prob").to_numpy(),
-        refit_targets.get_column("prob").to_numpy(),
-        rtol=0.0,
-        atol=1e-12,
-    )
-    assert any("extra features" in warning for warning in extra_warnings)
-    np.testing.assert_allclose(
-        with_extra.get_column("prob").to_numpy(),
-        baseline.get_column("prob").to_numpy(),
-        rtol=0.0,
-        atol=1e-12,
-    )
 
 
 def test_bundle_integrity_failure_on_tampered_file(tmp_path: Path) -> None:
@@ -761,102 +589,6 @@ def test_predict_with_bundle_is_deterministic_for_same_inputs(tmp_path: Path) ->
     assert warnings_first == warnings_second
 
 
-@pytest.mark.parametrize(
-    ("model_name", "expected_calibration"),
-    [
-        ("linear_svm", "sigmoid"),
-        ("random_forest", "none"),
-    ],
-)
-def test_bundle_manifest_calibration_policy(
-    tmp_path: Path, model_name: str, expected_calibration: str
-) -> None:
-    metadata = _write(
-        tmp_path / "species_metadata.tsv",
-        "\n".join(
-            [
-                "species\tC4\tcontrast_pair_id",
-                "g1_pos\t1\tg1",
-                "g1_neg\t0\tg1",
-                "g2_pos\t1\tg2",
-                "g2_neg\t0\tg2",
-                "g3_pos\t1\tg3",
-                "g3_neg\t0\tg3",
-                "g4_pos\t1\tg4",
-                "g4_neg\t0\tg4",
-                "ext1\t1\t",
-                "inf1\t\t",
-            ]
-        )
-        + "\n",
-    )
-    tpm = _write(
-        tmp_path / "tpm.tsv",
-        "\n".join(
-            [
-                "species\torthogroup\ttpm",
-                "g1_pos\tOG1\t5.0",
-                "g1_pos\tOG2\t1.5",
-                "g1_neg\tOG1\t1.0",
-                "g1_neg\tOG2\t0.2",
-                "g2_pos\tOG1\t4.8",
-                "g2_pos\tOG2\t1.7",
-                "g2_neg\tOG1\t0.8",
-                "g2_neg\tOG2\t0.4",
-                "g3_pos\tOG1\t5.2",
-                "g3_pos\tOG2\t1.8",
-                "g3_neg\tOG1\t1.1",
-                "g3_neg\tOG2\t0.3",
-                "g4_pos\tOG1\t5.1",
-                "g4_pos\tOG2\t1.6",
-                "g4_neg\tOG1\t0.9",
-                "g4_neg\tOG2\t0.1",
-                "ext1\tOG1\t3.0",
-                "ext1\tOG2\t1.0",
-                "inf1\tOG1\t2.0",
-                "inf1\tOG2\t0.7",
-            ]
-        )
-        + "\n",
-    )
-    config = load_and_resolve_config(
-        [
-            _write(
-                tmp_path / "config.yml",
-                f"""
-dataset:
-  metadata:
-    path: {metadata}
-  orthogroup_tpm:
-    path: {tpm}
-model:
-  name: {model_name}
-""".strip()
-                + "\n",
-            )
-        ]
-    )
-    split_artifacts = build_split_artifacts(config)
-    cv_artifacts = run_outer_cv(config, split_artifacts.split_manifest)
-    refit = run_final_refit(config, split_artifacts.split_manifest)
-
-    run_dir = tmp_path / "run"
-    run_dir.mkdir()
-    resolved_config_path = run_dir / "resolved_config.yml"
-    write_resolved_config(config, resolved_config_path)
-    export_result = export_model_bundle(
-        run_dir=run_dir,
-        resolved_config_path=resolved_config_path,
-        config=config,
-        final_refit_artifacts=refit,
-        thresholds=cv_artifacts.thresholds,
-    )
-    manifest = json.loads((export_result.bundle_dir / "bundle_manifest.json").read_text("utf-8"))
-
-    assert manifest["model_name"] == model_name
-    assert manifest["calibration"] == expected_calibration
-
-
 def test_load_model_bundle_rejects_missing_manifest(tmp_path: Path) -> None:
     bundle_dir = tmp_path / "bundle"
     bundle_dir.mkdir()
@@ -886,57 +618,6 @@ def test_load_model_bundle_rejects_unsupported_version(tmp_path: Path) -> None:
     )
 
     with pytest.raises(BundleError, match="Unsupported bundle_format_version"):
-        load_model_bundle(bundle.bundle_dir)
-
-
-def test_load_model_bundle_supports_v1_feature_wise_transform(tmp_path: Path) -> None:
-    metadata, tpm = _fixture_data(tmp_path)
-    config, bundle = _export_and_load_bundle(tmp_path, metadata, tpm, """
-preprocess:
-  expression:
-    feature_scaling:
-      clip_to_training_range: false
-""")
-    expected, expected_warnings = predict_with_bundle(config, bundle)
-    _rewrite_bundle_as_v1(bundle.bundle_dir)
-
-    legacy_bundle = load_model_bundle(bundle.bundle_dir)
-    actual, actual_warnings = predict_with_bundle(config, legacy_bundle)
-
-    assert legacy_bundle.manifest["bundle_format_version"] == "1"
-    assert legacy_bundle.transform_feature_names == legacy_bundle.feature_names
-    assert actual_warnings == expected_warnings
-    np.testing.assert_allclose(
-        actual.get_column("prob").to_numpy(),
-        expected.get_column("prob").to_numpy(),
-        rtol=0.0,
-        atol=1e-12,
-    )
-
-
-def test_load_model_bundle_rejects_v1_contextual_rank_transform(tmp_path: Path) -> None:
-    metadata, tpm = _fixture_data(tmp_path)
-    _config_value, bundle = _export_and_load_bundle(
-        tmp_path,
-        metadata,
-        tpm,
-        """
-sampling:
-  sampled_set_count: 1
-preprocess:
-  expression:
-    expression_transform:
-      method: sample_rank
-    feature_scaling:
-      clip_to_training_range: false
-""",
-    )
-    _rewrite_bundle_as_v1(bundle.bundle_dir)
-
-    with pytest.raises(
-        BundleError,
-        match="does not preserve the complete transform input schema required for sample_rank",
-    ):
         load_model_bundle(bundle.bundle_dir)
 
 
@@ -1063,19 +744,7 @@ def test_load_model_bundle_rejects_empty_models_list(tmp_path: Path) -> None:
         load_model_bundle(bundle.bundle_dir)
 
 
-def test_load_model_bundle_rejects_invalid_probability_aggregation(tmp_path: Path) -> None:
-    metadata, tpm = _fixture_data(tmp_path)
-    _config, bundle = _export_and_load_bundle(tmp_path, metadata, tpm)
-    model_state = joblib.load(bundle.bundle_dir / "model_state.joblib")
-    model_state["probability_aggregation"] = "invalid"
-    joblib.dump(model_state, bundle.bundle_dir / "model_state.joblib")
-    _rewrite_manifest_to_current_files(bundle.bundle_dir)
-
-    with pytest.raises(BundleError, match="invalid probability_aggregation"):
-        load_model_bundle(bundle.bundle_dir)
-
-
-def test_predict_with_bundle_rejects_missing_species_column(tmp_path: Path) -> None:
+def test_predict_with_bundle_rejects_missing_sample_id_column(tmp_path: Path) -> None:
     metadata, tpm = _fixture_data(tmp_path)
     _resolved, bundle = _export_and_load_bundle(tmp_path, metadata, tpm)
     bad_metadata = _write(
@@ -1126,13 +795,4 @@ def test_predict_with_bundle_rejects_invalid_model_probability_shape(tmp_path: P
     bad_bundle = replace(bundle, models=[_BadModel()])
 
     with pytest.raises(BundleError, match="invalid probability shape"):
-        predict_with_bundle(config, bad_bundle)
-
-
-def test_predict_with_bundle_rejects_invalid_probability_aggregation(tmp_path: Path) -> None:
-    metadata, tpm = _fixture_data(tmp_path)
-    config, bundle = _export_and_load_bundle(tmp_path, metadata, tpm)
-    bad_bundle = replace(bundle, probability_aggregation="invalid")
-
-    with pytest.raises(BundleError, match="Unsupported probability aggregation"):
         predict_with_bundle(config, bad_bundle)

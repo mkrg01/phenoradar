@@ -18,12 +18,12 @@ from phenoradar.split import build_split_artifacts
 def _config(scope: str = "any_trait", strategy: str = "logo", **preprocess: Any) -> AppConfig:
     settings: dict[str, Any] = {
         "sparse_feature_filter": {"enabled": True, "scope": scope, "min_nonzero_fraction": 0.5},
-        "ranked_feature_filter": {"method": "pair_aware", "max_features": 5},
+        "ranked_feature_filter": {"method": "within_contrast_group", "max_features": 5},
     }
     settings.update(preprocess)
     return AppConfig.model_validate({
         "preprocess": {"expression": settings},
-        "model": {"weighting": "group_label_inverse"},
+        "model": {"weighting": "split_group_trait_state_equal"},
         "model_selection": {
             "selected_candidate_count": 1, "inner_cv_strategy": strategy,
             "inner_cv_n_splits": None if strategy == "logo" else 4,
@@ -45,15 +45,15 @@ def test_nonzero_prevalence_weights_training_blocks_equally(
         np.ones(10), groups == "a", groups != "a", labels == 1, labels == 0, np.zeros(10),
     ])
     config = _config(scope, sparse_feature_filter={
-        "scope": scope, "weighting": "block_equal", "min_nonzero_fraction": 0.6,
+        "scope": scope, "weighting": "split_group_equal", "min_nonzero_fraction": 0.6,
     })
     actual = cv._sparse_feature_indices(config, matrix, labels, split_groups_train=groups)
     np.testing.assert_array_equal(actual, expected)
 
 
-def test_block_equal_prevalence_includes_the_threshold_exactly() -> None:
+def test_split_group_equal_prevalence_includes_the_threshold_exactly() -> None:
     config = _config("all_samples", sparse_feature_filter={
-        "scope": "all_samples", "weighting": "block_equal", "min_nonzero_fraction": 0.3,
+        "scope": "all_samples", "weighting": "split_group_equal", "min_nonzero_fraction": 0.3,
     })
     groups = np.repeat(["a", "b"], 5)
     matrix = np.column_stack([
@@ -89,15 +89,15 @@ def test_outer_and_final_refits_filter_using_the_split_groups(tmp_path: Path) ->
     config = _config(
         "all_samples", ranked_feature_filter={"method": "none"},
         sparse_feature_filter={
-            "scope": "all_samples", "weighting": "block_equal", "min_nonzero_fraction": 0.65,
+            "scope": "all_samples", "weighting": "split_group_equal", "min_nonzero_fraction": 0.65,
         },
     )
-    config.split.group_col = "block"
+    config.dataset.metadata.split_group_col = "block"
     config.dataset.metadata.path = str(metadata)
     config.dataset.metadata.contrast_group_col = "pair"
     config.dataset.orthogroup_tpm.path = str(expression)
     config.sampling.strategy = "all_samples"
-    config.sampling.max_samples_per_label_per_group = None
+    config.sampling.max_samples_per_trait_state_per_group = None
     config.sampling.sampled_set_count = 1
     config.model_selection.search_space = {"lambda": [0.1, 0.01], "alpha": [1.0]}
     manifest = build_split_artifacts(config).split_manifest
@@ -143,9 +143,9 @@ def test_cached_counts_match_direct_scan_at_boundaries(
 @pytest.mark.parametrize("strategy", ["logo", "group_kfold", "stratified_group_kfold"])
 @pytest.mark.parametrize("transform,neutral", [
     ("none", False), ("log1p", False), ("log1p", True),
-    ("sample_rank", False), ("sample_percentile_rank", False),
+
 ])
-@pytest.mark.parametrize("rank_method", ["none", "pair_aware", "unpaired", "variance"])
+@pytest.mark.parametrize("rank_method", ["none", "within_contrast_group", "unpaired", "variance"])
 def test_inner_preprocessing_matches_direct_path_exactly(
     scope: str, strategy: str, transform: str, neutral: bool, rank_method: str,
     monkeypatch: pytest.MonkeyPatch,
@@ -179,7 +179,7 @@ def test_inner_preprocessing_matches_direct_path_exactly(
 
 @pytest.mark.parametrize("scope", ["all_samples", "any_trait", "trait_0", "trait_1"])
 @pytest.mark.parametrize("strategy", ["logo", "group_kfold", "stratified_group_kfold"])
-@pytest.mark.parametrize("weighting", ["species", "block_equal"])
+@pytest.mark.parametrize("weighting", ["species", "split_group_equal"])
 def test_validation_values_and_labels_cannot_change_training_preprocessing(
     scope: str, strategy: str, weighting: SparseFeatureWeighting,
 ) -> None:
@@ -319,7 +319,7 @@ def test_complete_nested_cv_predictions_and_artifacts_match(
     config.model_selection.search_space = {"lambda": [0.1, 0.01], "alpha": [1.0]}
     config.sampling.strategy = sampling
     if sampling == "group_balanced":
-        config.sampling.max_samples_per_label_per_group = 2
+        config.sampling.max_samples_per_trait_state_per_group = 2
     manifest = build_split_artifacts(config).split_manifest
     with monkeypatch.context() as direct:
         direct.setattr(cv, "_build_inner_sparse_count_cache", lambda *_: None)

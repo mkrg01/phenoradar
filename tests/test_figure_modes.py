@@ -22,7 +22,6 @@ def test_all_feature_modes_generate_shared_diagnostics_once(
     raw = yaml.safe_load(path.read_text())
     raw["feature_mode"] = mode
     raw["model_selection"]["search_space"] = {"lambda": [0.01], "alpha": [1.0]}
-    raw["report"]["group_bootstrap"]["enabled"] = False
     raw["report"]["phylogenetic_imputation"] = {"enabled": False}
     raw["abstention"] = {"enabled": True, "threshold": 0.8}
     path.write_text(yaml.safe_dump(raw))

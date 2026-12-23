@@ -15,6 +15,7 @@ import polars as pl
 from pydantic import ValidationError
 from sklearn.preprocessing import StandardScaler
 
+from phenoradar import MODEL_NAME
 from phenoradar.abstention import annotate_abstention
 from phenoradar.config import AppConfig, PredictConfig
 from phenoradar.config.schema import (
@@ -33,6 +34,7 @@ from phenoradar.cv import (
     apply_feature_scaling,
     underlying_scaler,
 )
+from phenoradar.glmnet import GlmnetLogisticRegression
 from phenoradar.metrics import (
     FIXED_PROBABILITY_THRESHOLD_DERIVED_FROM_CV,
     FIXED_PROBABILITY_THRESHOLD_NAME,
@@ -42,32 +44,13 @@ from phenoradar.missing_expression import NeutralStandardScaler
 from phenoradar.provenance import phenoradar_build_snapshot, runtime_environment_snapshot
 from phenoradar.trait_reference import read_observed_traits, validate_observed_traits
 
-BUNDLE_FORMAT_VERSION = "5"
-_PSEUDOCOUNT_BUNDLE_FORMAT_VERSION = "4"
-_DEFAULT_TRANSFORM_BUNDLE_FORMAT_VERSION = "3"
-_LEGACY_BUNDLE_FORMAT_VERSION = "1"
-_SUPPORTED_BUNDLE_FORMAT_VERSIONS = {
-    _LEGACY_BUNDLE_FORMAT_VERSION,
-    "2",
-    _DEFAULT_TRANSFORM_BUNDLE_FORMAT_VERSION,
-    _PSEUDOCOUNT_BUNDLE_FORMAT_VERSION,
-    BUNDLE_FORMAT_VERSION,
-}
+BUNDLE_FORMAT_VERSION = "7"
 _BUNDLE_DIRNAME = "model_bundle"
 _SELF_SHA256_PLACEHOLDER = "0" * 64
-_CONTEXTUAL_EXPRESSION_TRANSFORMS = {"sample_rank", "sample_percentile_rank"}
 _REQUIRED_FILES = [
     "bundle_manifest.json",
     "feature_schema.tsv",
     "transform_feature_schema.tsv",
-    "preprocess_state.joblib",
-    "model_state.joblib",
-    "thresholds.tsv",
-    "resolved_config.yml",
-]
-_LEGACY_REQUIRED_FILES = [
-    "bundle_manifest.json",
-    "feature_schema.tsv",
     "preprocess_state.joblib",
     "model_state.joblib",
     "thresholds.tsv",
@@ -98,8 +81,7 @@ class LoadedBundle:
     transform_feature_names: list[str]
     scaler: FeatureScaler
     model_preprocess: list[ModelPreprocessEntry]
-    models: list[Any]
-    probability_aggregation: str
+    models: list[GlmnetLogisticRegression]
     threshold_fixed: float
     source_run_id: str
     expression_transform: str
@@ -202,12 +184,6 @@ def _manifest_canonical_self_sha(manifest_base: dict[str, Any], manifest_size: i
     return sha256(rendered.encode("utf-8")).hexdigest()
 
 
-def _calibration_for_model(model_name: str) -> str:
-    if model_name == "linear_svm":
-        return "sigmoid"
-    return "none"
-
-
 def _threshold_value(thresholds: pl.DataFrame, threshold_name: str) -> float:
     values = (
         thresholds.filter(pl.col("threshold_name") == threshold_name)
@@ -224,15 +200,9 @@ def _preprocess_methods(preprocess_state: dict[str, Any]) -> tuple[str, str]:
     expression_transform = preprocess_state.get("expression_transform")
     feature_scaling = preprocess_state.get("feature_scaling")
 
-    if expression_transform is None and feature_scaling is None:
-        legacy_transform = preprocess_state.get("transform")
-        if legacy_transform == "log1p_then_standard_scaler":
-            return "log1p", "standard"
-        raise BundleError("preprocess_state.joblib is missing preprocessing method metadata")
-
     if not isinstance(expression_transform, str):
         raise BundleError("preprocess_state.joblib has invalid expression_transform")
-    if expression_transform not in {"none", "log1p", "sample_rank", "sample_percentile_rank"}:
+    if expression_transform not in {"none", "log1p"}:
         raise BundleError(
             f"preprocess_state.joblib has unsupported expression_transform: "
             f"{expression_transform}"
@@ -247,7 +217,7 @@ def _preprocess_methods(preprocess_state: dict[str, Any]) -> tuple[str, str]:
 
 
 def _absent_feature_fill(preprocess_state: dict[str, Any]) -> int | str:
-    value = preprocess_state.get("absent_feature_fill", 0)
+    value = preprocess_state.get("absent_feature_fill")
     if isinstance(value, int) and not isinstance(value, bool) and value == 0:
         return 0
     if value == "nan":
@@ -290,14 +260,6 @@ def _validate_scaler_state(
         ):
             raise BundleError(f"{context} has invalid fitted training bounds")
     return scaler
-
-
-def _preprocess_transform_label(config: AppConfig) -> str:
-    expression_transform = config.preprocess.expression.expression_transform.method
-    feature_scaling = config.preprocess.expression.feature_scaling.method
-    if expression_transform == "log1p" and feature_scaling == "standard":
-        return "log1p_then_standard_scaler"
-    return f"{expression_transform}_then_{feature_scaling}"
 
 
 def export_model_bundle(
@@ -397,10 +359,10 @@ def export_model_bundle(
             "feature_names": feature_schema,
             "transform_feature_names": transform_feature_schema,
             "scaler": final_refit_artifacts.scaler,
-            "transform": _preprocess_transform_label(config),
             "expression_transform": expression_transform.method,
             "expression_pseudocount": pseudocount,
             "feature_scaling": config.preprocess.expression.feature_scaling.method,
+            "clip_to_training_range": clipped,
             "absent_feature_fill": config.preprocess.expression.absent_feature_fill,
             "missing_expression": config.preprocess.expression.missing_expression.model_dump(),
             "abstention": config.abstention.model_dump(),
@@ -417,8 +379,7 @@ def export_model_bundle(
     )
     joblib.dump(
         {
-            "model_name": config.model.name,
-            "probability_aggregation": config.model.probability_aggregation,
+            "model_name": MODEL_NAME,
             "models": final_refit_artifacts.models,
         },
         model_state_path,
@@ -433,8 +394,9 @@ def export_model_bundle(
 
     try:
         observed_traits = read_observed_traits(
-            config.dataset.metadata.path, species_col=config.dataset.metadata.species_col,
-            trait_col=config.dataset.metadata.trait_col, exclude_col=config.split.exclude_col,
+            config.dataset.metadata.path, sample_id_col=config.dataset.metadata.sample_id_col,
+            trait_state_col=config.dataset.metadata.trait_state_col,
+            exclude_col=config.dataset.metadata.exclude_col,
         )
     except (ValueError, OSError, pl.exceptions.PolarsError) as exc:
         raise BundleError(f"Failed to snapshot observed traits: {exc}") from exc
@@ -458,11 +420,7 @@ def export_model_bundle(
 
     threshold_fixed = _threshold_value(thresholds, FIXED_PROBABILITY_THRESHOLD_NAME)
     manifest_base = {
-        "bundle_format_version": (
-            BUNDLE_FORMAT_VERSION if clipped else
-            _PSEUDOCOUNT_BUNDLE_FORMAT_VERSION if pseudocount != 1.0
-            else _DEFAULT_TRANSFORM_BUNDLE_FORMAT_VERSION
-        ),
+        "bundle_format_version": BUNDLE_FORMAT_VERSION,
         "source_run_dir": str(run_dir),
         "source_run_id": run_dir.name,
         "source_provenance_schema_version": build["provenance_schema_version"],
@@ -472,11 +430,10 @@ def export_model_bundle(
         "source_git_commit": build["git_commit"],
         "source_git_dirty": build["git_dirty"],
         "source_git_worktree_patch_sha256": build["git_worktree_patch_sha256"],
-        "model_name": config.model.name,
-        "trait_name": config.dataset.metadata.trait_col,
-        "calibration": _calibration_for_model(config.model.name),
+        "model_name": MODEL_NAME,
+        "trait_name": config.dataset.metadata.trait_state_col,
         "ensemble_size": final_refit_artifacts.ensemble_size,
-        "ensemble_probability_aggregation": config.model.probability_aggregation,
+        "ensemble_probability_aggregation": "mean",
         "absent_feature_fill": config.preprocess.expression.absent_feature_fill,
         "threshold_fixed": threshold_fixed,
         "threshold_name": FIXED_PROBABILITY_THRESHOLD_NAME,
@@ -598,21 +555,11 @@ def load_model_bundle(bundle_dir: Path) -> LoadedBundle:
         raise BundleError(f"Invalid bundle_manifest.json: {manifest_path}") from exc
 
     version_value = manifest.get("bundle_format_version")
-    if (
-        not isinstance(version_value, str)
-        or version_value not in _SUPPORTED_BUNDLE_FORMAT_VERSIONS
-    ):
+    if version_value != BUNDLE_FORMAT_VERSION:
         raise BundleError(
-            f"Unsupported bundle_format_version: {version_value} "
-            f"(supported: {', '.join(sorted(_SUPPORTED_BUNDLE_FORMAT_VERSIONS))})"
+            f"Unsupported bundle_format_version: {version_value} (expected {BUNDLE_FORMAT_VERSION})"
         )
-
-    required_files = (
-        _LEGACY_REQUIRED_FILES
-        if version_value == _LEGACY_BUNDLE_FORMAT_VERSION
-        else _REQUIRED_FILES
-    )
-    _verify_file_inventory(bundle_dir, manifest, required_files=required_files)
+    _verify_file_inventory(bundle_dir, manifest, required_files=_REQUIRED_FILES)
 
     feature_names = _load_feature_schema(bundle_dir / "feature_schema.tsv")
     preprocess_state = joblib.load(bundle_dir / "preprocess_state.joblib")
@@ -623,15 +570,19 @@ def load_model_bundle(bundle_dir: Path) -> LoadedBundle:
         raise BundleError("model_state.joblib must contain a mapping")
 
     expression_transform, feature_scaling = _preprocess_methods(preprocess_state)
-    clipped = version_value == BUNDLE_FORMAT_VERSION
-    if (clipped or version_value == _PSEUDOCOUNT_BUNDLE_FORMAT_VERSION) and (
-        "expression_pseudocount" not in preprocess_state
+    clipped = preprocess_state.get("clip_to_training_range")
+    if not isinstance(clipped, bool):
+        raise BundleError("Bundle is missing its training-range clipping policy")
+    if "expression_pseudocount" not in preprocess_state:
+        raise BundleError("Bundle is missing its expression pseudocount")
+    if not {"missing_expression", "abstention", "abstention_top_features"}.issubset(
+        preprocess_state
     ):
-        raise BundleError(f"Bundle format {version_value} is missing its expression pseudocount")
+        raise BundleError("Bundle is missing its missing-expression/abstention policy")
     try:
         transform_config = ExpressionTransformConfig.model_validate({
             "method": expression_transform,
-            "pseudocount": preprocess_state.get("expression_pseudocount", 1.0),
+            "pseudocount": preprocess_state["expression_pseudocount"],
         })
     except ValidationError as exc:
         raise BundleError(f"Invalid bundled expression transform: {exc}") from exc
@@ -641,26 +592,15 @@ def load_model_bundle(bundle_dir: Path) -> LoadedBundle:
     absent_feature_fill = _absent_feature_fill(preprocess_state)
     try:
         missing_policy = MissingExpressionConfig.model_validate(
-            preprocess_state.get("missing_expression", {})
+            preprocess_state["missing_expression"]
         )
-        abstention = AbstentionConfig.model_validate(preprocess_state.get("abstention", {}))
+        abstention = AbstentionConfig.model_validate(preprocess_state["abstention"])
     except ValidationError as exc:
         raise BundleError(f"Invalid bundled missing-expression/abstention policy: {exc}") from exc
-    top_features = preprocess_state.get("abstention_top_features", 30)
+    top_features = preprocess_state["abstention_top_features"]
     if isinstance(top_features, bool) or not isinstance(top_features, int) or top_features < 1:
         raise BundleError("Invalid bundled abstention_top_features")
-    if version_value == _LEGACY_BUNDLE_FORMAT_VERSION:
-        if expression_transform in _CONTEXTUAL_EXPRESSION_TRANSFORMS:
-            raise BundleError(
-                "Bundle format version 1 does not preserve the complete transform input "
-                f"schema required for {expression_transform}; rerun full_run and export the "
-                "model bundle with the current PhenoRadar version"
-            )
-        transform_feature_names = feature_names
-    else:
-        transform_feature_names = _load_feature_schema(
-            bundle_dir / "transform_feature_schema.tsv"
-        )
+    transform_feature_names = _load_feature_schema(bundle_dir / "transform_feature_schema.tsv")
     scaler = preprocess_state.get("scaler")
     state_features = preprocess_state.get("feature_names")
     state_transform_features = preprocess_state.get("transform_feature_names")
@@ -673,10 +613,7 @@ def load_model_bundle(bundle_dir: Path) -> LoadedBundle:
     )
     if state_features != feature_names:
         raise BundleError("preprocess_state feature_names do not match feature_schema.tsv")
-    if (
-        version_value != _LEGACY_BUNDLE_FORMAT_VERSION
-        and state_transform_features != transform_feature_names
-    ):
+    if state_transform_features != transform_feature_names:
         raise BundleError(
             "preprocess_state transform_feature_names do not match "
             "transform_feature_schema.tsv"
@@ -688,77 +625,59 @@ def load_model_bundle(bundle_dir: Path) -> LoadedBundle:
             "transform_feature_schema.tsv"
         )
 
-    if version_value in {
-        _DEFAULT_TRANSFORM_BUNDLE_FORMAT_VERSION, _PSEUDOCOUNT_BUNDLE_FORMAT_VERSION,
-        BUNDLE_FORMAT_VERSION,
-    } and not {
-        "missing_expression",
-        "abstention",
-        "abstention_top_features",
-    }.issubset(preprocess_state):
-        raise BundleError(
-            f"Bundle format {version_value} is missing its missing-expression/abstention policy"
-        )
     models = model_state.get("models")
-    aggregation = model_state.get("probability_aggregation")
     if not isinstance(models, list) or not models:
         raise BundleError("model_state.joblib must contain a non-empty model list")
-    if aggregation not in {"mean", "median"}:
-        raise BundleError("model_state.joblib has invalid probability_aggregation")
+    if any(not isinstance(model, GlmnetLogisticRegression) for model in models):
+        raise BundleError("model_state.joblib must contain fitted logistic regression models")
 
     model_preprocess_raw = preprocess_state.get("model_preprocess")
     model_preprocess: list[ModelPreprocessEntry] = []
-    if model_preprocess_raw is None:
-        if clipped:
-            raise BundleError("Bundle format 5 requires model-local preprocessing state")
-        model_preprocess = [ModelPreprocessEntry(feature_names=feature_names, scaler=scaler)] * len(
-            models
+    if not isinstance(model_preprocess_raw, list) or not model_preprocess_raw:
+        raise BundleError(
+            "preprocess_state.joblib model_preprocess must be a non-empty list"
         )
-    else:
-        if not isinstance(model_preprocess_raw, list) or not model_preprocess_raw:
+    if len(model_preprocess_raw) != len(models):
+        raise BundleError(
+            "preprocess_state.joblib model_preprocess count does not match model count"
+        )
+    schema_feature_set = set(feature_names)
+    for entry in model_preprocess_raw:
+        if not isinstance(entry, dict):
+            raise BundleError("preprocess_state.joblib model_preprocess contains invalid entry")
+        entry_features = entry.get("feature_names")
+        if not isinstance(entry_features, list) or not entry_features:
             raise BundleError(
-                "preprocess_state.joblib model_preprocess must be a non-empty list"
+                "preprocess_state.joblib model_preprocess entry feature_names is invalid"
             )
-        if len(model_preprocess_raw) != len(models):
+        entry_scaler = entry.get("scaler")
+        entry_scaler = _validate_scaler_state(
+            entry_scaler,
+            feature_scaling=feature_scaling,
+            context="preprocess_state.joblib model_preprocess entry",
+            standard_message=(
+                "preprocess_state.joblib model_preprocess entry is missing a valid scaler"
+            ),
+            clip_to_training_range=clipped,
+            n_features=len(entry_features),
+        )
+        normalized_features = [str(value) for value in entry_features]
+        if len(set(normalized_features)) != len(normalized_features):
             raise BundleError(
-                "preprocess_state.joblib model_preprocess count does not match model count"
+                "preprocess_state.joblib model_preprocess feature_names contain duplicates"
             )
-        schema_feature_set = set(feature_names)
-        for entry in model_preprocess_raw:
-            if not isinstance(entry, dict):
-                raise BundleError("preprocess_state.joblib model_preprocess contains invalid entry")
-            entry_features = entry.get("feature_names")
-            if not isinstance(entry_features, list) or not entry_features:
-                raise BundleError(
-                    "preprocess_state.joblib model_preprocess entry feature_names is invalid"
-                )
-            entry_scaler = entry.get("scaler")
-            entry_scaler = _validate_scaler_state(
-                entry_scaler,
-                feature_scaling=feature_scaling,
-                context="preprocess_state.joblib model_preprocess entry",
-                standard_message=(
-                    "preprocess_state.joblib model_preprocess entry is missing a valid scaler"
-                ),
-                clip_to_training_range=clipped,
-                n_features=len(entry_features),
+        if any(feature not in schema_feature_set for feature in normalized_features):
+            raise BundleError(
+                "preprocess_state.joblib model_preprocess feature_names are not "
+                "contained in feature_schema.tsv"
             )
-            normalized_features = [str(value) for value in entry_features]
-            if len(set(normalized_features)) != len(normalized_features):
-                raise BundleError(
-                    "preprocess_state.joblib model_preprocess feature_names contain duplicates"
-                )
-            if any(feature not in schema_feature_set for feature in normalized_features):
-                raise BundleError(
-                    "preprocess_state.joblib model_preprocess feature_names are not "
-                    "contained in feature_schema.tsv"
-                )
-            model_preprocess.append(
-                ModelPreprocessEntry(
-                    feature_names=normalized_features,
-                    scaler=entry_scaler,
-                )
+        model_preprocess.append(
+            ModelPreprocessEntry(
+                feature_names=normalized_features,
+                scaler=entry_scaler,
             )
+        )
+
 
     if missing_policy.method == "neutral":
         if (
@@ -822,7 +741,6 @@ def load_model_bundle(bundle_dir: Path) -> LoadedBundle:
         scaler=scaler,
         model_preprocess=model_preprocess,
         models=models,
-        probability_aggregation=aggregation,
         threshold_fixed=threshold_fixed,
         source_run_id=source_run_id,
         expression_transform=expression_transform,
@@ -847,28 +765,23 @@ def _predict_probability(estimator: Any, x: np.ndarray) -> np.ndarray:
     return probabilities[:, 1]
 
 
-def _aggregate_probabilities(probs: list[np.ndarray], aggregation: str) -> np.ndarray:
-    stacked = np.vstack(probs)
-    if aggregation == "mean":
-        return np.asarray(np.mean(stacked, axis=0), dtype=float)
-    if aggregation == "median":
-        return np.asarray(np.median(stacked, axis=0), dtype=float)
-    raise BundleError(f"Unsupported probability aggregation: {aggregation}")
+def _aggregate_probabilities(probs: list[np.ndarray]) -> np.ndarray:
+    return np.asarray(np.mean(np.vstack(probs), axis=0), dtype=float)
 
 
 def _prediction_species(config: AppConfig | PredictConfig) -> list[str]:
     metadata_path = config.dataset.metadata.path
     path = metadata_path if metadata_path is not None else config.dataset.orthogroup_tpm.path
     source = "Metadata" if metadata_path is not None else "TPM"
-    species_col = (config.dataset.metadata.species_col if metadata_path is not None
-                   else config.dataset.orthogroup_tpm.species_col)
+    sample_id_col = (config.dataset.metadata.sample_id_col if metadata_path is not None
+                   else config.dataset.orthogroup_tpm.sample_id_col)
     try:
         frame = pl.scan_csv(path, separator="\t")
-        if species_col not in frame.collect_schema().names():
-            raise BundleError(f"{source} is missing species column: {species_col}")
+        if sample_id_col not in frame.collect_schema().names():
+            raise BundleError(f"{source} is missing species column: {sample_id_col}")
         species = (
             frame.select(
-                pl.col(species_col)
+                pl.col(sample_id_col)
                 .cast(pl.String, strict=False)
                 .str.strip_chars()
                 .alias("species")
@@ -887,35 +800,23 @@ def _prediction_species(config: AppConfig | PredictConfig) -> list[str]:
     return [str(value) for value in species_list]
 
 
-def _predict_with_jobs(estimator: Any, x: np.ndarray, n_jobs: int) -> np.ndarray:
-    """Temporarily override a loaded estimator's worker count without refitting."""
-    has_n_jobs = hasattr(estimator, "n_jobs")
-    previous = getattr(estimator, "n_jobs", None)
-    try:
-        if has_n_jobs:
-            estimator.n_jobs = n_jobs
-        return _with_native_thread_limit(n_jobs, _predict_probability, estimator, x)
-    finally:
-        if has_n_jobs:
-            estimator.n_jobs = previous
+def _predict_with_jobs(
+    estimator: GlmnetLogisticRegression, x: np.ndarray, n_jobs: int,
+) -> np.ndarray:
+    return _with_native_thread_limit(n_jobs, _predict_probability, estimator, x)
 
 
 def prepare_bundle_input(
     config: AppConfig | PredictConfig, bundle: LoadedBundle, species_list: list[str]
 ) -> tuple[np.ndarray, np.ndarray, list[str], list[str]]:
     """Align and transform raw inputs identically for prediction and interpretation."""
-    alignment_features = (
-        bundle.transform_feature_names
-        if bundle.expression_transform in _CONTEXTUAL_EXPRESSION_TRANSFORMS
-        else bundle.feature_names
-    )
+    alignment_features = bundle.feature_names
     matrix_builder = None
     try:
         matrix_builder = ExpressionMatrixBuilder(
             config, absent_feature_fill=bundle.absent_feature_fill
         )
         # Validate all consumed rows once, including columns outside the bundle.
-        # Rank transforms retain their saved training schema before ranking.
         matrix_builder.cache_species(species_list)
         input_features = matrix_builder.feature_names_for_species(species_list)
         input_feature_set = set(input_features)
@@ -967,8 +868,6 @@ def prepare_bundle_input(
 def bundle_preprocess_entries(bundle: LoadedBundle) -> list[ModelPreprocessEntry]:
     if len(bundle.model_preprocess) == len(bundle.models):
         return bundle.model_preprocess
-    if len(bundle.model_preprocess) == 1 and len(bundle.models) > 1:
-        return bundle.model_preprocess * len(bundle.models)
     raise BundleError("Bundle model/preprocess count mismatch")
 
 
@@ -1005,7 +904,7 @@ def predict_with_bundle(
             raise BundleError(str(exc)) from exc
         model_probs.append(_predict_with_jobs(model, x_model_scaled, config.runtime.n_jobs))
 
-    prob = _aggregate_probabilities(model_probs, bundle.probability_aggregation)
+    prob = _aggregate_probabilities(model_probs)
     uncertainty_std = np.std(np.vstack(model_probs), axis=0) if len(model_probs) > 1 else None
 
     pred_label = (prob >= bundle.threshold_fixed).astype(int)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -23,9 +24,9 @@ def test_annotated_config_round_trips_all_fields_and_quoted_values() -> None:
     config = AppConfig.model_validate(
         {
             "dataset": {
-                "metadata": {"path": "data/種: # metadata.tsv", "species_col": "null"},
+                "metadata": {"path": "data/種: # metadata.tsv", "sample_id_col": "null"},
                 "tree_path": "data/first line\nsecond line.nwk",
-                "orthogroup_tpm": {"species_col": "null"},
+                "orthogroup_tpm": {"sample_id_col": "null"},
             },
             "sampling": {"training_group_count": 5, "group_subsample_repeat_index": 3},
         }
@@ -36,7 +37,7 @@ def test_annotated_config_round_trips_all_fields_and_quoted_values() -> None:
     assert yaml.safe_load(rendered) == config.model_dump(mode="python")
     assert AppConfig.model_validate(yaml.safe_load(rendered)) == config
     assert serialize_resolved_config(config) == rendered
-    assert "require_both_labels_per_group: false  # choices: true, false" in rendered
+    assert "require_both_trait_states_per_group: false  # choices: true, false" in rendered
     assert "logistic_solver" not in rendered
     assert "logistic_warm_start_path" not in rendered
     assert "higher_in_trait: null  # choices: 0, 1, null" in rendered
@@ -129,7 +130,7 @@ def test_annotated_search_space_preserves_values_and_lists_range_types(
     config = AppConfig.model_validate(
         {
             "model_selection": {
-                "search_strategy": "tpe",
+                "search_strategy": "random",
                 "trial_count": 3,
                 "search_space": {"lambda": spec, "alpha": [0.0, 1.0]},
             }
@@ -151,40 +152,113 @@ def test_checked_in_expression_config_contains_only_its_user_fields() -> None:
     path = Path(__file__).resolve().parents[2] / "config_expression.yml"
     payload = yaml.safe_load(path.read_text(encoding="utf-8"))
     assert payload["feature_mode"] == "expression"
-    assert payload == load_and_resolve_config([path], require_group_col=True).model_dump(
-        mode="python",
-        exclude={
-            "dataset": {"amino_acid"},
-            "sampling": {"group_subsample_repeat_index"},
-            "preprocess": {"amino_acid"},
-            "model_selection": {"search_space": {"amino_acid_penalty_ratio"}},
-            "report": {"structure"},
-            "runtime": {"amino_acid_matrix"},
-        },
-    )
-    assert "amino_acid" not in payload
+    assert list(payload)[:2] == ["feature_mode", "runtime"]
+    config = load_and_resolve_config([path], require_split_group_col=True)
+    assert payload == yaml.safe_load(serialize_resolved_config(config, include_internal=False))
+    assert "amino_acid" not in payload["preprocess"]
+    assert "amino_acid" not in payload["dataset"]
 
 
-@pytest.mark.parametrize("mode", ["expression", "amino_acid"])
+def test_checked_in_amino_acid_config_contains_only_its_user_fields() -> None:
+    path = Path(__file__).resolve().parents[2] / "config_amino_acid.yml"
+    payload = yaml.safe_load(path.read_text(encoding="utf-8"))
+    config = load_and_resolve_config([path], require_split_group_col=True)
+    assert config.feature_mode == "amino_acid"
+    assert list(payload)[:2] == ["feature_mode", "runtime"]
+    assert config.preprocess.amino_acid.aggregation == "tpm_weighted_frequency"
+    assert config.dataset.metadata.contrast_group_col == config.dataset.metadata.split_group_col
+    assert not config.report.phylogenetic_imputation.enabled
+    assert payload == yaml.safe_load(serialize_resolved_config(config, include_internal=False))
+    assert "expression" not in payload["preprocess"]
+    assert "phylogenetic_imputation" not in payload["report"]
+    assert "go_enrichment" not in payload["report"]
+
+
+@pytest.mark.parametrize("mode", ["expression", "amino_acid", "combined"])
 def test_one_user_config_groups_preprocessing_by_modality(mode: str) -> None:
     config = AppConfig.model_validate({
         "feature_mode": mode,
         "dataset": {"amino_acid": {"alignment_dir": "alignments"}},
-        "preprocess": {"amino_acid": {"aggregation": "best_covered"}},
+        "preprocess": {
+            "amino_acid": {"aggregation": "best_covered"},
+            "expression": {
+                "absent_feature_fill": "nan", "missing_expression": {"method": "neutral"},
+            },
+        },
     })
     rendered = serialize_resolved_config(config, include_internal=False)
     payload = yaml.safe_load(rendered)
-    assert list(payload["preprocess"]) == ["expression", "amino_acid"]
+    assert list(payload)[:2] == ["feature_mode", "runtime"]
+    assert "seed" not in payload["runtime"]
+    modalities = ["expression", "amino_acid"] if mode == "combined" else [mode]
+    assert list(payload["preprocess"]) == modalities
     assert "max_pivot_cells" not in rendered
-    assert AppConfig.model_validate(payload).preprocess == config.preprocess
+    assert "tree_axis: default  # choices: default, age" in rendered
+    assert "age requires a dated tree in Ma." in rendered
+    assert "Match the OrthoDB release used to assign the input OG IDs." in rendered
+    assert "Required for group K-fold strategies; null for logo." in rendered
+    assert "Optional display names, e.g." in rendered
+    go_release_note = "GO releases at https://github.com/geneontology/go-ontology/releases/"
+    assert (go_release_note in rendered) == (mode == "expression")
+    assert ("phenoradar_prep Mercator annotation directory" in rendered) == (mode == "expression")
+    sequence_note = "Required for tpm_weighted_frequency aggregation."
+    assert (sequence_note in rendered) == (mode != "expression")
+    assert "formats: [pdf]  # choices: svg, pdf" in rendered
+    groups = ", ".join(config.report.cell_type_expression.coefficient_groups)
+    assert f"coefficient_groups: [{groups}]  # choices: positive, negative, all" in rendered
+    restored = AppConfig.model_validate(payload)
+    for modality in modalities:
+        assert getattr(restored.preprocess, modality) == getattr(config.preprocess, modality)
+    assert ("structure" in payload["report"]) == (mode != "expression")
+    assert ("phylogenetic_imputation" in payload["report"]) == (mode == "expression")
     assert yaml.safe_load(serialize_resolved_config(config)) == config.model_dump(mode="python")
 
 
+def test_config_lists_are_compact_and_roundtrip() -> None:
+    lambdas = [10.0 ** (-value / 2) for value in range(12)]
+    config = AppConfig.model_validate({
+        "model_selection": {"search_space": {
+            "alpha": [1], "maxit": [2000000], "thresh": [1.0e-07], "lambda": lambdas,
+        }},
+    })
+    rendered = serialize_resolved_config(config, include_internal=False)
+    assert "alpha: [1]" in rendered
+    assert "maxit: [2000000]" in rendered
+    assert "thresh: [1.0e-07]" in rendered
+    line = next(line for line in rendered.splitlines() if line.strip().startswith("lambda: ["))
+    assert yaml.safe_load(line.strip())["lambda"] == lambdas
+    assert AppConfig.model_validate(yaml.safe_load(rendered)) == config
+
+
 @pytest.mark.parametrize("raw", [
+    {"split": {"group_col": "family"}},
+    {"split": {"exclude_col": "exclude"}},
+    {"report": {"summary": {"group_col": "family"}}},
+    {"dataset": {"metadata": {"species_col": "species"}}},
+    {"dataset": {"metadata": {"trait_col": "C4"}}},
+    {"report": {"figures": {"trait_labels": {0: "C3", 1: "C4"}}}},
+    {"report": {"figures": {"group_label": "Block"}}},
+    {"report": {"figures": {"group_short_label": "Block"}}},
+    {"split": {"require_both_labels_per_group": True}},
+    {"sampling": {"max_samples_per_label_per_group": 1}},
     {"amino_acid": {}},
     {"features": {"mode": "expression"}},
-    {"sampling": {"weighting": "group_label_inverse"}},
+    {"sampling": {"weighting": "split_group_trait_state_equal"}},
+    {"model": {"name": "logistic_elasticnet"}},
+    {"model": {"name": "linear_svm"}},
+    {"model": {"name": "random_forest"}},
+    {"model": {"probability_aggregation": "median"}},
+    {"preprocess": {"expression": {"correlation_filter": {}}}},
+    {"preprocess": {"expression": {"low_variance_filter": {}}}},
+    {"report": {"group_bootstrap": {}}},
     {"ensemble": {"probability_aggregation": "mean"}},
+    {"runtime": {"seed": 42}},
+    {"dataset": {"metadata": {"contrast_pair_col": "contrast_pair_id"}}},
+    {"preprocess": {"expression": {"ranked_feature_filter": {"min_contrast_pairs": 1}}}},
+    {"preprocess": {"amino_acid": {"ranked_site_filter": {"min_contrast_pairs": 1}}}},
+    {"model": {"nonnegative_coefficients": True}},
+    {"report": {"figures": {"colors": {"neutral": "#666666"}}}},
+    {"runtime": {"seed": 99}},
     {"runtime": {"sequence_tpm_cache_dir": "cache"}},
     {"report": {"structure": {"cache_dir": "cache"}}},
     *[{section: {}} for section in ("evaluation", "figures", "summary", "phylogenetic_imputation")],
@@ -210,12 +284,26 @@ def test_old_and_removed_config_fields_are_rejected(
         load_predict_config([path], require_tpm=False)
 
 
-def test_deep_merge_and_seed_default(tmp_path: Path) -> None:
+@pytest.mark.parametrize("raw", [
+    {"model": {"weighting": "group_label_inverse"}},
+    {"preprocess": {"expression": {"expression_transform": {"method": "sample_rank"}}}},
+    {"preprocess": {"expression": {"expression_transform": {"method": "sample_percentile_rank"}}}},
+    {"model_selection": {"search_strategy": "tpe", "trial_count": 2}},
+    {"preprocess": {"expression": {"sparse_feature_filter": {"weighting": "block_equal"}}}},
+    {"preprocess": {"expression": {"ranked_feature_filter": {"method": "pair_aware"}}}},
+    {"preprocess": {"amino_acid": {"ranked_site_filter": {"method": "pair_aware"}}}},
+])
+def test_retired_setting_values_are_rejected(raw: dict[str, object]) -> None:
+    with pytest.raises(ValueError, match="Input should be"):
+        AppConfig.model_validate(raw)
+
+
+def test_deep_merge(tmp_path: Path) -> None:
     base = _write(
         tmp_path / "base.yml",
         """
 runtime:
-  seed: 99
+  n_jobs: 4
 model:
   weighting: none
 model_selection:
@@ -228,7 +316,7 @@ model_selection:
         tmp_path / "override.yml",
         """
 model:
-  weighting: group_label_inverse
+  weighting: split_group_trait_state_equal
 model_selection:
   search_space:
     lambda: [10.0]
@@ -238,25 +326,9 @@ model_selection:
 
     resolved = load_and_resolve_config([base, override])
 
-    assert resolved.runtime.seed == 99
-    assert resolved.model.weighting == "group_label_inverse"
+    assert resolved.runtime.n_jobs == 4
+    assert resolved.model.weighting == "split_group_trait_state_equal"
     assert resolved.model_selection.search_space["lambda"] == [10.0]
-
-
-def test_coefficient_constraint_accepts_legacy_config_layers(tmp_path: Path) -> None:
-    old = _write(tmp_path / "old.yml", "model:\n  nonnegative_coefficients: true\n")
-    new = _write(tmp_path / "new.yml", "model:\n  coefficient_constraint: nonpositive\n")
-
-    assert load_and_resolve_config([old, new]).model.coefficient_constraint == "nonpositive"
-    resolved = load_and_resolve_config([new, old])
-    assert resolved.model.coefficient_constraint == "nonnegative"
-    assert "nonnegative_coefficients" not in resolved.model.model_dump()
-
-    conflict = _write(
-        tmp_path / "conflict.yml", old.read_text() + "  coefficient_constraint: none\n"
-    )
-    with pytest.raises(ConfigError, match="conflicts with model.nonnegative_coefficients"):
-        load_and_resolve_config([conflict])
 
 
 def test_missing_config_file_is_rejected(tmp_path: Path) -> None:
@@ -268,12 +340,12 @@ def test_empty_config_file_resolves_to_defaults(tmp_path: Path) -> None:
     cfg = _write(tmp_path / "empty.yml", "")
     resolved = load_and_resolve_config([cfg])
 
-    assert resolved.runtime.seed == 42
-    assert resolved.dataset.metadata.species_col == "species"
-    assert resolved.dataset.orthogroup_annotation_path is None
-    assert resolved.split.require_both_labels_per_group is False
+    assert "seed" not in resolved.runtime.model_dump()
+    assert resolved.dataset.metadata.sample_id_col == "species"
+    assert "orthogroup_annotation_path" not in resolved.dataset.model_dump()
+    assert resolved.split.require_both_trait_states_per_group is False
     assert resolved.sampling.strategy == "all_samples"
-    assert resolved.sampling.max_samples_per_label_per_group is None
+    assert resolved.sampling.max_samples_per_trait_state_per_group is None
     assert resolved.sampling.sampled_set_count == 1
     assert resolved.sampling.training_group_count is None
     assert resolved.sampling.group_subsample_repeats == 1
@@ -292,10 +364,7 @@ def test_empty_config_file_resolves_to_defaults(tmp_path: Path) -> None:
     assert resolved.preprocess.expression.sparse_feature_filter.scope == "any_trait"
     assert resolved.preprocess.expression.ranked_feature_filter.higher_in_trait is None
     assert resolved.preprocess.expression.feature_scaling.method == "standard"
-    assert resolved.report.group_bootstrap.enabled is False
-    assert resolved.report.group_bootstrap.n_resamples == 2000
-    assert resolved.report.group_bootstrap.confidence_level == 0.95
-    assert resolved.report.summary.group_col == "family"
+    assert resolved.dataset.metadata.summary_group_col == "family"
     assert resolved.report.figures.top_features == 20
     assert resolved.report.figures.formats == ["pdf"]
     assert resolved.abstention.enabled is False
@@ -304,12 +373,12 @@ def test_empty_config_file_resolves_to_defaults(tmp_path: Path) -> None:
 def test_allow_empty_config_paths_resolves_to_defaults() -> None:
     resolved = load_and_resolve_config([], allow_empty=True)
 
-    assert resolved.runtime.seed == 42
-    assert resolved.dataset.metadata.species_col == "species"
-    assert resolved.dataset.orthogroup_annotation_path is None
-    assert resolved.split.require_both_labels_per_group is False
+    assert "seed" not in resolved.runtime.model_dump()
+    assert resolved.dataset.metadata.sample_id_col == "species"
+    assert "orthogroup_annotation_path" not in resolved.dataset.model_dump()
+    assert resolved.split.require_both_trait_states_per_group is False
     assert resolved.sampling.strategy == "all_samples"
-    assert resolved.sampling.max_samples_per_label_per_group is None
+    assert resolved.sampling.max_samples_per_trait_state_per_group is None
     assert resolved.sampling.sampled_set_count == 1
     assert resolved.sampling.training_group_count is None
     assert resolved.sampling.group_subsample_repeats == 1
@@ -328,10 +397,7 @@ def test_allow_empty_config_paths_resolves_to_defaults() -> None:
     assert resolved.preprocess.expression.sparse_feature_filter.scope == "any_trait"
     assert resolved.preprocess.expression.ranked_feature_filter.higher_in_trait is None
     assert resolved.preprocess.expression.feature_scaling.method == "standard"
-    assert resolved.report.group_bootstrap.enabled is False
-    assert resolved.report.group_bootstrap.n_resamples == 2000
-    assert resolved.report.group_bootstrap.confidence_level == 0.95
-    assert resolved.report.summary.group_col == "family"
+    assert resolved.dataset.metadata.summary_group_col == "family"
     assert resolved.report.figures.top_features == 20
     assert resolved.report.figures.formats == ["pdf"]
     assert resolved.abstention.enabled is False
@@ -341,54 +407,16 @@ def test_summary_group_column_is_configurable(tmp_path: Path) -> None:
     cfg = _write(
         tmp_path / "config.yml",
         """
-report:
-  summary:
-    group_col: order
+dataset:
+  metadata:
+    summary_group_col: order
 """.strip()
         + "\n",
     )
 
     resolved = load_and_resolve_config([cfg])
 
-    assert resolved.report.summary.group_col == "order"
-
-
-def test_group_bootstrap_is_configurable(tmp_path: Path) -> None:
-    cfg = _write(
-        tmp_path / "config.yml",
-        """
-report:
-  group_bootstrap:
-    enabled: true
-    n_resamples: 123
-    confidence_level: 0.9
-""".strip()
-        + "\n",
-    )
-
-    resolved = load_and_resolve_config([cfg])
-
-    assert resolved.report.group_bootstrap.enabled is True
-    assert resolved.report.group_bootstrap.n_resamples == 123
-    assert resolved.report.group_bootstrap.confidence_level == 0.9
-
-
-@pytest.mark.parametrize("confidence_level", [0.0, 1.0, -0.1, 1.1])
-def test_group_bootstrap_rejects_invalid_confidence_level(
-    tmp_path: Path, confidence_level: float
-) -> None:
-    cfg = _write(
-        tmp_path / "invalid.yml",
-        f"""
-report:
-  group_bootstrap:
-    confidence_level: {confidence_level}
-""".strip()
-        + "\n",
-    )
-
-    with pytest.raises(ConfigError):
-        load_and_resolve_config([cfg])
+    assert resolved.dataset.metadata.summary_group_col == "order"
 
 
 def test_unknown_key_is_rejected(tmp_path: Path) -> None:
@@ -466,7 +494,10 @@ split:
 
 @pytest.mark.parametrize(
     ("overrides", "expected_cap", "expected_count"),
-    [("", 1, 10), ("  max_samples_per_label_per_group: null\n  sampled_set_count: 3\n", None, 3)],
+    [
+        ("", 1, 10),
+        ("  max_samples_per_trait_state_per_group: null\n  sampled_set_count: 3\n", None, 3),
+    ],
 )
 def test_group_balanced_sampling_defaults_and_overrides(
     tmp_path: Path,
@@ -481,7 +512,7 @@ def test_group_balanced_sampling_defaults_and_overrides(
 
     sampling = load_and_resolve_config([config_path]).sampling
 
-    assert sampling.max_samples_per_label_per_group == expected_cap
+    assert sampling.max_samples_per_trait_state_per_group == expected_cap
     assert sampling.sampled_set_count == expected_count
 
 
@@ -491,7 +522,7 @@ def test_all_samples_rejects_group_balancing_fields(tmp_path: Path) -> None:
         """
 sampling:
   strategy: all_samples
-  max_samples_per_label_per_group: 2
+  max_samples_per_trait_state_per_group: 2
 """.strip()
         + "\n",
     )
@@ -701,24 +732,6 @@ preprocess:
         load_and_resolve_config([cfg])
 
 
-def test_preprocess_nan_absent_feature_fill_accepts_random_forest(tmp_path: Path) -> None:
-    cfg = _write(
-        tmp_path / "valid.yml",
-        """
-preprocess:
-  expression:
-    absent_feature_fill: nan
-model:
-  name: random_forest
-""".strip()
-        + "\n",
-    )
-
-    resolved = load_and_resolve_config([cfg])
-
-    assert resolved.preprocess.expression.absent_feature_fill == "nan"
-
-
 @pytest.mark.parametrize("value", ["zero", "false", "1"])
 def test_preprocess_absent_feature_fill_rejects_values_other_than_numeric_zero_or_nan(
     tmp_path: Path,
@@ -738,7 +751,7 @@ preprocess:
         load_and_resolve_config([cfg])
 
 
-def test_preprocess_nan_absent_feature_fill_rejects_non_random_forest(
+def test_preprocess_nan_absent_feature_fill_requires_neutral_mode(
     tmp_path: Path,
 ) -> None:
     cfg = _write(
@@ -747,13 +760,11 @@ def test_preprocess_nan_absent_feature_fill_rejects_non_random_forest(
 preprocess:
   expression:
     absent_feature_fill: nan
-model:
-  name: logistic_elasticnet
 """.strip()
         + "\n",
     )
 
-    with pytest.raises(ConfigError, match="only supported.*random_forest"):
+    with pytest.raises(ConfigError, match="requires.*neutral"):
         load_and_resolve_config([cfg])
 
 
@@ -774,56 +785,7 @@ preprocess:
     assert resolved.preprocess.expression.sparse_feature_filter.scope == "trait_1"
 
 
-def test_preprocess_low_variance_requires_min_variance_when_enabled(tmp_path: Path) -> None:
-    cfg = _write(
-        tmp_path / "invalid.yml",
-        """
-preprocess:
-  expression:
-    low_variance_filter:
-      enabled: true
-""".strip()
-        + "\n",
-    )
-
-    with pytest.raises(ConfigError):
-        load_and_resolve_config([cfg])
-
-
-def test_correlation_filter_requires_threshold_when_enabled(tmp_path: Path) -> None:
-    cfg = _write(
-        tmp_path / "invalid.yml",
-        """
-preprocess:
-  expression:
-    correlation_filter:
-      enabled: true
-""".strip()
-        + "\n",
-    )
-
-    with pytest.raises(ConfigError):
-        load_and_resolve_config([cfg])
-
-
-def test_correlation_filter_rejects_threshold_out_of_bounds(tmp_path: Path) -> None:
-    cfg = _write(
-        tmp_path / "invalid.yml",
-        """
-preprocess:
-  expression:
-    correlation_filter:
-      enabled: true
-      max_abs_correlation: 1.5
-""".strip()
-        + "\n",
-    )
-
-    with pytest.raises(ConfigError):
-        load_and_resolve_config([cfg])
-
-
-@pytest.mark.parametrize("method", ["pair_aware", "unpaired", "variance"])
+@pytest.mark.parametrize("method", ["within_contrast_group", "unpaired", "variance"])
 @pytest.mark.parametrize("max_features_line", ["", "      max_features: null\n"])
 def test_ranked_feature_filter_null_or_omitted_limit_disables_filter(
     tmp_path: Path,
@@ -858,7 +820,7 @@ def test_ranked_feature_filter_rejects_nonpositive_limit(
         f"""preprocess:
   expression:
     ranked_feature_filter:
-      method: pair_aware
+      method: within_contrast_group
       max_features: {max_features}
 """,
     )
@@ -908,20 +870,20 @@ def test_ranked_feature_filter_rejects_higher_in_trait_for_unsupervised_method(
         load_and_resolve_config([cfg])
 
 
-def test_removed_pair_aware_filter_key_is_rejected(tmp_path: Path) -> None:
+def test_removed_within_contrast_group_filter_key_is_rejected(tmp_path: Path) -> None:
     cfg = _write(
         tmp_path / "invalid.yml",
         """
 preprocess:
   expression:
-    pair_aware_filter:
+    within_contrast_group_filter:
       enabled: true
       max_features: 10
 """.strip()
         + "\n",
     )
 
-    with pytest.raises(ConfigError, match="pair_aware_filter"):
+    with pytest.raises(ConfigError, match="within_contrast_group_filter"):
         load_and_resolve_config([cfg])
 
 
@@ -952,11 +914,10 @@ def test_generic_group_options_allow_null_contrast_group_col(tmp_path: Path) -> 
         """
 dataset:
   metadata:
+    split_group_col: family
     contrast_group_col: null
-split:
-  group_col: family
 model:
-  weighting: group_label_inverse
+  weighting: split_group_trait_state_equal
 """.strip()
         + "\n",
     )
@@ -964,11 +925,11 @@ model:
     resolved = load_and_resolve_config([cfg])
 
     assert resolved.dataset.metadata.contrast_group_col is None
-    assert resolved.split.group_col == "family"
-    assert resolved.model.weighting == "group_label_inverse"
+    assert resolved.dataset.metadata.split_group_col == "family"
+    assert resolved.model.weighting == "split_group_trait_state_equal"
 
 
-def test_pair_aware_filter_requires_contrast_group_col(tmp_path: Path) -> None:
+def test_within_contrast_group_filter_requires_contrast_group_col(tmp_path: Path) -> None:
     cfg = _write(
         tmp_path / "invalid.yml",
         """
@@ -978,7 +939,7 @@ dataset:
 preprocess:
   expression:
     ranked_feature_filter:
-      method: pair_aware
+      method: within_contrast_group
       max_features: 10
 """.strip()
         + "\n",
@@ -988,7 +949,7 @@ preprocess:
         load_and_resolve_config([cfg])
 
 
-def test_pair_aware_group_balanced_allows_split_group_to_differ_from_contrast_pair(
+def test_within_contrast_group_group_balanced_allows_split_group_to_differ_from_contrast_pair(
     tmp_path: Path,
 ) -> None:
     cfg = _write(
@@ -996,15 +957,14 @@ def test_pair_aware_group_balanced_allows_split_group_to_differ_from_contrast_pa
         """
 dataset:
   metadata:
+    split_group_col: family
     contrast_group_col: contrast_pair_id
-split:
-  group_col: family
 sampling:
   strategy: group_balanced
 preprocess:
   expression:
     ranked_feature_filter:
-      method: pair_aware
+      method: within_contrast_group
       max_features: 10
 """.strip()
         + "\n",
@@ -1013,18 +973,18 @@ preprocess:
     resolved = load_and_resolve_config([cfg])
 
     assert resolved.dataset.metadata.contrast_group_col == "contrast_pair_id"
-    assert resolved.split.group_col == "family"
+    assert resolved.dataset.metadata.split_group_col == "family"
     assert resolved.preprocess.expression.ranked_feature_filter.min_contrast_groups == 1
 
 
-def test_pair_aware_filter_rejects_zero_min_contrast_groups(tmp_path: Path) -> None:
+def test_within_contrast_group_filter_rejects_zero_min_contrast_groups(tmp_path: Path) -> None:
     cfg = _write(
         tmp_path / "invalid.yml",
         """
 preprocess:
   expression:
     ranked_feature_filter:
-      method: pair_aware
+      method: within_contrast_group
       max_features: 10
       min_contrast_groups: 0
 """.strip()
@@ -1032,20 +992,6 @@ preprocess:
     )
 
     with pytest.raises(ConfigError, match="min_contrast_groups"):
-        load_and_resolve_config([cfg])
-
-
-def test_report_fixed_probability_threshold_is_no_longer_configurable(tmp_path: Path) -> None:
-    cfg = _write(
-        tmp_path / "invalid.yml",
-        """
-report:
-  fixed_probability_threshold: -0.1
-""".strip()
-        + "\n",
-    )
-
-    with pytest.raises(ConfigError):
         load_and_resolve_config([cfg])
 
 
@@ -1222,7 +1168,6 @@ def test_unknown_nested_model_key_is_rejected(tmp_path: Path) -> None:
         tmp_path / "invalid.yml",
         """
 model:
-  name: logistic_elasticnet
   calibration: sigmoid
 """.strip()
         + "\n",
@@ -1246,8 +1191,6 @@ def test_glmnet_search_space_accepts_full_elastic_net_range(
     cfg = _write(
         tmp_path / "glmnet.yml",
         """
-model:
-  name: logistic_elasticnet
 model_selection:
   search_space:
     lambda: [0.0001, 0.01, 0.1]
@@ -1282,54 +1225,14 @@ def test_logistic_search_space_rejects_removed_parameters(
         load_and_resolve_config([cfg])
 
 
-def test_linear_svm_retains_c_search_parameter(tmp_path: Path) -> None:
-    cfg = _write(
-        tmp_path / "svm.yml",
-        "model:\n  name: linear_svm\n"
-        "model_selection:\n  search_space:\n    C: [0.1, 1.0]\n",
-    )
-
-    assert load_and_resolve_config([cfg]).model_selection.search_space == {
-        "C": [0.1, 1.0]
-    }
-
-
-@pytest.mark.parametrize(
-    "model_name, strategy",
-    [
-        ("random_forest", "grid"),
-        ("linear_svm", "grid"),
-        ("logistic_elasticnet", "random"),
-        ("logistic_elasticnet", "tpe"),
-    ],
-)
-def test_other_models_and_search_strategies_resolve(
-    tmp_path: Path,
-    model_name: str,
-    strategy: str,
-) -> None:
+@pytest.mark.parametrize("strategy", ["grid", "random"])
+def test_search_strategies_resolve(tmp_path: Path, strategy: str) -> None:
     cfg = _write(
         tmp_path / "model_strategy.yml",
-        f"model:\n  name: {model_name}\n"
         f"model_selection:\n  search_strategy: {strategy}\n"
-        + ("  trial_count: 2\n" if strategy != "grid" else ""),
+        + ("  trial_count: 2\n" if strategy == "random" else ""),
     )
-
-    assert load_and_resolve_config([cfg]).model.name == model_name
-
-
-def test_tpe_strategy_requires_trial_count(tmp_path: Path) -> None:
-    cfg = _write(
-        tmp_path / "invalid.yml",
-        """
-model_selection:
-  search_strategy: tpe
-""".strip()
-        + "\n",
-    )
-
-    with pytest.raises(ConfigError):
-        load_and_resolve_config([cfg])
+    assert load_and_resolve_config([cfg]).model_selection.search_strategy == strategy
 
 
 def test_range_requires_stop_greater_or_equal_start(tmp_path: Path) -> None:
@@ -1436,7 +1339,7 @@ def test_top_level_yaml_must_be_mapping(tmp_path: Path) -> None:
         tmp_path / "invalid.yml",
         """
 - runtime:
-    seed: 1
+    n_jobs: 1
 """.strip()
         + "\n",
     )
@@ -1479,3 +1382,69 @@ def test_removed_warm_start_switch_is_rejected(tmp_path: Path) -> None:
     cfg = _write(tmp_path / "removed.yml", "model:\n  logistic_warm_start_path: true\n")
     with pytest.raises(ConfigError, match="logistic_warm_start_path"):
         load_and_resolve_config([cfg])
+
+
+def test_figure_trait_state_labels_roundtrip(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path / "config.yml",
+        'report:\n  figures:\n    trait_state_labels: {0: "C₃", 1: "C₄"}\n',
+    )
+    config = load_and_resolve_config([path])
+    assert config.report.figures.trait_state_labels == {0: "C₃", 1: "C₄"}
+    assert yaml.safe_load(serialize_resolved_config(config))["report"]["figures"][
+        "trait_state_labels"
+    ] == {0: "C₃", 1: "C₄"}
+
+
+def test_figure_group_labels_roundtrip(tmp_path: Path) -> None:
+    path = _write(tmp_path / "config.yml", yaml.safe_dump({"report": {"figures": {
+        "group_display_name": "Phylogenetic block",
+        "group_short_display_name": "Block", "tree_axis": "age",
+    }}}))
+    config = load_and_resolve_config([path])
+    assert config.report.figures.group_display_name == "Phylogenetic block"
+    assert config.report.figures.group_short_display_name == "Block"
+    figures = yaml.safe_load(serialize_resolved_config(config))["report"]["figures"]
+    assert figures["group_display_name"] == "Phylogenetic block"
+    assert figures["group_short_display_name"] == "Block"
+    assert figures["tree_axis"] == "age"
+
+
+@pytest.mark.parametrize("labels", [{0: "A"}, {0: "A", 1: "A"}, {0: "", 1: "B"}, {0: "A", 2: "B"}])
+def test_figure_trait_state_labels_reject_invalid_mappings(
+    tmp_path: Path, labels: dict[int, str],
+) -> None:
+    path = _write(tmp_path / "config.yml", yaml.safe_dump({"report": {"figures": {
+        "trait_state_labels": labels,
+    }}}))
+    with pytest.raises(ConfigError, match="trait_state_labels"):
+        load_and_resolve_config([path])
+
+
+@pytest.mark.parametrize("colors", [
+    {"trait_0": "red"}, {"trait_1": "#abc"}, {"base": "#12345"},
+])
+def test_figure_colors_reject_invalid_values(tmp_path: Path, colors: dict[str, Any]) -> None:
+    path = _write(tmp_path / "config.yml", yaml.safe_dump({"report": {"figures": {
+        "colors": colors,
+    }}}))
+    with pytest.raises(ConfigError, match="colors"):
+        load_and_resolve_config([path])
+
+
+def test_figure_colors_roundtrip(tmp_path: Path) -> None:
+    colors = {"trait_0": "#AA0088", "base": "#123456"}
+    path = _write(tmp_path / "config.yml", yaml.safe_dump({"report": {"figures": {
+        "colors": colors,
+    }}}))
+    config = load_and_resolve_config([path])
+    rendered = serialize_resolved_config(config)
+    resolved = yaml.safe_load(rendered)["report"]["figures"]["colors"]
+    assert rendered.count("quoted RGB hex color") == 1
+    assert resolved["trait_0"] == colors["trait_0"]
+    assert resolved["trait_1"] == "#00865F"
+    assert resolved["base"] == colors["base"]
+    assert set(resolved) == {
+        "trait_0", "trait_1", "unclassified", "base",
+        "false_negative", "false_positive",
+    }

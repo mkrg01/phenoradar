@@ -4,16 +4,14 @@ from pathlib import Path
 
 import polars as pl
 
-from phenoradar.contrast_metadata import canonical_metadata
-
 
 def with_cv_groups(
-    predictions: pl.DataFrame, *, metadata_path: Path, species_col: str, group_col: str,
+    predictions: pl.DataFrame, *, metadata_path: Path, sample_id_col: str, group_col: str,
 ) -> pl.DataFrame:
     """Attach the actual split groups without changing prediction or fold values."""
-    metadata = canonical_metadata(pl.read_csv(metadata_path, separator="\t", infer_schema=False))
+    metadata = pl.read_csv(metadata_path, separator="\t", infer_schema=False)
     groups = metadata.select(
-        pl.col(species_col).cast(pl.String).str.strip_chars().alias("species"),
+        pl.col(sample_id_col).cast(pl.String).str.strip_chars().alias("species"),
         pl.col(group_col).cast(pl.String).str.strip_chars().alias("group_id"),
     ).unique()
     return predictions.drop("group_id", strict=False).join(groups, on="species", how="left",
@@ -21,21 +19,21 @@ def with_cv_groups(
 
 
 def with_prediction_context(
-    predictions: pl.DataFrame, *, metadata_path: Path | None, species_col: str,
-    group_col: str, trait_col: str,
+    predictions: pl.DataFrame, *, metadata_path: Path | None, sample_id_col: str,
+    group_col: str, trait_state_col: str,
 ) -> pl.DataFrame:
     """Attach optional observed metadata; prediction targets have no CV-fold identity."""
     result = predictions.drop("fold_id", strict=False)
-    metadata = (canonical_metadata(pl.read_csv(metadata_path, separator="\t", infer_schema=False))
+    metadata = (pl.read_csv(metadata_path, separator="\t", infer_schema=False)
                 if metadata_path is not None and metadata_path.is_file() else None)
-    columns = {"group_id": (group_col, pl.String), "true_label": (trait_col, pl.Int8)}
+    columns = {"group_id": (group_col, pl.String), "true_label": (trait_state_col, pl.Int8)}
     for name, (source, dtype) in columns.items():
         if name in result.columns:
             result = result.with_columns(pl.col(name).cast(dtype, strict=False))
             continue
         if metadata is not None and source in metadata.columns:
             values = metadata.select(
-                pl.col(species_col).cast(pl.String).str.strip_chars().alias("species"),
+                pl.col(sample_id_col).cast(pl.String).str.strip_chars().alias("species"),
                 pl.col(source).cast(dtype, strict=False).alias(name),
             ).unique()
             result = result.join(values, on="species", how="left", validate="m:1")

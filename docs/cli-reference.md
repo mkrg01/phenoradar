@@ -10,7 +10,6 @@ installed version.
 | `config` | Generate or validate YAML settings |
 | `run` | Train and evaluate; optionally export a model |
 | `predict` | Apply an exported model bundle |
-| `report` | Compare existing runs |
 | `prepare-site-references` | Freeze external sequence candidates for selected AA sites |
 | `annotate-sites` | Map AA sites to reference/structure residues and render PyMOL/PDF views |
 
@@ -50,8 +49,8 @@ phenoradar config [-c config.yml] [--out config.yml]
 | `--out` | `config.yml` | Destination YAML; overwrites the file if it exists |
 
 Resolves defaults and validates settings without training. Output comments list
-accepted choices and nullable types. Internal repeat indices and automatic cache
-paths are omitted. See [configuration](configuration.md) for all settings.
+accepted choices (including list entries) and nullable types for the selected
+feature mode. Internal repeat indices and automatic cache paths are omitted. See [configuration](configuration.md) for all settings.
 
 ## `run`
 
@@ -67,7 +66,7 @@ phenoradar run -c study.yml --resume runs/STUDY_ID
 | `--execution-stage` | Config value | Override with `cv_only` or `full_run` |
 | `--resume` | None | Resume a study using the same ordered conditions |
 
-The run YAML must specify `split.group_col`.
+The run YAML must specify `dataset.metadata.split_group_col`.
 `cv_only` writes held-out predictions, metrics, diagnostics, and figures.
 `full_run` also refits, predicts external-test and unknown species, and exports
 `model_bundle/`.
@@ -148,42 +147,3 @@ evidence PDFs and tables.
 Sequence and combined bundles require original species and frozen alignments;
 their predictions use `predict/tables/pred_predict.tsv`. A sequence-only bundle
 does not accept `--tpm-path`. See [sequence prediction](amino-acid.md#prediction).
-
-## `report`
-
-```bash
-phenoradar report --runs-root runs
-phenoradar report --run-dir runs/RUN_A --run-dir runs/RUN_B --out reports/comparison
-```
-
-| Option | Default | Meaning |
-| --- | --- | --- |
-| `--run-dir` | None | Explicit run directory; repeatable |
-| `--runs-root` | None | Root to scan for run directories |
-| `--glob` | `*` | Pattern when scanning the root |
-| `--latest` | All matches | Keep latest N directories after glob expansion |
-| `--primary-metric` | `mcc` | `mcc`, `balanced_accuracy`, `roc_auc`, `pr_auc`, `brier`, or `log_loss` |
-| `--aggregate-scope` | `macro` | `macro` or `micro` |
-| `--include-stage` | `all` | `cv_only`, `full_run`, `predict`, or `all` |
-| `--strict` | Off | Fail on invalid/missing artifacts |
-| `--allow-mixed-experiments` | Off | Allow rankings across different or unknown experiment fingerprints |
-| `--output-format` | `tsv` | `tsv`, `md`, `html`, or `json` |
-| `--figure-format` | `pdf` | `pdf`, `svg`, or `both` |
-| `--out` | New directory under `reports/` | Report destination |
-
-Ranks higher scores first except for Brier score, where lower is better.
-`pr_auc` means Average Precision, not trapezoidal PR area. Ties use ascending
-start time, then run ID.
-
-Ranked runs must share an experiment fingerprint covering input contents,
-realized split, and evaluation contract. File paths and model hyperparameters do
-not define that identity. Use `--allow-mixed-experiments` when a cross-experiment
-comparison is intentional.
-
-Non-strict mode records ingestion warnings and may retain runs without metrics
-as unranked. Missing fingerprints or metric contracts produce warnings;
-`--strict` rejects the affected runs. Metric definitions are read from saved run
-contracts. Reports also flag mixed software versions and dirty source builds.
-
-See [report outputs](output-artifacts.md#report-artifacts) for the resulting
-tables, manifest, narrative, and figures.

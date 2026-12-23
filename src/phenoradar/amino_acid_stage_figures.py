@@ -53,8 +53,9 @@ def write_prediction_interpretation(
         return []
     context = with_prediction_context(
         predictions, metadata_path=metadata_path or Path(config.dataset.metadata.path),
-        species_col=config.dataset.metadata.species_col, group_col=config.split.group_col,
-        trait_col=config.dataset.metadata.trait_col,
+        sample_id_col=config.dataset.metadata.sample_id_col,
+        group_col=config.dataset.metadata.split_group_col,
+        trait_state_col=config.dataset.metadata.trait_state_col,
     ).with_columns(pl.col("true_label").alias("label"))
     limit = config.report.figures.top_features
     sites = final_model_sites(members, limit)
@@ -71,7 +72,7 @@ def write_prediction_interpretation(
     warnings = write_residue_tree(
         run_dir, tree_path, store, sites, context, stage=stage,
         aggregation=config.preprocess.amino_acid.aggregation, annotations=annotations,
-        trait_name=config.dataset.metadata.trait_col,
+        trait_name=config.dataset.metadata.trait_state_col,
     )
     tables = run_dir / stage / "tables"
     tables.mkdir(parents=True, exist_ok=True)
@@ -88,7 +89,7 @@ def write_prediction_interpretation(
         run_dir, store, sites, context, stage=stage,
         aggregation=config.preprocess.amino_acid.aggregation, annotations=annotations,
         prediction_labels=stage in {"inference", "predict"},
-        trait_name=config.dataset.metadata.trait_col,
+        trait_name=config.dataset.metadata.trait_state_col,
     ))
     if expression is not None:
         from phenoradar import figures
@@ -122,10 +123,10 @@ def write_prediction_interpretation(
                 run_dir=run_dir, stage=stage, tree_path=tree_path, predictions=context,
                 feature_importance=top, coefficients=coefficients,
                 tpm_path=Path(config.dataset.orthogroup_tpm.path),
-                species_col=config.dataset.orthogroup_tpm.species_col,
+                sample_id_col=config.dataset.orthogroup_tpm.sample_id_col,
                 feature_col=config.dataset.orthogroup_tpm.orthogroup_col,
                 value_col=config.dataset.orthogroup_tpm.value_col, top_feature_expression=raw,
-                trait_name=config.dataset.metadata.trait_col,
+                trait_name=config.dataset.metadata.trait_state_col,
                 feature_limit=limit, orthogroup_annotations=annotations,
                 preserve_missing=missing.method == "neutral",
                 zero_as_missing=config.preprocess.expression.missing_expression.zero_as_missing,

@@ -7,7 +7,6 @@ from typing import Any
 
 import numpy as np
 import pytest
-from sklearn.ensemble import RandomForestClassifier
 
 import phenoradar.cv as cv
 from phenoradar.config import AppConfig
@@ -99,9 +98,7 @@ def test_selected_candidates_define_path_when_no_inner_cv_was_needed(lambda_: fl
 
 @pytest.mark.parametrize("params", [{}, {"lambda": 0.0}, {"lambda": 0.23, "alpha": 0.9}])
 def test_single_candidate_does_not_invent_additional_lambdas(params: dict[str, Any]) -> None:
-    estimator = cv._build_estimator(
-        AppConfig(), model_seed=42, y_train=np.array([0, 1]), model_params=params
-    )
+    estimator = cv._build_estimator(AppConfig(), model_params=params)
     assert isinstance(estimator, GlmnetLogisticRegression)
 
     assert cv._selected_glmnet_lambda_path(estimator, _source([params])) == [estimator.lambda_]
@@ -159,18 +156,6 @@ def test_selected_path_failure_is_translated_without_returning_a_partial_model()
     assert not hasattr(estimator, "coef_")
 
 
-def test_non_glmnet_selected_fit_preserves_sample_weight_behavior() -> None:
-    x, y, weights = _weighted_problem()
-    estimator = RandomForestClassifier(n_estimators=5, random_state=19)
-    reference = RandomForestClassifier(n_estimators=5, random_state=19)
-    reference.fit(x, y, sample_weight=weights)
-
-    diagnostic = cv._fit_selected_estimator(estimator, x, y, weights, _source([{}]))
-
-    assert diagnostic.estimator_class == "RandomForestClassifier"
-    np.testing.assert_array_equal(estimator.predict_proba(x), reference.predict_proba(x))
-
-
 @pytest.mark.parametrize("scope", ["outer_fold", "final_refit"])
 @pytest.mark.parametrize("constraint", ["none", "nonnegative", "nonpositive"])
 def test_sample_set_refits_rebuild_paths_using_own_preprocessing_and_weights(
@@ -178,7 +163,7 @@ def test_sample_set_refits_rebuild_paths_using_own_preprocessing_and_weights(
 ) -> None:
     config = AppConfig.model_validate(
         {"runtime": {"n_jobs": 1}, "model": {
-            "weighting": "group_label_inverse", "coefficient_constraint": constraint,
+            "weighting": "split_group_trait_state_equal", "coefficient_constraint": constraint,
         }}
     )
     x, y, _ = _weighted_problem()
@@ -224,7 +209,6 @@ def test_sample_set_refits_rebuild_paths_using_own_preprocessing_and_weights(
                 x_valid_raw=targets,
                 valid_species=["sp_a", "sp_b"],
                 x_inference_matrix=np.empty((0, len(feature_names))),
-                inference_transform_applied=False,
             )
             estimator = result.fold_models[0]
         else:
