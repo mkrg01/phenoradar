@@ -323,7 +323,6 @@ def _heatmap_figure(summary: pl.DataFrame, *, trait_name: str = "Trait") -> Figu
     cbar = fig.colorbar(image, cax=cax, orientation="horizontal")
     cbar.ax.tick_params(labelsize=7, length=2, pad=2)
     cbar.set_label(f"Median {_LOG2_TPM_LABEL}", fontsize=8, labelpad=3)
-    fig.text(.03, .33/height, "Gray: no observed TPM", fontsize=7)
     return fig
 
 

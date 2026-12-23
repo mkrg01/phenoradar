@@ -128,6 +128,7 @@ def test_per_og_figures_full_names_populations_and_stale_outputs(tmp_path: Path)
         assert (figures / "og_expression_by_group_trait_heatmap.pdf").exists()
         heatmap_svg = (figures / "og_expression_by_group_trait_heatmap.svg").read_text()
         assert r"Median $\log_2(\mathrm{TPM}+1)$" in heatmap_svg
+        assert "Gray: no observed TPM" not in heatmap_svg
         assert r"$\log_2(\mathrm{TPM}+1)$" in (og_dir / "01_OG1.svg").read_text()
         summary = pl.read_csv(tables / "og_expression_group_trait_summary.tsv", separator="\t")
         points = pl.read_csv(tables / "og_expression_species.tsv", separator="\t")
