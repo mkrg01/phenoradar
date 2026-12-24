@@ -963,6 +963,9 @@ def _run_single(
                     )
             except (ValueError, OSError, pl.exceptions.PolarsError) as exc:
                 raise typer.BadParameter(str(exc)) from exc
+        # Closing the run cache releases dense arrays. Its validated Parquet
+        # snapshot remains readable by the expression diagnostics.
+        figure_expression_builder = expression_cache.prepared_builder
     table_dirs = _run_table_dirs(run_dir)
     split_tables_dir = table_dirs["split"]
     cv_tables_dir = table_dirs["cv"]
@@ -1598,6 +1601,7 @@ def _run_single(
                 expression_orthogroups(
                     cv_artifacts.feature_importance, resolved.report.figures.top_features),
                 annotations=orthogroup_annotations,
+                expression_builder=figure_expression_builder,
             ))
         if atlas_enabled:
             from phenoradar.cell_type_enrichment import expression_candidates
@@ -1707,6 +1711,12 @@ def _run_single(
                         ),
                         top_feature_expression=getattr(
                             cv_artifacts, "top_feature_expression", None
+                        ),
+                        external_expression=getattr(
+                            final_refit_artifacts, "top_feature_expression_external", None
+                        ),
+                        inference_expression=getattr(
+                            final_refit_artifacts, "top_feature_expression_inference", None
                         ),
                         feature_limit=resolved.report.figures.top_features,
                         orthogroup_annotations=orthogroup_annotations,

@@ -64,6 +64,7 @@ def expression_orthogroups(importance: pl.DataFrame, limit: int) -> list[str]:
 
 def read_og_expression(
     config: AppConfig, species: list[str], orthogroups: list[str],
+    *, expression_builder: ExpressionMatrixBuilder | None = None,
 ) -> pl.DataFrame:
     """Read only selected coordinates; absent rows stay absent, explicit zeros stay zero.
 
@@ -71,6 +72,10 @@ def read_og_expression(
     filtering OGs before aggregation so memory is bounded by the selected subset.
     No fitted preprocessing or absent-feature fill is applied to this diagnostic.
     """
+    if expression_builder is not None:
+        cached = expression_builder.cached_observations(species, orthogroups)
+        if cached is not None:
+            return cached
     builder = ExpressionMatrixBuilder(config, absent_feature_fill="nan")
     try:
         rows = builder._normalized_rows_for_species(species).filter(
@@ -375,6 +380,7 @@ def _contrast_heatmap(summary: pl.DataFrame, *, trait_name: str) -> Figure:
 def write_group_trait_expression(
     run_dir: Path, config: AppConfig, predictions: pl.DataFrame, orthogroups: list[str],
     *, annotations: pl.DataFrame | None = None,
+    expression_builder: ExpressionMatrixBuilder | None = None,
 ) -> list[str]:
     """Write CV diagnostics when optional OG-level TPM is available in AA mode."""
     tpm_path = Path(config.dataset.orthogroup_tpm.path)
@@ -386,7 +392,10 @@ def write_group_trait_expression(
             group_col=config.dataset.metadata.split_group_col,
         )
     try:
-        values = read_og_expression(config, predictions["species"].to_list(), orthogroups)
+        values = read_og_expression(
+            config, predictions["species"].to_list(), orthogroups,
+            expression_builder=expression_builder,
+        )
     except (CVError, OSError, pl.exceptions.PolarsError) as exc:
         return [f"OG expression figures skipped: {exc}"]
     if values.is_empty():

@@ -271,6 +271,8 @@ def write_run_tree_prediction_artifacts(
     final_feature_importance: pl.DataFrame | None = None,
     final_coefficients: pl.DataFrame | None = None,
     pred_inference: pl.DataFrame | None = None,
+    external_expression: pl.DataFrame | None = None,
+    inference_expression: pl.DataFrame | None = None,
 ) -> list[str]:
     """Write run-level tree annotation TSVs and optional Toytree figures."""
     if tree_path is None:
@@ -400,8 +402,10 @@ def write_run_tree_prediction_artifacts(
             and final_coefficients is not None):
         from phenoradar.cv_display import with_prediction_context
 
-        for stage, predictions in [("external_test", pred_external_test),
-                                   ("inference", pred_inference)]:
+        for stage, predictions, expression in [
+            ("external_test", pred_external_test, external_expression),
+            ("inference", pred_inference, inference_expression),
+        ]:
             if predictions is not None:
                 context = with_prediction_context(
                     predictions, metadata_path=metadata_path, sample_id_col=sample_id_col,
@@ -414,6 +418,7 @@ def write_run_tree_prediction_artifacts(
                     value_col=value_col, feature_importance=final_feature_importance,
                     trait_name=trait_state_col,
                     coefficients=final_coefficients, feature_limit=feature_limit,
+                    top_feature_expression=expression,
                     orthogroup_annotations=orthogroup_annotations,
                     preserve_missing=preserve_missing,
                     zero_as_missing=zero_as_missing, parallel_workers=parallel_workers,

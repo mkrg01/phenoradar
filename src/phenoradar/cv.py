@@ -187,6 +187,7 @@ class FinalRefitArtifacts:
     top_feature_expression_external: pl.DataFrame
     model_entries: list[FinalModelEntry] = field(default_factory=list)
     fitted_pseudocount: float | None = None
+    top_feature_expression_inference: pl.DataFrame | None = None
 
 
 @dataclass(frozen=True)
@@ -1901,6 +1902,27 @@ class ExpressionMatrixBuilder:
         if not feature_names:
             raise CVError("No features were available after pivoting expression data")
         return feature_names
+
+    def cached_observations(
+        self, species: list[str], features: list[str],
+    ) -> pl.DataFrame | None:
+        """Read observed coordinates from the validated long table, before zero fill."""
+        if (
+            self._cached_catalog is None or self._cached_long_path is None
+            or self._cached_species is None or not set(species).issubset(self._cached_species)
+            or self._cache_source is None
+        ):
+            return None
+        return (
+            self._long_scan_for_species(species)
+            .filter(pl.col("__feature").is_in(features))
+            .select(
+                pl.col("__species").alias("species"),
+                pl.col("__feature").alias("orthogroup"),
+                pl.col("__value").alias("tpm"),
+            )
+            .collect(engine="streaming")
+        )
 
     def orthogroup_counts(self, species: list[str]) -> dict[str, int]:
         """Count normalized input coordinates, including explicit zero-TPM rows."""
@@ -3774,6 +3796,70 @@ def _inner_cv_splits(
     return rows
 
 
+def _inner_positive_screen(
+    config: AppConfig,
+    raw: np.ndarray,
+    labels: np.ndarray,
+    groups: np.ndarray,
+    splits: list[tuple[np.ndarray, np.ndarray, str]],
+) -> np.ndarray | None:
+    """Bound inner-fold prevalence before the fold-specific log transform.
+
+    For q > 0, log1p(TPM / q) > tolerance implies TPM > 0. Count positives
+    once per group and trait. Use only complete training groups in each bound.
+    The original sparse filter still makes the exact decision after log1p.
+    """
+    expr = config.preprocess.expression
+    settings = expr.sparse_feature_filter
+    minimum = settings.min_nonzero_fraction
+    n, width = raw.shape
+    if (
+        not settings.enabled or not minimum or settings.scope != "any_trait"
+        or settings.weighting != "split_group_equal" or len(splits) < 3
+        or expr.ranked_feature_filter.method != "none"
+        or expr.missing_expression.method != "none"
+        or n == 0 or width == 0 or raw.dtype != np.float64
+        or len(splits) * width > _INNER_SPARSE_CACHE_MAX_BYTES
+    ):
+        return None
+    _, group_ids = np.unique(groups, return_inverse=True)
+    training = []
+    for train, _, _ in splits:
+        ids = np.unique(group_ids[train])
+        # Only standard group-wise splits can share the counts below.
+        if not np.array_equal(np.flatnonzero(np.isin(group_ids, ids)), train):
+            return None
+        training.append(ids)
+    parts = []
+    for label in np.unique(labels):
+        rows = np.flatnonzero(labels == label)
+        ids, indices, sizes = np.unique(
+            group_ids[rows], return_inverse=True, return_counts=True,
+        )
+        ordered = rows[np.argsort(indices, kind="stable")]
+        by_group = np.split(ordered, np.cumsum(sizes)[:-1])
+        active = [np.flatnonzero(np.isin(ids, train_ids)) for train_ids in training]
+        parts.append((by_group, sizes, active))
+
+    keep = np.zeros((len(splits), width), dtype=bool)
+    block = max(1, _SPARSE_FILTER_BLOCK_CELLS // n)
+    for start in range(0, width, block):
+        end = min(width, start + block)
+        values = raw[:, start:end]
+        if not np.min(values) >= 0 or not np.isfinite(np.max(values)):
+            return None
+        positive = values > 0
+        for by_group, sizes, active in parts:
+            counts = np.stack([np.count_nonzero(positive[r], axis=0) for r in by_group])
+            fractions = counts / sizes[:, None]
+            for i, idx in enumerate(active):
+                if idx.size:
+                    # Keep borderline cases for the exact rational comparison.
+                    margin = (idx.size + 2) * np.finfo(float).eps
+                    keep[i, start:end] |= fractions[idx].mean(axis=0) >= minimum - margin
+    return keep
+
+
 def _build_inner_cv_preprocessed_folds(
     *,
     config: AppConfig,
@@ -3798,16 +3884,27 @@ def _build_inner_cv_preprocessed_folds(
             None if shared_expression is None
             else _build_inner_sparse_count_cache(config, shared_expression, y_source, splits)
         )
-        for train_idx, valid_idx, inner_fold_id in splits:
+        screens = (
+            _inner_positive_screen(config, x_source_raw, y_source, groups_source, splits)
+            if auto else None
+        )
+        for fold_index, (train_idx, valid_idx, inner_fold_id) in enumerate(splits):
             fitted_pseudocount = (
                 None if og_counts_source is None or not auto
                 else _fit_expression_pseudocount(og_counts_source[train_idx])
             )
             fold_config = _config_with_fitted_pseudocount(config, fitted_pseudocount)
-            x_source_expr = (
-                shared_expression if shared_expression is not None
-                else _apply_expression_transform_for_config(fold_config, x_source_raw)
-            )
+            names = feature_names
+            if shared_expression is not None:
+                x_source_expr = shared_expression
+            elif screens is not None and 0 < screens[fold_index].sum() < 0.5 * len(names):
+                columns = np.flatnonzero(screens[fold_index])
+                names = [feature_names[j] for j in columns]
+                x_source_expr = _apply_expression_transform_for_config(
+                    fold_config, np.take(x_source_raw, columns, axis=1),
+                )
+            else:
+                x_source_expr = _apply_expression_transform_for_config(fold_config, x_source_raw)
             y_train = y_source[train_idx]
             y_valid = y_source[valid_idx]
             groups_train = groups_source[train_idx]
@@ -3820,7 +3917,7 @@ def _build_inner_cv_preprocessed_folds(
                     fold_config,
                     x_source_expr,
                     x_source_expr,
-                    feature_names,
+                    names,
                     y_train=y_train,
                     groups_train=contrast_groups_train,
                     warnings=warnings,
@@ -4021,6 +4118,13 @@ def _score_glmnet_paths(
     return scored_rows
 
 
+def _sampled_matrix(matrix: np.ndarray, indices: np.ndarray) -> np.ndarray:
+    """Reuse raw rows when sampling already happened before the matrix gather."""
+    if indices.size == matrix.shape[0] and np.array_equal(indices, np.arange(indices.size)):
+        return matrix
+    return matrix[indices, :]
+
+
 def _prepare_source_selection(
     *,
     config: AppConfig,
@@ -4071,7 +4175,7 @@ def _prepare_source_selection(
             trial_rows=[],
         )
 
-    x_source_raw = x_train_raw[sampled_idx, :]
+    x_source_raw = _sampled_matrix(x_train_raw, sampled_idx)
     y_source = y_train[sampled_idx]
     groups_source = groups_train[sampled_idx]
     contrast_groups_source = (
@@ -4837,7 +4941,7 @@ def _fit_outer_sample_set(
     feature_names: list[str],
     timing_recorder: TimingRecorder | None = None,
 ) -> OuterSampleSetFitResult:
-    x_sampled_raw = x_train_raw[sampled_idx, :]
+    x_sampled_raw = _sampled_matrix(x_train_raw, sampled_idx)
     y_sampled = y_train[sampled_idx]
     groups_sampled = groups_train[sampled_idx]
     contrast_groups_sampled = (
@@ -5798,6 +5902,18 @@ def run_final_refit(
             schema={"species": pl.String, "feature": pl.String, "tpm": pl.Float64}
         )
 
+    top_feature_expression_inference = None
+    if inference_species and config.dataset.tree_path is not None:
+        # The prediction matrix already includes the top features of the final model.
+        raw_targets = x_target_pruned if prune_target_matrix else x_target_raw
+        if raw_targets is not None and target_feature_names is not None:
+            top_feature_expression_inference = _build_top_feature_expression_from_matrix(
+                species_order=inference_species,
+                matrix=raw_targets[external_count:, :],
+                feature_names=target_feature_names,
+                feature_importance=feature_importance,
+                feature_limit=config.report.figures.top_features,
+            )
     if config.preprocess.expression.missing_expression.method == "neutral":
         top_feature_expression_external = mark_expression_observations(
             top_feature_expression_external,
@@ -5868,6 +5984,7 @@ def run_final_refit(
         models=fitted_models,
         convergence_diagnostics=convergence_diagnostics,
         top_feature_expression_external=top_feature_expression_external,
+        top_feature_expression_inference=top_feature_expression_inference,
         model_entries=model_entries,
         fitted_pseudocount=fitted_pseudocount,
     )
@@ -5935,27 +6052,6 @@ def _run_outer_fold(
         (f"n_train_species={len(train_species)}, n_valid_species={len(valid_species)}"),
     )
 
-    matrix_slice_started = None if timing_recorder is None else timing_recorder.start()
-    x_train_raw, x_valid_raw = _slice_outer_cv_matrix(
-        outer_matrix_cache,
-        fold_id=fold_id,
-        train_species=train_species,
-        valid_species=valid_species,
-    )
-    x_inference_matrix = _slice_outer_cv_inference_matrix(
-        outer_matrix_cache,
-        species=inference_species,
-    )
-    if timing_recorder is not None and matrix_slice_started is not None:
-        timing_recorder.record_since(
-            matrix_slice_started,
-            scope="outer_fold",
-            stage="matrix_slice",
-            fold_id=fold_id,
-        )
-    feature_names = outer_matrix_cache.feature_names
-    _emit_fold_progress("matrix_ready", f"n_features_raw={len(feature_names)}")
-
     sampling_started = None if timing_recorder is None else timing_recorder.start()
     training_group_selection = _select_training_groups(
         config,
@@ -5982,6 +6078,41 @@ def _run_outer_fold(
             fold_id=fold_id,
         )
     _emit_fold_progress("sampling_done", f"n_training_runs={len(sampled_sets[0])}")
+
+    # Keep the full sampling audit above. All subsequent work, including
+    # reference expression for evidence, uses only the sampled training rows.
+    if len(sampled_sets) == 1 and sampled_sets[0].size < len(train_species):
+        rows = sampled_sets[0]
+        train_species = [train_species[i] for i in rows]
+        y_train = y_train[rows]
+        groups_train = groups_train[rows]
+        if contrast_groups_train is not None:
+            contrast_groups_train = contrast_groups_train[rows]
+        if og_counts_train is not None:
+            og_counts_train = og_counts_train[rows]
+        sampled_sets = [np.arange(rows.size)]
+
+    matrix_slice_started = None if timing_recorder is None else timing_recorder.start()
+    x_train_raw, x_valid_raw = _slice_outer_cv_matrix(
+        outer_matrix_cache,
+        fold_id=fold_id,
+        train_species=train_species,
+        valid_species=valid_species,
+    )
+    x_inference_matrix = _slice_outer_cv_inference_matrix(
+        outer_matrix_cache,
+        species=inference_species,
+    )
+    if timing_recorder is not None and matrix_slice_started is not None:
+        timing_recorder.record_since(
+            matrix_slice_started,
+            scope="outer_fold",
+            stage="matrix_slice",
+            fold_id=fold_id,
+        )
+    feature_names = outer_matrix_cache.feature_names
+    _emit_fold_progress("matrix_ready", f"n_features_raw={len(feature_names)}")
+
     source_sample_set_ids = [0]
     source_workers, per_source_n_jobs = _sample_set_parallel_plan(
         config, len(source_sample_set_ids)
