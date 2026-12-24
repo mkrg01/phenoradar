@@ -22,10 +22,7 @@ cd demo
 phenoradar run -c config.yml --execution-stage full_run
 ```
 
-The last command prints the run directory. Open
-`cv/figures/performance_metrics.pdf` for the cross-validation results and
-`inference/tables/prediction_inference.tsv` for the unlabeled samples. The
-`prob` column gives the predicted probability of state 1.
+Results are saved to a new directory under `runs/`.
 
 ## Documentation
 
