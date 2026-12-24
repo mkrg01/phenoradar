@@ -102,8 +102,12 @@ def test_group_balanced_sampling_does_not_change_when_display_ids_change() -> No
     new._fold_seed_ids = {"10": "2"}
     groups = np.repeat(["0", "2", "20"], 6)
     y = np.tile([0, 0, 0, 1, 1, 1], 3)
-    before = _sample_training_sets(old, y, groups, "fold_2", [])
-    after = _sample_training_sets(new, y, groups, "fold_10", [])
+    for config in (old, new):
+        config.sampling.strategy = "group_balanced"
+        config.sampling.max_samples_per_trait_state_per_group = 1
+    species = [f"species_{i}" for i in range(len(y))]
+    before = _sample_training_sets(old, y, groups, species)
+    after = _sample_training_sets(new, y, groups, species)
     for a, b in zip(before, after, strict=True):
         np.testing.assert_array_equal(a, b)
 

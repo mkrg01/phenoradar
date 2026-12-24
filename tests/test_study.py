@@ -260,18 +260,18 @@ def test_generate_study_report_preserves_order_and_uses_pooled_metric_difference
         ),
         (
             (
-                "sampling.training_group_count=5; sampling.group_subsample_repeat_index=2",
-                "sampling.training_group_count=null; sampling.group_subsample_repeat_index=1",
+                "sampling.training_group_count=5; sampling.subsample_repeat_index=2",
+                "sampling.training_group_count=null; sampling.subsample_repeat_index=1",
             ),
             "training_group_count",
             ("5 (repeat 2)", "null (repeat 1)"),
         ),
         (
             (
-                "sampling.training_group_count=5; sampling.group_subsample_repeat_index=1",
-                "sampling.training_group_count=5; sampling.group_subsample_repeat_index=2",
+                "sampling.training_group_count=5; sampling.subsample_repeat_index=1",
+                "sampling.training_group_count=5; sampling.subsample_repeat_index=2",
             ),
-            "group_subsample_repeat_index",
+            "subsample_repeat_index",
             ("1", "2"),
         ),
         (
@@ -441,7 +441,7 @@ def test_ranked_sensitivity_metadata_rejects_additional_direction_axis() -> None
     assert _ranked_sensitivity_metadata(manifest_rows) == []
 
 
-def test_generate_study_report_aggregates_training_group_subsample_repeats(
+def test_generate_study_report_aggregates_training_subsample_repeats(
     tmp_path: Path,
 ) -> None:
     specs = [
@@ -461,7 +461,7 @@ def test_generate_study_report_aggregates_training_group_subsample_repeats(
             {
                 "scope": ["outer_fold", "outer_fold"],
                 "fold_id": ["1", "2"],
-                "group_subsample_repeat_index": [repeat, repeat],
+                "subsample_repeat_index": [repeat, repeat],
                 "n_training_groups_selected": [effective_count, effective_count],
             }
         ).write_csv(
@@ -476,7 +476,7 @@ def test_generate_study_report_aggregates_training_group_subsample_repeats(
                 "varying_parameters_json": json.dumps(
                     {
                         "sampling.training_group_count": training_group_count,
-                        "sampling.group_subsample_repeat_index": repeat,
+                        "sampling.subsample_repeat_index": repeat,
                     }
                 ),
                 "status": "completed",
@@ -501,11 +501,9 @@ def test_generate_study_report_aggregates_training_group_subsample_repeats(
     assert full["training_group_count_label"] == "All available"
     assert full["effective_training_groups_mean"] == 4.0
     assert (tmp_path / "tables" / "training_group_sensitivity.tsv").exists()
-    assert {path.name for path in (tmp_path / "figures").glob("training_group_sensitivity.*")} == {
-        "training_group_sensitivity.svg",
-    }
+    assert (tmp_path / "figures" / "training_group_sensitivity_pooled.svg").exists()
     sensitivity_svg = (
-        tmp_path / "figures" / "training_group_sensitivity.svg"
+        tmp_path / "figures" / "training_group_sensitivity_pooled.svg"
     ).read_text(encoding="utf-8")
     assert "Number of training groups" in sensitivity_svg
     assert "ROC AUC" in sensitivity_svg

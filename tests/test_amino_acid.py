@@ -350,7 +350,6 @@ def fixture_config(tmp_path: Path, aggregation: str, *, full: bool = True) -> Pa
         },
         "sampling": {
                 "strategy": "all_samples",
-                "sampled_set_count": 1,
                 "max_samples_per_trait_state_per_group": None,
             },
         "model_selection": {
@@ -1060,3 +1059,34 @@ def test_vectorized_centering_matches_per_site_reference_and_matrix_only(
         )
         assert actual_reps == reps
         np.testing.assert_array_equal(fitted.matrix(store, targets), actual)
+
+
+def test_amino_acid_training_subset_preserves_held_out_runs(tmp_path: Path) -> None:
+    config = load_and_resolve_config([fixture_config(tmp_path, "aa_frequency", full=False)])
+    metadata = Path(config.dataset.metadata.path)
+    frame = pl.read_csv(metadata, separator="\t").with_columns(
+        pl.col("contrast_pair_id").alias("pair_membership")
+    )
+    duplicates = frame.filter(pl.col("C4").is_not_null() & pl.col("contrast_pair_id").is_not_null())
+    duplicates = duplicates.with_columns(
+        (pl.lit("copy_") + pl.col("species")).alias("species"),
+        pl.lit(None, dtype=pl.String).alias("pair_membership"),
+    )
+    pl.concat([frame, duplicates]).write_csv(metadata, separator="\t")
+    fasta = Path(config.dataset.amino_acid.alignment_dir or "") / "OG1.faa"
+    with fasta.open("a") as handle:
+        for i in range(8):
+            sequence = "-X" + ("AA" if i % 2 == 0 else "VV") + "*--"
+            handle.write(f">copy_s{i}_gene\n{sequence}\n")
+    config.sampling.training_subset_col = "pair_membership"
+    config.sampling.strategy = "group_balanced"
+    config.sampling.max_samples_per_trait_state_per_group = 1
+    config.runtime.n_jobs = 4
+    result = run_amino_acid(config, tmp_path / "subset")
+    predictions = pl.read_csv(result / "cv/tables/prediction_cv.tsv", separator="\t")
+    assert predictions.height == 16
+    assert {f"copy_s{i}" for i in range(8)} <= set(predictions["species"])
+    audit = pl.read_csv(result / "cv/tables/training_group_subsets.tsv", separator="\t")
+    selected = audit.filter(pl.col("selected"))
+    assert (selected["n_sampled_species"] == 2).all()
+    assert all("copy_" not in members for members in selected["sampled_species_json"])

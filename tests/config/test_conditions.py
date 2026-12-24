@@ -72,7 +72,7 @@ preprocess:
         (
             """sampling:
   training_group_count: [5, 10]
-  group_subsample_repeats: 2
+  subsample_repeats: 2
 preprocess:
   expression:
     feature_scaling:
@@ -81,8 +81,8 @@ preprocess:
             ["sampling.training_group_count", "preprocess.expression.feature_scaling.method"],
         ),
         (
-            "sampling:\n  training_group_count: [5, 10]\n  group_subsample_repeat_index: [1, 2]\n",
-            ["sampling.training_group_count", "sampling.group_subsample_repeat_index"],
+            "sampling:\n  training_group_count: [5, 10]\n  subsample_repeat_index: [1, 2]\n",
+            ["sampling.training_group_count", "sampling.subsample_repeat_index"],
         ),
     ],
 )
@@ -254,7 +254,6 @@ def test_invalid_generated_combination_is_rejected(tmp_path: Path) -> None:
 sampling:
   strategy: [all_samples, group_balanced]
   max_samples_per_trait_state_per_group: 1
-  sampled_set_count: 10
 """.lstrip(),
     )
 
@@ -316,7 +315,7 @@ def test_training_group_count_and_repeats_expand_with_full_set_deduplicated(
         """
 sampling:
   training_group_count: [5, null]
-  group_subsample_repeats: 2
+  subsample_repeats: 2
 """.lstrip(),
     )
 
@@ -326,15 +325,15 @@ sampling:
     assert [
         (
             condition.config.sampling.training_group_count,
-            condition.config.sampling.group_subsample_repeats,
-            condition.config.sampling.group_subsample_repeat_index,
+            condition.config.sampling.subsample_repeats,
+            condition.config.sampling.subsample_repeat_index,
         )
         for condition in condition_set.conditions
     ] == [(5, 1, 1), (5, 1, 2), (None, 1, 1)]
     assert [condition.index for condition in condition_set.conditions] == [1, 2, 3]
     assert condition_set.conditions[-1].values == (
         ("sampling.training_group_count", None),
-        ("sampling.group_subsample_repeat_index", 1),
+        ("sampling.subsample_repeat_index", 1),
     )
 
 
@@ -346,18 +345,18 @@ def test_scalar_group_subsample_repeat_count_creates_repeat_conditions(
         """
 sampling:
   training_group_count: 5
-  group_subsample_repeats: 3
+  subsample_repeats: 3
 """.lstrip(),
     )
 
     condition_set = load_config_conditions([config_path])
 
     assert [
-        condition.config.sampling.group_subsample_repeat_index
+        condition.config.sampling.subsample_repeat_index
         for condition in condition_set.conditions
     ] == [1, 2, 3]
     assert all(
-        condition.config.sampling.group_subsample_repeats == 1
+        condition.config.sampling.subsample_repeats == 1
         for condition in condition_set.conditions
     )
     assert all(
@@ -366,15 +365,58 @@ sampling:
     )
 
 
-def test_group_subsample_repeats_rejects_condition_list(tmp_path: Path) -> None:
+def test_subsample_repeats_rejects_condition_list(tmp_path: Path) -> None:
     config_path = _write(
         tmp_path / "config.yml",
         """
 sampling:
   training_group_count: 5
-  group_subsample_repeats: [1, 2]
+  subsample_repeats: [1, 2]
 """.lstrip(),
     )
 
     with pytest.raises(ConfigError, match="must be one integer repeat count"):
         load_config_conditions([config_path])
+
+
+def test_named_sampling_conditions_share_group_count_and_repeat_axes(tmp_path: Path) -> None:
+    path = _write(tmp_path / "study.yml", """
+sampling:
+  training_group_count: [5, 10, 15, null]
+  subsample_repeats: 3
+study:
+  conditions:
+    - name: Block all
+      sampling: {training_subset_col: null, strategy: all_samples}
+    - name: Pair all
+      sampling: {training_subset_col: contrast_pair_id, strategy: all_samples}
+    - name: Pair one
+      sampling:
+        training_subset_col: contrast_pair_id
+        strategy: group_balanced
+        max_samples_per_trait_state_per_group: 1
+""".lstrip())
+    study = load_config_conditions([path])
+    assert len(study.conditions) == 32
+    assert [d.dotted_path for d in study.dimensions] == [
+        "study.condition", "sampling.training_group_count", "sampling.subsample_repeat_index",
+    ]
+    pairs = [c for c in study.conditions if dict(c.values)["study.condition"] == "Pair one"]
+    assert len(pairs) == 12
+    assert all(c.config.sampling.training_subset_col == "contrast_pair_id" for c in pairs)
+    assert all(c.config.sampling.max_samples_per_trait_state_per_group == 1 for c in pairs)
+    all_groups = [c for c in pairs if c.config.sampling.training_group_count is None]
+    assert {c.config.sampling.subsample_repeat_index for c in all_groups} == {1, 2, 3}
+
+
+def test_named_conditions_cannot_change_validation_split(tmp_path: Path) -> None:
+    path = _write(tmp_path / "study.yml", """
+study:
+  conditions:
+    - name: Changed split
+      dataset:
+        metadata:
+          split_group_col: family
+""".lstrip())
+    with pytest.raises(ConfigError, match="cannot override shared setting dataset"):
+        load_config_conditions([path])

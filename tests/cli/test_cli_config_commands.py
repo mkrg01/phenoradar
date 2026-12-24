@@ -20,6 +20,7 @@ from phenoradar.cli import app
 from phenoradar.config import AppConfig, ConfigConditionSet, ConfigError, PredictConfig
 from phenoradar.config.schema import (
     DatasetConfig,
+    FiguresConfig,
     GOEnrichmentConfig,
     KEGGEnrichmentConfig,
     MapManEnrichmentConfig,
@@ -101,7 +102,7 @@ def _stub_resolved_config(
             go_enrichment=GOEnrichmentConfig(),
             kegg_enrichment=KEGGEnrichmentConfig(),
             mapman_enrichment=MapManEnrichmentConfig(),
-            figures=SimpleNamespace(top_features=top_features, formats=["pdf"]),
+            figures=FiguresConfig(top_features=top_features, formats=["pdf"]),
             phylogenetic_imputation=SimpleNamespace(enabled=False),
         ),
         model_selection=SimpleNamespace(),
@@ -505,7 +506,7 @@ model:
     assert list(payload)[:2] == ["feature_mode", "runtime"]
     assert "search_seed" not in payload["model_selection"]
     assert payload["model"]["weighting"] == "split_group_trait_state_equal"
-    assert "group_subsample_repeat_index" not in payload["sampling"]
+    assert "subsample_repeat_index" not in payload["sampling"]
     assert "max_pivot_cells" not in payload["preprocess"]
 
 
@@ -541,7 +542,7 @@ def test_config_without_config_writes_default_yaml(
     assert payload == AppConfig().model_dump(
         mode="python",
         exclude={
-            "sampling": {"group_subsample_repeat_index"},
+            "sampling": {"subsample_repeat_index"},
             "dataset": {"amino_acid"},
             "preprocess": {"amino_acid"},
             "report": {"structure"},
@@ -1656,7 +1657,7 @@ def test_run_fails_when_config_resolution_raises(
     assert "config failure" in result.output
 
 
-def test_generated_config_can_increase_group_subsample_repeats_and_run_study(
+def test_generated_config_can_increase_subsample_repeats_and_run_study(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1665,7 +1666,7 @@ def test_generated_config_can_increase_group_subsample_repeats_and_run_study(
     result = runner.invoke(app, ["config", "--out", str(config)])
     assert result.exit_code == 0, result.output
     payload = yaml.safe_load(config.read_text(encoding="utf-8"))
-    payload["sampling"].update(training_group_count=5, group_subsample_repeats=3)
+    payload["sampling"].update(training_group_count=5, subsample_repeats=3)
     config.write_text(yaml.safe_dump(payload), encoding="utf-8")
     captured_indices: list[int] = []
 
@@ -1673,7 +1674,7 @@ def test_generated_config_can_increase_group_subsample_repeats_and_run_study(
         condition_set = kwargs["condition_set"]
         assert isinstance(condition_set, ConfigConditionSet)
         captured_indices.extend(
-            condition.config.sampling.group_subsample_repeat_index
+            condition.config.sampling.subsample_repeat_index
             for condition in condition_set.conditions
         )
         return tmp_path / "study"
@@ -1735,7 +1736,6 @@ preprocess:
 sampling:
   strategy: all_samples
   max_samples_per_trait_state_per_group: null
-  sampled_set_count: 1
 """.lstrip(),
     )
     split_artifacts = _stub_split_artifacts()

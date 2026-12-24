@@ -31,7 +31,6 @@ WeightingMode = Literal["none", "split_group_trait_state_equal"]
 CoefficientConstraint = Literal["none", "nonnegative", "nonpositive"]
 CoefficientGroup = Literal["positive", "negative", "all"]
 SearchStrategy = Literal["grid", "random"]
-CandidateSourcePolicy = Literal["per_sample_set", "reuse_first_sample_set"]
 SelectionMetricName = Literal["mcc", "balanced_accuracy", "log_loss"]
 SelectionRule = Literal["best", "one_se"]
 ExpressionTransformMethod = Literal["none", "log1p"]
@@ -422,33 +421,35 @@ class SamplingConfig(StrictModel):
     max_samples_per_trait_state_per_group: PositiveInt | None = Field(
         default=None, description="Per-state cap for group_balanced; null for all_samples."
     )
-    sampled_set_count: PositiveInt = 1
+    training_subset_col: str | None = Field(
+        default=None, min_length=1,
+        description="Restrict training to rows with a nonmissing value in this metadata column.",
+    )
     training_group_count: PositiveInt | None = Field(
         default=None, description="Number of training groups per scope; null keeps all."
     )
-    group_subsample_repeats: PositiveInt = 1
-    group_subsample_repeat_index: PositiveInt = 1
+    subsample_repeats: PositiveInt = Field(
+        default=1, description="Independent repeats of training group and sample selection."
+    )
+    subsample_repeat_index: PositiveInt = 1
 
     @model_validator(mode="before")
     @classmethod
     def apply_group_balanced_defaults(cls, value: Any) -> Any:
         if isinstance(value, Mapping) and value.get("strategy") == "group_balanced":
-            return {"max_samples_per_trait_state_per_group": 1, "sampled_set_count": 10, **value}
+            return {"max_samples_per_trait_state_per_group": 1, **value}
         return value
 
     @model_validator(mode="after")
     def validate_sampling_compatibility(self) -> SamplingConfig:
-        if self.strategy == "all_samples":
-            if self.max_samples_per_trait_state_per_group is not None:
-                raise ValueError(
-                    "sampling.max_samples_per_trait_state_per_group must be null "
-                    "when sampling.strategy=all_samples"
-                )
-            if self.sampled_set_count != 1:
-                raise ValueError(
-                    "sampling.sampled_set_count must be 1 "
-                    "when sampling.strategy=all_samples"
-                )
+        if (
+            self.strategy == "all_samples"
+            and self.max_samples_per_trait_state_per_group is not None
+        ):
+            raise ValueError(
+                "sampling.max_samples_per_trait_state_per_group must be null "
+                "when sampling.strategy=all_samples"
+            )
         return self
 
 
@@ -459,7 +460,6 @@ class ModelSelectionConfig(StrictModel):
     selected_candidate_percent: PositiveFloat | None = Field(
         default=None, description="Alternative to selected_candidate_count (percent, up to 100)."
     )
-    candidate_source_policy: CandidateSourcePolicy = "per_sample_set"
     search_strategy: SearchStrategy = "grid"
     trial_count: PositiveInt | None = Field(
         default=None, description="Required for random search."

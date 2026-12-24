@@ -40,16 +40,16 @@ never determine model preprocessing or candidate selection.
 
 For each outer fold:
 
-1. Optionally retain exactly `sampling.training_group_count` training groups.
-   Rankings derive from the seed and repeat index; validation groups stay fixed.
-2. Construct sampled training sets: one full set for `all_samples`, or balanced
-   subsets for `group_balanced`. Compute optional sample weights within each
-   fitted training subset.
+1. Restrict training to eligible members and optionally retain exactly
+   `sampling.training_group_count` groups. Rankings derive from the seed and
+   repeat index; validation groups stay fixed.
+2. Construct one training set:
+   all eligible runs for `all_samples`, or balanced members for
+   `group_balanced`. Compute optional sample weights on this set.
 3. If candidate selection is enabled, score candidates with grouped inner CV.
    Fit filters and scaling separately on each inner training partition.
-   Select by mean score or the one-SE rule. `reuse_first_sample_set` reuses the
-   candidates chosen from sampled set 0, not its fitted model state.
-4. Fit preprocessing and selected models on each sampled outer training set.
+   Select by mean score or the one-SE rule.
+4. Fit preprocessing and selected models on the sampled outer training set.
    Without selection, fit all generated candidates directly.
 5. Predict held-out species and aggregate member probabilities by their arithmetic mean.
    Apply the fixed 0.5 classification threshold and optional information gate.
@@ -128,7 +128,7 @@ local to each model. Chunked statistics and local-contribution workspaces reduce
 temporary allocations but do not impose a total process-memory limit.
 Sequence TPM has a separate [persistent input cache](amino-acid.md#caching-and-memory).
 
-`runtime.n_jobs` budgets fold, candidate, sampled-set, and supported estimator
+`runtime.n_jobs` budgets fold, candidate, and supported estimator
 parallelism, with native thread limits. Sequence grid CV shares a memory-bounded
 inner-fold queue across outer scopes, with separate refit processes.
 Scoped seeds derive deterministically from the fixed base seed of 42; fixed inputs and

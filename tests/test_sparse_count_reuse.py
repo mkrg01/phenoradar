@@ -98,7 +98,6 @@ def test_outer_and_final_refits_filter_using_the_split_groups(tmp_path: Path) ->
     config.dataset.orthogroup_tpm.path = str(expression)
     config.sampling.strategy = "all_samples"
     config.sampling.max_samples_per_trait_state_per_group = None
-    config.sampling.sampled_set_count = 1
     config.model_selection.search_space = {"lambda": [0.1, 0.01], "alpha": [1.0]}
     manifest = build_split_artifacts(config).split_manifest
     outer = cv.run_outer_cv(config, manifest)

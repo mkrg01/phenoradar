@@ -153,7 +153,7 @@ def serialize_resolved_config(
     payload = config.model_dump(mode="python")
     if not include_internal and isinstance(config, AppConfig):
         mode = config.feature_mode
-        payload["sampling"].pop("group_subsample_repeat_index", None)
+        payload["sampling"].pop("subsample_repeat_index", None)
         if mode == "expression":
             payload["dataset"].pop("amino_acid")
             payload["preprocess"].pop("amino_acid")

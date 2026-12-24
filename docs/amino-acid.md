@@ -469,9 +469,8 @@ blocks, including zero coefficients and all eligible sites.
 
 `cv/figures/log_loss_by_split.pdf` compares training and validation log loss for
 each outer fold. Training loss uses only the species actually sampled for that
-fit. Selected model probabilities are averaged within
-each sampled set, then losses are averaged across sampled sets, as in expression
-mode. The values are saved in `cv/tables/loss_by_split_cv.tsv`; per-set training
+fit. Selected model probabilities are averaged before calculating loss, as in
+expression mode. The values are saved in `cv/tables/loss_by_split_cv.tsv`; per-set training
 losses and species counts are retained in `training_loss_by_sample_set.tsv`.
 
 ## Tree residue heatmap and annotation labels

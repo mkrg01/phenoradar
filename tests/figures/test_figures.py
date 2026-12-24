@@ -481,7 +481,9 @@ def test_write_run_figures_writes_top_feature_expression_by_confusion(
     assert "Features ordered by mean CV importance" not in svg_text
     assert r"$\log_2(\mathrm{TPM}+1)$" in svg_text
     assert "beta carbonic anhydrase" in svg_text
-    assert "photosynthetic annotation" in svg_text
+    # Annotation labels can wrap at different points with different installed fonts.
+    rendered_text = " ".join(" ".join(ET.fromstring(svg_text).itertext()).split())
+    assert "photosynthetic annotation" in rendered_text
     assert "OG1" in svg_text
     assert "importance=" not in svg_text
     assert "β=" not in svg_text

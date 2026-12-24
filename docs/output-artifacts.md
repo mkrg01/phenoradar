@@ -101,9 +101,8 @@ when precision/recall is undefined or both are zero.
 | `cv/tables/loss_by_split_cv.tsv` | `fold_id`, `split`, `metric`, `metric_value`; train vs validation log loss |
 | `external_test/tables/loss_by_split_final_refit.tsv` | Train vs external-test log loss in `full_run`; external row omitted if empty |
 
-Loss diagnostics average sampled-set ensemble losses when multiple sampled sets
-exist. Use the training/validation gap to inspect overfitting. The evaluation metrics
-use the final aggregated predictions.
+Loss diagnostics use the sampled training set and the aggregated model probabilities.
+Use the training/validation gap to inspect overfitting.
 
 `performance_metrics` aligns the six metric values by held-out fold and includes
 numerically labeled macro and pooled summary rows. `performance_metrics_cv_vs_external_test`
@@ -168,7 +167,7 @@ but only the latter count as observed.
 | `split/tables/split_manifest.tsv` | `species`, `pool`, `fold_id`, `fold_index`, `group_id`, `contrast_group_id`, `label` |
 | `split/tables/fold_validation_groups.tsv` | Held-out groups per fold, species/label counts, and `validation_label_profile` |
 | `split/tables/fold_diagnostics.tsv` | Train/validation group and label counts; `two_class_validation_metrics_defined` |
-| `model/tables/training_group_subsets.tsv` | Requested/effective group counts, deterministic ranks, repeat index, selection flags |
+| `model/tables/training_group_subsets.tsv` | Requested/effective group counts, ranks, repeat index, selection flags and sampled run IDs/counts |
 | `model/tables/feature_filter_counts.tsv` | Feature counts before/after each filter by scope, fold, and sampled set |
 | `model/tables/feature_filter_counts_summary.tsv` | Stage-wise count and retained-ratio summaries |
 | `model/tables/ranked_feature_scores.tsv` | Signed effects, direction eligibility, errors/scores/ranks, retention flags, and skip reasons |
@@ -588,7 +587,8 @@ config, shared split, and full run artifacts under `conditions/`.
 | `tables/pairwise_comparisons.tsv` | Every unordered condition pair; positive `improvement_a_over_b` favors A, including losses |
 | `tables/training_group_sensitivity.tsv` | Group-count study summaries across subset repeats |
 | `figures/condition_metrics.pdf` | Metrics in configured condition order |
-| `figures/training_group_sensitivity.pdf` | Mean, IQR, and min–max across subset repeats |
+| `figures/training_group_sensitivity_{pooled,macro}.pdf` | Mean and range across independent subsampling repeats, with individual repeat values |
+| `figures/training_sample_counts.pdf` | Median and range of sampled training-run counts across folds and repeats |
 
 Sensitivity plots use effective mean training groups per fold.
 

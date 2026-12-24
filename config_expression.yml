@@ -28,11 +28,11 @@ split:
   outer_cv_n_splits: null  # Required for group K-fold strategies; null for logo.
 
 sampling:
+  training_subset_col: null  # Only train on runs with a value in this column; null uses all.
   strategy: all_samples  # choices: all_samples, group_balanced
   max_samples_per_trait_state_per_group: null  # Per-state cap for group_balanced; null for all_samples.
-  sampled_set_count: 1  # Number of sampled training sets; 1 for all_samples.
   training_group_count: null  # Number of training groups per scope; null keeps all.
-  group_subsample_repeats: 1  # Independent group subsets when training_group_count is set.
+  subsample_repeats: 1  # Independent training group and sample subsets.
 
 preprocess:
   expression:
@@ -64,7 +64,6 @@ model:
 model_selection:
   selected_candidate_count: 1  # type: integer or null
   selected_candidate_percent: null  # Alternative to selected_candidate_count (percent, up to 100).
-  candidate_source_policy: per_sample_set  # choices: per_sample_set, reuse_first_sample_set
   search_strategy: grid  # choices: grid, random
   trial_count: null  # Required for random search.
   search_space:

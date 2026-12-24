@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import json
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from copy import copy
 from dataclasses import dataclass, field
 from hashlib import sha256
 from itertools import batched
-from math import comb, lcm, log
+from math import lcm, log
 from numbers import Real
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -42,7 +42,7 @@ from phenoradar.feature_stability import (
     FeatureStabilityError,
     build_feature_stability_tables,
 )
-from phenoradar.fold_identity import configure_fold_seed_ids, seed_scope, validation_fold_ids
+from phenoradar.fold_identity import configure_fold_seed_ids, validation_fold_ids
 from phenoradar.glmnet import (
     DEFAULT_ALPHA,
     DEFAULT_LAMBDA,
@@ -3085,7 +3085,7 @@ _TRAINING_GROUP_SUBSET_SCHEMA = {
     "scope": pl.String,
     "fold_id": pl.String,
     "group_col": pl.String,
-    "group_subsample_repeat_index": pl.Int64,
+    "subsample_repeat_index": pl.Int64,
     "training_group_count_requested": pl.Int64,
     "n_training_groups_available": pl.Int64,
     "n_training_groups_selected": pl.Int64,
@@ -3095,6 +3095,10 @@ _TRAINING_GROUP_SUBSET_SCHEMA = {
     "n_species": pl.Int64,
     "n_label0": pl.Int64,
     "n_label1": pl.Int64,
+    "n_sampled_species": pl.Int64,
+    "n_sampled_label0": pl.Int64,
+    "n_sampled_label1": pl.Int64,
+    "sampled_species_json": pl.String,
 }
 
 
@@ -3123,7 +3127,7 @@ def _select_training_groups(
     if not unique_groups:
         raise CVError(f"No training groups are available for scope={scope}, fold={fold_id}")
 
-    repeat_index = int(config.sampling.group_subsample_repeat_index)
+    repeat_index = int(config.sampling.subsample_repeat_index)
     ordered_groups = sorted(
         unique_groups,
         key=lambda group: (
@@ -3147,7 +3151,7 @@ def _select_training_groups(
         raise CVError(
             "Training-group subsampling produced fewer than two labels; "
             f"scope={scope}, fold={fold_id}, training_group_count={requested}, "
-            f"group_subsample_repeat_index={repeat_index}"
+            f"subsample_repeat_index={repeat_index}"
         )
 
     selected_set = set(selected_groups)
@@ -3160,7 +3164,7 @@ def _select_training_groups(
                 "scope": scope,
                 "fold_id": fold_id,
                 "group_col": config.dataset.metadata.split_group_col,
-                "group_subsample_repeat_index": repeat_index,
+                "subsample_repeat_index": repeat_index,
                 "training_group_count_requested": (None if requested is None else int(requested)),
                 "n_training_groups_available": len(ordered_groups),
                 "n_training_groups_selected": effective_count,
@@ -3179,11 +3183,13 @@ def _sample_training_sets(
     config: AppConfig,
     y_train: np.ndarray,
     groups_train: np.ndarray,
-    training_scope_id: str,
-    warnings: list[str],
+    species: Sequence[str],
     selected_group_ids: tuple[str, ...] | None = None,
 ) -> list[np.ndarray]:
+    """Select one reproducible training set for this study repeat."""
     normalized_groups = groups_train.astype(str)
+    if len(species) != len(y_train) or len(species) != len(normalized_groups):
+        raise CVError("Training species, labels and groups have different row counts")
     unique_groups = (
         sorted(set(normalized_groups.tolist()))
         if selected_group_ids is None
@@ -3199,70 +3205,75 @@ def _sample_training_sets(
         selected = np.flatnonzero(np.isin(normalized_groups, np.asarray(unique_groups, dtype=str)))
         return [selected.astype(int, copy=False)]
 
-    group_specs: list[tuple[str, np.ndarray, np.ndarray, int]] = []
-    max_sets = 1
+    chosen: list[int] = []
+    repeat = config.sampling.subsample_repeat_index
+    cap = config.sampling.max_samples_per_trait_state_per_group
     for group in unique_groups:
         group_indices = np.where(normalized_groups == group)[0]
-        label0_idx = group_indices[y_train[group_indices] == 0]
-        label1_idx = group_indices[y_train[group_indices] == 1]
-        if label0_idx.size == 0 or label1_idx.size == 0:
+        state_indices = [group_indices[y_train[group_indices] == state] for state in (0, 1)]
+        count = min(len(indices) for indices in state_indices)
+        if not count:
             raise CVError(
                 f"group_balanced sampling requires both labels per group; offending group={group}"
             )
-
-        if config.sampling.max_samples_per_trait_state_per_group is None:
-            k_value = int(min(label0_idx.size, label1_idx.size))
-        else:
-            k_value = int(
-                min(
-                    label0_idx.size,
-                    label1_idx.size,
-                    config.sampling.max_samples_per_trait_state_per_group,
-                )
-            )
-        if k_value < 1:
+        if cap is not None:
+            count = min(count, cap)
+        if count < 1:
             raise CVError(f"group_balanced sampling produced k=0 for group={group}")
+        for state, indices in enumerate(state_indices):
+            ranked = sorted(
+                indices.tolist(),
+                key=lambda index: (
+                    _deterministic_int_seed(
+                        f"{RANDOM_SEED}|training_member_subset|{repeat}|{group}|{state}|"
+                        f"{species[index]}"
+                    ),
+                    species[index],
+                ),
+            )
+            chosen.extend(ranked[:count])
+    return [np.asarray(sorted(chosen), dtype=int)]
 
-        group_specs.append((group, label0_idx, label1_idx, k_value))
-        max_sets *= comb(int(label0_idx.size), k_value) * comb(int(label1_idx.size), k_value)
 
-    requested = int(config.sampling.sampled_set_count)
-    effective = min(requested, max_sets)
-    if effective < requested:
-        warnings.append(
-            "sampling.sampled_set_count exceeded the number of unique group-balanced "
-            f"sample sets; capped from {requested} to {effective}"
+def _filter_training_candidates(config: AppConfig, rows: pl.DataFrame) -> pl.DataFrame:
+    """Restrict only training rows; the shared split/validation manifest stays intact."""
+    subset_col = config.sampling.training_subset_col
+    if subset_col is None:
+        return rows
+    sample_col = config.dataset.metadata.sample_id_col
+    try:
+        metadata = pl.read_csv(
+            config.dataset.metadata.path, separator="\t",
+            schema_overrides={sample_col: pl.String, subset_col: pl.String},
         )
+    except (OSError, pl.exceptions.PolarsError) as exc:
+        raise CVError(f"Cannot read training-subset metadata: {exc}") from exc
+    if subset_col not in metadata.columns or sample_col not in metadata.columns:
+        raise CVError(f"Training-subset column {subset_col!r} is missing from metadata")
+    value = pl.col(subset_col).str.strip_chars()
+    eligible = metadata.filter(
+        value.is_not_null() & ~value.str.to_lowercase().is_in(["", "na", "nan", "null"])
+    ).select(pl.col(sample_col).str.strip_chars().alias("species"))
+    return rows.join(eligible.unique(), on="species", how="semi").sort("species")
 
-    sampled_sets: list[np.ndarray] = []
-    seen: set[tuple[int, ...]] = set()
-    for sample_set_id in range(effective):
-        salt = 0
-        while True:
-            chosen: list[int] = []
-            for group, label0_idx, label1_idx, k_value in group_specs:
-                seed_text = (
-                    f"{RANDOM_SEED}|{seed_scope(config, training_scope_id)}|"
-                    f"{sample_set_id}|{salt}|{group}"
-                )
-                rng = np.random.default_rng(_deterministic_int_seed(seed_text))
-                chosen.extend(rng.choice(label0_idx, size=k_value, replace=False).tolist())
-                chosen.extend(rng.choice(label1_idx, size=k_value, replace=False).tolist())
 
-            chosen_tuple = tuple(sorted(chosen))
-            if chosen_tuple not in seen:
-                seen.add(chosen_tuple)
-                sampled_sets.append(np.array(chosen_tuple, dtype=int))
-                break
-
-            salt += 1
-            if salt > 10_000:
-                raise CVError(
-                    "Failed to generate deterministic unique sampled sets for group_balanced "
-                    "sampling"
-                )
-
-    return sampled_sets
+def _record_sampled_training_members(
+    selection: TrainingGroupSelection,
+    species: Sequence[str],
+    y: np.ndarray,
+    groups: np.ndarray,
+    indices: np.ndarray,
+) -> None:
+    """Record actual sampled members, including balanced-selection counts."""
+    by_group: dict[str, list[int]] = defaultdict(list)
+    for index in indices.tolist():
+        by_group[str(groups[index])].append(index)
+    for row in selection.audit_rows:
+        members = by_group.get(row["group_id"], [])
+        row["n_sampled_species"] = len(members)
+        row["n_sampled_label0"] = sum(int(y[i] == 0) for i in members)
+        row["n_sampled_label1"] = sum(int(y[i] == 1) for i in members)
+        row["sampled_species_json"] = json.dumps([species[i] for i in members])
 
 
 def _split_group_trait_state_equal_weights(y: np.ndarray, groups: np.ndarray) -> np.ndarray:
@@ -3683,21 +3694,6 @@ def _selection_is_active(config: AppConfig) -> bool:
     return (
         config.model_selection.selected_candidate_count is not None
         or config.model_selection.selected_candidate_percent is not None
-    )
-
-
-def _selection_source_sample_set_id(config: AppConfig, sample_set_id: int) -> int:
-    if config.model_selection.candidate_source_policy == "per_sample_set":
-        return int(sample_set_id)
-    return 0
-
-
-def _selection_source_sample_set_ids(config: AppConfig, sampled_set_count: int) -> list[int]:
-    return sorted(
-        {
-            _selection_source_sample_set_id(config, sample_set_id)
-            for sample_set_id in range(sampled_set_count)
-        }
     )
 
 
@@ -5272,6 +5268,7 @@ def run_final_refit(
         )
         .sort("species")
     )
+    train_pool = _filter_training_candidates(config, train_pool)
     if train_pool.height == 0:
         raise CVError("No species available for final refit training pool")
     if train_pool.filter(pl.col("label").is_null() | pl.col("group_id").is_null()).height > 0:
@@ -5363,9 +5360,11 @@ def run_final_refit(
         config=config,
         y_train=y_train,
         groups_train=groups_train,
-        training_scope_id="final_refit",
-        warnings=warnings,
+        species=train_species,
         selected_group_ids=training_group_selection.group_ids,
+    )
+    _record_sampled_training_members(
+        training_group_selection, train_species, y_train, groups_train, sampled_sets[0]
     )
     recorder.record_since(
         sampling_started,
@@ -5380,7 +5379,7 @@ def run_final_refit(
     model_selection_trial_rows: list[dict[str, Any]] = []
     convergence_rows: list[dict[str, Any]] = []
 
-    source_sample_set_ids = _selection_source_sample_set_ids(config, len(sampled_sets))
+    source_sample_set_ids = [0]
     source_workers, per_source_n_jobs = _sample_set_parallel_plan(
         config, len(source_sample_set_ids)
     )
@@ -5465,7 +5464,7 @@ def run_final_refit(
                     )
 
     for sample_set_id, _sampled_idx in enumerate(sampled_sets):
-        source_sample_set_id = _selection_source_sample_set_id(config, sample_set_id)
+        source_sample_set_id = sample_set_id
         source_result = source_results[source_sample_set_id]
         if not source_result.selected_candidates:
             raise CVError("No candidates were selected for final_refit")
@@ -5506,7 +5505,7 @@ def run_final_refit(
     model_index_offsets: dict[int, int] = {}
     model_index = 0
     for sample_set_id, _sampled_idx in enumerate(sampled_sets):
-        source_sample_set_id = _selection_source_sample_set_id(config, sample_set_id)
+        source_sample_set_id = sample_set_id
         model_index_offsets[sample_set_id] = model_index
         model_index += len(source_results[source_sample_set_id].selected_candidates)
 
@@ -5519,7 +5518,7 @@ def run_final_refit(
         sample_set_id: int,
         sampled_idx: np.ndarray,
     ) -> tuple[int, FinalSampleSetFitResult]:
-        source_sample_set_id = _selection_source_sample_set_id(config, sample_set_id)
+        source_sample_set_id = sample_set_id
         sample_fit_started = recorder.start()
         fit_result = _with_native_thread_limit_for_config(
             sample_config,
@@ -5903,6 +5902,7 @@ def _run_outer_fold(
     valid_df = split_manifest.filter(
         (pl.col("pool") == "validation") & (pl.col("fold_id") == fold_id)
     ).sort("species")
+    train_df = _filter_training_candidates(config, train_df)
     if train_df.height == 0 or valid_df.height == 0:
         raise CVError(f"Fold {fold_id} has empty train/validation split")
 
@@ -5968,9 +5968,11 @@ def _run_outer_fold(
         config=config,
         y_train=y_train,
         groups_train=groups_train,
-        training_scope_id=f"fold_{fold_id}",
-        warnings=warnings,
+        species=train_species,
         selected_group_ids=training_group_selection.group_ids,
+    )
+    _record_sampled_training_members(
+        training_group_selection, train_species, y_train, groups_train, sampled_sets[0]
     )
     if timing_recorder is not None and sampling_started is not None:
         timing_recorder.record_since(
@@ -5979,8 +5981,8 @@ def _run_outer_fold(
             stage="sampling",
             fold_id=fold_id,
         )
-    _emit_fold_progress("sampling_done", f"sampled_set_count={len(sampled_sets)}")
-    source_sample_set_ids = _selection_source_sample_set_ids(config, len(sampled_sets))
+    _emit_fold_progress("sampling_done", f"n_training_runs={len(sampled_sets[0])}")
+    source_sample_set_ids = [0]
     source_workers, per_source_n_jobs = _sample_set_parallel_plan(
         config, len(source_sample_set_ids)
     )
@@ -6121,7 +6123,7 @@ def _run_outer_fold(
 
     model_selection_selected_rows: list[dict[str, Any]] = []
     for sample_set_id, _sampled_idx in enumerate(sampled_sets):
-        source_sample_set_id = _selection_source_sample_set_id(config, sample_set_id)
+        source_sample_set_id = sample_set_id
         source_result = source_results[source_sample_set_id]
         if not source_result.selected_candidates:
             raise CVError(
@@ -6164,7 +6166,7 @@ def _run_outer_fold(
     model_index_offsets: dict[int, int] = {}
     model_index = 0
     for sample_set_id, _sampled_idx in enumerate(sampled_sets):
-        source_sample_set_id = _selection_source_sample_set_id(config, sample_set_id)
+        source_sample_set_id = sample_set_id
         model_index_offsets[sample_set_id] = model_index
         model_index += len(source_results[source_sample_set_id].selected_candidates)
 
@@ -6176,7 +6178,7 @@ def _run_outer_fold(
     def _fit_sample_set(
         sample_set_id: int, sampled_idx: np.ndarray
     ) -> tuple[int, OuterSampleSetFitResult]:
-        source_sample_set_id = _selection_source_sample_set_id(config, sample_set_id)
+        source_sample_set_id = sample_set_id
         sample_fit_started = None if timing_recorder is None else timing_recorder.start()
         fit_result = _with_native_thread_limit_for_config(
             sample_config,
@@ -6511,7 +6513,7 @@ def _run_outer_fold(
                         candidate_indices=[
                             selected.candidate.candidate_index
                             for selected in source_results[
-                                _selection_source_sample_set_id(config, sample_set_id)
+                                sample_set_id
                             ].selected_candidates
                         ],
                     )

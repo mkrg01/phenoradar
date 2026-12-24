@@ -57,6 +57,7 @@ from phenoradar.cv import (
     SourceSelectionResult,
     _build_estimator,
     _dedupe_ranked_candidates_by_params,
+    _filter_training_candidates,
     _fit_sample_weights,
     _fit_selected_estimator,
     _fold_ids,
@@ -66,6 +67,7 @@ from phenoradar.cv import (
     _metric_rows,
     _metrics_dataframe,
     _rank_selected_candidates,
+    _record_sampled_training_members,
     _requested_selected_candidate_count,
     _runtime_n_jobs,
     _sample_training_sets,
@@ -73,7 +75,6 @@ from phenoradar.cv import (
     _score_std_error_from_trial_rows,
     _select_training_groups,
     _selection_is_active,
-    _selection_source_sample_set_id,
     _with_native_thread_limit,
     external_test_metrics,
 )
@@ -338,14 +339,16 @@ def fit_scope(
 ) -> list[AAMember]:
     if preprocessing_jobs is not None and preprocessing_jobs < 1:
         raise ValueError("AA preprocessing threads must be positive")
+    rows = _filter_training_candidates(config, rows)
     species, y, groups, pairs = _arrays(rows)
     selection = _select_training_groups(config, y, groups, scope=scope, fold_id=scope)
+    sampled = _sample_training_sets(config, y, groups, species, selection.group_ids)
+    _record_sampled_training_members(selection, species, y, groups, sampled[0])
     _write(tables / "training_group_subsets.tsv", selection.audit_rows)
-    sampled = _sample_training_sets(config, y, groups, scope, warnings, selection.group_ids)
     source_results: dict[int, SourceSelectionResult] = {}
     members = []
     for sample_set_id, indices in enumerate(sampled):
-        source_id = _selection_source_sample_set_id(config, sample_set_id)
+        source_id = sample_set_id
         if source_id not in source_results:
             if selections is None:
                 selected, trials = _select(

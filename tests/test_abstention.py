@@ -38,7 +38,6 @@ def neutral_config(**updates: object) -> AppConfig:
         "abstention": {"enabled": True},
         "sampling": {
             "strategy": "all_samples",
-            "sampled_set_count": 1,
             "max_samples_per_trait_state_per_group": None,
         },
     }

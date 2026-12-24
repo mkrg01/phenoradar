@@ -113,23 +113,29 @@ one label; metrics requiring both labels are then `NA`.
 | --- | --- | --- |
 | `strategy` | `all_samples` | Use all eligible training samples, or choose `group_balanced` |
 | `max_samples_per_trait_state_per_group` | `null` | Positive per-label cap for balanced sampling. Use `null` for no cap. |
-| `sampled_set_count` | `1` | Positive number of sampled training sets |
+| `training_subset_col` | `null` | Restrict training to samples with a nonmissing value in this metadata column |
 | `training_group_count` | `null` | Exact positive number of training groups; `null` keeps all |
-| `group_subsample_repeats` | `1` | Positive number of independent group-subset conditions |
+| `subsample_repeats` | `1` | Independent repeats of training group and member selection |
 
-`all_samples` uses one training set and requires a `null` per-label cap.
-When you select `group_balanced`, the per-label cap defaults to 1 and the
-number of sampled sets defaults to 10. Each training group must contain both labels.
+`all_samples` uses all eligible training runs in the selected groups and requires
+a `null` per-label cap. `group_balanced` selects the same number of runs from each
+trait state within each group (default cap 1). Each selected group must contain
+both labels. Membership is reproducible within a repeat, independently of the
+held-out fold and number of training groups.
+
+`training_subset_col` restricts only training candidates. Outer CV validation,
+external testing and inference retain their original populations.
 
 `training_group_count` changes only the training side of each outer fold and is
 also applied during final refit. It fails if any scope has too few groups.
 With model selection, it must support at least two groups for inner `logo`, or
 at least `inner_cv_n_splits` for inner K-fold CV.
 
-Group-subset repeats are separate study conditions, not ensemble members. For a
-fixed repeat index, smaller group counts are prefixes of the same deterministic
-group ranking. Increasing the repeat count preserves existing subsets. The
-all-groups (`null`) condition runs once. See [condition comparisons](#ordered-multi-condition-runs).
+Subsampling repeats are independent study conditions. Within a repeat, smaller
+group counts use prefixes of the same deterministic group ranking. Balanced
+sampling uses repeat-specific run rankings within each group and trait state.
+Increasing the repeat count preserves existing subsets. The all-groups
+(`null`) condition with `all_samples` runs once. See [condition comparisons](#ordered-multi-condition-runs).
 
 ## `preprocess`
 
@@ -169,8 +175,8 @@ For `pseudocount: auto`, each training split takes the median of
 distinct OGs in the input TPM table for the species, including explicit zeros
 and before model feature filtering. Use the complete OG TPM table for this mode.
 Inner CV estimates the scale from each inner training split. Expression-only
-ensembles share a scale estimated from the union of their sampled training
-species within each outer fold or final refit. Validation and prediction reuse
+ensembles share the scale estimated from the sampled training species within
+each outer fold or final refit. Validation and prediction reuse
 the corresponding fitted scale. Expression runs record outer and final-refit
 scales in `run_metadata.json` and inner scales in the saved model-selection
 trials when those trials are enabled.
@@ -350,9 +356,8 @@ automatic; see [solver behavior](pipeline-details.md#solver-behavior).
 
 | Key | Default | Purpose / accepted values |
 | --- | --- | --- |
-| `selected_candidate_count` | `null` | Positive number to retain per sampled set |
+| `selected_candidate_count` | `null` | Positive number to retain per training partition |
 | `selected_candidate_percent` | `null` | Percentage in `(0, 100]`; mutually exclusive with count |
-| `candidate_source_policy` | `per_sample_set` | Select independently, or `reuse_first_sample_set` (set 0) |
 | `search_strategy` | `grid` | `grid` or `random` |
 | `trial_count` | `null` | Required positive count for `random` |
 | `search_space` | `{}` | Parameter lists or range specifications |
@@ -663,12 +668,37 @@ For training-group sensitivity:
 ```yaml
 sampling:
   training_group_count: [5, 10, 15, null]
-  group_subsample_repeats: 3
+  subsample_repeats: 3
 ```
 
-Each numeric count gets three independently ranked subsets; the all-groups
-condition runs once. Generated repeat indices do not count as another varying
-field and are recorded in each run's resolved config.
+Each numeric count gets three independently ranked subsets. With
+`group_balanced`, the all-groups condition also uses independent member
+selections. Generated repeat indices are recorded in each resolved config.
+
+To compare coordinated settings on the same validation folds, use named
+`study.conditions` overrides. They share the sweep and repeat settings:
+
+```yaml
+sampling:
+  training_group_count: [5, 10, 15, null]
+  subsample_repeats: 3
+study:
+  conditions:
+    - name: Block all
+      sampling: {training_subset_col: null, strategy: all_samples}
+    - name: Pair all
+      sampling: {training_subset_col: contrast_pair_id, strategy: all_samples}
+    - name: Pair one
+      sampling:
+        training_subset_col: contrast_pair_id
+        strategy: group_balanced
+        max_samples_per_trait_state_per_group: 1
+```
+
+Named overrides cannot change shared dataset, fold, runtime or report settings.
+All conditions use one shared split. Training group and sampled-run membership
+are recorded in `training_group_subsets.tsv`. The study reports pooled and macro
+performance against training-group count, and the actual number of sampled runs.
 
 Condition lists are rejected for input data, outer and inner split controls,
 runtime, evaluation, figures, summary/report controls, and operational preprocessing fields.

@@ -16,7 +16,7 @@ import polars as pl
 
 from phenoradar.colors import figure_colors
 from phenoradar.config import ConfigConditionSet
-from phenoradar.figure_runtime import figure_formats
+from phenoradar.figure_runtime import figure_formats, split_group_label
 from phenoradar.metrics import metric_higher_is_better
 from phenoradar.provenance import ProvenanceError, dataset_fingerprint
 
@@ -49,7 +49,7 @@ _COMPLETED_RUN_STATUSES = {"cv_completed", "full_run_completed"}
 _RANKED_METHOD_PATH = "preprocess.expression.ranked_feature_filter.method"
 _RANKED_MAX_FEATURES_PATH = "preprocess.expression.ranked_feature_filter.max_features"
 _TRAINING_GROUP_COUNT_PATH = "sampling.training_group_count"
-_GROUP_SUBSAMPLE_REPEAT_INDEX_PATH = "sampling.group_subsample_repeat_index"
+_SUBSAMPLE_REPEAT_INDEX_PATH = "sampling.subsample_repeat_index"
 
 
 @dataclass(frozen=True)
@@ -360,7 +360,7 @@ def _condition_axis_labels(raw_labels: Sequence[str]) -> tuple[str, list[str]]:
     if not settings or any(row.keys() != settings[0].keys() for row in settings[1:]):
         return fallback
 
-    repeat_path = _GROUP_SUBSAMPLE_REPEAT_INDEX_PATH
+    repeat_path = _SUBSAMPLE_REPEAT_INDEX_PATH
     primary_paths = [path for path in settings[0] if path != repeat_path]
     varying_paths = [
         path for path in primary_paths
@@ -601,10 +601,11 @@ def _ranked_feature_sensitivity_figures(
 def _training_group_sensitivity_metadata(
     manifest_rows: Sequence[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Load condition axes and effective fold-local group counts for a pure group sweep."""
+    """Load named sampling conditions and effective fold-local training counts."""
     allowed_paths = {
         _TRAINING_GROUP_COUNT_PATH,
-        _GROUP_SUBSAMPLE_REPEAT_INDEX_PATH,
+        _SUBSAMPLE_REPEAT_INDEX_PATH,
+        "study.condition",
     }
     metadata: list[dict[str, Any]] = []
     for row in manifest_rows:
@@ -622,7 +623,7 @@ def _training_group_sensitivity_metadata(
         ):
             return []
         requested = values[_TRAINING_GROUP_COUNT_PATH]
-        configured_repeat_index = values.get(_GROUP_SUBSAMPLE_REPEAT_INDEX_PATH)
+        configured_repeat_index = values.get(_SUBSAMPLE_REPEAT_INDEX_PATH)
         if (requested is not None and not isinstance(requested, int)) or (
             configured_repeat_index is not None
             and not isinstance(configured_repeat_index, int)
@@ -636,14 +637,16 @@ def _training_group_sensitivity_metadata(
             / "training_group_subsets.tsv"
         )
         if not audit_path.exists():
+            audit_path = Path(str(row["run_dir"])) / "cv" / "tables" / "training_group_subsets.tsv"
+        if not audit_path.exists():
             return []
         audit = pl.read_csv(audit_path, separator="\t", null_values="NA").filter(
-            pl.col("scope") == "outer_fold"
+            pl.col("scope").str.starts_with("outer_fold")
         )
         if audit.is_empty():
             return []
         audit_repeat_indices = (
-            audit.get_column("group_subsample_repeat_index").unique().to_list()
+            audit.get_column("subsample_repeat_index").unique().to_list()
         )
         if len(audit_repeat_indices) != 1:
             return []
@@ -662,13 +665,20 @@ def _training_group_sensitivity_metadata(
         )
         if requested is not None and np.any(effective_counts != requested):
             return []
+        sampled_counts = []
+        if "n_sampled_species" in audit.columns:
+            sampled_counts = audit.group_by("fold_id").agg(
+                pl.col("n_sampled_species").sum()
+            )["n_sampled_species"].to_list()
         metadata.append(
             {
+                "condition_name": values.get("study.condition", "All"),
+                "sampled_counts": sampled_counts,
                 "condition_id": str(row["condition_id"]),
                 "condition_index": int(row["condition_index"]),
                 "training_group_count": requested,
                 "full_training_set": requested is None,
-                "group_subsample_repeat_index": int(repeat_index),
+                "subsample_repeat_index": int(repeat_index),
                 "effective_training_groups_mean": float(np.mean(effective_counts)),
                 "effective_training_groups_min": int(np.min(effective_counts)),
                 "effective_training_groups_max": int(np.max(effective_counts)),
@@ -680,10 +690,11 @@ def _training_group_sensitivity_metadata(
         for row in metadata
     }
     repeat_indices = {
-        int(row["group_subsample_repeat_index"])
+        int(row["subsample_repeat_index"])
         for row in metadata
     }
-    return metadata if len(group_settings) >= 2 or len(repeat_indices) >= 2 else []
+    names = {row["condition_name"] for row in metadata}
+    return metadata if max(len(group_settings), len(repeat_indices), len(names)) >= 2 else []
 
 
 def _build_training_group_sensitivity(
@@ -694,76 +705,79 @@ def _build_training_group_sensitivity(
     if not metadata_rows:
         return None
 
-    grouped_metadata: dict[tuple[bool, int | None], list[dict[str, Any]]] = {}
+    grouped_metadata: dict[tuple[str, bool, int | None], list[dict[str, Any]]] = {}
     for row in metadata_rows:
-        key = (bool(row["full_training_set"]), row["training_group_count"])
+        key = (row["condition_name"], bool(row["full_training_set"]), row["training_group_count"])
         grouped_metadata.setdefault(key, []).append(row)
 
-    output: list[dict[str, Any]] = []
-    for (full_training_set, requested), group_rows in grouped_metadata.items():
-        condition_ids = [str(row["condition_id"]) for row in group_rows]
-        effective_means = np.asarray(
-            [float(row["effective_training_groups_mean"]) for row in group_rows],
-            dtype=float,
+    macro_rows: list[dict[str, Any]] = []
+    for row in manifest_rows:
+        path = Path(str(row["run_dir"])) / "cv" / "tables" / "metrics_cv.tsv"
+        macro = pl.read_csv(path, separator="\t", null_values="NA").filter(
+            pl.col("aggregate_scope") == "macro"
         )
+        macro_rows.extend(
+            {"condition_id": str(row["condition_id"]), "metric": metric, "point_estimate": value}
+            for metric, value in macro.select("metric", "metric_value").iter_rows()
+        )
+    metrics_by_scope = {"pooled": condition_metrics}
+    if macro_rows:
+        metrics_by_scope["macro"] = pl.DataFrame(macro_rows)
+
+    output: list[dict[str, Any]] = []
+    for (name, full_training_set, requested), group_rows in grouped_metadata.items():
+        condition_ids = [str(row["condition_id"]) for row in group_rows]
+        effective_means = [float(row["effective_training_groups_mean"]) for row in group_rows]
+        sampled = [count for row in group_rows for count in row["sampled_counts"]]
         effective_min = min(int(row["effective_training_groups_min"]) for row in group_rows)
         effective_max = max(int(row["effective_training_groups_max"]) for row in group_rows)
-        repeat_indices = {
-            int(row["group_subsample_repeat_index"])
-            for row in group_rows
-        }
-        for metric in _METRIC_ORDER:
-            values = np.asarray(
-                condition_metrics.filter(
-                    pl.col("condition_id").is_in(condition_ids)
-                    & (pl.col("metric") == metric)
+        repeat_indices = {int(row["subsample_repeat_index"]) for row in group_rows}
+        for aggregation, metric_table in metrics_by_scope.items():
+            for metric in _METRIC_ORDER:
+                values = np.asarray(
+                    metric_table.filter(
+                        pl.col("condition_id").is_in(condition_ids)
+                        & (pl.col("metric") == metric)
+                    )["point_estimate"].to_list(),
+                    dtype=float,
                 )
-                .sort("condition_index")
-                .get_column("point_estimate")
-                .to_list(),
-                dtype=float,
-            )
-            finite = values[np.isfinite(values)]
-            output.append(
-                {
-                    "training_group_count": requested,
-                    "training_group_count_label": (
-                        "All available" if full_training_set else str(requested)
-                    ),
-                    "full_training_set": full_training_set,
-                    "effective_training_groups_mean": float(np.mean(effective_means)),
-                    "effective_training_groups_min": effective_min,
-                    "effective_training_groups_max": effective_max,
-                    "n_subset_repeats": len(repeat_indices),
-                    "n_conditions": len(group_rows),
-                    "metric": metric,
-                    "n_valid_conditions": int(finite.size),
-                    "point_estimate_mean": (
-                        None if finite.size == 0 else float(np.mean(finite))
-                    ),
-                    "point_estimate_std": (
-                        None if finite.size < 2 else float(np.std(finite, ddof=1))
-                    ),
-                    "point_estimate_min": (
-                        None if finite.size == 0 else float(np.min(finite))
-                    ),
-                    "point_estimate_q1": (
-                        None if finite.size == 0 else float(np.quantile(finite, 0.25))
-                    ),
-                    "point_estimate_median": (
-                        None if finite.size == 0 else float(np.median(finite))
-                    ),
-                    "point_estimate_q3": (
-                        None if finite.size == 0 else float(np.quantile(finite, 0.75))
-                    ),
-                    "point_estimate_max": (
-                        None if finite.size == 0 else float(np.max(finite))
-                    ),
-                }
-            )
-    return pl.DataFrame(output).sort(
-        ["effective_training_groups_mean", "full_training_set", "metric"]
-    )
+                finite = values[np.isfinite(values)]
+                output.append(
+                    {
+                        "condition_name": name,
+                        "training_group_count": requested,
+                        "training_group_count_label": (
+                            "All available" if full_training_set else str(requested)
+                        ),
+                        "full_training_set": full_training_set,
+                        "effective_training_groups_mean": float(np.mean(effective_means)),
+                        "effective_training_groups_min": effective_min,
+                        "effective_training_groups_max": effective_max,
+                        "training_runs_median": float(np.median(sampled)) if sampled else None,
+                        "training_runs_min": min(sampled) if sampled else None,
+                        "training_runs_max": max(sampled) if sampled else None,
+                        "n_subset_repeats": len(repeat_indices),
+                        "n_conditions": len(group_rows),
+                        "aggregation": aggregation,
+                        "metric": metric,
+                        "n_valid_conditions": int(finite.size),
+                        "point_estimate_mean": float(np.mean(finite)) if finite.size else None,
+                        "point_estimate_std": (
+                            float(np.std(finite, ddof=1)) if finite.size >= 2 else None
+                        ),
+                        "point_estimate_min": float(np.min(finite)) if finite.size else None,
+                        "point_estimate_q1": (
+                            float(np.quantile(finite, 0.25)) if finite.size else None
+                        ),
+                        "point_estimate_median": float(np.median(finite)) if finite.size else None,
+                        "point_estimate_q3": (
+                            float(np.quantile(finite, 0.75)) if finite.size else None
+                        ),
+                        "point_estimate_max": float(np.max(finite)) if finite.size else None,
+                        "point_estimates_json": json.dumps(finite.tolist()),
+                    }
+                )
+    return pl.DataFrame(output)
 
 
 def _training_group_sensitivity_figure(
@@ -771,60 +785,92 @@ def _training_group_sensitivity_figure(
     *,
     output_dir: Path,
 ) -> tuple[Path, ...]:
-    settings = (
-        sensitivity.select(
-            "effective_training_groups_mean", "training_group_count_label"
-        )
-        .unique()
-        .sort("effective_training_groups_mean")
+    names = sensitivity["condition_name"].unique(maintain_order=True).to_list()
+    colors = [figure_colors().base, "#0072B2", "#D55E00", "#9467BD", "#00865F"]
+    markers = ["o", "s", "^", "D", "v"]
+    settings = sensitivity.select(
+        "effective_training_groups_mean", "training_group_count_label"
+    ).unique().sort("effective_training_groups_mean")
+    x_ticks = settings["effective_training_groups_mean"].to_numpy()
+    x_labels = [
+        f"{count:g}" if label == "All available" else label
+        for count, label in settings.iter_rows()
+    ]
+    group_name = split_group_label(short=True).lower()
+    x_label = f"Number of training {group_name}s"
+    paths: list[Path] = []
+    for aggregation in sensitivity["aggregation"].unique(maintain_order=True):
+        fig, axes = plt.subplots(2, 3, figsize=(10.5, 6.6), squeeze=False)
+        for axis, metric in zip(axes.flat, _METRIC_ORDER, strict=True):
+            for i, name in enumerate(names):
+                rows = sensitivity.filter(
+                    (pl.col("aggregation") == aggregation) & (pl.col("metric") == metric)
+                    & (pl.col("condition_name") == name)
+                ).sort("effective_training_groups_mean")
+                x = rows["effective_training_groups_mean"].to_numpy()
+                points = rows["point_estimate_mean"].to_numpy()
+                minimum = rows["point_estimate_min"].to_numpy()
+                maximum = rows["point_estimate_max"].to_numpy()
+                finite = np.isfinite(points)
+                color, marker = colors[i % len(colors)], markers[i % len(markers)]
+                if np.any(finite):
+                    axis.errorbar(
+                        x[finite], points[finite],
+                        yerr=np.vstack((points[finite] - minimum[finite],
+                                        maximum[finite] - points[finite])).clip(min=0),
+                        marker=marker, markersize=4, linewidth=1.2, capsize=2,
+                        color=color, label=name,
+                    )
+                    for position, raw in zip(x, rows["point_estimates_json"], strict=True):
+                        replicates = json.loads(raw)
+                        axis.scatter([position] * len(replicates), replicates, s=12,
+                                     color=color, alpha=0.4)
+            axis.set_xticks(x_ticks, labels=x_labels)
+            axis.set_xlabel(x_label)
+            axis.set_ylabel(_METRIC_LABELS[metric])
+            if metric in {"roc_auc", "average_precision", "balanced_accuracy"}:
+                axis.set_ylim(0, 1.03)
+            elif metric == "mcc":
+                axis.set_ylim(-1.03, 1.03)
+            axis.grid(alpha=0.25)
+        if len(names) > 1:
+            handles, labels = axes[0, 0].get_legend_handles_labels()
+            fig.legend(handles, labels, loc="upper center", ncol=min(len(names), 4), frameon=False)
+        fig.tight_layout(rect=(0, 0, 1, 0.94 if len(names) > 1 else 1))
+        paths.extend(_save_figure_formats(
+            fig, output_dir / f"training_group_sensitivity_{aggregation}"
+        ))
+
+    samples = sensitivity.filter(
+        (pl.col("aggregation") == "pooled") & (pl.col("metric") == "mcc")
+        & pl.col("training_runs_median").is_not_null()
     )
-    x_ticks = np.asarray(
-        settings.get_column("effective_training_groups_mean").to_list(), dtype=float
-    )
-    x_labels = [str(value) for value in settings.get_column("training_group_count_label")]
-    fig, axes = plt.subplots(2, 3, figsize=(10.5, 7.2), squeeze=False)
-    for axis, metric in zip(axes.flat, _METRIC_ORDER, strict=True):
-        rows = sensitivity.filter(pl.col("metric") == metric).sort(
-            "effective_training_groups_mean"
-        )
-        x = np.asarray(rows.get_column("effective_training_groups_mean").to_list(), dtype=float)
-        points = np.asarray(rows.get_column("point_estimate_mean").to_list(), dtype=float)
-        lower = np.asarray(rows.get_column("point_estimate_q1").to_list(), dtype=float)
-        upper = np.asarray(rows.get_column("point_estimate_q3").to_list(), dtype=float)
-        minimum = np.asarray(rows.get_column("point_estimate_min").to_list(), dtype=float)
-        maximum = np.asarray(rows.get_column("point_estimate_max").to_list(), dtype=float)
-        finite = np.isfinite(points)
-        if np.any(finite):
-            range_lower = np.maximum(0.0, points - minimum)
-            range_upper = np.maximum(0.0, maximum - points)
-            range_error = np.vstack((range_lower, range_upper))
-            range_error[:, ~(np.isfinite(minimum) & np.isfinite(maximum))] = 0.0
-            axis.errorbar(
-                x[finite],
-                points[finite],
-                yerr=range_error[:, finite],
-                marker="o",
-                markersize=4,
-                linewidth=1.2,
-                capsize=2,
-                color=figure_colors().base,
+    if samples.height:
+        fig, axis = plt.subplots(figsize=(5.6, 3.5))
+        for i, name in enumerate(names):
+            rows = samples.filter(pl.col("condition_name") == name).sort(
+                "effective_training_groups_mean"
             )
-            interval = finite & np.isfinite(lower) & np.isfinite(upper)
-            if np.any(interval):
-                axis.fill_between(
-                    x[interval],
-                    lower[interval],
-                    upper[interval],
-                    color=figure_colors().base,
-                    alpha=0.18,
-                    linewidth=0,
-                )
+            x, median = (
+                rows["effective_training_groups_mean"].to_numpy(),
+                rows["training_runs_median"].to_numpy(),
+            )
+            axis.errorbar(
+                x, median,
+                yerr=np.vstack((median - rows["training_runs_min"].to_numpy(),
+                                rows["training_runs_max"].to_numpy() - median)),
+                color=colors[i % len(colors)], marker=markers[i % len(markers)],
+                linewidth=1.2, markersize=4, capsize=2, label=name,
+            )
         axis.set_xticks(x_ticks, labels=x_labels)
-        axis.set_xlabel("Number of training groups")
-        axis.set_ylabel(_METRIC_LABELS[metric])
-        axis.grid(alpha=0.25)
-    fig.tight_layout()
-    return _save_figure_formats(fig, output_dir / "training_group_sensitivity")
+        axis.set_xlabel(x_label)
+        axis.set_ylabel("Number of training runs")
+        axis.set_yscale("log")
+        if len(names) > 1:
+            axis.legend(frameon=False)
+        fig.tight_layout()
+        paths.extend(_save_figure_formats(fig, output_dir / "training_sample_counts"))
+    return tuple(paths)
 
 
 def _datasets_are_comparable(metadata_rows: Sequence[dict[str, Any]]) -> bool:

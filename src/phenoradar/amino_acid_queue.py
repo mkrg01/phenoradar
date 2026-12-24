@@ -24,13 +24,13 @@ from phenoradar.combined import ExpressionInput
 from phenoradar.config import AppConfig
 from phenoradar.cv import (
     SelectedCandidate,
+    _filter_training_candidates,
     _inner_cv_splits,
     _runtime_n_jobs,
     _sample_training_sets,
     _score_std_error_from_trial_rows,
     _select_training_groups,
     _selection_is_active,
-    _selection_source_sample_set_id,
 )
 from phenoradar.model_selection import Candidate, generate_candidates
 from phenoradar.resource_budget import memory_budget
@@ -115,12 +115,13 @@ def _plan(config: AppConfig, rows: pl.DataFrame, scope: str,
           directory: Path, model_base: int) -> _Scope:
     from phenoradar.amino_acid_run import _arrays
 
-    _, y, groups, _ = _arrays(rows)
+    rows = _filter_training_candidates(config, rows)
+    species, y, groups, _ = _arrays(rows)
     subset = _select_training_groups(config, y, groups, scope=scope, fold_id=scope)
-    sampled = _sample_training_sets(config, y, groups, scope, [], subset.group_ids)
+    sampled = _sample_training_sets(config, y, groups, species, subset.group_ids)
     sources = {}
     for sample in range(len(sampled)):
-        source_id = _selection_source_sample_set_id(config, sample)
+        source_id = sample
         if source_id in sources:
             continue
         local = rows[sampled[source_id].tolist()]
@@ -169,7 +170,6 @@ def queue_workers(config: AppConfig, usage: SparseUsage, n: int,
         refits -= 1
     workers = min(jobs - refits, (budget - refits * refit) // inner)
     if (packed_refit and 0 < workers < 3 and refits == 2 and jobs >= 5
-            and config.sampling.sampled_set_count == 1
             and config.model_selection.selected_candidate_count == 1
             and usage.matrix_bytes > 0 and usage.peak_rss_bytes > 0):
         # Packed refits keep block references instead of concatenating a second

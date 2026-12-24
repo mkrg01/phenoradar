@@ -28,7 +28,7 @@ def test_annotated_config_round_trips_all_fields_and_quoted_values() -> None:
                 "tree_path": "data/first line\nsecond line.nwk",
                 "orthogroup_tpm": {"sample_id_col": "null"},
             },
-            "sampling": {"training_group_count": 5, "group_subsample_repeat_index": 3},
+            "sampling": {"training_group_count": 5, "subsample_repeat_index": 3},
         }
     )
 
@@ -45,7 +45,7 @@ def test_annotated_config_round_trips_all_fields_and_quoted_values() -> None:
         "inner_cv_strategy: null  # choices: logo, group_kfold, stratified_group_kfold, null"
     ) in rendered
     assert "tree_path:" in rendered and "# type: string or null" in rendered
-    assert "group_subsample_repeat_index: 3" in rendered
+    assert "subsample_repeat_index: 3" in rendered
 
 
 @pytest.mark.parametrize(
@@ -350,14 +350,12 @@ def test_empty_config_file_resolves_to_defaults(tmp_path: Path) -> None:
     assert resolved.split.require_both_trait_states_per_group is False
     assert resolved.sampling.strategy == "all_samples"
     assert resolved.sampling.max_samples_per_trait_state_per_group is None
-    assert resolved.sampling.sampled_set_count == 1
     assert resolved.sampling.training_group_count is None
-    assert resolved.sampling.group_subsample_repeats == 1
-    assert resolved.sampling.group_subsample_repeat_index == 1
+    assert resolved.sampling.subsample_repeats == 1
+    assert resolved.sampling.subsample_repeat_index == 1
     assert resolved.model.weighting == "none"
     assert resolved.model_selection.selection_metric == "log_loss"
     assert resolved.model_selection.selection_rule == "best"
-    assert resolved.model_selection.candidate_source_policy == "per_sample_set"
     assert resolved.preprocess.expression.absent_feature_fill == 0
     assert resolved.preprocess.expression.expression_transform.method == "log1p"
     assert resolved.preprocess.expression.sparse_feature_filter.enabled is True
@@ -383,14 +381,12 @@ def test_allow_empty_config_paths_resolves_to_defaults() -> None:
     assert resolved.split.require_both_trait_states_per_group is False
     assert resolved.sampling.strategy == "all_samples"
     assert resolved.sampling.max_samples_per_trait_state_per_group is None
-    assert resolved.sampling.sampled_set_count == 1
     assert resolved.sampling.training_group_count is None
-    assert resolved.sampling.group_subsample_repeats == 1
-    assert resolved.sampling.group_subsample_repeat_index == 1
+    assert resolved.sampling.subsample_repeats == 1
+    assert resolved.sampling.subsample_repeat_index == 1
     assert resolved.model.weighting == "none"
     assert resolved.model_selection.selection_metric == "log_loss"
     assert resolved.model_selection.selection_rule == "best"
-    assert resolved.model_selection.candidate_source_policy == "per_sample_set"
     assert resolved.preprocess.expression.absent_feature_fill == 0
     assert resolved.preprocess.expression.expression_transform.method == "log1p"
     assert resolved.preprocess.expression.sparse_feature_filter.enabled is True
@@ -497,17 +493,16 @@ split:
 
 
 @pytest.mark.parametrize(
-    ("overrides", "expected_cap", "expected_count"),
+    ("overrides", "expected_cap"),
     [
-        ("", 1, 10),
-        ("  max_samples_per_trait_state_per_group: null\n  sampled_set_count: 3\n", None, 3),
+        ("", 1),
+        ("  max_samples_per_trait_state_per_group: null\n", None),
     ],
 )
 def test_group_balanced_sampling_defaults_and_overrides(
     tmp_path: Path,
     overrides: str,
     expected_cap: int | None,
-    expected_count: int,
 ) -> None:
     config_path = _write(
         tmp_path / "sampling.yml",
@@ -517,7 +512,6 @@ def test_group_balanced_sampling_defaults_and_overrides(
     sampling = load_and_resolve_config([config_path]).sampling
 
     assert sampling.max_samples_per_trait_state_per_group == expected_cap
-    assert sampling.sampled_set_count == expected_count
 
 
 def test_all_samples_rejects_group_balancing_fields(tmp_path: Path) -> None:
@@ -684,7 +678,7 @@ split:
         load_and_resolve_config([cfg])
 
 
-def test_all_samples_requires_sampled_set_count_one(tmp_path: Path) -> None:
+def test_removed_sampled_set_count_is_rejected(tmp_path: Path) -> None:
     cfg = _write(
         tmp_path / "invalid.yml",
         """
