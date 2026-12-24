@@ -24,6 +24,7 @@ from phenoradar.abstention import prediction_label_expr
 from phenoradar.config import AppConfig, PredictConfig
 from phenoradar.config.schema import PhylogeneticImputationConfig
 from phenoradar.provenance import sha256_file
+from phenoradar.table_io import write_tsv
 from phenoradar.timing import TimingRecorder
 from phenoradar.trait_reference import (
     merge_observed_traits,
@@ -512,7 +513,7 @@ def write_phylogenetic_imputation(
         (artifacts.comparison, "phylogenetic_comparison.tsv"),
         (positive, "phylogenetic_positive_candidates.tsv"),
     ]:
-        frame.write_csv(tables / filename, separator="\t", null_value="NA", float_precision=10)
+        write_tsv(frame, tables / filename)
     metadata["status"] = prepared_fit.status
     metadata["warnings"] = artifacts.warnings
     (directory / "metadata.json").write_text(

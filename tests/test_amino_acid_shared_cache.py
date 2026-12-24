@@ -69,8 +69,8 @@ def test_shared_cache_preserves_cv_and_full_run(tmp_path: Path, monkeypatch, agg
     for relative in ["cv/tables/model_selection_trials.tsv", "cv/tables/prediction_cv.tsv",
                      "model/tables/model_selection_trials.tsv",
                      "model/tables/amino_acid_site_scores.tsv",
-                     "external_test/tables/pred_external_test.tsv",
-                     "inference/tables/pred_inference.tsv"]:
+                     "external_test/tables/prediction_external_test.tsv",
+                     "inference/tables/prediction_inference.tsv"]:
         a = pl.read_csv(baseline / relative, separator="\t", infer_schema_length=None)
         b = pl.read_csv(actual / relative, separator="\t", schema_overrides=a.schema,
                         infer_schema_length=None)

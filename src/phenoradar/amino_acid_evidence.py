@@ -16,6 +16,7 @@ from phenoradar.cv import _fold_ids
 from phenoradar.figure_runtime import use_figure_settings
 from phenoradar.orthodb import orthodb_annotations_path
 from phenoradar.orthogroup_annotation import load_orthogroup_annotations
+from phenoradar.table_io import read_predictions, write_tsv
 
 _SITE = ["orthogroup", "alignment_pos_1based"]
 _SAMPLE = ["scope", "sample_set_id"]
@@ -23,8 +24,6 @@ _MODEL = [*_SAMPLE, "candidate_index"]
 _TARGET = ["scope", "species"]
 _COORD = [*_SAMPLE, "species", *_SITE]
 _FEATURE = [*_TARGET, *_SITE]
-_STAGE = {"cv": "prediction_cv", "external_test": "pred_external_test",
-          "inference": "pred_inference"}
 
 
 class EvidenceError(ValueError):
@@ -39,10 +38,7 @@ def _read(path: Path) -> pl.DataFrame:
 
 def _targets(frame: pl.DataFrame, stage: str) -> pl.DataFrame:
     if stage == "cv":
-        frame = frame.with_columns(
-            ("outer_fold_" + pl.col("fold_id")).alias("scope"),
-            pl.col("label").alias("true_label"),
-        )
+        frame = frame.with_columns(("outer_fold_" + pl.col("fold_id")).alias("scope"))
     else:
         frame = frame.with_columns(pl.lit("final_refit").alias("scope"))
     frame = frame.with_columns(pl.col("pred_label_fixed_threshold").alias("pred_label"))
@@ -268,14 +264,12 @@ def write_amino_acid_evidence(
         if groups:
             annotations = load_orthogroup_annotations(
                 orthodb_annotations_path(release), feature_names=groups)
-    for stage, name in _STAGE.items():
+    for stage in ("cv", "external_test", "inference"):
         tables = run_dir / stage / "tables"
-        path = tables / f"{name}.tsv"
+        path = tables / f"prediction_{stage}.tsv"
         if not path.is_file():
             continue
-        predictions = _read(path).with_columns(pl.col("pred_label_selective").cast(pl.Int64))
-        if "true_label" in predictions.columns:
-            predictions = predictions.with_columns(pl.col("true_label").cast(pl.Int64))
+        predictions = read_predictions(path)
         destination = output / stage / "tables"
         destination.mkdir(parents=True, exist_ok=True)
         abstention_summary(predictions).write_csv(destination / "abstention_summary.tsv",
@@ -288,13 +282,17 @@ def write_amino_acid_evidence(
             expected = targets if external else predictions
             cross_fold = (fold_tables or {}).get(stage)
             if fold_tables is None and (tables / filename).is_file():
-                saved = _read(tables / filename)
-                # Earlier AA reports used the external filename for final refit members.
-                if "fold_id" in saved.columns or "scope" not in saved.columns:
-                    cross_fold = saved
+                if external:
+                    cross_fold = _read(tables / filename)
+                else:
+                    cross_fold = pl.read_csv(
+                        tables / filename, separator="\t",
+                        schema_overrides={"sample_id": pl.String, "fold_id": pl.String},
+                    ).rename({"sample_id": "species"})
             if cross_fold is not None:
                 _check_folds(cross_fold, expected, _fold_ids(manifest), external=external)
-                cross_fold.write_csv(destination / filename, separator="\t")
+                exported = cross_fold if external else cross_fold.rename({"species": "sample_id"})
+                write_tsv(exported, destination / filename)
             elif expected.height:
                 if fold_tables is not None:
                     raise EvidenceError(f"Missing outer predictions for {stage}")

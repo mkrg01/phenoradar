@@ -19,6 +19,7 @@ from phenoradar.config import ConfigConditionSet
 from phenoradar.figure_runtime import figure_formats, split_group_label
 from phenoradar.metrics import metric_higher_is_better
 from phenoradar.provenance import ProvenanceError, dataset_fingerprint
+from phenoradar.table_io import write_tsv
 
 matplotlib.use("Agg")
 from matplotlib import pyplot as plt
@@ -236,24 +237,34 @@ def _condition_metric_rows(row: dict[str, Any]) -> list[dict[str, Any]]:
     if not metrics_path.exists():
         raise StudyError(f"Condition metrics were not found: {metrics_path}")
 
-    point_by_metric: dict[str, float | None] = {}
     metrics = pl.read_csv(metrics_path, separator="\t", null_values="NA")
-    micro = metrics.filter(pl.col("aggregate_scope") == "micro")
-    for metric_row in micro.select("metric", "metric_value").iter_rows(named=True):
-        value = metric_row["metric_value"]
-        point_by_metric[str(metric_row["metric"])] = None if value is None else float(value)
-
+    scores = {
+        (m["aggregate_scope"], m["metric"]): m
+        for m in metrics.filter(pl.col("aggregate_scope").is_in(["pooled", "macro"]))
+        .iter_rows(named=True)
+    }
+    if len(scores) != 2 * len(_METRIC_ORDER) or any(
+        (aggregation, metric) not in scores
+        for aggregation in ("pooled", "macro")
+        for metric in _METRIC_ORDER
+    ):
+        raise StudyError(f"Expected pooled and macro evaluation rows in {metrics_path}")
     output: list[dict[str, Any]] = []
-    for metric in _METRIC_ORDER:
-        output.append(
-            {
+    for aggregation in ("pooled", "macro"):
+        for metric in _METRIC_ORDER:
+            score = scores[aggregation, metric]
+            value = score["metric_value"]
+            output.append({
                 "condition_index": int(row["condition_index"]),
                 "condition_id": str(row["condition_id"]),
                 "condition_label": str(row["condition_label"]),
+                "aggregation": aggregation,
                 "metric": metric,
-                "point_estimate": point_by_metric.get(metric),
-            }
-        )
+                "point_estimate": (
+                    float(value) if value is not None and np.isfinite(value) else None
+                ),
+                "n_valid_folds": score.get("n_valid_folds"),
+            })
     return output
 
 
@@ -700,7 +711,7 @@ def _training_group_sensitivity_metadata(
 def _build_training_group_sensitivity(
     condition_metrics: pl.DataFrame,
     manifest_rows: Sequence[dict[str, Any]],
-) -> pl.DataFrame | None:
+) -> tuple[pl.DataFrame, pl.DataFrame] | None:
     metadata_rows = _training_group_sensitivity_metadata(manifest_rows)
     if not metadata_rows:
         return None
@@ -710,19 +721,14 @@ def _build_training_group_sensitivity(
         key = (row["condition_name"], bool(row["full_training_set"]), row["training_group_count"])
         grouped_metadata.setdefault(key, []).append(row)
 
-    macro_rows: list[dict[str, Any]] = []
-    for row in manifest_rows:
-        path = Path(str(row["run_dir"])) / "cv" / "tables" / "metrics_cv.tsv"
-        macro = pl.read_csv(path, separator="\t", null_values="NA").filter(
-            pl.col("aggregate_scope") == "macro"
-        )
-        macro_rows.extend(
-            {"condition_id": str(row["condition_id"]), "metric": metric, "point_estimate": value}
-            for metric, value in macro.select("metric", "metric_value").iter_rows()
-        )
-    metrics_by_scope = {"pooled": condition_metrics}
-    if macro_rows:
-        metrics_by_scope["macro"] = pl.DataFrame(macro_rows)
+    by_repeat = pl.DataFrame(
+        [{key: value for key, value in row.items() if key != "sampled_counts"}
+         for row in metadata_rows],
+        schema_overrides={"training_group_count": pl.Int64},
+    ).join(
+        condition_metrics.drop("condition_index", "condition_label"),
+        on="condition_id", maintain_order="left",
+    )
 
     output: list[dict[str, Any]] = []
     for (name, full_training_set, requested), group_rows in grouped_metadata.items():
@@ -732,16 +738,15 @@ def _build_training_group_sensitivity(
         effective_min = min(int(row["effective_training_groups_min"]) for row in group_rows)
         effective_max = max(int(row["effective_training_groups_max"]) for row in group_rows)
         repeat_indices = {int(row["subsample_repeat_index"]) for row in group_rows}
-        for aggregation, metric_table in metrics_by_scope.items():
+        group_scores = by_repeat.filter(pl.col("condition_id").is_in(condition_ids))
+        for aggregation in ("pooled", "macro"):
             for metric in _METRIC_ORDER:
-                values = np.asarray(
-                    metric_table.filter(
-                        pl.col("condition_id").is_in(condition_ids)
-                        & (pl.col("metric") == metric)
-                    )["point_estimate"].to_list(),
+                finite = np.asarray(
+                    group_scores.filter(
+                        (pl.col("aggregation") == aggregation) & (pl.col("metric") == metric)
+                    )["point_estimate"].drop_nulls().to_list(),
                     dtype=float,
                 )
-                finite = values[np.isfinite(values)]
                 output.append(
                     {
                         "condition_name": name,
@@ -774,14 +779,14 @@ def _build_training_group_sensitivity(
                             float(np.quantile(finite, 0.75)) if finite.size else None
                         ),
                         "point_estimate_max": float(np.max(finite)) if finite.size else None,
-                        "point_estimates_json": json.dumps(finite.tolist()),
                     }
                 )
-    return pl.DataFrame(output)
+    return pl.DataFrame(output, schema_overrides={"training_group_count": pl.Int64}), by_repeat
 
 
 def _training_group_sensitivity_figure(
     sensitivity: pl.DataFrame,
+    by_repeat: pl.DataFrame,
     *,
     output_dir: Path,
 ) -> tuple[Path, ...]:
@@ -804,6 +809,11 @@ def _training_group_sensitivity_figure(
                markersize=4, linewidth=1.2)
         for name, (color, marker, line_style) in zip(names, styles, strict=True)
     ]
+    size_keys = ["condition_name", "training_group_count"]
+    points = by_repeat.filter(pl.col("point_estimate").is_not_null()).join(
+        sensitivity.select(*size_keys, "effective_training_groups_mean").unique(),
+        on=size_keys, nulls_equal=True, suffix="_plotted",
+    )
 
     paths: list[Path] = []
     for aggregation in sensitivity["aggregation"].unique(maintain_order=True):
@@ -823,10 +833,14 @@ def _training_group_sensitivity_figure(
                     if not np.isfinite(median).any():
                         continue
                     if spread == "points":
-                        by_size = [json.loads(raw) for raw in rows["point_estimates_json"]]
+                        replicate_points = points.filter(
+                            (pl.col("aggregation") == aggregation)
+                            & (pl.col("metric") == metric)
+                            & (pl.col("condition_name") == name)
+                        )
                         axis.scatter(
-                            np.repeat(x, [len(values) for values in by_size]),
-                            [value for values in by_size for value in values],
+                            replicate_points["effective_training_groups_mean_plotted"].to_numpy(),
+                            replicate_points["point_estimate"].to_numpy(),
                             marker=marker, color=color, alpha=0.45,
                             s=11 if marker == "x" else 8,
                             linewidths=0.7 if marker == "x" else 0,
@@ -957,7 +971,10 @@ def generate_study_report(
         raise StudyError("Study conditions do not share one dataset and split fingerprint")
 
     metric_rows = [metric for row in ordered_rows for metric in _condition_metric_rows(row)]
-    condition_metrics = pl.DataFrame(metric_rows).sort(["condition_index", "metric"])
+    all_scores = pl.DataFrame(
+        metric_rows, schema_overrides={"point_estimate": pl.Float64, "n_valid_folds": pl.Int64},
+    ).sort(["condition_index", "aggregation", "metric"])
+    condition_metrics = all_scores.filter(pl.col("aggregation") == "pooled")
     pairwise_rows = _pairwise_rows(ordered_rows, condition_metrics)
     pairwise = pl.DataFrame(pairwise_rows).sort(
         ["condition_a_index", "condition_b_index", "metric"]
@@ -967,32 +984,17 @@ def generate_study_report(
     figures_dir = study_dir / "figures"
     tables_dir.mkdir(parents=True, exist_ok=True)
     figures_dir.mkdir(parents=True, exist_ok=True)
-    condition_metrics.write_csv(
-        tables_dir / "condition_metrics.tsv",
-        separator="\t",
-        float_precision=10,
-        null_value="NA",
-    )
-    pairwise.write_csv(
-        tables_dir / "pairwise_comparisons.tsv",
-        separator="\t",
-        float_precision=10,
-        null_value="NA",
-    )
-    training_group_sensitivity = _build_training_group_sensitivity(
-        condition_metrics,
-        ordered_rows,
-    )
+    write_tsv(condition_metrics, tables_dir / "condition_metrics.tsv")
+    write_tsv(pairwise, tables_dir / "pairwise_comparisons.tsv")
+    sensitivity = _build_training_group_sensitivity(all_scores, ordered_rows)
+    training_group_sensitivity = None
     training_group_figure_paths: tuple[Path, ...] = ()
-    if training_group_sensitivity is not None:
-        training_group_sensitivity.write_csv(
-            tables_dir / "training_group_sensitivity.tsv",
-            separator="\t",
-            float_precision=10,
-            null_value="NA",
-        )
+    if sensitivity is not None:
+        training_group_sensitivity, by_repeat = sensitivity
+        write_tsv(training_group_sensitivity, tables_dir / "training_group_sensitivity.tsv")
+        write_tsv(by_repeat, tables_dir / "training_group_sensitivity_by_repeat.tsv")
         training_group_figure_paths = _training_group_sensitivity_figure(
-            training_group_sensitivity,
+            training_group_sensitivity, by_repeat,
             output_dir=figures_dir,
         )
     figure_paths = (

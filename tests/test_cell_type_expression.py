@@ -255,6 +255,17 @@ def test_run_writes_atlas_figures(
     selected = formats or ["pdf"]
     assert not list(run.glob("*/figures/cell_type_*.*"))
     assert not list(run.glob("*/tables/cell_type_*.tsv"))
+    expression = pl.read_csv(
+        figure_dir.parent.parent / "tables/cell_type/cell_type_expression.tsv",
+        separator="\t", null_values="NA",
+    )
+    og, expected_cpm = ("OG1", [100_000, 200_000]) if mode == "amino_acid" else (
+        "EXPR", [300_000, 100_000],
+    )
+    plotted = expression.filter(pl.col("orthogroup") == og)
+    assert plotted["cell_type"].to_list() == ["type_b", "type_a"]
+    np.testing.assert_allclose(plotted["cpm"], expected_cpm)
+    np.testing.assert_allclose(plotted["z_score"], row_zscores(np.array([expected_cpm], float))[0])
     stems = {"cell_type_expression_cpm": "CPM", "cell_type_expression_zscore": "Row z-score"}
     assert set(run.glob("*/figures/cell_type/cell_type_expression_*")) == {
         figure_dir / f"{stem}.{extension}" for extension in selected for stem in stems

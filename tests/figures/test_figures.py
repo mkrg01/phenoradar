@@ -58,7 +58,7 @@ def _minimal_metrics_cv() -> pl.DataFrame:
     return pl.DataFrame(
         [
             {
-                "aggregate_scope": "NA",
+                "aggregate_scope": "fold",
                 "fold_id": "0",
                 "metric": "mcc",
                 "metric_value": 0.5,
@@ -76,7 +76,7 @@ def _minimal_metrics_cv() -> pl.DataFrame:
                 "n_valid_folds": 1,
             },
             {
-                "aggregate_scope": "micro",
+                "aggregate_scope": "pooled",
                 "fold_id": "NA",
                 "metric": "mcc",
                 "metric_value": 0.5,
@@ -1130,12 +1130,12 @@ def test_write_run_figures_rejects_invalid_metrics_schema(tmp_path: Path) -> Non
 
 
 def test_write_run_figures_rejects_metrics_without_aggregate_rows(tmp_path: Path) -> None:
-    with pytest.raises(FigureError, match="does not contain macro/micro aggregate rows"):
+    with pytest.raises(FigureError, match="does not contain macro or pooled aggregate rows"):
         write_run_figures(
             run_dir=tmp_path / "run",
             metrics_cv=pl.DataFrame(
                 {
-                    "aggregate_scope": ["NA"],
+                    "aggregate_scope": ["fold"],
                     "fold_id": ["0"],
                     "metric": ["mcc"],
                     "metric_value": [0.5],
@@ -1973,13 +1973,13 @@ def test_cv_metric_overview_retains_unequal_fold_scores_and_log_loss(tmp_path: P
     })
     data = pl.DataFrame(figures_mod._cv_population_metric_rows(frame))
     log_loss = data.filter(pl.col("metric") == "log_loss")
-    fold_losses = log_loss.filter(pl.col("aggregate_scope") == "NA").sort("fold_id")[
+    fold_losses = log_loss.filter(pl.col("aggregate_scope") == "fold").sort("fold_id")[
         "metric_value"
     ].to_numpy()
     assert log_loss.filter(pl.col("aggregate_scope") == "macro")["metric_value"][0] == (
         pytest.approx(np.mean(fold_losses))
     )
-    assert log_loss.filter(pl.col("aggregate_scope") == "micro")["metric_value"][0] == (
+    assert log_loss.filter(pl.col("aggregate_scope") == "pooled")["metric_value"][0] == (
         pytest.approx(np.average(fold_losses, weights=[2, 4]))
     )
     path = tmp_path / "performance_metrics.svg"

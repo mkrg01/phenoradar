@@ -23,6 +23,7 @@ from phenoradar.figure_runtime import use_figure_settings
 from phenoradar.figures import FigureError, _feature_axis_labels, _save_figure
 from phenoradar.og_expression_figures import expression_orthogroups
 from phenoradar.orthogroup_annotation import load_orthogroup_annotations
+from phenoradar.table_io import write_tsv
 
 
 def validate_atlas_inputs(config: CellTypeAtlasConfig) -> None:
@@ -263,12 +264,25 @@ def write_cell_type_expression_figures(
             )
             labels = _feature_axis_labels(orthogroups, annotations)
             ranked_cpm = cpm[:len(orthogroups)]
+            zscores = row_zscores(ranked_cpm)
+            tables = run_dir / stage / "tables" / "cell_type"
+            tables.mkdir(parents=True, exist_ok=True)
+            write_tsv(
+                pl.DataFrame({
+                    "orthogroup": [og for og in orthogroups for _ in cell_types],
+                    "og_rank": np.repeat(np.arange(1, len(orthogroups) + 1), len(cell_types)),
+                    "cell_type": cell_types * len(orthogroups),
+                    "cpm": ranked_cpm.ravel(),
+                    "z_score": zscores.ravel(),
+                }),
+                tables / "cell_type_expression.tsv",
+            )
             _plot(
                 out / "cell_type_expression_cpm.svg", labels, cell_types, ranked_cpm, zscore=False,
             )
             _plot(
                 out / "cell_type_expression_zscore.svg", labels, cell_types,
-                row_zscores(ranked_cpm), zscore=True,
+                zscores, zscore=True,
             )
         if enrichment_candidates is not None:
             indices = {og: i for i, og in enumerate(atlas_ogs)}

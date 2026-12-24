@@ -88,7 +88,7 @@ def test_sequence_comparison_rejects_changed_or_unverified_inputs(case: str) -> 
 def _write_condition(
     run_dir: Path,
     *,
-    points: dict[str, float],
+    points: dict[str, float | None],
 ) -> None:
     cv_tables = run_dir / "cv" / "tables"
     split_tables = run_dir / "split" / "tables"
@@ -97,13 +97,12 @@ def _write_condition(
     (run_dir / "resolved_config.yml").write_text("runtime:\n  n_jobs: 1\n", encoding="utf-8")
     pl.DataFrame(
         {
-            "aggregate_scope": [None] * len(_METRICS) + ["micro"] * len(_METRICS),
-            "fold_id": [1] * len(_METRICS) + [None] * len(_METRICS),
-            "metric": [*list(_METRICS), *list(_METRICS)],
-            "metric_value": [
-                *[points[metric] for metric in _METRICS],
-                *[points[metric] for metric in _METRICS],
-            ],
+            "aggregate_scope": [scope for scope in ("fold", "pooled", "macro") for _ in _METRICS],
+            "fold_id": [1] * len(_METRICS) + [None] * (2 * len(_METRICS)),
+            "metric": list(_METRICS) * 3,
+            "metric_value": [points[metric] for metric in _METRICS] * 3,
+            "n_valid_folds": [None] * len(_METRICS)
+            + [int(points[metric] is not None) for metric in _METRICS] * 2,
         }
     ).write_csv(cv_tables / "metrics_cv.tsv", separator="\t", null_value="NA")
     pl.DataFrame(
@@ -117,7 +116,8 @@ def _write_condition(
         }
     ).write_csv(split_tables / "split_manifest.tsv", separator="\t")
     pl.DataFrame(
-        {"fold_id": ["0"], "species": ["sp1"], "label": [1], "prob": [0.8]}
+        {"fold_id": ["0"], "sample_id": ["sp1"], "true_label": [1], "prob": [0.8],
+         "pred_label_fixed_threshold": [1]}
     ).write_csv(cv_tables / "prediction_cv.tsv", separator="\t")
     (run_dir / "run_metadata.json").write_text(
         json.dumps(
@@ -452,7 +452,9 @@ def test_generate_study_report_aggregates_training_subsample_repeats(
     manifest_rows: list[dict[str, object]] = []
     for index, condition_id, training_group_count, repeat, point in specs:
         run_dir = tmp_path / "conditions" / condition_id
-        points = {metric: point for metric in _METRICS}
+        points = {
+            metric: None if repeat == 2 and metric == "mcc" else point for metric in _METRICS
+        }
         _write_condition(run_dir, points=points)
         model_tables = run_dir / "model" / "tables"
         model_tables.mkdir(parents=True)
@@ -500,7 +502,23 @@ def test_generate_study_report_aggregates_training_subsample_repeats(
     ).row(0, named=True)
     assert full["training_group_count_label"] == "All available"
     assert full["effective_training_groups_mean"] == 4.0
+    assert "point_estimates_json" not in sensitivity.columns
     assert (tmp_path / "tables" / "training_group_sensitivity.tsv").exists()
+    by_repeat = pl.read_csv(
+        tmp_path / "tables/training_group_sensitivity_by_repeat.tsv",
+        separator="\t", null_values="NA",
+    )
+    assert by_repeat.height == len(specs) * 2 * len(_METRICS)
+    assert by_repeat.select("condition_id", "aggregation", "metric").is_duplicated().sum() == 0
+    roc = by_repeat.filter(
+        (pl.col("aggregation") == "macro") & (pl.col("metric") == "roc_auc")
+    )
+    assert roc.select("condition_id", "subsample_repeat_index", "point_estimate").rows() == [
+        ("limited_1", 1, 0.60), ("limited_2", 2, 0.80), ("full", 1, 0.90),
+    ]
+    assert by_repeat.filter(pl.col("point_estimate").is_null()).select(
+        "condition_id", "metric", "n_valid_folds"
+    ).rows() == [("limited_2", "mcc", 0)] * 2
     for variation in ("points", "iqr"):
         sensitivity_svg = (
             tmp_path / "figures" / f"training_group_sensitivity_pooled_{variation}.svg"
@@ -511,10 +529,13 @@ def test_generate_study_report_aggregates_training_subsample_repeats(
     assert "Maximum training groups" not in sensitivity_svg
 
     repeat_only = _build_training_group_sensitivity(
-        artifacts.condition_metrics,
+        by_repeat.select(
+            "condition_index", "condition_id", "aggregation", "metric",
+            "point_estimate", "n_valid_folds", pl.lit("").alias("condition_label"),
+        ),
         manifest_rows[:2],
     )
     assert repeat_only is not None
-    assert repeat_only.filter(pl.col("metric") == "roc_auc").row(0, named=True)[
+    assert repeat_only[0].filter(pl.col("metric") == "roc_auc").row(0, named=True)[
         "n_subset_repeats"
     ] == 2

@@ -185,7 +185,7 @@ def test_long_feature_labels_and_colorbar_fit_on_page(
 def test_metric_row_labels_are_outside_data_panels(tmp_path: Path, rendered: list[Figure]) -> None:
     metrics = pl.DataFrame([
         {"aggregate_scope": scope, "fold_id": fold, "metric": metric, "metric_value": 1.0}
-        for scope, fold in [("NA", "1"), ("NA", "2"), ("macro", "NA"), ("micro", "NA")]
+        for scope, fold in [("fold", "1"), ("fold", "2"), ("macro", None), ("pooled", None)]
         for metric in [
             "mcc", "balanced_accuracy", "roc_auc", "average_precision", "brier", "log_loss"
         ]

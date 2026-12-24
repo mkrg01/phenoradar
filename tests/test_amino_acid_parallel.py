@@ -82,7 +82,7 @@ def test_process_outer_folds_match_serial_and_render_common_figures(
                "feature_importance", "coefficients", "coefficients_by_fold",
                "amino_acid_site_scores", "amino_acid_site_stability",
                "selected_site_sequence_map", "amino_acid_site_effects"],
-        "external_test": ["pred_external_test"], "inference": ["pred_inference"],
+        "external_test": ["prediction_external_test"], "inference": ["prediction_inference"],
     }.items():
         for name in names:
             frames = [pl.read_csv(root / stage / "tables" / f"{name}.tsv", separator="\t")

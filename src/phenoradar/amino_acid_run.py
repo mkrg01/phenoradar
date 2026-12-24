@@ -100,6 +100,7 @@ from phenoradar.provenance import (
     split_fingerprint,
 )
 from phenoradar.split import SplitArtifacts, build_split_artifacts
+from phenoradar.table_io import write_predictions, write_tsv
 
 _SEQUENCE_TPM_CACHE_DIR = Path("runs/.phenoradar_cache/sequence_tpm")
 
@@ -880,20 +881,20 @@ def run_amino_acid(
             values = _metrics(pred["label"].to_numpy(), pred["prob"].to_numpy())
             fold_values.append(values)
             positive = int(pred["label"].sum())
-            metrics.extend(_metric_rows(fold, "NA", values, positive, len(pred) - positive, 1))
+            metrics.extend(_metric_rows(fold, "fold", values, positive, len(pred) - positive, None))
             if progress:
                 progress(f"Outer CV fold {fold} completed.")
         predictions = pl.concat(oof).sort("species")
-        predictions.write_csv(tables / "prediction_cv.tsv", separator="\t")
-        micro = _metrics(predictions["label"].to_numpy(), predictions["prob"].to_numpy())
+        write_predictions(predictions, tables / "prediction_cv.tsv")
+        pooled = _metrics(predictions["label"].to_numpy(), predictions["prob"].to_numpy())
         macro = {
             key: float(np.mean([v[key] for v in fold_values if np.isfinite(v[key])]))
             if any(np.isfinite(v[key]) for v in fold_values)
             else float("nan")
-            for key in micro
+            for key in pooled
         }
         positive = int(predictions["label"].sum())
-        for label, values in [("micro", micro), ("macro", macro)]:
+        for label, values in [("pooled", pooled), ("macro", macro)]:
             metrics.extend(
                 _metric_rows(
                     None,
@@ -901,10 +902,10 @@ def run_amino_acid(
                     values,
                     positive,
                     len(predictions) - positive,
-                    {k: sum(np.isfinite(v[k]) for v in fold_values) for k in micro},
+                    {k: sum(np.isfinite(v[k]) for v in fold_values) for k in pooled},
                 )
             )
-        _metrics_dataframe(metrics).write_csv(tables / "metrics_cv.tsv", separator="\t")
+        write_tsv(_metrics_dataframe(metrics), tables / "metrics_cv.tsv")
         if progress:
             progress("Finalize disk-backed feature and site interpretation tables.")
         importance = (reports.finalize_isolated(
@@ -1015,11 +1016,11 @@ def run_amino_acid(
                                 target.select("species", pl.col("label").alias("true_label")),
                                 on="species",
                             )
-                            prediction.write_csv(dest / f"pred_{stage}.tsv", separator="\t")
+                            write_predictions(prediction, dest / f"prediction_{stage}.tsv")
                             if pool == "external_test":
-                                external_test_metrics(prediction).write_csv(
+                                write_tsv(
+                                    external_test_metrics(prediction),
                                     dest / "metrics_external_test.tsv",
-                                    separator="\t", float_precision=8, null_value="NA",
                                 )
                             from phenoradar.amino_acid_stage_figures import (
                                 write_prediction_interpretation,
@@ -1305,7 +1306,7 @@ def predict_amino_acid(
         )
         _verify_axes(store, manifest["alignment_hashes"])
         destination.mkdir(parents=True, exist_ok=True)
-        tables = destination / "predict/tables"
+        tables = destination / "inference/tables"
         tables.mkdir(parents=True, exist_ok=True)
         write_site_scores(tables, members)
         if expression is not None:
@@ -1321,24 +1322,24 @@ def predict_amino_acid(
             )
         predictions = predict_members(config, store, targets, members, tables=tables,
                                       expression=expression)
-        predictions.write_csv(tables / "pred_predict.tsv", separator="\t")
+        write_predictions(predictions, tables / "prediction_inference.tsv")
         from phenoradar.amino_acid_stage_figures import write_prediction_interpretation
         from phenoradar.figures import write_predict_figures
 
         interpretation_warnings = write_prediction_interpretation(
-            destination, "predict", config, store, members, predictions,
+            destination, "inference", config, store, members, predictions,
             expression=expression, metadata_path=metadata_path,
         )
         write_predict_figures(run_dir=destination, pred_predict=predictions,
-                              require_uncertainty=len(members) > 1, stage="predict")
+                              require_uncertainty=len(members) > 1)
         from phenoradar.group_summary_outputs import write_group_summary_artifacts
 
         summary_config = config.model_copy(deep=True)
         if metadata_path is not None:
             summary_config.dataset.metadata.path = str(metadata_path)
         summary_warnings = write_group_summary_artifacts(
-            run_dir=destination, stage="predict", predictions=predictions,
-            source_table_name="pred_predict.tsv", config=summary_config,
+            run_dir=destination, stage="inference", predictions=predictions,
+            source_table_name="prediction_inference.tsv", config=summary_config,
         )
         if warning_messages is not None:
             warning_messages.extend(summary_warnings + interpretation_warnings)

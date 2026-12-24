@@ -37,7 +37,7 @@ from phenoradar.figure_runtime import use_trait_state_labels
 
 def test_errors_use_fixed_predictions_and_candidates_require_acceptance():
     data = pl.DataFrame({
-        "species": ["a", "b", "c", "d"], "label": [1, 0, 1, 0], "fold_id": ["9"] * 4,
+        "species": ["a", "b", "c", "d"], "true_label": [1, 0, 1, 0], "fold_id": ["9"] * 4,
         "prob": [.2, .7, .8, .2], "pred_label_fixed_threshold": [0, 1, 1, 0],
         "pred_label_selective": [0, None, 1, 0],
         "decision_status": ["accepted", "abstained", "accepted", "accepted"],

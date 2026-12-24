@@ -822,15 +822,13 @@ def _cv_metrics_overview(
     required = {"aggregate_scope", "fold_id", "metric", "metric_value"}
     if not required.issubset(metrics_cv.columns):
         raise FigureError("metrics_cv.tsv schema is invalid for performance_metrics.svg")
-    aggregate = metrics_cv.filter(
-        pl.col("aggregate_scope").is_in(["macro", "micro"]) & (pl.col("fold_id") == "NA")
-    )
+    aggregate = metrics_cv.filter(pl.col("aggregate_scope").is_in(["macro", "pooled"]))
     present = set(aggregate["metric"].to_list())
     metrics = [(name, label) for name, label in _PERFORMANCE_METRICS if name in present]
     if not metrics:
-        raise FigureError("metrics_cv.tsv does not contain macro/micro aggregate rows")
+        raise FigureError("metrics_cv.tsv does not contain macro or pooled aggregate rows")
 
-    per_fold = metrics_cv.filter(pl.col("fold_id").is_not_null() & (pl.col("fold_id") != "NA"))
+    per_fold = metrics_cv.filter(pl.col("aggregate_scope") == "fold")
     fold_ids = sorted(
         {str(value) for value in per_fold["fold_id"].to_list()},
         key=lambda value: (0, int(value)) if value.isdigit() else (1, value),
@@ -859,7 +857,7 @@ def _cv_metrics_overview(
         aggregate_lookup = dict(aggregate.filter(pl.col("metric") == metric).select(
             "aggregate_scope", "metric_value"
         ).iter_rows())
-        summary = [aggregate_lookup.get(scope) for scope in ("macro", "micro")]
+        summary = [aggregate_lookup.get(scope) for scope in ("macro", "pooled")]
         limits = values[finite].tolist() + [value for value in summary if value is not None]
         _performance_axis(ax, metric, limits)
         if fold_ids:
@@ -897,10 +895,10 @@ def _cv_population_metric_rows(oof_predictions: pl.DataFrame) -> list[dict[str, 
     rows: list[dict[str, Any]] = []
     for name, value in pooled.items():
         finite = [scores[name] for _, scores in folds if np.isfinite(scores[name])]
-        rows.extend({"fold_id": fold_id, "aggregate_scope": "NA", "metric": name,
+        rows.extend({"fold_id": fold_id, "aggregate_scope": "fold", "metric": name,
                      "metric_value": scores[name]} for fold_id, scores in folds)
-        for scope, score in (("micro", value), ("macro", np.mean(finite) if finite else np.nan)):
-            rows.append({"fold_id": "NA", "aggregate_scope": scope, "metric": name,
+        for scope, score in (("pooled", value), ("macro", np.mean(finite) if finite else np.nan)):
+            rows.append({"fold_id": None, "aggregate_scope": scope, "metric": name,
                          "metric_value": float(score)})
     return rows
 
@@ -3231,7 +3229,7 @@ def _cv_external_comparison_by_population(
         raise FigureError("External test predictions are empty; cannot compare metrics")
     cv_rows = _cv_population_metric_rows(oof_predictions)
     cv_scores = {(row["aggregate_scope"], row["metric"]): row["metric_value"]
-                 for row in cv_rows if row["fold_id"] == "NA"}
+                 for row in cv_rows if row["fold_id"] is None}
     external = binary_probability_metrics(
         pred_external_test["true_label"].to_numpy(), pred_external_test["prob"].to_numpy(),
         threshold=FIXED_PROBABILITY_THRESHOLD_VALUE,
@@ -3249,7 +3247,7 @@ def _cv_external_comparison_by_population(
     labels = ["CV (macro)", "CV (pooled)", test_label]
     metric_axes = zip(axes.flat, _PERFORMANCE_METRICS, strict=True)
     for index, (ax, (metric, title)) in enumerate(metric_axes):
-        values = [cv_scores[("macro", metric)], cv_scores[("micro", metric)], external[metric]]
+        values = [cv_scores[("macro", metric)], cv_scores[("pooled", metric)], external[metric]]
         limits = [row["metric_value"] for row in cv_rows if row["metric"] == metric]
         _performance_axis(ax, metric, [*limits, external[metric]])
         ax.axhline(1.65, color="#aaaaaa", linewidth=0.6)
@@ -5629,10 +5627,9 @@ def write_predict_figures(
     run_dir: Path,
     pred_predict: pl.DataFrame,
     require_uncertainty: bool = False,
-    stage: str = "inference",
 ) -> None:
-    """Write predict-level figures under <run_dir>/<stage>/figures."""
-    inference_dir = run_dir / stage / "figures"
+    """Write bundle prediction figures under inference/figures."""
+    inference_dir = run_dir / "inference" / "figures"
     inference_dir.mkdir(parents=True, exist_ok=True)
     _predict_probability_distribution(
         pred_predict,

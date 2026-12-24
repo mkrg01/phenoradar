@@ -245,7 +245,7 @@ tables use the normal stage directories. Sequence-specific tables include:
 | `selected_site_sequence_map.tsv` | Original residues, sequence checksums, and coordinates; weighted mode adds gene TPM and callable-site weight fractions |
 
 PSS scores are written in `cv/tables/`, `model/tables/` for
-refits, and `predict/tables/` for bundle predictions. Keys include model scope,
+refits, and `inference/tables/` for bundle predictions. Keys include model scope,
 sampled set, candidate, OG, and original alignment position. Scores are computed
 per model, normalized by that model's total, and ranked with shared ranks for
 ties. Site selection,
@@ -338,9 +338,8 @@ prediction targets the bundle's original species. With it, targets must be a
 subset of those species. Required OG alignments must match saved content hashes;
 new sequences or alignments require retraining.
 
-Predictions are written to `predict/tables/pred_predict.tsv`. Full-run predictions
-use `external_test/tables/pred_external_test.tsv` and
-`inference/tables/pred_inference.tsv`.
+Predictions are written to `inference/tables/prediction_inference.tsv`. Full-run
+external test predictions use `external_test/tables/prediction_external_test.tsv`.
 
 Weighted bundles include gene TPMs for required OGs and original species. The
 source TPM file is unnecessary for reproducing predictions. Override weights with

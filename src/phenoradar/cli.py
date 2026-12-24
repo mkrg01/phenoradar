@@ -112,6 +112,7 @@ from phenoradar.study import (
     write_condition_manifest,
     write_config_differences,
 )
+from phenoradar.table_io import write_predictions, write_tsv
 from phenoradar.testdata import (
     BUNDLED_C4_TINY_SOURCE,
     TestDataError,
@@ -988,12 +989,8 @@ def _run_single(
     split_artifacts.fold_diagnostics.write_csv(
         split_tables_dir / "fold_diagnostics.tsv", separator="\t"
     )
-    cv_artifacts.metrics_cv.write_csv(
-        cv_tables_dir / "metrics_cv.tsv", separator="\t", float_precision=8, null_value="NA"
-    )
-    cv_artifacts.loss_by_split_cv.write_csv(
-        cv_tables_dir / "loss_by_split_cv.tsv", separator="\t", float_precision=8, null_value="NA"
-    )
+    write_tsv(cv_artifacts.metrics_cv, cv_tables_dir / "metrics_cv.tsv")
+    write_tsv(cv_artifacts.loss_by_split_cv, cv_tables_dir / "loss_by_split_cv.tsv")
     cv_artifacts.thresholds.write_csv(
         model_tables_dir / "thresholds.tsv", separator="\t", float_precision=8, null_value="NA"
     )
@@ -1003,24 +1000,12 @@ def _run_single(
         float_precision=8,
         null_value="NA",
     )
-    cv_artifacts.feature_importance.write_csv(
-        cv_tables_dir / "feature_importance.tsv", separator="\t", float_precision=8, null_value="NA"
+    write_tsv(cv_artifacts.feature_importance, cv_tables_dir / "feature_importance.tsv")
+    write_tsv(
+        cv_artifacts.feature_importance_by_fold, cv_tables_dir / "feature_importance_by_fold.tsv",
     )
-    cv_artifacts.feature_importance_by_fold.write_csv(
-        cv_tables_dir / "feature_importance_by_fold.tsv",
-        separator="\t",
-        float_precision=8,
-        null_value="NA",
-    )
-    cv_artifacts.coefficients.write_csv(
-        cv_tables_dir / "coefficients.tsv", separator="\t", float_precision=8, null_value="NA"
-    )
-    cv_artifacts.coefficients_by_fold.write_csv(
-        cv_tables_dir / "coefficients_by_fold.tsv",
-        separator="\t",
-        float_precision=8,
-        null_value="NA",
-    )
+    write_tsv(cv_artifacts.coefficients, cv_tables_dir / "coefficients.tsv")
+    write_tsv(cv_artifacts.coefficients_by_fold, cv_tables_dir / "coefficients_by_fold.tsv")
     cv_artifacts.feature_stability_by_feature.write_csv(
         cv_tables_dir / "feature_stability_by_feature.tsv",
         separator="\t",
@@ -1039,9 +1024,7 @@ def _run_single(
         float_precision=12,
         null_value="NA",
     )
-    cv_artifacts.oof_predictions.write_csv(
-        cv_tables_dir / "prediction_cv.tsv", separator="\t", float_precision=8, null_value="NA"
-    )
+    write_predictions(cv_artifacts.oof_predictions, cv_tables_dir / "prediction_cv.tsv")
     write_abstention_artifacts(cv_artifacts.oof_predictions, cv_tables_dir)
     cv_species_evidence = getattr(cv_artifacts, "cv_species_evidence", None)
     cv_species_feature_evidence = getattr(
@@ -1056,31 +1039,14 @@ def _run_single(
         and isinstance(cv_species_reference_expression, pl.DataFrame)
         and cv_species_feature_evidence.height > 0
     ):
-        cv_species_evidence.write_csv(
-            cv_tables_dir / "cv_species_evidence.tsv",
-            separator="\t",
-            float_precision=8,
-            null_value="NA",
-        )
-        cv_species_feature_evidence.write_csv(
-            cv_tables_dir / "cv_species_feature_evidence.tsv",
-            separator="\t",
-            float_precision=8,
-            null_value="NA",
-        )
-        cv_species_reference_expression.write_csv(
+        write_tsv(cv_species_evidence, cv_tables_dir / "cv_species_evidence.tsv")
+        write_tsv(cv_species_feature_evidence, cv_tables_dir / "cv_species_feature_evidence.tsv")
+        write_tsv(
+            cv_species_reference_expression,
             cv_tables_dir / "cv_species_reference_expression.tsv",
-            separator="\t",
-            float_precision=8,
-            null_value="NA",
         )
     if cv_artifacts.ensemble_model_probs is not None:
-        cv_artifacts.ensemble_model_probs.write_csv(
-            cv_tables_dir / "ensemble_model_probs.tsv",
-            separator="\t",
-            float_precision=8,
-            null_value="NA",
-        )
+        write_tsv(cv_artifacts.ensemble_model_probs, cv_tables_dir / "ensemble_model_probs.tsv")
     if cv_artifacts.model_selection_trials is not None:
         cv_artifacts.model_selection_trials.write_csv(
             cv_tables_dir / "model_selection_trials.tsv",
@@ -1104,29 +1070,22 @@ def _run_single(
             final_refit_artifacts.pred_external_test, external_test_tables_dir
         )
         write_abstention_artifacts(final_refit_artifacts.pred_inference, inference_tables_dir)
-        final_refit_artifacts.pred_external_test.write_csv(
+        write_predictions(
+            final_refit_artifacts.pred_external_test,
             external_test_tables_dir / "prediction_external_test.tsv",
-            separator="\t",
-            float_precision=8,
-            null_value="NA",
         )
-        external_test_metrics(final_refit_artifacts.pred_external_test).write_csv(
+        write_tsv(
+            external_test_metrics(final_refit_artifacts.pred_external_test),
             external_test_tables_dir / "metrics_external_test.tsv",
-            separator="\t", float_precision=8, null_value="NA",
         )
-        final_refit_artifacts.pred_inference.write_csv(
-            inference_tables_dir / "prediction_inference.tsv",
-            separator="\t",
-            float_precision=8,
-            null_value="NA",
+        write_predictions(
+            final_refit_artifacts.pred_inference, inference_tables_dir / "prediction_inference.tsv",
         )
         inference_predictions_by_fold = getattr(cv_artifacts, "inference_predictions_by_fold", None)
         if isinstance(inference_predictions_by_fold, pl.DataFrame):
-            inference_predictions_by_fold.write_csv(
+            write_tsv(
+                inference_predictions_by_fold.rename({"species": "sample_id"}),
                 inference_tables_dir / "prediction_inference_by_fold.tsv",
-                separator="\t",
-                float_precision=8,
-                null_value="NA",
             )
         if phylogenetic_artifacts is None:
             try:
@@ -1170,14 +1129,10 @@ def _run_single(
                 ]
             for evidence_table, name in evidence_tables:
                 if not evidence_table.is_empty():
-                    evidence_table.write_csv(
-                        tables_dir / name, separator="\t", float_precision=8, null_value="NA",
-                    )
-        final_refit_artifacts.loss_by_split_final_refit.write_csv(
+                    write_tsv(evidence_table, tables_dir / name)
+        write_tsv(
+            final_refit_artifacts.loss_by_split_final_refit,
             external_test_tables_dir / "loss_by_split_final_refit.tsv",
-            separator="\t",
-            float_precision=8,
-            null_value="NA",
         )
         final_refit_table_specs = (
             ("feature_importance", "final_refit_feature_importance.tsv"),
@@ -1193,12 +1148,7 @@ def _run_single(
         for attribute_name, table_name in final_refit_table_specs:
             table = getattr(final_refit_artifacts, attribute_name, None)
             if isinstance(table, pl.DataFrame):
-                table.write_csv(
-                    model_tables_dir / table_name,
-                    separator="\t",
-                    float_precision=8,
-                    null_value="NA",
-                )
+                write_tsv(table, model_tables_dir / table_name)
         if final_refit_artifacts.model_selection_selected is not None:
             selected_tables.append(final_refit_artifacts.model_selection_selected)
         _log("Export model bundle.")
@@ -1460,12 +1410,7 @@ def _run_single(
             None if final_refit_artifacts is None else final_refit_artifacts.pred_external_test
         ),
     )
-    classification_summary.write_csv(
-        summary_tables_dir / "classification_summary.tsv",
-        separator="\t",
-        float_precision=8,
-        null_value="NA",
-    )
+    write_tsv(classification_summary, summary_tables_dir / "classification_summary.tsv")
 
     group_summary_warnings: list[str] = []
     group_summary_warnings.extend(
@@ -2581,12 +2526,7 @@ def predict(
     run_dir = _build_run_dir("predict")
     inference_tables_dir = _stage_tables_dir(run_dir, "inference")
     write_resolved_config(resolved, run_dir / "resolved_config.yml")
-    pred_predict.write_csv(
-        inference_tables_dir / "prediction_inference.tsv",
-        separator="\t",
-        float_precision=8,
-        null_value="NA",
-    )
+    write_predictions(pred_predict, inference_tables_dir / "prediction_inference.tsv")
     write_abstention_artifacts(pred_predict, inference_tables_dir)
     try:
         with timing_recorder.measure(scope="predict", stage="phylogenetic_imputation"):
@@ -2608,8 +2548,7 @@ def predict(
             (evidence.reference_expression, "candidate_reference_expression.tsv"),
             (evidence.model_predictions, "candidate_model_probabilities.tsv"),
         ]:
-            table.write_csv(inference_tables_dir / name, separator="\t",
-                            float_precision=8, null_value="NA")
+            write_tsv(table, inference_tables_dir / name)
     if pred_predict.height > 0:
         predict_warnings.extend(
             _write_group_summary_artifacts(

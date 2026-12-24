@@ -134,8 +134,8 @@ def test_packed_amino_acid_run_preserves_cv_refit_and_reports(
         "cv/tables/model_selection_selected.tsv",
         "cv/tables/prediction_cv.tsv",
         "cv/tables/amino_acid_site_effects.tsv",
-        "external_test/tables/pred_external_test.tsv",
-        "inference/tables/pred_inference.tsv",
+        "external_test/tables/prediction_external_test.tsv",
+        "inference/tables/prediction_inference.tsv",
     ]:
         assert (Path(packed) / path).read_bytes() == (Path(csc) / path).read_bytes(), path
     if mode == "combined":

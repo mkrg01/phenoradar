@@ -22,6 +22,7 @@ from phenoradar.amino_acid_evidence import EvidenceError, _effects, _read, _targ
 from phenoradar.amino_acid_prediction import prediction_members
 from phenoradar.config import AppConfig
 from phenoradar.cv import _fold_ids, _mean_probability
+from phenoradar.table_io import read_predictions
 
 if TYPE_CHECKING:
     from phenoradar.amino_acid_run import AAMember
@@ -152,9 +153,9 @@ def fold_predictions(run_dir: Path, store: AlignmentStore,
         raise EvidenceError("Outer models and split folds disagree")
     inference = manifest.filter(pl.col("pool") == "discovery_inference")["species"].unique()
     external: list[str] = []
-    path = run_dir / "external_test/tables/pred_external_test.tsv"
+    path = run_dir / "external_test/tables/prediction_external_test.tsv"
     if path.is_file():
-        external = _targets(_read(path), "external_test")["species"].to_list()
+        external = _targets(read_predictions(path), "external_test")["species"].to_list()
     return _score_folds(store, folds, sorted(inference.to_list()), external)
 
 
@@ -188,15 +189,15 @@ def recover_fold_predictions(run_dir: Path, config: AppConfig, *,
             hashes = set(_read(model / "sequence_tpm_input.tsv")["sha256"])
             if store.tpm_identity is None or hashes != {store.tpm_identity["sha256"]}:
                 raise EvidenceError("Sequence TPM differs from the completed run")
-        validation = _read(cv / "prediction_cv.tsv")
+        validation = read_predictions(cv / "prediction_cv.tsv")
         max_error = max(_check_prediction(
             store, group, validation.filter(pl.col("fold_id") == fold),
         ) for fold, group in folds.items())
         print(f"Verified {len(validation)} held-out predictions, maximum error {max_error:.3g}")
         for stage in FOLD_TABLES:
-            path = run_dir / stage / "tables" / f"pred_{stage}.tsv"
+            path = run_dir / stage / "tables" / f"prediction_{stage}.tsv"
             if path.is_file():
-                saved = _read(path)
+                saved = read_predictions(path)
                 delta = _check_prediction(store, final, saved)
                 print(f"Verified {len(saved)} {stage} refit predictions, maximum error {delta:.3g}")
         return fold_predictions(run_dir, store, folds)

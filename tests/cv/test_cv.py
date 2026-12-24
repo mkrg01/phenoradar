@@ -117,7 +117,7 @@ def test_run_outer_cv_generates_metrics_and_thresholds(tmp_path: Path) -> None:
 
     assert cv_artifacts.oof_predictions.height == 4
     scopes = set(cv_artifacts.metrics_cv.select("aggregate_scope").to_series().to_list())
-    assert {"NA", "macro", "micro"}.issubset(scopes)
+    assert {"fold", "macro", "pooled"}.issubset(scopes)
     assert {
         "fold_id",
         "split",
@@ -201,13 +201,13 @@ def test_run_outer_cv_generates_metrics_and_thresholds(tmp_path: Path) -> None:
         "n_features_ever_selected",
         "sign_agreement_mean",
     }.issubset(cv_artifacts.feature_stability_summary.columns)
-    aggregate_rows = cv_artifacts.metrics_cv.filter(pl.col("fold_id") == "NA")
+    aggregate_rows = cv_artifacts.metrics_cv.filter(pl.col("fold_id").is_null())
     assert aggregate_rows.height > 0
     assert aggregate_rows.filter(pl.col("n_valid_folds").is_null()).height == 0
     oof = cv_artifacts.oof_predictions
     pooled_loss = cv_mod._binary_log_loss(oof["label"].to_numpy(), oof["prob"].to_numpy())
     logged_loss = aggregate_rows.filter(
-        (pl.col("metric") == "log_loss") & (pl.col("aggregate_scope") == "micro")
+        (pl.col("metric") == "log_loss") & (pl.col("aggregate_scope") == "pooled")
     )["metric_value"][0]
     assert logged_loss == pytest.approx(pooled_loss)
     assert "uncertainty_std" not in cv_artifacts.oof_predictions.columns
@@ -505,7 +505,7 @@ def test_metrics_dataframe_handles_valid_fold_counts_after_schema_inference_limi
         for fold_index in range(21)
         for row in cv_mod._metric_rows(
             fold_id=f"fold_{fold_index}",
-            aggregate_scope="NA",
+            aggregate_scope="fold",
             metrics=fold_metrics,
             n_pos=1,
             n_neg=1,
@@ -605,7 +605,7 @@ sampling:
     artifacts = run_outer_cv(config, split_artifacts.split_manifest)
 
     assert artifacts.oof_predictions.height == 6
-    per_fold = artifacts.metrics_cv.filter(pl.col("aggregate_scope") == "NA")
+    per_fold = artifacts.metrics_cv.filter(pl.col("aggregate_scope") == "fold")
     single_class_folds = per_fold.filter(pl.col("fold_id").is_in(["1", "2"]))
     assert (
         single_class_folds.filter(pl.col("metric") == "brier")

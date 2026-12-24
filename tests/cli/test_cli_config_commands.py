@@ -294,14 +294,13 @@ def _stub_cv_artifacts(
             }
         ),
         warnings=[],
-        metrics_cv=pl.DataFrame(
-            {
-                "aggregate_scope": ["macro"],
-                "fold_id": ["NA"],
-                "metric": ["mcc"],
-                "metric_value": [0.5],
-            }
-        ),
+        metrics_cv=pl.DataFrame([
+            {"aggregate_scope": scope, "fold_id": None, "metric": metric,
+             "metric_value": 0.5, "n_valid_folds": 1}
+            for scope in ("pooled", "macro")
+            for metric in ("roc_auc", "average_precision", "balanced_accuracy",
+                           "mcc", "brier", "log_loss")
+        ]),
         loss_by_split_cv=pl.DataFrame(
             {
                 "fold_id": ["0", "0"],
@@ -919,7 +918,9 @@ report:
     assert "Positive prevalence" in pr_curve_svg
     assert "PR AUC=" not in pr_curve_svg
 
-    metrics = pl.read_csv(run_dirs[0] / "cv" / "tables" / "metrics_cv.tsv", separator="\t")
+    metrics = pl.read_csv(
+        run_dirs[0] / "cv" / "tables" / "metrics_cv.tsv", separator="\t", null_values="NA",
+    )
     assert {"aggregate_scope", "fold_id", "metric", "metric_value"}.issubset(metrics.columns)
     timing = pl.read_csv(
         run_dirs[0] / "runtime" / "tables" / "timing.tsv",
@@ -1017,13 +1018,13 @@ report:
         separator="\t", null_values="NA",
     )
     assert {
-        "species",
+        "sample_id",
         "true_label",
         "prob",
         "pred_label_fixed_threshold",
     }.issubset(pred_external.columns)
     assert {
-        "species",
+        "sample_id",
         "true_label",
         "prob",
         "pred_label_fixed_threshold",
@@ -1054,16 +1055,19 @@ report:
         "brier",
         "log_loss",
     }.issubset(classification_summary.columns)
-    cv_metrics = pl.read_csv(run_dirs[0] / "cv" / "tables" / "metrics_cv.tsv", separator="\t")
+    cv_metrics = pl.read_csv(
+        run_dirs[0] / "cv" / "tables" / "metrics_cv.tsv", separator="\t", null_values="NA",
+    )
     test_metrics = pl.read_csv(
-        run_dirs[0] / "external_test" / "tables" / "metrics_external_test.tsv", separator="\t",
+        run_dirs[0] / "external_test" / "tables" / "metrics_external_test.tsv",
+        separator="\t", null_values="NA",
     )
     assert set(cv_metrics["metric"]) == set(test_metrics["metric"]) == {
         "mcc", "balanced_accuracy", "roc_auc", "average_precision", "brier", "log_loss",
     }
     cv_loss = cv_metrics.filter(pl.col("metric") == "log_loss")
     assert cv_loss.filter(pl.col("aggregate_scope") == "macro")["metric_value"][0] == (
-        pytest.approx(cv_loss.filter(pl.col("aggregate_scope") == "NA")["metric_value"].mean())
+        pytest.approx(cv_loss.filter(pl.col("aggregate_scope") == "fold")["metric_value"].mean())
     )
     assert test_metrics.filter(pl.col("metric") == "log_loss")["metric_value"].is_finite().all()
     assert classification_summary.filter((pl.col("mcc") < -1.0) | (pl.col("mcc") > 1.0)).height == 0
@@ -1531,7 +1535,7 @@ dataset:
         separator="\t",
     )
     assert {
-        "species",
+        "sample_id",
         "true_label",
         "prob",
         "pred_label_fixed_threshold",

@@ -1,8 +1,7 @@
 # Outputs and interpretation
 
-Start with the files below in a run directory. Paths on this page describe
-expression mode; [sequence and combined modes](amino-acid.md#outputs) add their
-own tables and use different prediction filenames.
+Start with the files below in a run directory.
+[Sequence and combined modes](amino-acid.md#outputs) add feature-specific tables.
 
 | Question | Read first |
 | --- | --- |
@@ -41,13 +40,18 @@ For multi-condition runs, see [studies](#studies).
 
 | Table | Core columns | Meaning |
 | --- | --- | --- |
-| `cv/tables/prediction_cv.tsv` | `fold_id`, `species`, `label`, `prob` | One held-out prediction per CV species |
-| `external_test/tables/prediction_external_test.tsv` | `species`, `true_label`, `prob`, `pred_label_fixed_threshold` | Final-model evaluation, `full_run` |
-| `inference/tables/prediction_inference.tsv` | Same as external test; `true_label=NA` | Unknown-species predictions from `full_run` or expression `predict` |
-| `inference/tables/prediction_inference_by_fold.tsv` | `fold_id`, `species`, `prob` | Unknown-species sensitivity to outer-fold training composition |
+| `cv/tables/prediction_cv.tsv` | Common columns plus `fold_id` | One held-out prediction per CV sample |
+| `external_test/tables/prediction_external_test.tsv` | Common columns | Final-model evaluation, `full_run` |
+| `inference/tables/prediction_inference.tsv` | Common columns with `true_label=NA` | Predictions from `full_run` for samples without a label, or from `predict` |
+| `inference/tables/prediction_inference_by_fold.tsv` | `fold_id`, `sample_id`, `prob` | Sensitivity to outer-fold training composition |
 | `cv/tables/ensemble_model_probs.tsv` | `fold_id`, `model_index`, `species`, `prob` | Individual member probabilities when the ensemble has multiple models |
 
-`prob` is class-1 probability. Hard labels use the fixed threshold 0.5;
+The common columns are `sample_id`, `true_label`, `prob`, and
+`pred_label_fixed_threshold`. `sample_id` is the identifier from the configured
+metadata or prediction input. Join it to `species` in the split manifest for fold
+or group metadata. `prob` is class-1 probability and is saved at full precision.
+Missing values are written as `NA`. Read sample and fold identifiers as strings.
+Hard labels use the fixed threshold 0.5.
 `model/tables/thresholds.tsv` records `policy=fixed_constant` and
 `derived_from_cv=false`.
 
@@ -75,20 +79,20 @@ input types, and threshold dependencies, including model-selection log loss.
 
 | `aggregate_scope` | Meaning |
 | --- | --- |
-| `NA` | One fold, with a concrete `fold_id` |
+| `fold` | One fold, with a concrete `fold_id` |
 | `macro` | Mean of defined fold scores; each fold has equal weight |
-| `micro` | Recomputed from all pooled OOF predictions |
+| `pooled` | Recomputed from all pooled OOF predictions |
 
 Single-label validation folds have `NA` for ROC AUC, Average Precision, balanced
 accuracy, and MCC. Brier score and log loss remain defined. `n_valid_folds` shows
-the number contributing to each aggregate; pooled micro metrics can remain
+the number contributing to each aggregate. Pooled metrics can remain
 defined when individual folds are single-label.
 
 `external_test/tables/metrics_external_test.tsv` uses the same six metrics and
 schema for pooled external-test predictions in `full_run`. Its `n_valid_folds`
 is `NA` because the predictions come from the final refit.
 
-`summary/tables/classification_summary.tsv` gives pooled and per-fold OOF
+In expression mode, `summary/tables/classification_summary.tsv` gives pooled and per-fold OOF
 confusion counts (`tp`, `fp`, `tn`, `fn`), the six metrics above, and accuracy,
 precision, recall, and F1. `full_run` adds pooled external-test results. Precision is `NA` without predicted
 positives; recall is `NA` without positive labels in the population; F1 is `NA`
@@ -374,6 +378,8 @@ values. The z-score figure centers each OG across displayed cell types and
 divides by the sample standard deviation. Unmapped OGs and zero-count libraries
 are shown as NA. Rows with
 fewer than two observed cell types or no variation also have NA z-scores.
+The corresponding `<stage>/tables/cell_type/cell_type_expression.tsv` saves one
+row per plotted orthogroup and cell type with `og_rank`, `cpm`, and `z_score`.
 
 In eligible full runs, `model/figures/cell_type/cell_type_enrichment_null_<group>` shows the
 observed mean OG expression share (%) against the simulated null for each cell
@@ -561,6 +567,7 @@ review them before interpreting missing results.
 
 Expression prediction writes effective `resolved_config.yml`, `run_metadata.json`,
 `runtime/tables/timing.tsv`, and the inference predictions described above.
+Sequence and combined predictions also use `inference/tables/prediction_inference.tsv`.
 Optional inference outputs include grouped summaries, abstention tables, tree
 annotations, and local evidence PDFs.
 
@@ -586,12 +593,15 @@ config, shared split, and full run artifacts under `conditions/`.
 | `tables/condition_metrics.tsv` | Pooled OOF metrics |
 | `tables/pairwise_comparisons.tsv` | Every unordered condition pair; positive `improvement_a_over_b` favors A, including losses |
 | `tables/training_group_sensitivity.tsv` | Group-count study summaries across subset repeats |
+| `tables/training_group_sensitivity_by_repeat.tsv` | One score per condition ID, subsampling repeat, aggregation, and metric, with requested and effective training group counts |
 | `figures/condition_metrics.pdf` | Metrics in configured condition order |
 | `figures/training_group_sensitivity_{pooled,macro}_points.pdf` | Individual subsampling repeats and lines joining their medians |
 | `figures/training_group_sensitivity_{pooled,macro}_iqr.pdf` | Medians and interquartile ranges across subsampling repeats |
 | `figures/training_sample_counts.pdf` | Median and range of sampled training-run counts across folds and repeats |
 
-Sensitivity plots use effective mean training groups per fold.
+Sensitivity plots use effective mean training groups per fold. The repeat table
+retains undefined scores as `NA`, with `n_valid_folds` showing how many folds
+had a defined score. Use `condition_id` to locate the run in the manifest.
 
 ## Model bundle
 

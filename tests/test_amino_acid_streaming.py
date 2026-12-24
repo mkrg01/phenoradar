@@ -227,9 +227,11 @@ def test_sparse_predictions_match_full_inputs_and_local_explanations(
             metadata = tmp_path / "targets.tsv"
             metadata.write_text("species\nheld\n")
             dest = predict_amino_acid(bundle, tmp_path / "frozen", metadata_path=metadata)
-            frozen = pl.read_csv(dest / "predict/tables/pred_predict.tsv", separator="\t")
+            frozen = pl.read_csv(dest / "inference/tables/prediction_inference.tsv", separator="\t")
             assert_frame_equal(frozen, expected.filter(pl.col("species") == "held"))
-            scores = pl.read_csv(dest / "predict/tables/amino_acid_site_scores.tsv", separator="\t")
+            scores = pl.read_csv(
+                dest / "inference/tables/amino_acid_site_scores.tsv", separator="\t",
+            )
             assert scores.is_empty()
 
 

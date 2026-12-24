@@ -145,5 +145,5 @@ fields and [prediction outputs](output-artifacts.md#predict-artifacts) for
 evidence PDFs and tables.
 
 Sequence and combined bundles require original species and frozen alignments;
-their predictions use `predict/tables/pred_predict.tsv`. A sequence-only bundle
+their predictions use `inference/tables/prediction_inference.tsv`. A sequence-only bundle
 does not accept `--tpm-path`. See [sequence prediction](amino-acid.md#prediction).

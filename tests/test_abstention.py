@@ -370,6 +370,6 @@ def test_cli_run_and_predict_preserve_abstention_and_missing_evidence(
         separator="\t",
         null_values="NA",
     )
-    missing = predictions.filter(pl.col("species") == "missing")
+    missing = predictions.filter(pl.col("sample_id") == "missing")
     assert missing["decision_status"].item() == "abstained"
     assert missing["information_coverage"].item() == 0

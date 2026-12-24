@@ -4504,7 +4504,7 @@ def _metric_rows(
         rows.append(
             {
                 "aggregate_scope": aggregate_scope,
-                "fold_id": "NA" if fold_id is None else fold_id,
+                "fold_id": fold_id,
                 "metric": metric_name,
                 "metric_value": metric_value,
                 "n_pos": n_pos,
@@ -4520,7 +4520,7 @@ def _metrics_dataframe(
 ) -> pl.DataFrame:
     return pl.DataFrame(
         metric_rows,
-        schema_overrides={"n_valid_folds": pl.Int64},
+        schema_overrides={"fold_id": pl.String, "n_valid_folds": pl.Int64},
     ).sort(["aggregate_scope", "fold_id", "metric"])
 
 
@@ -4538,7 +4538,7 @@ def external_test_metrics(predictions: pl.DataFrame) -> pl.DataFrame:
         y_true, probability, threshold=FIXED_PROBABILITY_THRESHOLD_VALUE,
     )
     return _metrics_dataframe(_metric_rows(
-        None, "micro", scores, int(np.sum(y_true == 1)), int(np.sum(y_true == 0)), None,
+        None, "pooled", scores, int(np.sum(y_true == 1)), int(np.sum(y_true == 0)), None,
     ))
 
 
@@ -6396,7 +6396,7 @@ def _run_outer_fold(
     fold_n_neg = int(np.sum(y_valid == 0))
     metric_rows = _metric_rows(
         fold_id=fold_id,
-        aggregate_scope="NA",
+        aggregate_scope="fold",
         metrics=fold_metrics,
         n_pos=fold_n_pos,
         n_neg=fold_n_neg,
@@ -6887,10 +6887,10 @@ def run_outer_cv(
     oof_y = np.array(oof_df.select("label").to_series().to_list(), dtype=int)
     oof_prob = np.array(oof_df.select("prob").to_series().to_list(), dtype=float)
 
-    micro_metrics = _compute_fold_metrics(oof_y, oof_prob, fixed_threshold)
+    pooled_metrics = _compute_fold_metrics(oof_y, oof_prob, fixed_threshold)
     macro_metrics: dict[str, float] = {}
     valid_fold_counts: dict[str, int] = {}
-    for metric_name in micro_metrics:
+    for metric_name in pooled_metrics:
         # Parallel folds can finish in any order. Use the configured fold order
         # to make floating-point aggregation independent of completion timing.
         fold_values = np.array(
@@ -6918,8 +6918,8 @@ def run_outer_cv(
     metric_rows.extend(
         _metric_rows(
             fold_id=None,
-            aggregate_scope="micro",
-            metrics=micro_metrics,
+            aggregate_scope="pooled",
+            metrics=pooled_metrics,
             n_pos=total_pos,
             n_neg=total_neg,
             n_valid_folds=valid_fold_counts,
