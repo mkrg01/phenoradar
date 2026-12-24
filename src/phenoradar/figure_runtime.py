@@ -75,24 +75,13 @@ def use_tree_axis(mode: TreeAxis) -> Iterator[None]:
 
 
 @contextmanager
-def use_figure_settings(
-    settings: FiguresConfig, *, group_col: str | None = None,
-) -> Iterator[None]:
-    if group_col and (group_col == "phylogenetic_block_id"
-                      or group_col.startswith("phylogenetic_block_id_")):
-        labels = ("Phylogenetic block", "Block")
-    elif group_col and (group_col == "contrast_pair_id"
-                        or group_col.startswith("contrast_pair_id_")):
-        labels = ("Sister-clade pair", "Pair")
-    else:
-        labels = ("Group", "Group")
-    long_label = getattr(settings, "group_display_name", None)
-    short_label = getattr(settings, "group_short_display_name", None)
-    labels = (long_label or labels[0], short_label or long_label or labels[1])
+def use_figure_settings(settings: FiguresConfig) -> Iterator[None]:
+    long_label = settings.group_display_name or "Group"
+    short_label = settings.group_short_display_name or long_label
     with (
         use_figure_formats(settings.formats),
         use_trait_state_labels(getattr(settings, "trait_state_labels", None)),
-        use_group_labels(labels),
+        use_group_labels((long_label, short_label)),
         use_tree_axis(getattr(settings, "tree_axis", "default")),
         use_figure_colors(getattr(settings, "colors", None)),
     ):

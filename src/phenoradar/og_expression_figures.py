@@ -430,9 +430,7 @@ def render_group_trait_expression(
     og_dir = figure_dir / _DISTRIBUTION
     og_dir.mkdir(parents=True, exist_ok=True)
     formats = tuple(config.report.figures.formats)
-    with use_figure_settings(
-        config.report.figures, group_col=config.dataset.metadata.split_group_col,
-    ), plt.rc_context({
+    with use_figure_settings(config.report.figures), plt.rc_context({
         "font.family": "DejaVu Sans", "font.size": 8, "svg.fonttype": "none",
         "pdf.fonttype": 42, "axes.spines.top": False,
         "axes.spines.right": False, "axes.linewidth": .65,

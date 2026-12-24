@@ -182,7 +182,7 @@ def test_custom_group_labels_and_colors_reach_parallel_fold_figures(tmp_path: Pa
         formats=["svg"], group_display_name="Study site", group_short_display_name="Site",
         colors=FigureColorsConfig(trait_0="#440099", trait_1="#995500"),
     )
-    with use_figure_settings(settings, group_col="phylogenetic_block_id"):
+    with use_figure_settings(settings):
         assert not figures._run_figure_jobs(jobs, parallel_workers=2)
     for name in ("first", "second"):
         svg = (tmp_path / f"{name}.svg").read_text()

@@ -628,7 +628,9 @@ def test_twenty_feature_and_model_selection_panels_fit_five_columns(
          "metric_value_std": .03, "params_json": '{"lambda":' + str(10 ** (candidate - 5)) + '}'}
         for fold in range(20) for candidate in range(3)
     ])
-    with use_figure_settings(FiguresConfig(), group_col="phylogenetic_block_id"):
+    with use_figure_settings(FiguresConfig(
+        group_display_name="Phylogenetic block", group_short_display_name="Block",
+    )):
         figures._model_selection_curve(
             summary, None, tmp_path / "selection.pdf", max_sample_sets_per_fold=1,
             fold_groups={str(i): str(i + 1) for i in range(20)},
@@ -643,17 +645,20 @@ def test_twenty_feature_and_model_selection_panels_fit_five_columns(
     assert fig.axes[-1].get_xticklabels()
 
 
-def test_group_display_names_follow_split_column_and_overrides() -> None:
-    with use_figure_settings(FiguresConfig(), group_col="contrast_pair_id_all"):
-        assert split_group_label() == "Sister-clade pair"
-        assert split_group_label(held_out=True) == "Held-out pair"
-    with use_figure_settings(FiguresConfig(), group_col="phylogenetic_block_id"):
+def test_group_display_names_follow_config() -> None:
+    with use_figure_settings(FiguresConfig()):
+        assert split_group_label() == "Group"
+        assert split_group_label(held_out=True) == "Held-out group"
+    with use_figure_settings(FiguresConfig(
+        group_display_name="Phylogenetic block", group_short_display_name="Block",
+    )):
         assert split_group_label() == "Phylogenetic block"
         assert split_group_label(short=True) == "Block"
-    with use_figure_settings(
-        FiguresConfig(group_display_name="Study site", group_short_display_name="Site"),
-        group_col="phylogenetic_block_id",
-    ):
+        assert split_group_label(held_out=True) == "Held-out block"
+    with use_figure_settings(FiguresConfig(group_display_name="Study site")):
         assert split_group_label() == "Study site"
-        assert split_group_label(held_out=True) == "Held-out site"
+        assert split_group_label(short=True) == "Study site"
+    with use_figure_settings(FiguresConfig(group_short_display_name="Pair")):
+        assert split_group_label() == "Group"
+        assert split_group_label(held_out=True) == "Held-out pair"
     assert split_group_label() == "Group"

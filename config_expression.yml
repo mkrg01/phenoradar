@@ -94,8 +94,8 @@ report:
     trait_state_labels:  # Display names for states 0 and 1; null uses the trait name and numeric states.
       0: "C₃"
       1: "C₄"
-    group_display_name: null  # null derives the label from the group column (Phylogenetic block, Sister-clade pair or Group).
-    group_short_display_name: null  # null uses Block, Pair or Group, or group_display_name if set.
+    group_display_name: "Phylogenetic block"  # null uses Group.
+    group_short_display_name: "Block"  # null uses the full display name.
     tree_axis: age  # choices: default, age; age requires a dated tree in Ma.
     colors:  # RGB hex codes; keep the quotes around #RRGGBB values.
       trait_0: "#293449"

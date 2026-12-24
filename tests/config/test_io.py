@@ -154,6 +154,8 @@ def test_checked_in_expression_config_contains_only_its_user_fields() -> None:
     assert payload["feature_mode"] == "expression"
     assert list(payload)[:2] == ["feature_mode", "runtime"]
     config = load_and_resolve_config([path], require_split_group_col=True)
+    assert config.report.figures.group_display_name == "Phylogenetic block"
+    assert config.report.figures.group_short_display_name == "Block"
     assert payload == yaml.safe_load(serialize_resolved_config(config, include_internal=False))
     assert "amino_acid" not in payload["preprocess"]
     assert "amino_acid" not in payload["dataset"]
@@ -168,6 +170,8 @@ def test_checked_in_amino_acid_config_contains_only_its_user_fields() -> None:
     assert config.preprocess.amino_acid.aggregation == "tpm_weighted_frequency"
     assert config.dataset.metadata.contrast_group_col == config.dataset.metadata.split_group_col
     assert not config.report.phylogenetic_imputation.enabled
+    assert config.report.figures.group_display_name == "Phylogenetic block"
+    assert config.report.figures.group_short_display_name == "Block"
     assert payload == yaml.safe_load(serialize_resolved_config(config, include_internal=False))
     assert "expression" not in payload["preprocess"]
     assert "phylogenetic_imputation" not in payload["report"]

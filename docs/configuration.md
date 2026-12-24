@@ -432,8 +432,8 @@ reach either endpoint when deciding whether to expand the range.
 | `report.figures.top_features` | `20` | Number of displayed global or species-local features, from 1 to 100 |
 | `report.figures.formats` | `[pdf]` | Select `[pdf]`, `[svg]`, or `[pdf, svg]` |
 | `report.figures.trait_state_labels` | `null` | Optional distinct display names for states 0 and 1 |
-| `report.figures.group_display_name` | `null` (auto) | Display name of the CV split group |
-| `report.figures.group_short_display_name` | `null` (auto) | Short display name for panel titles and compact columns |
+| `report.figures.group_display_name` | `null` (Group) | Display name of the CV split group |
+| `report.figures.group_short_display_name` | `null` | Short display name; defaults to the full display name |
 | `report.figures.colors` | Standard PhenoRadar palette | Figure colors as quoted six-digit RGB hex codes |
 | `report.phylogenetic_imputation` | Enabled for expression inference | [Dated-tree trait inference and comparison](phylogenetic-imputation.md) |
 
@@ -454,10 +454,10 @@ Custom trait labels are used in categorical axes, probability axes, legends and
 trait annotations across feature modes. They affect figures only. The binary encoding and predicted
 probabilities retain their original meaning.
 
-Split group labels default to `Phylogenetic block` / `Block` for
-`phylogenetic_block_id` and `Sister-clade pair` / `Pair` for `contrast_pair_id`,
-including their tree-specific column variants. Other split columns default to
-`Group`. When only the long display name is set, the short display name uses it.
+Split group labels are controlled by `report.figures.group_display_name` and
+`report.figures.group_short_display_name`. The default display name is `Group`,
+and the short display name defaults to the full display name. Both repository
+examples specify `Phylogenetic block` and `Block`.
 The labels affect figure display; split membership, sample counts, and
 the separate `dataset.metadata.summary_group_col` remain governed by their own settings.
 

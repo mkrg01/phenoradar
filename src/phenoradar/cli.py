@@ -1510,9 +1510,7 @@ def _run_single(
 
     figure_generation_started = timing_recorder.start()
     with (
-        use_figure_settings(
-            resolved.report.figures, group_col=resolved.dataset.metadata.split_group_col,
-        ),
+        use_figure_settings(resolved.report.figures),
         FigureWorkers(_artifact_parallel_workers(resolved)) as figure_workers,
     ):
         figure_warnings: list[str] = []
@@ -2107,10 +2105,7 @@ def _run_condition_study(
             write_condition_manifest(study_dir, manifest_rows)
 
     try:
-        with use_figure_settings(
-            condition_set.conditions[0].config.report.figures,
-            group_col=condition_set.conditions[0].config.dataset.metadata.split_group_col,
-        ):
+        with use_figure_settings(condition_set.conditions[0].config.report.figures):
             report_artifacts = generate_study_report(study_dir, manifest_rows)
     except Exception as exc:
         study_metadata["status"] = "report_failed"
@@ -2664,7 +2659,7 @@ def predict(
                 for entry, model in zip(bundle_preprocess_entries(bundle), bundle.models,
                                         strict=True)
             ])
-            with use_figure_settings(resolved.report.figures, group_col=contrast_group_col):
+            with use_figure_settings(resolved.report.figures):
                 tree_warnings = write_predict_tree_prediction_artifacts(
                     run_dir=run_dir,
                     tree_path=Path(tree_path),

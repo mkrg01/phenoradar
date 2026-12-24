@@ -810,9 +810,7 @@ def run_amino_acid(
     weighted = config.preprocess.amino_acid.aggregation == "tpm_weighted_frequency"
     tpm_path = sequence.sequence_tpm_path if weighted else None
     with (
-        use_figure_settings(
-            config.report.figures, group_col=config.dataset.metadata.split_group_col,
-        ),
+        use_figure_settings(config.report.figures),
         ExitStack() as stack,
     ):
         reports = stack.enter_context(AAReportWriter(tables))
@@ -1259,9 +1257,7 @@ def predict_amino_acid(
             "Initial sequence prediction requires species in the frozen alignments"
         )
     with (
-        use_figure_settings(
-            config.report.figures, group_col=config.dataset.metadata.split_group_col,
-        ),
+        use_figure_settings(config.report.figures),
         ExitStack() as stack,
     ):
         expression = (

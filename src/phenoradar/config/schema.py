@@ -657,14 +657,11 @@ class FiguresConfig(StrictModel):
     )
     group_display_name: str | None = Field(
         default=None,
-        description=(
-            "Null derives the label from the group column "
-            "(Phylogenetic block, Sister-clade pair or Group)."
-        ),
+        description="Group display name; null uses Group.",
     )
     group_short_display_name: str | None = Field(
         default=None,
-        description="Null uses Block, Pair or Group, or group_display_name if set."
+        description="Short group display name; null uses the full display name."
     )
     tree_axis: TreeAxis = Field(
         default="default", description="age requires a dated tree in Ma."
