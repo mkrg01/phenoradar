@@ -158,7 +158,7 @@ def test_row_batches_preserve_feature_order_and_layout(size: int, order: str) ->
     cols = np.arange(matrix.shape[1])
     for columns in (cols, cols[::-1], cols[::2], cols % 5):
         expected = matrix.T[np.ix_(columns, rows)].T
-        actual = cv._take_feature_rows(matrix, rows, columns)
+        actual = cv._feature_values(matrix, columns, rows, after_selection=True)
         assert actual.strides == expected.strides
         assert actual.tobytes() == expected.tobytes()
         assert not np.shares_memory(actual, matrix)

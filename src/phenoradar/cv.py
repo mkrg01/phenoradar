@@ -2268,8 +2268,19 @@ def _take_feature_rows(
     matrix: np.ndarray, rows: np.ndarray, columns: np.ndarray
 ) -> np.ndarray:
     """Gather only needed cells, preserving the layout of matrix[rows][:, columns]."""
+    values: np.ndarray = matrix.T[np.ix_(columns, rows)].T
+    return values
+
+
+def _feature_values(
+    matrix: np.ndarray, columns: np.ndarray, rows: np.ndarray | None = None,
+    *, after_selection: bool,
+) -> np.ndarray:
+    """Allow whole-row batches only once the final feature set is known."""
+    if rows is None:
+        return np.asarray(matrix[:, columns])
     if (
-        matrix.flags.c_contiguous and matrix.shape[1] == columns.size
+        after_selection and matrix.flags.c_contiguous and matrix.shape[1] == columns.size
         and rows.size and columns.size and rows.ndim == columns.ndim == 1
         and rows.dtype.kind in "iu" and columns.dtype.kind in "iu"
         and np.array_equal(columns, np.arange(columns.size))
@@ -2281,19 +2292,7 @@ def _take_feature_rows(
             block = slice(start, start + 32)
             result[block] = matrix[rows[block], :]
         return result
-    # Transposing the gathered result keeps columns contiguous, as in the old
-    # two-step indexing, without first copying every column of the chosen rows.
-    values: np.ndarray = matrix.T[np.ix_(columns, rows)].T
-    return values
-
-
-def _feature_values(
-    matrix: np.ndarray, columns: np.ndarray, rows: np.ndarray | None = None
-) -> np.ndarray:
-    """Select columns, optionally gathering fold-local rows from a shared matrix."""
-    if rows is not None:
-        return _take_feature_rows(matrix, rows, columns)
-    return np.asarray(matrix[:, columns])
+    return _take_feature_rows(matrix, rows, columns)
 
 
 def _pair_group_contrasts(
@@ -2563,7 +2562,7 @@ def _apply_ranked_feature_filter(
     elif method == "variance":
         if n_train > 1:
             score = _column_nan_variance(
-                _feature_values(x_train_expr, selected, train_rows), ddof=1
+                _feature_values(x_train_expr, selected, train_rows, after_selection=False), ddof=1
             )
         else:
             score = np.zeros(candidate_count, dtype=float)
@@ -3127,8 +3126,8 @@ def _preprocess_transformed_fold_with_counts(
     )
     selected_features = [feature_names[idx] for idx in selected]
 
-    x_train_selected = _feature_values(x_train_expr, selected, train_rows)
-    x_valid_selected = _feature_values(x_valid_expr, selected, valid_rows)
+    x_train_selected = _feature_values(x_train_expr, selected, train_rows, after_selection=True)
+    x_valid_selected = _feature_values(x_valid_expr, selected, valid_rows, after_selection=True)
 
     x_train_scaled, x_valid_scaled, scaler = fit_feature_scaling(
         config, x_train_selected, x_valid_selected,
