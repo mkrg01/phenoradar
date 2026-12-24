@@ -1,162 +1,88 @@
-# Pipeline details
+# How PhenoRadar fits and evaluates models
 
-This page explains what each command learns, evaluates, and reuses. For commands
-and settings, see the [CLI reference](cli-reference.md) and
-[configuration](configuration.md).
+## Training, validation, and refitting
 
-## Training flow
+PhenoRadar separates eligible labeled samples, reserved labeled test samples,
+and unclassified samples before training. Each outer fold holds out whole
+groups. Training groups and their members can be subsampled while the held-out
+population stays fixed.
 
-```mermaid
-flowchart TD
-    A[Validate config and inputs] --> B[Assign species pools and outer folds]
-    B --> C[Sample training groups and species]
-    C --> D[Optional inner CV: fit preprocessing and select candidates]
-    D --> E[Fit outer-fold models and predict held-out species]
-    E --> F[Aggregate OOF metrics and interpretation]
-    F --> G{full_run?}
-    G -->|Yes| H[Repeat selection and refit on eligible labeled pool]
-    H --> I[Predict external-test and unknown species; export bundle]
-    G -->|No| J[Write results]
-    I --> J
-```
+When model selection is enabled, grouped inner cross-validation compares
+candidate settings within each outer training set. Each inner fit learns its
+own preprocessing. The selected model is then fit on the outer training set
+with preprocessing fitted again. Each eligible sample contributes one
+out-of-fold prediction to the pooled evaluation.
 
-### Pool and fold construction
+A full run repeats selection and fitting on the eligible labeled pool and
+exports the resulting bundle. The same sampling settings apply to this refit.
+The final model scores the reserved test set and unclassified samples. Their
+expression or alignments can be used for prediction after fitting. Their trait
+states play no part in model selection or training. The base random seed for
+splitting, sampling, and fitting is 42.
 
-Excluded species are removed first. Unknown-trait species become inference
-targets. Eligible labeled species enter training/CV; missing contrast pairs and
-optionally single-label groups are reserved for external testing. See
-[pool assignment](data-format.md#metadata-tsv) for exact rules.
+## Expression preprocessing
 
-Groups remain intact in outer and inner CV. `logo` holds out one group;
-`group_kfold` holds out several; `stratified_group_kfold` also approximates label
-balance. Each training partition must contain both labels. Validation may be
-single-label, in which case two-class metrics are `NA`.
+For `log1p`, the transform is `log(1 + TPM/q)`. If `q` is automatic, each
+training split takes the median of `1,000,000 / number of recorded OGs` across
+its samples. The denominator includes explicitly recorded zeros and is
+computed before filtering. This setting is intended for complete OG-level
+TPM tables with abundances rescaled to sum to one million per sample.
 
-The internal `training_validation` pool expands into per-fold `train` and
-`validation` rows in `split_manifest.tsv`. External-test and inference species
-never determine model preprocessing or candidate selection.
+The prevalence filter counts nonzero TPMs. With `split_group_equal`, it
+averages the fractions calculated in each training group. For a trait-specific
+fraction, only groups containing that state enter its average.
+`any_trait` keeps an OG when either state passes.
 
-### Outer and inner CV
+Optional feature ranking follows prevalence filtering. The within-group method
+uses signed contrasts averaged across comparable groups with stabilized
+standard errors. The unpaired method uses the difference between trait means
+with Welch-type standard errors. Variance ranking uses only the expression
+values. A directional filter uses the sign of the training contrast to choose
+eligible OGs. Model coefficients are estimated separately.
 
-For each outer fold:
+For retained OGs, standard scaling uses the training mean and standard
+deviation. If clipping is enabled, transformed values are clipped to the
+observed training range before scaling. Prediction uses the corresponding
+training scale, filters, bounds, and intercept.
 
-1. Restrict training to eligible members and optionally retain exactly
-   `sampling.training_group_count` groups. Rankings derive from the seed and
-   repeat index; validation groups stay fixed.
-2. Construct one training set:
-   all eligible runs for `all_samples`, or balanced members for
-   `group_balanced`. Compute optional sample weights on this set.
-3. If candidate selection is enabled, score candidates with grouped inner CV.
-   Fit filters and scaling separately on each inner training partition.
-   Select by mean score or the one-SE rule.
-4. Fit preprocessing and selected models on the sampled outer training set.
-   Without selection, fit all generated candidates directly.
-5. Predict held-out species and aggregate member probabilities by their arithmetic mean.
-   Apply the fixed 0.5 classification threshold and optional information gate.
+## Fitting and probabilities
 
-Expression preprocessing follows the [configured transform/filter/scaling order](configuration.md#preprocess).
-Sequence and combined modes use their [own fold-fitted preprocessing](amino-acid.md#preprocessing).
-No learned means, filters, representatives, or coefficients cross a CV boundary.
+PhenoRadar fits elastic-net logistic regression with glmnet and an unpenalized
+intercept. The configured preprocessing supplies the scale used in fitting.
+`alpha` is the L₁ fraction of the penalty. When
+`split_group_trait_state_equal` weighting is enabled, each observed combination
+of training group and trait state has equal total weight.
 
-After outer CV, PhenoRadar pools out-of-fold (OOF) predictions, computes macro
-and micro metrics, and builds interpretation and stability diagnostics.
-The probability threshold is fixed at 0.5 and is never chosen from OOF results.
+A probability refers to state 1. When several models are retained, PhenoRadar
+averages their probabilities after the logistic transform. The hard call uses
+the fixed threshold 0.5. Fold models may also score test or inference samples
+for sensitivity plots. Their spread shows sensitivity to the training partition.
 
-### Final refit
+## Information coverage
 
-`full_run` repeats candidate selection and fitting on the eligible labeled
-training/CV pool. Reserved external-test species remain held out. Group-count
-limits, sampling, weights, and preprocessing apply again; a numeric training
-count therefore also limits the exported model's training groups.
+Neutral expression models fit scaling on observed training values.
+An unobserved feature receives its training mean on the transformed scale, so
+its standardized contribution is zero. Expression coverage is the fraction of
+the model's absolute coefficient weight supported by observed input. A model
+with only an intercept has zero coverage. See [sequence coverage](amino-acid.md#information-coverage)
+for amino-acid and combined models.
 
-Final models predict external-test and unknown-trait species and are saved in
-`model_bundle/`. Final-model interpretation describes that fitted ensemble;
-outer-CV interpretation describes variation across held-out folds.
+Coverage is averaged across ensemble members. An optional gate withholds
+calls below the configured coverage threshold. The saved probability and
+fixed-threshold call remain available. Report the fraction of accepted samples
+alongside any metrics calculated on accepted calls.
 
-Unknown-species predictions from outer-fold models are sensitivity diagnostics.
-They are neither OOF predictions for those unknown species nor formal confidence
-intervals. Optional [phylogenetic imputation](phylogenetic-imputation.md) adds
-post-prediction context without feeding labels back into training.
+## Attribution and reproducibility
 
-## Solver behavior
+A feature's signed contribution is its model input times its fitted
+coefficient. The contributions plus the intercept give the log odds for
+state 1. For ensembles, plots can show mean contributions alongside member
+probabilities. For feature rankings, PhenoRadar divides the absolute value
+of each coefficient by the sum of absolute feature coefficients in that
+model. CV summaries average within folds and then across folds, counting an
+omitted feature as zero in the corresponding model.
 
-Logistic regression uses native glmnet binomial coordinate descent with an
-unpenalized intercept. Internal standardization is disabled; configured
-preprocessing supplies the model inputs.
-
-For grid/random searches, candidates sharing `alpha`, `thresh`, and `maxit`
-(and the applicable combined-mode penalty ratio) use descending lambda paths
-within each inner fold. Positive lambda gaps are bridged with internal
-warm-start points no more than 0.05 decades apart. Only requested lambdas are
-scored, without interpolation. Single-lambda fits remain single; zero has no
-logarithmic bridge.
-
-Outer/final refits start new paths on their own training data, using matching
-stronger candidate lambdas when available and retaining only the selected model.
-Inner-fold coefficients and scalers are never reused. Coordinate-pass diagnostics
-and `maxit` apply to the whole native path, including internal points.
-
-An all-constant design uses the exact weighted intercept with zero coefficients.
-Native errors or incomplete paths stop training. Changing a numerical path may
-produce small coefficient/prediction differences, particularly for correlated
-LASSO features.
-
-## Missing values and information coverage
-
-Neutral expression models fit scaling on observed training values and replace
-missing standardized inputs with zero. Raw observation masks determine coverage;
-a real observation at its training mean still counts as observed. Each
-prediction uses coverage from its own fitted models.
-
-The optional fixed coverage threshold adds no training or threshold search.
-Raw metrics still evaluate all OOF species; selective summaries evaluate accepted
-species and report the decision rate. See
-[missing expression and abstention](configuration.md#missing-expression-and-abstention)
-for formulas and [output semantics](output-artifacts.md#abstention) for use.
-
-## Performance and reproducibility
-
-Expression input is normalized, validated, and duplicate-summed into a temporary
-run-local Parquet cache. `full_run` shares this cache across CV and refit, including
-external/inference rows; invalid values in those pools can therefore fail before
-CV. `cv_only` prepares only the training/CV rows. Caches are removed after use
-or failure and are not reused between expression runs.
-
-Inference matrices use the union of retained model features. Shared raw input
-and row-local transforms avoid repeated scans; train-fitted statistics remain
-local to each model. Chunked statistics and local-contribution workspaces reduce
-temporary allocations but do not impose a total process-memory limit.
-Sequence TPM has a separate [persistent input cache](amino-acid.md#caching-and-memory).
-
-`runtime.n_jobs` budgets fold, candidate, and supported estimator
-parallelism, with native thread limits. Sequence grid CV shares a memory-bounded
-inner-fold queue across outer scopes, with separate refit processes.
-Scoped seeds derive deterministically from the fixed base seed of 42; fixed inputs and
-config preserve sampling and candidate order.
-
-`runtime/tables/timing.tsv` records nested stage/fold/sample/candidate intervals
-from one monotonic clock. Start with `scope=run, stage=total` for elapsed time;
-parallel and nested durations must not be added. See
-[timing and provenance](output-artifacts.md#timing-and-provenance) for details.
-
-## Prediction flow
-
-Expression bundle prediction:
-
-1. Resolve prediction inputs and verify bundle version, required files,
-   sizes/checksums, and schema/state consistency.
-2. Validate and normalize selected input rows; align raw features to the saved
-   schema before preprocessing.
-3. Apply each model's frozen transforms, selected columns, and scaler.
-4. Aggregate probabilities and apply the saved threshold and abstention policy.
-5. Write predictions, evidence, figures, and provenance.
-
-Prediction aligns inputs to the model-feature union. Missing features use the saved zero/missing-value policy
-and produce warnings; zero overlap with model features is an error.
-
-Prediction does not refit. Local contribution summaries include zero contribution
-from members that omit a feature. Expression `predict` probabilities describe
-bundle members; `full_run` can additionally show unknown-species predictions
-from outer-fold models. Reference snapshots allow evidence figures after the
-source run has moved. Sequence bundles enforce
-[frozen alignment identity](amino-acid.md#prediction).
+Keep the run's `resolved_config.yml`, `run_metadata.json`, and split and training
+membership tables with the input data. These record the effective settings,
+input identity, and populations used to fit and evaluate the models.
+[Output paths](output-artifacts.md) distinguish CV and final-model estimates.
