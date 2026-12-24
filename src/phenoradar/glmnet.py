@@ -43,6 +43,13 @@ class GlmnetError(ValueError):
     """Raised when glmnet cannot return the complete requested path."""
 
 
+def _dense_has_variation(x: np.ndarray) -> bool:
+    """Test for any nonconstant column without filtering the solver input."""
+    if np.any(np.ptp(x[:, :64], axis=0) > 0):
+        return True
+    return bool(x.shape[1] > 64 and np.any(np.ptp(x[:, 64:], axis=0) > 0))
+
+
 def _sparse_has_variation(x: Any) -> bool:
     # This is an existence check, not a per-feature filter. Wide AA designs
     # almost always establish variation in the first few columns. Keep the full
@@ -129,6 +136,9 @@ class GlmnetLogisticRegression(ClassifierMixin, BaseEstimator):  # type: ignore[
             columns = np.flatnonzero(self.coef_)
             return np.asarray(X[:, columns] @ self.coef_[columns] + self.intercept_)
         x = check_array(X, accept_sparse="csc", dtype=np.float64, ensure_min_features=0)
+        return self._decision_from_validated(x)
+
+    def _decision_from_validated(self, x: Any) -> np.ndarray:
         if x.shape[1] != self.n_features_in_:
             raise ValueError(f"Expected {self.n_features_in_} features, got {x.shape[1]}")
         return np.asarray(x @ self.coef_ + self.intercept_, dtype=float).reshape(-1)
@@ -290,7 +300,7 @@ def fit_glmnet_path(
             )
         variable = _sparse_has_variation(x)
     else:
-        variable = bool(np.any(np.ptp(x, axis=0) > 0))
+        variable = _dense_has_variation(x)
 
     if not variable:
         # The native solver rejects all-constant designs; the exact optimum is
@@ -481,9 +491,21 @@ def _check_packed_width(x: PackedAAMatrix, p: int) -> None:
 def predict_glmnet_path(
     models: Sequence[GlmnetLogisticRegression], x: Any,
 ) -> list[np.ndarray]:
-    """Validate once and skip exact-zero columns when scoring a wide fitted path."""
+    """Share validation across dense path models and prune exact zeros on wide paths."""
     if not models:
         return []
+    if (
+        isinstance(x, np.ndarray) and x.ndim == 2 and x.shape[1] < 100_000
+        and all(type(m) is GlmnetLogisticRegression for m in models)
+    ):
+        # Keep the same per-model dot products and summation order as predict_proba.
+        values = check_array(x, accept_sparse="csc", dtype=np.float64, ensure_min_features=0)
+        probabilities = []
+        for model in models:
+            check_is_fitted(model, ["coef_", "intercept_", "n_features_in_"])
+            probabilities.append(expit(model._decision_from_validated(values)))
+        return probabilities
+
     from phenoradar.amino_acid_prediction import DeferredAAValidation
 
     p = models[0].n_features_in_

@@ -4160,10 +4160,7 @@ def _score_glmnet_paths(
             raise CVError(f"Inner fold {fold.inner_fold_id}: {exc}") from exc
         trials: list[list[dict[str, Any]]] = [[] for _ in path]
         for validation in (fold, *additional_validations):
-            probabilities = (predict_glmnet_path(models, validation.x_valid)
-                             if isinstance(validation.x_valid, DeferredAAValidation)
-                             or validation.x_valid.shape[1] >= 100_000 else
-                             [_predict_positive_probability(m, validation.x_valid) for m in models])
+            probabilities = predict_glmnet_path(models, validation.x_valid)
             for rows, candidate, model, prob in zip(
                 trials, path, models, probabilities, strict=True,
             ):
