@@ -10,10 +10,9 @@ dataset:
     path: c4_dataset/metadata/species_metadata.tsv
     sample_id_col: species
     trait_state_col: C4
-    # Use phylogenetic_block_id_all for both group columns with multi-tree prep outputs.
-    split_group_col: phylogenetic_block_id  # Group kept intact for CV; also used for sampling and model weighting.
-    contrast_group_col: phylogenetic_block_id  # Within-group contrasts; null disables contrasts.
-    summary_group_col: family  # Grouping for summary figures.
+    split_group_col: phylogenetic_block_id  # Groups for cross-validation, sampling and weighting.
+    contrast_group_col: phylogenetic_block_id  # Groups for within_contrast_group ranking and predict tree labels; null if unused.
+    summary_group_col: family  # Groups for probability plots and prediction summary tables.
     exclude_col: null  # Optional metadata column flagging samples to exclude.
   orthogroup_tpm:
     path: c4_dataset/orthogroups/expression/tpm.tsv.gz
@@ -95,8 +94,8 @@ report:
     trait_state_labels:  # Display names for states 0 and 1; null uses the trait name and numeric states.
       0: "C₃"
       1: "C₄"
-    group_display_name: null  # Auto: Phylogenetic block or Sister-clade pair from dataset.metadata.split_group_col.
-    group_short_display_name: null  # Optional short display name for panel titles and tree columns.
+    group_display_name: null  # null derives the label from the group column (Phylogenetic block, Sister-clade pair or Group).
+    group_short_display_name: null  # null uses Block, Pair or Group, or group_display_name if set.
     tree_axis: age  # choices: default, age; age requires a dated tree in Ma.
     colors:  # RGB hex codes; keep the quotes around #RRGGBB values.
       trait_0: "#293449"
@@ -107,7 +106,7 @@ report:
       false_positive: "#BE5A27"
   phylogenetic_imputation:
     enabled: true  # choices: true, false; expression inference only
-    branch_length_mode: input  # choices: input, unit; input uses the supplied branch lengths.
+    branch_length_mode: input  # choices: input, unit; input uses supplied lengths; unit sets every branch length to 1.
     model: ER  # choices: ER, ARD
     root_prior: equal  # choices: equal, empirical
   go_enrichment:

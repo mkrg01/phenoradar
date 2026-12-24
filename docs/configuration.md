@@ -60,9 +60,9 @@ Keys in each table are relative to the section heading.
 | `metadata.path` | `testdata/c4_tiny/species_metadata.tsv` | Species metadata TSV |
 | `metadata.sample_id_col` | `species` | Species ID column in the metadata |
 | `metadata.trait_state_col` | `C4` | Binary label column in the metadata |
-| `metadata.split_group_col` | Required in run YAML | Metadata group kept intact during CV and used for sampling and weighting |
-| `metadata.contrast_group_col` | `contrast_pair_id`, or `phylogenetic_block_id` when chosen in `dataset.metadata.split_group_col` | Metadata group for within-group trait comparisons. Use `null` to disable contrasts. |
-| `metadata.summary_group_col` | `family` | Metadata column for grouped summaries and display labels |
+| `metadata.split_group_col` | Required in run YAML | Metadata groups for cross-validation, sampling and weighting |
+| `metadata.contrast_group_col` | `contrast_pair_id`, or `phylogenetic_block_id` when chosen in `dataset.metadata.split_group_col` | Metadata groups for `within_contrast_group` feature ranking and prediction-tree annotations. Use `null` if unused. |
+| `metadata.summary_group_col` | `family` | Metadata groups for probability plots and prediction summary tables |
 | `metadata.exclude_col` | `null` | Optional column removing flagged species from every pool |
 | `orthogroup_tpm.path` | `testdata/c4_tiny/tpm.tsv` | Long-format OG expression TSV or gzip-compressed TSV |
 | `orthogroup_tpm.sample_id_col` | `species` | Species ID column in the expression table |
@@ -457,7 +457,8 @@ probabilities retain their original meaning.
 Split group labels default to `Phylogenetic block` / `Block` for
 `phylogenetic_block_id` and `Sister-clade pair` / `Pair` for `contrast_pair_id`,
 including their tree-specific column variants. Other split columns default to
-`Group`. The labels affect figure display; split membership, sample counts, and
+`Group`. When only the long display name is set, the short display name uses it.
+The labels affect figure display; split membership, sample counts, and
 the separate `dataset.metadata.summary_group_col` remain governed by their own settings.
 
 Set `report.figures.tree_axis: age` to show a present-at-zero age axis (Ma)

@@ -164,13 +164,17 @@ class MetadataColumns(StrictModel):
     trait_state_col: str = Field(default="C4", min_length=1)
     split_group_col: str = Field(
         default="contrast_pair_id", min_length=1,
-        description="Required for runs; CV, sampling and model weighting.",
+        description="Required grouping column for cross-validation, sampling and weighting.",
     )
     contrast_group_col: str | None = Field(
-        default="contrast_pair_id", description="Within-group trait-state contrasts."
+        default="contrast_pair_id",
+        description=(
+            "Groups for within_contrast_group ranking and predict tree labels; null if unused."
+        )
     )
     summary_group_col: str = Field(
-        default="family", min_length=1, description="Grouping for summary figures."
+        default="family", min_length=1,
+        description="Groups for probability plots and prediction summary tables."
     )
     exclude_col: str | None = None
 
@@ -653,10 +657,14 @@ class FiguresConfig(StrictModel):
     )
     group_display_name: str | None = Field(
         default=None,
-        description="Null derives the display name from dataset.metadata.split_group_col.",
+        description=(
+            "Null derives the label from the group column "
+            "(Phylogenetic block, Sister-clade pair or Group)."
+        ),
     )
     group_short_display_name: str | None = Field(
-        default=None, description="Optional short display name for panel titles and tree columns."
+        default=None,
+        description="Null uses Block, Pair or Group, or group_display_name if set."
     )
     tree_axis: TreeAxis = Field(
         default="default", description="age requires a dated tree in Ma."
@@ -714,7 +722,8 @@ class PhylogeneticImputationConfig(StrictModel):
 
     enabled: bool = True
     branch_length_mode: Literal["input", "unit"] = Field(
-        default="input", description="Input uses the supplied branch lengths."
+        default="input",
+        description="Input uses supplied lengths; unit sets every branch length to 1."
     )
     model: Literal["ER", "ARD"] = "ER"
     root_prior: Literal["equal", "empirical"] = "equal"
