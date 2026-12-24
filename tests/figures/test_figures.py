@@ -1965,6 +1965,60 @@ def test_mean_cv_curves_preserve_exact_fold_auc_and_ap() -> None:
     assert np.sum(np.diff(recall) * precision[1:]) == pytest.approx(np.mean(aps))
 
 
+def test_macro_cv_curve_tables_match_the_plotted_curves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    predictions = pl.DataFrame({
+        "fold_id": ["01"] * 4 + ["2"] * 3 + ["3"] * 2,
+        "label": [0, 1, 0, 1, 0, 0, 1, 0, 0],
+        "prob": [0.1, 0.4, 0.6, 0.9, 0.11, 0.4, 0.8, 0.43, 0.1],
+        "decision_status": ["accepted"] * 6 + ["abstained", "accepted", "accepted"],
+    })
+    plotted = {}
+    finish = figures_mod._finish_performance_curve
+
+    def record(fig, ax, path):
+        plotted[path] = [(line.get_xdata(), line.get_ydata()) for line in ax.lines[1:]]
+        finish(fig, ax, path)
+
+    monkeypatch.setattr(figures_mod, "_finish_performance_curve", record)
+    figures, tables = tmp_path / "figures", tmp_path / "tables"
+    figures.mkdir()
+    figures_mod._macro_roc_pr_curves_cv(
+        predictions,
+        roc_out_path=figures / "roc_curve_macro.svg",
+        pr_out_path=figures / "pr_curve_macro.svg",
+        tables_dir=tables,
+    )
+    assert len(plotted) == 4
+    for path, curves in plotted.items():
+        tsv = tables / path.relative_to(figures).with_suffix(".tsv")
+        data = pl.read_csv(tsv, separator="\t", null_values="NA",
+                           schema_overrides={"fold_id": pl.String})
+        is_roc = path.stem.startswith("roc")
+        x_name, y_name = ("false_positive_rate", "true_positive_rate") if is_roc else (
+            "recall", "precision",
+        )
+        partitions = data.partition_by("curve_scope", "fold_id", maintain_order=True)
+        fold_ids = ["01"] if path.parent.name == "accepted_only" else ["01", "2"]
+        assert [part["fold_id"][0] for part in partitions] == [*fold_ids, None]
+        for points, (x, y) in zip(partitions, curves, strict=True):
+            assert points["point_index"].to_list() == list(range(len(x)))
+            np.testing.assert_array_equal(points[x_name], x)
+            np.testing.assert_array_equal(points[y_name], y)
+        macro = partitions[-1]
+        x = macro[x_name].to_numpy()
+        y = macro[y_name].to_numpy()
+        if is_roc:
+            area = np.trapezoid(y, x)
+            assert macro["roc_auc"][0] == pytest.approx(area)
+        else:
+            assert macro["average_precision"][0] == pytest.approx(np.sum(np.diff(x) * y[1:]))
+            assert macro["positive_prevalence"][0] == pytest.approx(
+                np.mean([part["positive_prevalence"][0] for part in partitions[:-1]])
+            )
+
+
 def test_cv_metric_overview_retains_unequal_fold_scores_and_log_loss(tmp_path: Path) -> None:
     frame = pl.DataFrame({
         "fold_id": ["1", "1", "2", "2", "2", "2"],

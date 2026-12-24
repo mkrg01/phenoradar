@@ -339,6 +339,8 @@ def test_cli_run_and_predict_preserve_abstention_and_missing_evidence(
     )
     assert external_tree["decision_status"].item() == "abstained"
     assert external_tree["pred_label"].item() is None
+    assert external_tree["pred_label_selective"].item() is None
+    assert external_tree["pred_label_fixed_threshold"].item() in {0, 1}
     for stage, filename in [
         ("external_test", "prediction_external_test.tsv"),
         ("inference", "prediction_inference.tsv"),
@@ -373,3 +375,12 @@ def test_cli_run_and_predict_preserve_abstention_and_missing_evidence(
     missing = predictions.filter(pl.col("sample_id") == "missing")
     assert missing["decision_status"].item() == "abstained"
     assert missing["information_coverage"].item() == 0
+    predict_tree = pl.read_csv(
+        predict_dir / "inference/tables/tree_prediction_predict_annotation.tsv",
+        separator="\t", null_values="NA",
+    ).filter(pl.col("species") == "missing")
+    assert predict_tree["pred_label_selective"].item() is None
+    assert predict_tree["pred_label_fixed_threshold"].item() == (
+        missing["pred_label_fixed_threshold"].item()
+    )
+    assert predict_tree["prob"].item() == missing["prob"].item()

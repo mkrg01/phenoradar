@@ -59,6 +59,7 @@ from phenoradar.metrics import (
     FIXED_PROBABILITY_THRESHOLD_NAME,
     FIXED_PROBABILITY_THRESHOLD_VALUE,
 )
+from phenoradar.table_io import write_tsv
 from phenoradar.timing import TimingRecorder
 
 
@@ -71,6 +72,9 @@ _SVG_NS = "http://www.w3.org/2000/svg"
 _SVG_BACKGROUND_ID = "phenoradar-svg-background"
 _SVG_BACKGROUND_FILL = "#ffffff"
 _EXPRESSION_SOURCE_LINE_COL = "__phenoradar_tree_source_line"
+_SELECTIVE_ANNOTATION_COLUMNS = (
+    "pred_label_selective", "decision_status", "information_coverage",
+)
 _INVALID_TPM_REASON_LABELS = (
     (1, "missing"),
     (2, "non-numeric"),
@@ -378,12 +382,7 @@ def write_run_tree_prediction_artifacts(
     if cv_annotation.height > 0:
         cv_figures_dir = _stage_figures_dir(run_dir, "cv")
         cv_tables_dir = _stage_tables_dir(run_dir, "cv")
-        cv_annotation.write_csv(
-            cv_tables_dir / "tree_prediction_cv_annotation.tsv",
-            separator="\t",
-            float_precision=8,
-            null_value="NA",
-        )
+        write_tsv(cv_annotation, cv_tables_dir / "tree_prediction_cv_annotation.tsv")
 
     if pred_external_test is not None and pred_external_test.height > 0:
         external_test_tables_dir = _stage_tables_dir(run_dir, "external_test")
@@ -392,11 +391,9 @@ def write_run_tree_prediction_artifacts(
             pred_external_test=pred_external_test,
             group_col=group_col,
         )
-        external_annotation.write_csv(
+        write_tsv(
+            external_annotation,
             external_test_tables_dir / "tree_prediction_external_annotation.tsv",
-            separator="\t",
-            float_precision=8,
-            null_value="NA",
         )
     target_warnings = []
     if (include_feature_heatmaps and final_feature_importance is not None
@@ -479,11 +476,9 @@ def write_predict_tree_prediction_artifacts(
         pred_predict=pred_predict,
         group_col=group_col,
     )
-    annotation.write_csv(
+    write_tsv(
+        annotation,
         _stage_tables_dir(run_dir, "inference") / "tree_prediction_predict_annotation.tsv",
-        separator="\t",
-        float_precision=8,
-        null_value="NA",
     )
 
     if tpm_path is None or feature_importance is None or coefficients is None:
@@ -704,6 +699,9 @@ def build_cv_tree_prediction_annotation(
         pl.col("fold_id").cast(pl.String, strict=False).alias("fold_id"),
         pl.col("label").cast(pl.Int8, strict=False).alias("true_label"),
         pl.col("prob").cast(pl.Float64, strict=False).alias("prob"),
+    ).with_columns(
+        (pl.col("prob").fill_nan(None) >= threshold).cast(pl.Int8)
+        .alias("pred_label_fixed_threshold"),
     )
     if "uncertainty_std" not in predictions.columns:
         predictions = predictions.with_columns(
@@ -716,13 +714,7 @@ def build_cv_tree_prediction_annotation(
         joined.filter(pl.col("group_id").is_not_null() & (pl.col("group_id") != ""))
         .with_columns(
             pl.col("species").alias("label"),
-            (
-                prediction_label_expr(oof_predictions)
-                if "pred_label_selective" in oof_predictions.columns
-                else (pl.col("prob") >= threshold)
-            )
-            .cast(pl.Int8)
-            .alias("pred_label"),
+            prediction_label_expr(predictions).cast(pl.Int8).alias("pred_label"),
         )
         .select(
             [
@@ -730,15 +722,12 @@ def build_cv_tree_prediction_annotation(
                 "species",
                 "true_label",
                 "prob",
+                "pred_label_fixed_threshold",
                 "pred_label",
                 "uncertainty_std",
                 "group_id",
                 "fold_id",
-                *[
-                    name
-                    for name in ("decision_status", "information_coverage")
-                    if name in predictions.columns
-                ],
+                *[name for name in _SELECTIVE_ANNOTATION_COLUMNS if name in predictions.columns],
             ]
         )
         .sort(["group_id", "fold_id", "species"])
@@ -780,14 +769,11 @@ def build_external_tree_prediction_annotation(
                 "species",
                 "true_label",
                 "prob",
+                "pred_label_fixed_threshold",
                 "pred_label",
                 "uncertainty_std",
                 "group_id",
-                *[
-                    name
-                    for name in ("decision_status", "information_coverage")
-                    if name in predictions.columns
-                ],
+                *[name for name in _SELECTIVE_ANNOTATION_COLUMNS if name in predictions.columns],
             ]
         )
         .sort("species")
@@ -815,9 +801,7 @@ def build_predict_tree_prediction_annotation(
         pl.col("species").cast(pl.String, strict=False).str.strip_chars().alias("species"),
         pl.col("true_label").cast(pl.Int8, strict=False).alias("true_label"),
         pl.col("prob").cast(pl.Float64, strict=False).alias("prob"),
-        prediction_label_expr(pred_predict)
-        .cast(pl.Int8, strict=False)
-        .alias("pred_label_fixed_threshold"),
+        pl.col("pred_label_fixed_threshold").cast(pl.Int8, strict=False),
     )
     if "uncertainty_std" not in predictions.columns:
         predictions = predictions.with_columns(
@@ -839,11 +823,7 @@ def build_predict_tree_prediction_annotation(
                 "pred_label_fixed_threshold",
                 "uncertainty_std",
                 "group_id",
-                *[
-                    name
-                    for name in ("decision_status", "information_coverage")
-                    if name in predictions.columns
-                ],
+                *[name for name in _SELECTIVE_ANNOTATION_COLUMNS if name in predictions.columns],
             ]
         )
         .sort("species")

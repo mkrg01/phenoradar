@@ -117,6 +117,12 @@ The macro ROC curve averages true-positive rates at common false-positive rates.
 The macro PR curve averages stepwise precision at common recall values, with the
 mean positive prevalence of eligible folds as its baseline. Each curve weights
 folds containing both labels equally and reports their mean AUC or AP.
+`cv/tables/roc_curve_macro.tsv` and `cv/tables/pr_curve_macro.tsv` contain the
+plotted fold and macro curves, their scores, and positive prevalence. Preserve
+`point_index` within each curve. Draw PR steps after each point for the
+descending-recall fold curves and before each point for the ascending-recall
+macro curve. When defined, accepted-only curves have matching tables in
+`cv/tables/accepted_only/`.
 
 ## Abstention
 
@@ -289,7 +295,10 @@ per distinct bin. `metadata.json` records the annotation method and Mercator
 version. The combined `model/figures/mapman_enrichment/enrichment_summary.pdf`
 shows bins significant in the final model or at least one outer fold, the number
 of selected OGs in the final model, and the proportion of tested folds with
-significant enrichment.
+significant enrichment. `mapman_enrichment/enrichment_summary.tsv` records these
+same bins in figure order, with final-model OG counts, fold enrichment, and
+raw and adjusted p-values, plus the significant and tested CV fold counts.
+Untested final-model statistics are `NA`.
 
 ### Candidate selection diagnostics
 
@@ -494,6 +503,8 @@ With `dataset.tree_path`, tree tables include `tree_prediction_cv_annotation.tsv
 `tree_contrast_pairs_annotation.tsv`, `tree_feature_heatmap_annotation.tsv`, and
 stage-specific external/predict annotations. They support ggtree reuse; predicted
 species absent from the tree stay in annotation tables.
+Prediction annotations keep `pred_label_fixed_threshold` and, when abstention
+is enabled, `pred_label_selective` and `decision_status` as separate columns.
 
 Toytree figures include `tree_feature_heatmap_log2_tpm.pdf` and
 `tree_feature_heatmap_zscore.pdf` for CV, external-test and inference species.
@@ -594,6 +605,7 @@ config, shared split, and full run artifacts under `conditions/`.
 | `tables/pairwise_comparisons.tsv` | Every unordered condition pair; positive `improvement_a_over_b` favors A, including losses |
 | `tables/training_group_sensitivity.tsv` | Group-count study summaries across subset repeats |
 | `tables/training_group_sensitivity_by_repeat.tsv` | One score per condition ID, subsampling repeat, aggregation, and metric, with requested and effective training group counts |
+| `tables/training_set_composition_by_fold.tsv` | Actual training group and sample counts, including label 0 and label 1, per condition, subsampling repeat, and outer fold |
 | `figures/condition_metrics.pdf` | Metrics in configured condition order |
 | `figures/training_group_sensitivity_{pooled,macro}_points.pdf` | Individual subsampling repeats and lines joining their medians |
 | `figures/training_group_sensitivity_{pooled,macro}_iqr.pdf` | Medians and interquartile ranges across subsampling repeats |

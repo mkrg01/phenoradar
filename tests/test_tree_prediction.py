@@ -472,6 +472,7 @@ def test_build_cv_tree_prediction_annotation_filters_to_groups() -> None:
         "species",
         "true_label",
         "prob",
+        "pred_label_fixed_threshold",
         "pred_label",
         "uncertainty_std",
         "group_id",
@@ -527,6 +528,7 @@ def test_build_external_tree_prediction_annotation_keeps_external_species() -> N
             "species": "sp3",
             "true_label": 0,
             "prob": 0.9,
+            "pred_label_fixed_threshold": 1,
             "pred_label": 1,
             "uncertainty_std": None,
             "group_id": None,
@@ -543,6 +545,8 @@ def test_build_predict_tree_prediction_annotation_preserves_fixed_prediction_lab
                 "true_label": [0, None],
                 "prob": [0.2, 0.6],
                 "pred_label_fixed_threshold": [0, 1],
+                "pred_label_selective": [0, None],
+                "decision_status": ["accepted", "abstained"],
             }
         ),
         group_col="contrast_pair_id",
@@ -550,6 +554,8 @@ def test_build_predict_tree_prediction_annotation_preserves_fixed_prediction_lab
 
     assert annotation.select("species").to_series().to_list() == ["sp1", "sp4"]
     assert annotation.select("pred_label_fixed_threshold").to_series().to_list() == [0, 1]
+    assert annotation["pred_label_selective"].to_list() == [0, None]
+    assert annotation["decision_status"].to_list() == ["accepted", "abstained"]
 
 
 def test_write_run_tree_prediction_artifacts_writes_annotation_without_tree_extra(

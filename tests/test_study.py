@@ -459,28 +459,34 @@ def test_generate_study_report_aggregates_training_subsample_repeats(
         model_tables = run_dir / "model" / "tables"
         model_tables.mkdir(parents=True)
         effective_count = 4 if training_group_count is None else training_group_count
-        pl.DataFrame(
+        counts = [
             {
-                "scope": ["outer_fold", "outer_fold"],
-                "fold_id": ["1", "2"],
-                "subsample_repeat_index": [repeat, repeat],
-                "n_training_groups_selected": [effective_count, effective_count],
+                "scope": f"outer_fold_{fold}" if repeat == 2 else "outer_fold",
+                "fold_id": f"outer_fold_{fold}" if repeat == 2 else fold,
+                "subsample_repeat_index": repeat,
+                "training_group_count_requested": training_group_count,
+                "n_training_groups_selected": effective_count,
+                "n_sampled_species": index + n_positive if group else 0,
+                "n_sampled_label0": index if group else 0,
+                "n_sampled_label1": n_positive if group else 0,
             }
-        ).write_csv(
+            for fold, n_positive in (("01", 1), ("2", 2))
+            for group in range(effective_count + 1)
+        ]
+        counts.append({**counts[-1], "scope": "final_refit", "fold_id": "NA"})
+        pl.DataFrame(counts).write_csv(
             model_tables / "training_group_subsets.tsv",
             separator="\t",
         )
+        varying: dict[str, int | None] = {"sampling.subsample_repeat_index": repeat}
+        if repeat == 1:
+            varying["sampling.training_group_count"] = training_group_count
         manifest_rows.append(
             {
                 "condition_index": index,
                 "condition_id": condition_id,
                 "condition_label": condition_id,
-                "varying_parameters_json": json.dumps(
-                    {
-                        "sampling.training_group_count": training_group_count,
-                        "sampling.subsample_repeat_index": repeat,
-                    }
-                ),
+                "varying_parameters_json": json.dumps(varying),
                 "status": "completed",
                 "run_dir": str(run_dir),
             }
@@ -519,6 +525,22 @@ def test_generate_study_report_aggregates_training_subsample_repeats(
     assert by_repeat.filter(pl.col("point_estimate").is_null()).select(
         "condition_id", "metric", "n_valid_folds"
     ).rows() == [("limited_2", "mcc", 0)] * 2
+    composition = pl.read_csv(
+        tmp_path / "tables/training_set_composition_by_fold.tsv", separator="\t", null_values="NA",
+        schema_overrides={"fold_id": pl.String},
+    )
+    assert composition.select(
+        "condition_id", "subsample_repeat_index", "fold_id", "n_training_groups_selected",
+        "n_training_samples", "n_training_label0", "n_training_label1",
+    ).rows() == [
+        ("limited_1", 1, "01", 2, 4, 2, 2),
+        ("limited_1", 1, "2", 2, 6, 2, 4),
+        ("limited_2", 2, "01", 2, 6, 4, 2),
+        ("limited_2", 2, "2", 2, 8, 4, 4),
+        ("full", 1, "01", 4, 16, 12, 4),
+        ("full", 1, "2", 4, 20, 12, 8),
+    ]
+    assert limited["training_runs_median"] == 6
     for variation in ("points", "iqr"):
         sensitivity_svg = (
             tmp_path / "figures" / f"training_group_sensitivity_pooled_{variation}.svg"

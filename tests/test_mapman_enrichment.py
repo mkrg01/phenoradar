@@ -86,6 +86,8 @@ def test_mapman_uses_ancestors_at_a_single_depth(tmp_path: Path, schema: int) ->
     assert (run / "cv/figures/mapman_enrichment/summary_positive.pdf").is_file()
     assert (run / "model/figures/mapman_enrichment/positive.pdf").is_file()
     assert (run / "model/figures/mapman_enrichment/enrichment_summary.pdf").is_file()
+    with (run / "mapman_enrichment/enrichment_summary.tsv").open() as handle:
+        assert list(csv.DictReader(handle, delimiter="\t")) == []
     with (run / "mapman_enrichment/final_refit/all.tsv").open() as handle:
         all_rows = list(csv.DictReader(handle, delimiter="\t"))
     assert {row["n_selected"] for row in all_rows} == {"2"}
@@ -133,7 +135,7 @@ def test_summary_shows_selected_og_counts_and_tested_fold_fraction(
     from phenoradar import enrichment_figures
     from phenoradar.colors import coefficient_group_colors
     from phenoradar.enrichment_figures import plot_enrichment_summary
-    from phenoradar.orthogroup_enrichment import EnrichmentTest
+    from phenoradar.orthogroup_enrichment import EnrichmentTest, _mapman_summary_rows
 
     significant = EnrichmentTest("1", 100, 10, 10, 3, 3., .001, .01, "A,B,C")
     not_significant = EnrichmentTest("1", 100, 10, 10, 1, 1., .5, .5, "A")
@@ -149,13 +151,49 @@ def test_summary_shows_selected_og_counts_and_tested_fold_fraction(
         save(fig, destination, formats)
 
     monkeypatch.setattr(enrichment_figures, "_save", check_colors)
-    plot_enrichment_summary(
-        destination, {"positive": {"1": [significant, not_significant]}, "negative": {}},
+    rows = _mapman_summary_rows(
+        {"positive": {"1": [significant, not_significant]}, "negative": {}},
         {"positive": [not_significant, final_only], "negative": [final_only]},
         {"positive": {"1": 1, "2": 2}, "negative": {"2": 2}},
-        {"1": "First bin", "2": "Second bin"}, .05, ["svg"],
+        {"1": "First bin", "2": "Second bin"}, .05,
     )
+    plot_enrichment_summary(destination, rows, .05, ["svg"])
     svg = destination.with_suffix(".svg").read_text()
     assert "1 OG" in svg and "2 OGs" in svg
     assert "1/2" in svg and "NA" in svg
     assert "First bin" in svg and "Second bin" in svg
+
+
+def test_mapman_summary_tsv_uses_tested_folds_and_final_counts(tmp_path: Path) -> None:
+    from phenoradar.orthogroup_enrichment import (
+        EnrichmentScope,
+        EnrichmentScopes,
+        write_enrichment_report,
+    )
+
+    first = {"A", "B", "C", "D"}
+    second = {"E", "F", "G", "H"}
+    other = {f"OG{i}" for i in range(24)}
+    scope_first = EnrichmentScope(first | other, dict.fromkeys(first, 1.0))
+    scope_second = EnrichmentScope(first | second | other, dict.fromkeys(second, 1.0))
+    bins = {og: {"3.10"} for og in first} | {og: {"4.20"} for og in second}
+    bins.update({og: set() for og in other})
+    output = tmp_path / "mapman_enrichment"
+    write_enrichment_report(
+        tmp_path, output, EnrichmentScopes({"5": scope_first, "9": scope_second}, scope_first),
+        bins, {"3.10": "First bin", "4.20": "Second bin"}, id_column="bin_id", term_kind="BIN",
+        fdr=.05, formats=["svg"], coefficient_groups=["positive"],
+    )
+    with (output / "enrichment_summary.tsv").open() as handle:
+        rows = list(csv.DictReader(handle, delimiter="\t"))
+    assert [row["bin_id"] for row in rows] == ["3.10", "4.20"]
+    final_test, cv_only = rows
+    assert final_test["coefficient_group"] == "positive"
+    assert final_test["final_selected_ogs"] == "4"
+    assert float(final_test["final_fold_enrichment"]) == pytest.approx(7.0)
+    assert float(final_test["final_adjusted_p_value"]) < .05
+    assert [final_test[key] for key in ("n_folds_significant", "n_folds_tested")] == ["1", "2"]
+    assert float(final_test["significant_cv_folds_pct"]) == 50.0
+    assert cv_only["final_selected_ogs"] == "0"
+    assert cv_only["final_fold_enrichment"] == cv_only["final_adjusted_p_value"] == "NA"
+    assert [cv_only[key] for key in ("n_folds_significant", "n_folds_tested")] == ["1", "1"]

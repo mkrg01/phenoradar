@@ -75,6 +75,7 @@ from phenoradar.metrics import (
     binary_probability_metrics,
     metric_higher_is_better,
 )
+from phenoradar.table_io import write_tsv
 from phenoradar.timing import TimingRecorder
 
 matplotlib.use("Agg")
@@ -3054,7 +3055,7 @@ def _mean_pr_points(curves: Sequence[tuple[np.ndarray, np.ndarray]]) -> tuple[
 
 @_prediction_population_figures("oof_predictions", require_two_labels=True)
 def _macro_roc_pr_curves_cv(
-    oof_predictions: pl.DataFrame, *, roc_out_path: Path, pr_out_path: Path,
+    oof_predictions: pl.DataFrame, *, roc_out_path: Path, pr_out_path: Path, tables_dir: Path,
 ) -> None:
     if "fold_id" not in oof_predictions.columns:
         raise FigureError("prediction_cv.tsv is missing fold_id for macro ROC/PR curves")
@@ -3064,6 +3065,7 @@ def _macro_roc_pr_curves_cv(
     auc_scores = []
     ap_scores = []
     prevalences = []
+    fold_ids = []
     for fold in oof_predictions.partition_by("fold_id"):
         valid = fold.filter(pl.col("label").is_in([0, 1]) & pl.col("prob").is_finite())
         if valid["label"].n_unique() < 2:
@@ -3076,16 +3078,18 @@ def _macro_roc_pr_curves_cv(
         auc_scores.append(roc_auc_score(labels, probabilities))
         ap_scores.append(average_precision_score(labels, probabilities))
         prevalences.append(float(np.mean(labels)))
+        fold_ids.append(str(valid["fold_id"][0]))
     if not roc_curves:
         raise FigureError("Macro ROC/PR curves require at least one fold with both labels")
 
     count = len(roc_curves)
+    mean_prevalence = float(np.mean(prevalences))
     for is_pr, curves, points, path in (
         (False, roc_curves, _mean_roc_points, roc_out_path),
         (True, pr_curves, _mean_pr_points, pr_out_path),
     ):
         fig, ax = _performance_curve_axes(
-            is_pr=is_pr, baseline=float(np.mean(prevalences)) if is_pr else None, macro=True,
+            is_pr=is_pr, baseline=mean_prevalence if is_pr else None, macro=True,
         )
         for index, (x, y) in enumerate(curves):
             ax.plot(x, y, color=figure_colors().fold_curve, linewidth=0.65, alpha=0.42,
@@ -3095,10 +3099,32 @@ def _macro_roc_pr_curves_cv(
         metric_label, scores = ("Mean average precision", ap_scores) if is_pr else (
             "Mean ROC AUC", auc_scores,
         )
-        label = f"{metric_label} = {_format_performance_value(float(np.mean(scores)))}"
+        mean_score = float(np.mean(scores))
+        label = f"{metric_label} = {_format_performance_value(mean_score)}"
         ax.plot(x, y, color=figure_colors().foreground, linewidth=1.25,
                 drawstyle="steps-pre" if is_pr else "default", label=label, zorder=3)
         _finish_performance_curve(fig, ax, path)
+        x_name, y_name, metric = ("recall", "precision", "average_precision") if is_pr else (
+            "false_positive_rate", "true_positive_rate", "roc_auc",
+        )
+        table = pl.concat([
+            pl.DataFrame({
+                "curve_scope": "macro" if fold is None else "fold",
+                "fold_id": fold,
+                "point_index": np.arange(curve_x.size),
+                x_name: curve_x,
+                y_name: curve_y,
+                metric: score,
+                "positive_prevalence": prevalence,
+            }, schema_overrides={"fold_id": pl.String})
+            for fold, (curve_x, curve_y), score, prevalence in zip(
+                [*fold_ids, None], [*curves, (x, y)],
+                [*scores, mean_score], [*prevalences, mean_prevalence], strict=True,
+            )
+        ])
+        tsv_path = tables_dir / path.relative_to(tables_dir.parent / "figures").with_suffix(".tsv")
+        tsv_path.parent.mkdir(parents=True, exist_ok=True)
+        write_tsv(table, tsv_path)
 
 
 @_prediction_population_figures("pred_external_test", require_two_labels=True)
@@ -4527,6 +4553,10 @@ def write_run_figures(
         },
         catch_figure_error=True,
     )
+    cv_tables_dir = cv_dir.parent / "tables"
+    for subdir in (cv_tables_dir, cv_tables_dir / "accepted_only"):
+        for curve in ("roc_curve_macro.tsv", "pr_curve_macro.tsv"):
+            (subdir / curve).unlink(missing_ok=True)
     add_job(
         "macro_roc_pr_curves_cv",
         _macro_roc_pr_curves_cv,
@@ -4534,6 +4564,7 @@ def write_run_figures(
         {
             "roc_out_path": cv_dir / "roc_curve_macro.svg",
             "pr_out_path": cv_dir / "pr_curve_macro.svg",
+            "tables_dir": cv_tables_dir,
         },
         catch_figure_error=True,
     )

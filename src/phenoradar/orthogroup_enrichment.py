@@ -6,7 +6,7 @@ import csv
 import math
 import re
 from collections import Counter, defaultdict
-from dataclasses import dataclass, fields
+from dataclasses import astuple, dataclass, fields
 from pathlib import Path
 from statistics import median
 
@@ -30,6 +30,20 @@ class EnrichmentTest:
     p_value: float
     adjusted_p_value: float
     selected_ogs: str
+
+
+@dataclass(frozen=True, slots=True)
+class MapManSummaryRow:
+    coefficient_group: CoefficientGroup
+    bin_id: str
+    name: str
+    final_selected_ogs: int
+    final_fold_enrichment: float | None
+    final_p_value: float | None
+    final_adjusted_p_value: float | None
+    n_folds_significant: int
+    n_folds_tested: int
+    significant_cv_folds_pct: float | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,6 +159,43 @@ def _write_tsv(path: Path, columns: list[str], rows: list[list[object]]) -> None
         writer = csv.writer(handle, delimiter="\t", lineterminator="\n")
         writer.writerow(columns)
         writer.writerows(rows)
+
+
+def _mapman_summary_rows(
+    cv_results: dict[CoefficientGroup, dict[str, list[EnrichmentTest]]],
+    final_results: dict[CoefficientGroup, list[EnrichmentTest]],
+    final_counts: dict[CoefficientGroup, dict[str, int]],
+    term_names: dict[str, str],
+    fdr: float,
+) -> list[MapManSummaryRow]:
+    """Select and order the bins shared by the MapMan summary figure and table."""
+    rows = []
+    for group, results in cv_results.items():
+        final = {test.term_id: test for test in final_results[group]}
+        significant = {term: sum(test.adjusted_p_value < fdr for test in tests)
+                       for term, tests in results.items()}
+        shown = {term for term, count in significant.items() if count} | {
+            term for term, test in final.items() if test.adjusted_p_value < fdr
+        }
+        for term in sorted(shown, key=lambda term: (
+            -significant.get(term, 0), final[term].adjusted_p_value if term in final else 1., term,
+        )):
+            test = final.get(term)
+            tested = len(results.get(term, []))
+            count = significant.get(term, 0)
+            rows.append(MapManSummaryRow(
+                coefficient_group=group,
+                bin_id=term,
+                name=term_names[term],
+                final_selected_ogs=final_counts[group].get(term, 0),
+                final_fold_enrichment=test.fold_enrichment if test else None,
+                final_p_value=test.p_value if test else None,
+                final_adjusted_p_value=test.adjusted_p_value if test else None,
+                n_folds_significant=count,
+                n_folds_tested=tested,
+                significant_cv_folds_pct=count / tested * 100 if tested else None,
+            ))
+    return rows
 
 
 def write_enrichment_report(
@@ -309,11 +360,21 @@ def write_enrichment_report(
 
     if id_column == "bin_id":
         destination = model_figures / "enrichment_summary"
+        summary_path = out / "enrichment_summary.tsv"
         for extension in ("pdf", "svg"):
             destination.with_suffix(f".{extension}").unlink(missing_ok=True)
         if scopes.final_refit is not None:
-            plot_enrichment_summary(destination, cv_results, final_results, final_counts,
-                                    term_names, fdr, formats)
+            summary_rows = _mapman_summary_rows(
+                cv_results, final_results, final_counts, term_names, fdr,
+            )
+            _write_tsv(
+                summary_path, [field.name for field in fields(MapManSummaryRow)],
+                [[value if value is not None else "NA" for value in astuple(row)]
+                 for row in summary_rows],
+            )
+            plot_enrichment_summary(destination, summary_rows, fdr, formats)
+        else:
+            summary_path.unlink(missing_ok=True)
 
     # Standalone reports can be rerun with a smaller set of coefficient groups.
     for group in COEFFICIENT_GROUPS:

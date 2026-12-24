@@ -629,16 +629,12 @@ def _training_group_sensitivity_metadata(
             return []
         if (
             not isinstance(values, dict)
-            or _TRAINING_GROUP_COUNT_PATH not in values
+            or not values
             or not set(values).issubset(allowed_paths)
         ):
             return []
-        requested = values[_TRAINING_GROUP_COUNT_PATH]
         configured_repeat_index = values.get(_SUBSAMPLE_REPEAT_INDEX_PATH)
-        if (requested is not None and not isinstance(requested, int)) or (
-            configured_repeat_index is not None
-            and not isinstance(configured_repeat_index, int)
-        ):
+        if configured_repeat_index is not None and not isinstance(configured_repeat_index, int):
             return []
 
         audit_path = (
@@ -651,9 +647,10 @@ def _training_group_sensitivity_metadata(
             audit_path = Path(str(row["run_dir"])) / "cv" / "tables" / "training_group_subsets.tsv"
         if not audit_path.exists():
             return []
-        audit = pl.read_csv(audit_path, separator="\t", null_values="NA").filter(
-            pl.col("scope").str.starts_with("outer_fold")
-        )
+        audit = pl.read_csv(
+            audit_path, separator="\t", null_values="NA",
+            schema_overrides={"fold_id": pl.String, "training_group_count_requested": pl.Int64},
+        ).filter(pl.col("scope").str.starts_with("outer_fold"))
         if audit.is_empty():
             return []
         audit_repeat_indices = (
@@ -662,29 +659,34 @@ def _training_group_sensitivity_metadata(
         if len(audit_repeat_indices) != 1:
             return []
         repeat_index = int(audit_repeat_indices[0])
+        requested_counts = audit["training_group_count_requested"].unique().to_list()
+        if len(requested_counts) != 1:
+            return []
+        requested = requested_counts[0]
         if (
             configured_repeat_index is not None
             and repeat_index != configured_repeat_index
         ):
             return []
-        per_fold = audit.select(
-            "fold_id", "n_training_groups_selected"
-        ).unique()
+        if values.get(_TRAINING_GROUP_COUNT_PATH, requested) != requested:
+            return []
+        fold_ids = pl.coalesce(pl.col("scope").str.extract(r"^outer_fold_(.+)$"), pl.col("fold_id"))
+        per_fold = audit.with_columns(fold_ids.alias("fold_id")).group_by("fold_id").agg(
+            pl.first("n_training_groups_selected"),
+            pl.col("n_sampled_species").sum().alias("n_training_samples"),
+            pl.col("n_sampled_label0").sum().alias("n_training_label0"),
+            pl.col("n_sampled_label1").sum().alias("n_training_label1"),
+        ).sort("fold_id")
         effective_counts = np.asarray(
             per_fold.get_column("n_training_groups_selected").to_list(),
             dtype=float,
         )
         if requested is not None and np.any(effective_counts != requested):
             return []
-        sampled_counts = []
-        if "n_sampled_species" in audit.columns:
-            sampled_counts = audit.group_by("fold_id").agg(
-                pl.col("n_sampled_species").sum()
-            )["n_sampled_species"].to_list()
         metadata.append(
             {
                 "condition_name": values.get("study.condition", "All"),
-                "sampled_counts": sampled_counts,
+                "fold_counts": per_fold.to_dicts(),
                 "condition_id": str(row["condition_id"]),
                 "condition_index": int(row["condition_index"]),
                 "training_group_count": requested,
@@ -711,7 +713,7 @@ def _training_group_sensitivity_metadata(
 def _build_training_group_sensitivity(
     condition_metrics: pl.DataFrame,
     manifest_rows: Sequence[dict[str, Any]],
-) -> tuple[pl.DataFrame, pl.DataFrame] | None:
+) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame] | None:
     metadata_rows = _training_group_sensitivity_metadata(manifest_rows)
     if not metadata_rows:
         return None
@@ -722,19 +724,31 @@ def _build_training_group_sensitivity(
         grouped_metadata.setdefault(key, []).append(row)
 
     by_repeat = pl.DataFrame(
-        [{key: value for key, value in row.items() if key != "sampled_counts"}
+        [{key: value for key, value in row.items() if key != "fold_counts"}
          for row in metadata_rows],
         schema_overrides={"training_group_count": pl.Int64},
     ).join(
         condition_metrics.drop("condition_index", "condition_label"),
         on="condition_id", maintain_order="left",
     )
+    condition_columns = (
+        "condition_id", "condition_index", "condition_name", "training_group_count",
+        "full_training_set", "subsample_repeat_index",
+    )
+    by_fold = pl.DataFrame(
+        [
+            {**{key: row[key] for key in condition_columns}, **fold}
+            for row in metadata_rows
+            for fold in row["fold_counts"]
+        ],
+        schema_overrides={"training_group_count": pl.Int64},
+    )
 
     output: list[dict[str, Any]] = []
     for (name, full_training_set, requested), group_rows in grouped_metadata.items():
         condition_ids = [str(row["condition_id"]) for row in group_rows]
         effective_means = [float(row["effective_training_groups_mean"]) for row in group_rows]
-        sampled = [count for row in group_rows for count in row["sampled_counts"]]
+        sampled = [fold["n_training_samples"] for row in group_rows for fold in row["fold_counts"]]
         effective_min = min(int(row["effective_training_groups_min"]) for row in group_rows)
         effective_max = max(int(row["effective_training_groups_max"]) for row in group_rows)
         repeat_indices = {int(row["subsample_repeat_index"]) for row in group_rows}
@@ -781,7 +795,8 @@ def _build_training_group_sensitivity(
                         "point_estimate_max": float(np.max(finite)) if finite.size else None,
                     }
                 )
-    return pl.DataFrame(output, schema_overrides={"training_group_count": pl.Int64}), by_repeat
+    summary = pl.DataFrame(output, schema_overrides={"training_group_count": pl.Int64})
+    return summary, by_repeat, by_fold
 
 
 def _training_group_sensitivity_figure(
@@ -990,9 +1005,10 @@ def generate_study_report(
     training_group_sensitivity = None
     training_group_figure_paths: tuple[Path, ...] = ()
     if sensitivity is not None:
-        training_group_sensitivity, by_repeat = sensitivity
+        training_group_sensitivity, by_repeat, by_fold = sensitivity
         write_tsv(training_group_sensitivity, tables_dir / "training_group_sensitivity.tsv")
         write_tsv(by_repeat, tables_dir / "training_group_sensitivity_by_repeat.tsv")
+        write_tsv(by_fold, tables_dir / "training_set_composition_by_fold.tsv")
         training_group_figure_paths = _training_group_sensitivity_figure(
             training_group_sensitivity, by_repeat,
             output_dir=figures_dir,
