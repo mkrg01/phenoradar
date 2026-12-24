@@ -46,14 +46,6 @@ def _plain_output(text: str) -> str:
     return _ANSI_ESCAPE_RE.sub("", text)
 
 
-def _c4_tiny_source_uri() -> str:
-    return (
-        (Path(__file__).resolve().parents[2] / "src" / "phenoradar" / "data" / "c4_tiny")
-        .resolve()
-        .as_uri()
-    )
-
-
 def _write_split_fixture(tmp_path: Path) -> tuple[Path, Path]:
     metadata = _write(
         tmp_path / "species_metadata.tsv",
@@ -527,8 +519,8 @@ def test_config_without_config_writes_default_yaml(
     assert "seed" not in payload["runtime"]
     assert list(payload)[:2] == ["feature_mode", "runtime"]
     assert payload["runtime"]["execution_stage"] == "cv_only"
-    assert payload["dataset"]["metadata"]["path"] == "testdata/c4_tiny/species_metadata.tsv"
-    assert payload["dataset"]["orthogroup_tpm"]["path"] == "testdata/c4_tiny/tpm.tsv"
+    assert payload["dataset"]["metadata"]["path"] == "species_metadata.tsv"
+    assert payload["dataset"]["orthogroup_tpm"]["path"] == "tpm.tsv"
     assert payload["dataset"]["tree_path"] is None
     assert "orthogroup_annotation_path" not in payload["dataset"]
     assert payload["preprocess"]["expression"]["absent_feature_fill"] == 0
@@ -2341,57 +2333,37 @@ dataset:
     assert predict_result.exit_code == 0, predict_result.output
 
 
-def test_dataset_copies_bundled_compact_dataset_by_default(tmp_path: Path) -> None:
+def test_dataset_writes_the_example_by_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     runner = CliRunner()
-    out_dir = tmp_path / "c4_dataset"
-
-    result = runner.invoke(
-        app,
-        [
-            "dataset",
-            "--out",
-            str(out_dir),
-        ],
-    )
+    monkeypatch.chdir(tmp_path)
+    out_dir = tmp_path / "demo"
+    result = runner.invoke(app, ["dataset"])
 
     assert result.exit_code == 0, result.output
-    assert "bundled package data" in result.output
-    assert (out_dir / "species_metadata.tsv").exists()
-    assert (out_dir / "species_trait.tsv").exists()
-    assert (out_dir / "ncbi_tree.nwk").exists()
-    assert (out_dir / "tpm.tsv").exists()
+    assert "Wrote synthetic example" in result.output
+    assert {path.name for path in out_dir.iterdir()} == {
+        "config.yml", "species_metadata.tsv", "tpm.tsv",
+    }
 
 
-def test_dataset_requires_force_for_checksum_mismatch(tmp_path: Path) -> None:
+def test_dataset_requires_force_for_edited_inputs(tmp_path: Path) -> None:
     runner = CliRunner()
-    out_dir = tmp_path / "c4_dataset"
+    out_dir = tmp_path / "example"
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "species_metadata.tsv").write_text("broken\n", encoding="utf-8")
-
-    result = runner.invoke(
-        app,
-        [
-            "dataset",
-            "--base-url",
-            _c4_tiny_source_uri(),
-            "--out",
-            str(out_dir),
-        ],
-    )
+    metadata = out_dir / "species_metadata.tsv"
+    metadata.write_text("edited\n", encoding="utf-8")
+    args = ["dataset", "--out", str(out_dir)]
+    result = runner.invoke(app, args)
     output = _plain_output(result.output)
     assert result.exit_code != 0
-    assert "checksum" in output
-    assert "use --force" in output
+    assert "use --force" in output.lower()
+    assert metadata.read_text(encoding="utf-8") == "edited\n"
+    assert not (out_dir / "tpm.tsv").exists()
 
-    force_result = runner.invoke(
-        app,
-        [
-            "dataset",
-            "--base-url",
-            _c4_tiny_source_uri(),
-            "--out",
-            str(out_dir),
-            "--force",
-        ],
-    )
+    force_result = runner.invoke(app, [*args, "--force"])
     assert force_result.exit_code == 0, force_result.output
+    assert metadata.read_text(encoding="utf-8").startswith("species\ttrait\tblock\tfamily\n")
+    rerun_result = runner.invoke(app, args)
+    assert rerun_result.exit_code == 0, rerun_result.output

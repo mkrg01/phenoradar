@@ -7,29 +7,35 @@ traits across species. It evaluates predictions on held-out groups, such as
 phylogenetic blocks, and ranks the orthogroups or residues that contributed to
 each prediction.
 
-## Try it
+## Expression analysis example
 
-With Python 3.12 or later, run these commands in an empty directory.
+This example uses synthetic expression profiles for 48 samples in six
+cross-validation blocks. With Python 3.12 or later, run the following commands
+in an empty directory.
 
 ```bash
 pip install phenoradar
 phenoradar dataset
-phenoradar config --out demo.yml
-phenoradar run -c demo.yml
+cd demo
+phenoradar run -c config.yml
 ```
 
-The example uses leaf RNA-seq data from plants with C₃ or C₄ photosynthesis.
-Open `cv/figures/performance_metrics.pdf` in the new run under `runs/` to see
-performance by held-out group.
+Each small point shows a prediction for a sample whose entire block was held
+out during training. Color indicates the known trait state.
+The run writes this figure to `cv/figures/species_probability_by_fold_and_trait.svg`
+in the new directory under `runs/`.
 
-## Use your data
+![Predicted probability by known trait state across six held-out blocks of synthetic samples](docs/figures/species_probability_by_fold_and_trait.svg)
 
-The [training and prediction guide](docs/quickstart.md) starts with
-[PhenoRadar Prep](https://github.com/mkrg01/phenoradar_prep) outputs.
-You can also [supply your own tables](docs/data-format.md).
-See how to [set up an analysis](docs/configuration.md),
-[read the results](docs/output-artifacts.md), or [check the methods](docs/pipeline-details.md).
+## Analysis with your own data
 
+Start with the [training and prediction guide](docs/quickstart.md) using
+[PhenoRadar Prep](https://github.com/mkrg01/phenoradar_prep) outputs or
+[your own input tables](docs/data-format.md).
+The [configuration guide](docs/configuration.md) covers analysis choices, and
+the [output guide](docs/output-artifacts.md) explains how to interpret the results.
+
+- [Methods](docs/pipeline-details.md)
 - [Amino-acid alignments and combined models](docs/amino-acid.md)
 - [Functional and cell-type reports](docs/functional-reports.md)
 - [Prediction from phylogeny](docs/phylogenetic-imputation.md)

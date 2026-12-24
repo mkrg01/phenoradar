@@ -53,6 +53,7 @@ from phenoradar.cv import (
     run_outer_cv,
 )
 from phenoradar.cv_display import fold_group_labels
+from phenoradar.example_data import EXAMPLE_DIRECTORY, write_example_data
 from phenoradar.expression_input_cache import (
     ExpressionCacheError,
     ExpressionSource,
@@ -113,12 +114,6 @@ from phenoradar.study import (
     write_config_differences,
 )
 from phenoradar.table_io import write_predictions, write_tsv
-from phenoradar.testdata import (
-    BUNDLED_C4_TINY_SOURCE,
-    TestDataError,
-    fetch_c4_tiny_test_data,
-    resolve_c4_tiny_base_url,
-)
 from phenoradar.timing import TimingRecorder, run_timing_summary
 from phenoradar.tree_prediction import (
     TreePredictionError,
@@ -2265,52 +2260,35 @@ def dataset(
             "--out",
             file_okay=False,
             dir_okay=True,
-            help="Output directory for compact C4 test data.",
+            help="Output directory for the synthetic expression example.",
         ),
-    ] = Path("testdata/c4_tiny"),
-    base_url: Annotated[
-        str | None,
-        typer.Option(
-            "--base-url",
-            help=(
-                "Optional base URL containing c4_tiny dataset files. "
-                "By default the dataset bundled with PhenoRadar is copied; "
-                "an external source can also be set via PHENORADAR_TESTDATA_BASE_URL."
-            ),
-        ),
-    ] = None,
+    ] = EXAMPLE_DIRECTORY,
     force: Annotated[
         bool,
         typer.Option(
             "--force",
-            help="Overwrite existing files when checksum differs from expected values.",
+            help="Overwrite example files with different contents.",
         ),
     ] = False,
     verbose: VerboseArg = False,
     quiet: QuietArg = False,
 ) -> None:
-    """Install compact bundled test data, optionally from a custom base URL."""
+    """Generate synthetic expression data and a runnable configuration."""
     start_time = datetime.now(UTC)
     log_verbosity = _resolve_log_verbosity(verbose=verbose, quiet=quiet)
     _progress_log(
         "dataset",
-        "Install compact test data files.",
+        "Generate synthetic expression example.",
         start_time=start_time,
         log_verbosity=log_verbosity,
     )
     try:
-        resolved_base_url = resolve_c4_tiny_base_url(base_url)
-        written_paths = fetch_c4_tiny_test_data(
-            out,
-            base_url=resolved_base_url,
-            overwrite=force,
-        )
-    except TestDataError as exc:
+        written_paths = write_example_data(out, overwrite=force)
+    except (OSError, ValueError) as exc:
         raise typer.BadParameter(str(exc)) from exc
 
     file_names = ", ".join(path.name for path in written_paths)
-    resolved_source = resolved_base_url or BUNDLED_C4_TINY_SOURCE
-    typer.echo(f"Installed test data into {out} from {resolved_source} ({file_names}).")
+    typer.echo(f"Wrote synthetic example to {out} ({file_names}).")
     _progress_log(
         "dataset",
         "Completed.",

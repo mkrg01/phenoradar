@@ -1,8 +1,9 @@
-# Train and predict with your data
+# Training and prediction
 
-Try the [bundled example](../README.md#try-it) for a first run. The steps below
-use expression data. [Sequence and combined runs](amino-acid.md) start from a
-different template.
+The [expression example](../README.md#expression-analysis-example) uses
+synthetic data and produces the same outputs described here. The steps below
+show how to start with your own expression data. [Sequence and combined
+runs](amino-acid.md) use a separate template.
 
 ## Run cross-validation
 

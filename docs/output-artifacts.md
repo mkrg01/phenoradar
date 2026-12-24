@@ -42,7 +42,7 @@ decision. Use `abstention_summary.tsv` in each stage's tables directory for
 accepted counts and selective metrics. Accepted-only figures and macro curve
 tables use an `accepted_only/` subdirectory where those results are defined.
 
-## Which features contributed?
+## Feature importance and coefficients
 
 Start with `cv/tables/feature_importance.tsv` and `coefficients.tsv` for
 expression models. Importance measures the magnitude of a coefficient relative
@@ -55,7 +55,7 @@ across folds. `model/tables/final_refit_feature_importance.tsv` and
 `final_refit_coefficients.tsv` describe the separate final model. Use the
 [sequence outputs](amino-acid.md#read-site-results) for residue-level results.
 
-## Why did a sample get this prediction?
+## Evidence for individual predictions
 
 Look in `cv/figures/species_evidence/` or
 `external_test/figures/species_evidence/` for misclassified samples. The

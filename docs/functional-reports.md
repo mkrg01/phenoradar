@@ -1,6 +1,6 @@
 # Functional and cell-type reports
 
-## Test functional categories
+## Functional enrichment
 
 GO, KEGG, and MapMan reports test whether the OGs selected by expression or
 amino-acid models are over-represented in functional categories. You can run
@@ -33,7 +33,7 @@ report:
     coefficient_groups: [positive, negative]
 ```
 
-### Read the enrichment tests
+### Interpreting enrichment results
 
 Each fold and final fit has its own background of retained, annotated OGs.
 Expression models select OGs by the sign of the mean coefficient. Amino-acid
@@ -51,7 +51,7 @@ report significant folds out of the folds tested for each category.
 contains the OG counts, fold enrichments, P values, and CV counts used in the
 combined enrichment figure.
 
-## Describe cell-type expression
+## Cell-type expression
 
 Install the atlas reader and add a count atlas and gene-to-OG mapping
 to the run.

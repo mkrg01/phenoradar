@@ -188,13 +188,13 @@ class MetadataColumns(StrictModel):
 
 
 class MetadataConfig(MetadataColumns):
-    path: str = "testdata/c4_tiny/species_metadata.tsv"
+    path: str = "species_metadata.tsv"
 
 
 class OrthogroupTPMConfig(StrictModel):
     """Long-form expression input and its column names."""
 
-    path: str = "testdata/c4_tiny/tpm.tsv"
+    path: str = "tpm.tsv"
     sample_id_col: str = Field(default="species", min_length=1)
     orthogroup_col: str = Field(default="orthogroup", min_length=1)
     value_col: str = Field(default="tpm", min_length=1)
