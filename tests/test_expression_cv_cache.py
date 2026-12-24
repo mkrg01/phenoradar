@@ -148,6 +148,78 @@ def test_inner_path_requires_identical_order_values_weights_and_features() -> No
         assert key != cache.training_key(*changed)
 
 
+@pytest.mark.parametrize("size", [1, 31, 32, 33, 65])
+@pytest.mark.parametrize("order", ["C", "F"])
+def test_row_batches_preserve_feature_order_and_layout(size: int, order: str) -> None:
+    matrix = np.arange(70 * 13., dtype=float).reshape(70, 13).copy(order=order)
+    matrix[0, 0] = np.nan
+    matrix.flags.writeable = False
+    rows = np.arange(size)[::-1] % 37
+    cols = np.arange(matrix.shape[1])
+    for columns in (cols, cols[::-1], cols[::2], cols % 5):
+        expected = matrix.T[np.ix_(columns, rows)].T
+        actual = cv._take_feature_rows(matrix, rows, columns)
+        assert actual.strides == expected.strides
+        assert actual.tobytes() == expected.tobytes()
+        assert not np.shares_memory(actual, matrix)
+
+
+@pytest.mark.parametrize("limit,balanced", [(10, False), (10, True), (None, False)])
+def test_inner_plan_only_hashes_possible_repeats(
+    monkeypatch: pytest.MonkeyPatch, limit: int | None, balanced: bool,
+) -> None:
+    config = AppConfig.model_validate({
+        "runtime": {"n_jobs": 1},
+        "sampling": {
+            "training_group_count": limit,
+            "strategy": "group_balanced" if balanced else "all_samples",
+        },
+        "model_selection": {"inner_cv_strategy": "group_kfold", "inner_cv_n_splits": 5},
+        "preprocess": {"expression": {
+            "expression_transform": {"method": "log1p", "pseudocount": 1.},
+            "sparse_feature_filter": {"enabled": False},
+            "ranked_feature_filter": {"method": "none"},
+        }},
+    })
+    species = [f"s{i:02d}" for i in range(22)]
+    groups = np.array([f"g{i // 2:02d}" for i in range(22)])
+    labels = np.arange(22) % 2
+    matrix = np.arange(44., dtype=float).reshape(22, 2)
+    raw = cv.OuterCvMatrixCache(
+        matrix, matrix[:0], ["x", "y"], {s: i for i, s in enumerate(species)}, {},
+    )
+    frames = []
+    for fold, excluded in (("a", 10), ("b", 9), ("c", 10)):
+        frames.append(pl.DataFrame({
+            "species": species, "label": labels, "group_id": groups,
+            "pool": "train", "fold_id": fold,
+        }).filter(pl.col("group_id") != f"g{excluded:02d}"))
+    manifest = pl.concat(frames).reverse()
+    ids = ["a", "b", "c"] if limit is not None else ["a", "b"]
+    plan = cv._repeated_inner_rows(config, manifest, raw, ids)
+    # When subsampling, folds a and c share one fit. Only one inner split excludes
+    # the group that differs between a and b.
+    assert plan is not None and len(plan) == 1
+    paths = cache.InnerPathCache(plan)
+    rows = np.arange(20)
+    view = cache.ExpressionRows(matrix, rows, None, paths)
+    with patch.object(cv, "training_key", wraps=cv.training_key) as key:
+        folds = cv._build_inner_cv_preprocessed_folds(
+            config=config, x_source_raw=view, y_source=labels[rows],
+            groups_source=groups[rows], contrast_groups_source=None, feature_names=["x", "y"],
+        )
+        assert key.call_count == 1
+        assert sum(f.training_key is not None for f in folds) == 1
+        assert not paths.may_repeat(key.call_args.args[0][::-1])
+    config.sampling.training_group_count = 5
+    assert cv._repeated_inner_rows(config, manifest, raw, ids) is None
+    config.sampling.training_group_count = 10
+    monkeypatch.setattr(cv, "_MAX_INNER_PLAN_BYTES", 1)
+    assert cv._repeated_inner_rows(config, manifest, raw, ids) is None
+    assert cache.InnerPathCache().may_repeat(rows)
+    assert not cache.InnerPathCache(frozenset()).may_repeat(rows)
+
+
 def test_concurrent_path_failure_reaches_all_waiters() -> None:
     started, release = Event(), Event()
     paths = cache.InnerPathCache()

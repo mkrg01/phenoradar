@@ -2268,6 +2268,19 @@ def _take_feature_rows(
     matrix: np.ndarray, rows: np.ndarray, columns: np.ndarray
 ) -> np.ndarray:
     """Gather only needed cells, preserving the layout of matrix[rows][:, columns]."""
+    if (
+        matrix.flags.c_contiguous and matrix.shape[1] == columns.size
+        and rows.size and columns.size and rows.ndim == columns.ndim == 1
+        and rows.dtype.kind in "iu" and columns.dtype.kind in "iu"
+        and np.array_equal(columns, np.arange(columns.size))
+    ):
+        # After screening, every column may survive. Copy contiguous rows in
+        # small batches and retain column-major order for scaling and glmnet.
+        result = np.empty((rows.size, columns.size), dtype=matrix.dtype, order="F")
+        for start in range(0, rows.size, 32):
+            block = slice(start, start + 32)
+            result[block] = matrix[rows[block], :]
+        return result
     # Transposing the gathered result keeps columns contiguous, as in the old
     # two-step indexing, without first copying every column of the chosen rows.
     values: np.ndarray = matrix.T[np.ix_(columns, rows)].T
@@ -4009,6 +4022,13 @@ def _build_inner_cv_preprocessed_folds(
             )
             del x_source_expr
             sample_weight = _fit_sample_weights(config, y_train, groups_train)
+            key = None
+            if isinstance(x_source_raw, ExpressionRows):
+                rows = x_source_raw.rows[train_idx]
+                if x_source_raw.paths.may_repeat(rows):
+                    key = training_key(
+                        rows, _selected, x_train, y_train, sample_weight, fitted_pseudocount,
+                    )
             preprocessed_folds.append(
                 InnerCvPreprocessedFold(
                     inner_fold_id=inner_fold_id,
@@ -4018,12 +4038,7 @@ def _build_inner_cv_preprocessed_folds(
                     y_valid=y_valid,
                     sample_weight=sample_weight,
                     fitted_pseudocount=fitted_pseudocount,
-                    training_key=(
-                        training_key(
-                            x_source_raw.rows[train_idx], _selected, x_train, y_train,
-                            sample_weight, fitted_pseudocount,
-                        ) if isinstance(x_source_raw, ExpressionRows) else None
-                    ),
+                    training_key=key,
                 )
             )
         return preprocessed_folds
@@ -6289,6 +6304,63 @@ def run_final_refit(
     )
 
 
+def _sample_outer_rows(
+    config: AppConfig, fold_id: str, species: list[str], labels: np.ndarray, groups: np.ndarray,
+) -> tuple[TrainingGroupSelection, list[np.ndarray]]:
+    selection = _select_training_groups(
+        config, labels, groups, scope="outer_fold", fold_id=fold_id,
+    )
+    samples = _sample_training_sets(
+        config=config, y_train=labels, groups_train=groups, species=species,
+        selected_group_ids=selection.group_ids,
+    )
+    return selection, samples
+
+
+_MIN_GROUPS_FOR_INNER_PLAN = 10
+_MAX_INNER_PLAN_BYTES = 32 * 1024**2
+
+
+def _repeated_inner_rows(
+    config: AppConfig, manifest: pl.DataFrame, cache: OuterCvMatrixCache, fold_ids: list[str],
+) -> frozenset[bytes] | None:
+    """Find possible inner cache hits using row indices alone, before parallel fits."""
+    count = config.sampling.training_group_count
+    splits = config.model_selection.inner_cv_n_splits
+    # On small group sets most inner training sets repeat. Keep the ordinary
+    # cache there, for LOGO, and for plans needing over 32 MiB of row indices.
+    if (
+        (count is not None and count < _MIN_GROUPS_FOR_INNER_PLAN) or splits is None
+        or config.model_selection.inner_cv_strategy == "logo"
+        or manifest.height * (splits + 1) * np.dtype(int).itemsize > _MAX_INNER_PLAN_BYTES
+    ):
+        return None
+    train = _filter_training_candidates(config, manifest.filter(pl.col("pool") == "train"))
+    seen_outer: set[bytes] = set()
+    counts: Counter[bytes] = Counter()
+    for fold_id in fold_ids:
+        frame = train.filter(pl.col("fold_id") == fold_id).sort("species")
+        species = [str(s) for s in frame["species"].to_list()]
+        labels = np.array(frame["label"].to_list(), dtype=int)
+        groups = np.array(frame["group_id"].to_list(), dtype=str)
+        if count is None and np.unique(groups).size < _MIN_GROUPS_FOR_INNER_PLAN:
+            return None
+        _, samples = _sample_outer_rows(config, fold_id, species, labels, groups)
+        if len(samples) != 1:
+            return None
+        idx = samples[0]
+        rows = np.array([cache.species_to_index[species[i]] for i in idx], dtype=int)
+        if count is not None:
+            # The outer cache already shares the selection of identical samples.
+            outer = rows.tobytes()
+            if outer in seen_outer:
+                continue
+            seen_outer.add(outer)
+        for inner, _, _ in _inner_cv_splits(config, labels[idx], groups[idx]):
+            counts[rows[inner].tobytes()] += 1
+    return frozenset(key for key, n in counts.items() if n > 1)
+
+
 def _run_outer_fold(
     *,
     config: AppConfig,
@@ -6355,19 +6427,8 @@ def _run_outer_fold(
     )
 
     sampling_started = None if timing_recorder is None else timing_recorder.start()
-    training_group_selection = _select_training_groups(
-        config,
-        y_train,
-        groups_train,
-        scope="outer_fold",
-        fold_id=fold_id,
-    )
-    sampled_sets = _sample_training_sets(
-        config=config,
-        y_train=y_train,
-        groups_train=groups_train,
-        species=train_species,
-        selected_group_ids=training_group_selection.group_ids,
+    training_group_selection, sampled_sets = _sample_outer_rows(
+        config, fold_id, train_species, y_train, groups_train,
     )
     _record_sampled_training_members(
         training_group_selection, train_species, y_train, groups_train, sampled_sets[0]
@@ -7265,7 +7326,9 @@ def run_outer_cv(
         selection_active and config.feature_mode == "expression"
         and config.model_selection.search_strategy == "grid"
     ):
-        inner_cache = InnerPathCache()
+        inner_cache = InnerPathCache(
+            _repeated_inner_rows(fold_config, split_manifest, outer_matrix_cache, fold_ids)
+        )
         if (
             config.preprocess.expression.expression_transform.pseudocount == "auto"
             and _supports_positive_screen(config)

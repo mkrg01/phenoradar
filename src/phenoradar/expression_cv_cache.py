@@ -90,10 +90,15 @@ def training_key(
 class InnerPathCache:
     """Publish one completed path per key. Never hold the lock during a fit or wait."""
 
-    def __init__(self) -> None:
+    def __init__(self, repeated_rows: frozenset[bytes] | None = None) -> None:
+        self._repeated_rows = repeated_rows
         self._lock = Lock()
         self._entries: dict[tuple[object, ...], Future[_Models]] = {}
         self._reserved = 0
+
+    def may_repeat(self, rows: np.ndarray) -> bool:
+        """Only reject one-off rows. A match still requires the full training key."""
+        return self._repeated_rows is None or rows.tobytes() in self._repeated_rows
 
     def get_or_fit(
         self, key: tuple[object, ...], width: int, count: int, fit: Callable[[], _Models],
