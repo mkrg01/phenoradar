@@ -837,7 +837,8 @@ def _training_group_sensitivity_figure(
                         upper = np.asarray(rows["point_estimate_q3"].to_list(), dtype=float)
                         axis.fill_between(x, lower, upper, color=color, alpha=0.18, linewidth=0)
                     axis.plot(
-                        x, median, color=color, marker=marker, linestyle=line_style,
+                        x, median, color=color, marker=marker if spread == "iqr" else "None",
+                        linestyle=line_style,
                         markersize=3.5, linewidth=1.15, clip_on=False, zorder=3,
                     )
                 axis.set_xticks(x_ticks, labels=x_labels)
