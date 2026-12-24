@@ -215,6 +215,7 @@ def _plot(
 def write_cell_type_expression_figures(
     run_dir: Path, config: AppConfig, *, expression_importance: pl.DataFrame | None = None,
     enrichment_candidates: pl.DataFrame | None = None,
+    render: bool = True,
 ) -> list[str]:
     """Write ranked heatmaps and, when final-model candidates are supplied, enrichment."""
     options = config.report.cell_type_expression
@@ -277,13 +278,15 @@ def write_cell_type_expression_figures(
                 }),
                 tables / "cell_type_expression.tsv",
             )
-            _plot(
-                out / "cell_type_expression_cpm.svg", labels, cell_types, ranked_cpm, zscore=False,
-            )
-            _plot(
-                out / "cell_type_expression_zscore.svg", labels, cell_types,
-                zscores, zscore=True,
-            )
+            if render:
+                _plot(
+                    out / "cell_type_expression_cpm.svg", labels, cell_types, ranked_cpm,
+                    zscore=False,
+                )
+                _plot(
+                    out / "cell_type_expression_zscore.svg", labels, cell_types,
+                    zscores, zscore=True,
+                )
         if enrichment_candidates is not None:
             indices = {og: i for i, og in enumerate(atlas_ogs)}
             candidate_cpm = cpm[[indices[og] for og in candidate_ogs]]

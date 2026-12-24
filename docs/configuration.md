@@ -81,6 +81,21 @@ the same configuration and `--resume runs/STUDY_ID`.
 See the [study tables](output-artifacts.md#studies) to check which conditions
 used the same validation samples and how many training samples they used.
 
+For an expression study, add `--skip-condition-figures` to keep the tables and
+study comparison plots while skipping individual model and prediction plots.
+A resumed study keeps this choice. Separate enrichment and phylogenetic
+imputation reports still follow their own settings.
+
+After comparing conditions, use a new output directory to draw core CV plots
+(performance, feature importance, coefficients and OG expression) from saved
+tables without retraining. Add `--species-evidence` for per-species plots.
+This does not reproduce tree, external-test or inference plots.
+
+```sh
+phenoradar run -c study.yml --skip-condition-figures
+phenoradar plot-cv runs/STUDY_ID/conditions/CONDITION_ID --out-dir selected
+```
+
 ## Missing expression
 
 Use neutral handling when a missing sample–OG pair represents an unavailable

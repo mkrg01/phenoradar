@@ -212,6 +212,7 @@ def write_expression_tree_heatmaps(
     preserve_missing: bool = False, zero_as_missing: bool = False,
     parallel_workers: int = 1, timing_recorder: TimingRecorder | None = None,
     workers: FigureWorkers | None = None, tip_groups: dict[str, str] | None = None,
+    render: bool = True,
 ) -> list[str]:
     """Display only this prediction stage's species using training-selected features."""
     if tree_path is None or predictions.is_empty() or feature_importance.is_empty():
@@ -230,6 +231,8 @@ def write_expression_tree_heatmaps(
         return []
     annotation.write_csv(_stage_tables_dir(run_dir, stage) / "tree_feature_heatmap_annotation.tsv",
                          separator="\t")
+    if not render:
+        return []
     jobs = [(f"{stage}_tree_feature_heatmap_{suffix}", _write_tree_feature_heatmap_svg, {
         "tree_path": tree_path, "annotation": annotation, "value_col": column,
         "out_path": _stage_figures_dir(run_dir, stage) / f"tree_feature_heatmap_{suffix}.svg",
@@ -273,6 +276,7 @@ def write_run_tree_prediction_artifacts(
     pred_inference: pl.DataFrame | None = None,
     external_expression: pl.DataFrame | None = None,
     inference_expression: pl.DataFrame | None = None,
+    render: bool = True,
 ) -> list[str]:
     """Write run-level tree annotation TSVs and optional Toytree figures."""
     if tree_path is None:
@@ -299,6 +303,8 @@ def write_run_tree_prediction_artifacts(
         func: Callable[..., list[str]],
         kwargs: dict[str, Any],
     ) -> None:
+        if not render:
+            return
         svg_jobs.append((name, func, kwargs))
         ordered_steps.append(("job", len(svg_jobs) - 1))
 
@@ -419,6 +425,7 @@ def write_run_tree_prediction_artifacts(
                     trait_name=trait_state_col,
                     coefficients=final_coefficients, feature_limit=feature_limit,
                     top_feature_expression=expression,
+                    render=render,
                     orthogroup_annotations=orthogroup_annotations,
                     preserve_missing=preserve_missing,
                     zero_as_missing=zero_as_missing, parallel_workers=parallel_workers,

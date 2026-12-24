@@ -1991,8 +1991,18 @@ def test_macro_cv_curve_tables_match_the_plotted_curves(
         tables_dir=tables,
     )
     assert len(plotted) == 4
+    skipped = tmp_path / "skipped"
+    figures_mod._macro_roc_pr_curves_cv(
+        predictions,
+        roc_out_path=skipped / "figures/roc_curve_macro.svg",
+        pr_out_path=skipped / "figures/pr_curve_macro.svg",
+        tables_dir=skipped / "tables",
+        render=False,
+    )
+    assert not (skipped / "figures").exists()
     for path, curves in plotted.items():
         tsv = tables / path.relative_to(figures).with_suffix(".tsv")
+        assert tsv.read_bytes() == (skipped / tsv.relative_to(tmp_path)).read_bytes()
         data = pl.read_csv(tsv, separator="\t", null_values="NA",
                            schema_overrides={"fold_id": pl.String})
         is_roc = path.stem.startswith("roc")

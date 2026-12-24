@@ -381,6 +381,7 @@ def write_group_trait_expression(
     run_dir: Path, config: AppConfig, predictions: pl.DataFrame, orthogroups: list[str],
     *, annotations: pl.DataFrame | None = None,
     expression_builder: ExpressionMatrixBuilder | None = None,
+    render: bool = True,
 ) -> list[str]:
     """Write CV diagnostics when optional OG-level TPM is available in AA mode."""
     tpm_path = Path(config.dataset.orthogroup_tpm.path)
@@ -405,22 +406,24 @@ def write_group_trait_expression(
     for suffix, population in prediction_figure_populations({"cv": predictions}):
         figure_dir = population_figure_path(run_dir / "cv/figures" / "placeholder", suffix).parent
         table_dir = population_figure_path(run_dir / "cv/tables" / "placeholder", suffix).parent
-        figure_dir.mkdir(parents=True, exist_ok=True)
         table_dir.mkdir(parents=True, exist_ok=True)
-        og_dir = figure_dir / _DISTRIBUTION
-        og_dir.mkdir(exist_ok=True)
-        # Clear previous diagnostics before regenerating the current outputs.
-        for path in [*og_dir.glob("*.svg"), *og_dir.glob("*.pdf"),
-                     *(figure_dir / f"{stem}.{ext}" for stem in (_HEATMAP, _CONTRAST_HEATMAP)
-                       for ext in ("svg", "pdf"))]:
-            path.unlink(missing_ok=True)
+        if render:
+            figure_dir.mkdir(parents=True, exist_ok=True)
+            og_dir = figure_dir / _DISTRIBUTION
+            og_dir.mkdir(exist_ok=True)
+            # Clear previous diagnostics before regenerating the current outputs.
+            for path in [*og_dir.glob("*.svg"), *og_dir.glob("*.pdf"),
+                         *(figure_dir / f"{stem}.{ext}" for stem in (_HEATMAP, _CONTRAST_HEATMAP)
+                           for ext in ("svg", "pdf"))]:
+                path.unlink(missing_ok=True)
+            if population["cv"].is_empty():
+                write_population_message(
+                    og_dir / "no_accepted_species.svg", "No accepted species.", formats=formats,
+                )
+                write_population_message(
+                    figure_dir / f"{_HEATMAP}.svg", "No accepted species.", formats=formats,
+                )
         if population["cv"].is_empty():
-            write_population_message(
-                og_dir / "no_accepted_species.svg", "No accepted species.", formats=formats,
-            )
-            write_population_message(
-                figure_dir / f"{_HEATMAP}.svg", "No accepted species.", formats=formats,
-            )
             for name in ["og_expression_group_trait_summary", "og_expression_species"]:
                 (table_dir / f"{name}.tsv").unlink(missing_ok=True)
             continue
@@ -428,7 +431,8 @@ def write_group_trait_expression(
                                             annotations=annotations)
         summary.write_csv(table_dir / "og_expression_group_trait_summary.tsv", separator="\t")
         points.write_csv(table_dir / "og_expression_species.tsv", separator="\t")
-        render_group_trait_expression(summary, points, figure_dir, config)
+        if render:
+            render_group_trait_expression(summary, points, figure_dir, config)
     return []
 
 

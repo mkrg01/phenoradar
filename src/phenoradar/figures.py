@@ -199,7 +199,7 @@ def _prediction_population_figures(
                         )
                 if message is None:
                     func(**call)
-                else:
+                elif bound.arguments.get("render", True):
                     for path in outputs.values():
                         _write_message_figure(
                             title="",
@@ -3056,6 +3056,7 @@ def _mean_pr_points(curves: Sequence[tuple[np.ndarray, np.ndarray]]) -> tuple[
 @_prediction_population_figures("oof_predictions", require_two_labels=True)
 def _macro_roc_pr_curves_cv(
     oof_predictions: pl.DataFrame, *, roc_out_path: Path, pr_out_path: Path, tables_dir: Path,
+    render: bool = True,
 ) -> None:
     if "fold_id" not in oof_predictions.columns:
         raise FigureError("prediction_cv.tsv is missing fold_id for macro ROC/PR curves")
@@ -3088,22 +3089,23 @@ def _macro_roc_pr_curves_cv(
         (False, roc_curves, _mean_roc_points, roc_out_path),
         (True, pr_curves, _mean_pr_points, pr_out_path),
     ):
-        fig, ax = _performance_curve_axes(
-            is_pr=is_pr, baseline=mean_prevalence if is_pr else None, macro=True,
-        )
-        for index, (x, y) in enumerate(curves):
-            ax.plot(x, y, color=figure_colors().fold_curve, linewidth=0.65, alpha=0.42,
-                    drawstyle="steps-post" if is_pr else "default",
-                    label=f"Held-out folds (n = {count})" if index == 0 else None, zorder=2)
         x, y = points(curves)
-        metric_label, scores = ("Mean average precision", ap_scores) if is_pr else (
-            "Mean ROC AUC", auc_scores,
-        )
+        scores = ap_scores if is_pr else auc_scores
         mean_score = float(np.mean(scores))
-        label = f"{metric_label} = {_format_performance_value(mean_score)}"
-        ax.plot(x, y, color=figure_colors().foreground, linewidth=1.25,
-                drawstyle="steps-pre" if is_pr else "default", label=label, zorder=3)
-        _finish_performance_curve(fig, ax, path)
+        if render:
+            fig, ax = _performance_curve_axes(
+                is_pr=is_pr, baseline=mean_prevalence if is_pr else None, macro=True,
+            )
+            for index, (fold_x, fold_y) in enumerate(curves):
+                ax.plot(fold_x, fold_y, color=figure_colors().fold_curve, linewidth=0.65,
+                        alpha=0.42,
+                        drawstyle="steps-post" if is_pr else "default",
+                        label=f"Held-out folds (n = {count})" if index == 0 else None, zorder=2)
+            metric_label = "Mean average precision" if is_pr else "Mean ROC AUC"
+            label = f"{metric_label} = {_format_performance_value(mean_score)}"
+            ax.plot(x, y, color=figure_colors().foreground, linewidth=1.25,
+                    drawstyle="steps-pre" if is_pr else "default", label=label, zorder=3)
+            _finish_performance_curve(fig, ax, path)
         x_name, y_name, metric = ("recall", "precision", "average_precision") if is_pr else (
             "false_positive_rate", "true_positive_rate", "roc_auc",
         )
@@ -4305,6 +4307,7 @@ def write_run_figures(
     timing_recorder: TimingRecorder | None = None,
     workers: FigureWorkers | None = None,
     cv_group_labels: dict[str, str] | None = None,
+    render: bool = True,
 ) -> list[str]:
     """Write run-level figures under <run_dir>/<stage>/figures.
 
@@ -4312,6 +4315,19 @@ def write_run_figures(
     comparisons use prediction tables so accepted-only populations and fold means
     can be evaluated with the same definitions.
     """
+    if not render:
+        cv_dir = run_dir / "cv" / "figures"
+        try:
+            _macro_roc_pr_curves_cv(
+                oof_predictions,
+                roc_out_path=cv_dir / "roc_curve_macro.svg",
+                pr_out_path=cv_dir / "pr_curve_macro.svg",
+                tables_dir=cv_dir.parent / "tables",
+                render=False,
+            )
+        except FigureError as exc:
+            return [str(exc)]
+        return []
     stage_dirs = _stage_figure_dirs(run_dir)
     cv_dir = stage_dirs["cv"]
     model_dir = stage_dirs["model"]

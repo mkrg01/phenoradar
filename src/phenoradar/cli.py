@@ -1407,11 +1407,13 @@ def _run_single(
     )
     write_tsv(classification_summary, summary_tables_dir / "classification_summary.tsv")
 
+    render = not (study_context and study_context.get("skip_condition_figures", False))
     group_summary_warnings: list[str] = []
     group_summary_warnings.extend(
         _write_group_summary_artifacts(
             run_dir=run_dir,
             stage="cv",
+            render=render,
             predictions=cv_artifacts.oof_predictions,
             source_table_name="prediction_cv.tsv",
             config=resolved,
@@ -1424,6 +1426,7 @@ def _run_single(
                 _write_group_summary_artifacts(
                     run_dir=run_dir,
                     stage="external_test",
+                    render=render,
                     predictions=final_refit_artifacts.pred_external_test,
                     source_table_name="prediction_external_test.tsv",
                     config=resolved,
@@ -1435,6 +1438,7 @@ def _run_single(
                 _write_group_summary_artifacts(
                     run_dir=run_dir,
                     stage="inference",
+                    render=render,
                     predictions=final_refit_artifacts.pred_inference,
                     source_table_name="prediction_inference.tsv",
                     config=resolved,
@@ -1512,11 +1516,12 @@ def _run_single(
                 )
             except OrthogroupAnnotationError as exc:
                 raise typer.BadParameter(str(exc)) from exc
-        _log("Generate run figures.")
+        _log("Generate run figures." if render else "Write figure data without condition plots.")
         with timing_recorder.measure(scope="figures", stage="run_figures"):
             try:
                 figure_warnings = write_run_figures(
                     run_dir=run_dir,
+                    render=render,
                     metrics_cv=cv_artifacts.metrics_cv,
                     oof_predictions=cv_artifacts.oof_predictions,
                     cv_group_labels=fold_group_labels(split_artifacts.fold_validation_groups) or {},
@@ -1602,6 +1607,7 @@ def _run_single(
                     cv_artifacts.feature_importance, resolved.report.figures.top_features),
                 annotations=orthogroup_annotations,
                 expression_builder=figure_expression_builder,
+                render=render,
             ))
         if atlas_enabled:
             from phenoradar.cell_type_enrichment import expression_candidates
@@ -1610,7 +1616,7 @@ def _run_single(
             with timing_recorder.measure(scope="figures", stage="cell_type_expression"):
                 try:
                     figure_warnings.extend(write_cell_type_expression_figures(
-                        run_dir, resolved, expression_importance=(
+                        run_dir, resolved, render=render, expression_importance=(
                             cv_artifacts.feature_importance
                             if final_refit_artifacts is None
                             else final_refit_feature_importance
@@ -1624,7 +1630,7 @@ def _run_single(
                     raise typer.BadParameter(str(exc)) from exc
         with timing_recorder.measure(scope="figures", stage="cv_species_evidence"):
             if (
-                isinstance(cv_species_evidence, pl.DataFrame)
+                render and isinstance(cv_species_evidence, pl.DataFrame)
                 and isinstance(cv_species_feature_evidence, pl.DataFrame)
                 and isinstance(cv_species_reference_expression, pl.DataFrame)
                 and cv_species_feature_evidence.height > 0
@@ -1655,7 +1661,8 @@ def _run_single(
                 (candidate_evidence_artifacts, "candidate"),
                 (external_species_evidence, "external_test"),
             ]:
-                if evidence_artifacts is None or evidence_artifacts.candidates.is_empty():
+                if (not render or evidence_artifacts is None
+                        or evidence_artifacts.candidates.is_empty()):
                     continue
                 try:
                     _, candidate_figure_warnings = write_candidate_evidence_figures(
@@ -1681,6 +1688,7 @@ def _run_single(
             if tree_path is not None:
                 try:
                     tree_warnings = write_run_tree_prediction_artifacts(
+                        render=render,
                         preserve_missing=resolved.preprocess.expression.missing_expression.method
                         == "neutral",
                         zero_as_missing=resolved.preprocess.expression.missing_expression.zero_as_missing,
@@ -1733,7 +1741,8 @@ def _run_single(
         scope="run",
         stage="figure_generation",
     )
-    _log(f"Run figures generated (figure_warnings={len(figure_warnings)}).")
+    if render:
+        _log(f"Run figures generated (figure_warnings={len(figure_warnings)}).")
 
     if resolved.report.go_enrichment.enabled:
         from phenoradar.go_enrichment import write_go_enrichment
@@ -1844,6 +1853,9 @@ def _run_single(
         metadata_path=metadata_path,
         start_time=start_time,
     )
+    if not render:
+        typer.echo(f"Wrote condition tables at {run_dir} (condition plots skipped).")
+        return run_dir
     full_run_suffix = ""
     if final_refit_artifacts is not None:
         full_run_suffix = (
@@ -1920,6 +1932,7 @@ def _run_condition_study(
     verbose: bool,
     quiet: bool,
     resume_dir: Path | None,
+    skip_condition_figures: bool = False,
 ) -> Path:
     log_verbosity = _resolve_log_verbosity(verbose=verbose, quiet=quiet)
     session_start = datetime.now(UTC)
@@ -1939,6 +1952,12 @@ def _run_condition_study(
             study_metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             raise typer.BadParameter(f"Failed to read study metadata: {metadata_path}") from exc
+        stored_skip = bool(study_metadata.get("skip_condition_figures", False))
+        if skip_condition_figures and not stored_skip:
+            raise typer.BadParameter(
+                "Cannot change --skip-condition-figures when resuming an existing study"
+            )
+        skip_condition_figures = stored_skip
         study_metadata["status"] = "running"
         study_metadata["resume_time"] = session_start.isoformat()
     else:
@@ -1953,6 +1972,7 @@ def _run_condition_study(
         study_metadata = {
             "command": "run",
             "mode": "multi_condition",
+            "skip_condition_figures": skip_condition_figures,
             "status": "running",
             "start_time": session_start.isoformat(),
             "source_config": str(config_paths[0].resolve()),
@@ -2030,6 +2050,7 @@ def _run_condition_study(
                         "condition_index": condition.index,
                         "condition_id": condition.condition_id,
                         "condition_label": condition.label,
+                        "skip_condition_figures": skip_condition_figures,
                     },
                 )
                 metadata = json.loads(
@@ -2095,6 +2116,14 @@ def run(
     verbose: VerboseArg = False,
     quiet: QuietArg = False,
     resume: ResumeStudyArg = None,
+    skip_condition_figures: Annotated[
+        bool,
+        typer.Option(
+            "--skip-condition-figures",
+            help="Skip per-condition model and prediction plots in expression studies. "
+                 "Keep the tables and study comparison plots.",
+        ),
+    ] = False,
 ) -> None:
     """Run training/evaluation pipeline."""
     config_paths = _normalize_config_paths(config)
@@ -2119,6 +2148,13 @@ def run(
     except ConfigError as exc:
         raise typer.BadParameter(str(exc)) from exc
 
+    if skip_condition_figures and (
+        not contains_conditions or len(condition_set.conditions) < 2
+        or any(item.config.feature_mode != "expression" for item in condition_set.conditions)
+    ):
+        raise typer.BadParameter(
+            "--skip-condition-figures requires a multi-condition expression study"
+        )
     if not contains_conditions:
         if resume is not None:
             raise typer.BadParameter("--resume requires a config with multiple conditions")
@@ -2150,7 +2186,34 @@ def run(
         verbose=verbose,
         quiet=quiet,
         resume_dir=resume,
+        skip_condition_figures=skip_condition_figures,
     )
+
+
+@app.command("plot-cv")
+def plot_cv(
+    condition_dir: Annotated[Path, typer.Argument(exists=True, file_okay=False)],
+    output: Annotated[Path, typer.Option("--out-dir", help="New output directory.")],
+    species_evidence: Annotated[
+        bool, typer.Option("--species-evidence", help="Also plot saved per-species evidence."),
+    ] = False,
+) -> None:
+    """Draw core CV and OG expression plots from saved tables without refitting."""
+    from phenoradar.saved_cv_figures import render_saved_cv
+
+    try:
+        config = load_and_resolve_config([condition_dir / "resolved_config.yml"])
+        if config.feature_mode != "expression":
+            raise typer.BadParameter("plot-cv requires an expression run")
+        warnings = render_saved_cv(
+            condition_dir, output, config, species_evidence=species_evidence,
+            workers=_artifact_parallel_workers(config),
+        )
+    except (ConfigError, FigureError, OSError, pl.exceptions.PolarsError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    for message in warnings:
+        typer.echo(message, err=True)
+    typer.echo(f"Wrote CV figures at {output / 'cv/figures'}.")
 
 
 @app.command("go-enrichment")
