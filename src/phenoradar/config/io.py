@@ -161,8 +161,9 @@ def serialize_resolved_config(
             payload["runtime"].pop("amino_acid_matrix")
         else:
             payload["model"].pop("coefficient_constraint")
-            for name in ("phylogenetic_imputation", "go_enrichment", "kegg_enrichment",
-                         "mapman_enrichment"):
+            if mode == "combined":
+                payload["report"].pop("phylogenetic_imputation")
+            for name in ("go_enrichment", "kegg_enrichment", "mapman_enrichment"):
                 payload["report"].pop(name)
         if mode == "amino_acid":
             payload["preprocess"].pop("expression")

@@ -4751,6 +4751,16 @@ _CV_SPECIES_EVIDENCE_MANIFEST_SCHEMA = {
 }
 
 
+def _candidate_phylo_group(candidate: dict[str, Any]) -> tuple[str, float | None]:
+    """Distinguish an unavailable tree estimate from a run without imputation."""
+    if "phylo_prob" not in candidate:
+        return "all", None
+    probability = candidate["phylo_prob"]
+    if probability is None or not np.isfinite(probability) or not 0 <= probability <= 1:
+        return "phylo_unclassified", None
+    return ("phylo_1" if probability >= .5 else "phylo_0"), float(probability)
+
+
 def _candidate_probability_bin(probability: float) -> str:
     if not np.isfinite(probability) or probability < 0.0 or probability > 1.0:
         raise FigureError("Candidate probability must be finite and within [0, 1]")
@@ -5350,16 +5360,7 @@ def write_candidate_evidence_figures(
             directory = _species_evidence_directory(candidate)
         else:
             probability_bin = _candidate_probability_bin(probability)
-            phylo_group = "all"
-            if "phylo_prob" in candidates.columns:
-                raw_probability = candidate["phylo_prob"]
-                if raw_probability is not None and np.isfinite(raw_probability) and (
-                    0.0 <= raw_probability <= 1.0
-                ):
-                    phylo_probability = float(raw_probability)
-                    phylo_group = "phylo_1" if phylo_probability >= 0.5 else "phylo_0"
-                else:
-                    phylo_group = "phylo_unclassified"
+            phylo_group, phylo_probability = _candidate_phylo_group(candidate)
             directory = f"{phylo_group}/{probability_bin}"
         used_names = used_names_by_directory.setdefault(directory, set())
         filename = _candidate_filename(species, used_names=used_names)

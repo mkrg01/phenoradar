@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
-from typing import Any
+from typing import Any, Literal
 
 import polars as pl
 
@@ -31,6 +31,8 @@ from phenoradar.trait_reference import (
     read_observed_traits,
     validate_observed_traits,
 )
+
+ModelSource = Literal["expression", "amino_acid"]
 
 
 class PhylogeneticImputationError(ValueError):
@@ -48,6 +50,7 @@ class PhylogeneticImputationArtifacts:
     nodes: pl.DataFrame = field(default_factory=pl.DataFrame)
     tree: Any = None
     warnings: list[str] = field(default_factory=list)
+    model_source: ModelSource = "expression"
 
 
 @dataclass
@@ -98,6 +101,10 @@ def prepare_tree(path: Path, branch_length_mode: str) -> Any:
                 raise ValueError("Input branch lengths must be finite and non-negative")
     except PhylogeneticImputationUnavailable:
         raise
+    except OSError as exc:
+        raise PhylogeneticImputationUnavailable(
+            f"Cannot read imputation tree {path}: {exc}"
+        ) from exc
     except Exception as exc:
         raise PhylogeneticImputationError(f"Invalid imputation tree {path}: {exc}") from exc
     return tree
@@ -448,6 +455,7 @@ def write_phylogenetic_imputation(
     run_dir: Path,
     trait_name: str,
     prepared_fit: _PreparedPhylogeneticFit | None = None,
+    model_source: ModelSource = "expression",
 ) -> PhylogeneticImputationArtifacts:
     """Write post-prediction artifacts; never train or modify prediction labels."""
     if not settings.enabled or predictions.height == 0:
@@ -490,7 +498,9 @@ def write_phylogenetic_imputation(
     if prepared_fit is None:
         return PhylogeneticImputationArtifacts()
     artifacts = prepared_fit.artifacts
+    artifacts.model_source = model_source
     metadata = prepared_fit.metadata
+    metadata["prediction_source"] = model_source
     artifacts.annotation = _annotation(
         predictions,
         reference,
@@ -614,6 +624,7 @@ def interpret_unknown_predictions(
     background_fit: Future[_PreparedPhylogeneticFit] | None = None,
     fold_predictions: pl.DataFrame | None = None,
     external_test_predictions: pl.DataFrame | None = None,
+    model_source: ModelSource = "expression",
 ) -> PhylogeneticImputationArtifacts:
     """Shared inference-stage entry point, deliberately absent from CV and testing."""
     if not config.report.phylogenetic_imputation.enabled or predictions.height == 0:
@@ -637,8 +648,10 @@ def interpret_unknown_predictions(
             config.dataset.metadata.path,
             sample_id_col=config.dataset.metadata.sample_id_col,
             trait_state_col=metadata_trait,
-            exclude_col=(config.dataset.metadata.exclude_col if isinstance(config, AppConfig)
-                         else None),
+            exclude_col=(
+                config.dataset.metadata.exclude_col
+                if isinstance(config, AppConfig) or model_source == "amino_acid" else None
+            ),
         ),
     )
     try:
@@ -650,12 +663,13 @@ def interpret_unknown_predictions(
             run_dir=run_dir,
             trait_name=trait_name or config.dataset.metadata.trait_state_col,
             prepared_fit=background_fit.result() if background_fit is not None else None,
+            model_source=model_source,
         )
     except PhylogeneticImputationUnavailable as exc:
         return PhylogeneticImputationArtifacts(
             warnings=[f"Skipped phylogenetic imputation: {exc}"]
         )
-    with use_figure_settings(config.report.figures):
+    with use_figure_settings(config.report.figures, amino_acid=model_source == "amino_acid"):
         write_phylogenetic_figures(
             artifacts,
             run_dir=run_dir,

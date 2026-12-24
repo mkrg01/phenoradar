@@ -765,7 +765,6 @@ def _run_single(
             raise typer.BadParameter(str(exc)) from exc
 
     if resolved.feature_mode in {"amino_acid", "combined"}:
-        from phenoradar.amino_acid import AlignmentError
         from phenoradar.amino_acid_run import run_amino_acid
 
         try:
@@ -774,9 +773,7 @@ def _run_single(
                 resolved, destination, split_override=split_artifacts_override,
                 study_context=study_context, progress=_log,
             )
-        except (
-            AlignmentError, CVError, FigureError, OrthoDBDownloadError, SplitError, OSError,
-        ) as exc:
+        except (OSError, ValueError, pl.exceptions.PolarsError) as exc:
             raise typer.BadParameter(str(exc)) from exc
         typer.echo(f"Wrote {resolved.feature_mode} run artifacts at {result}")
         return result
@@ -2398,7 +2395,6 @@ def predict(
     except (OSError, ValueError):
         bundle_manifest = {}
     if bundle_manifest.get("feature_mode") in {"amino_acid", "combined"}:
-        from phenoradar.amino_acid import AlignmentError
         from phenoradar.amino_acid_run import predict_amino_acid
 
         combined = bundle_manifest.get("feature_mode") == "combined"
@@ -2453,8 +2449,9 @@ def predict(
                 group_display_name=sequence_inputs.report.figures.group_display_name,
                 group_short_display_name=sequence_inputs.report.figures.group_short_display_name,
                 prediction_dataset=sequence_inputs.dataset,
+                prediction_report=sequence_inputs.report,
             )
-        except (AlignmentError, CVError, OSError, ValueError) as exc:
+        except (OSError, ValueError, pl.exceptions.PolarsError) as exc:
             raise typer.BadParameter(str(exc)) from exc
         for warning in sequence_warnings:
             _warning_log("predict", warning, start_time=start_time)

@@ -104,7 +104,7 @@ report:
       false_negative: "#AE4980"
       false_positive: "#BE5A27"
   phylogenetic_imputation:
-    enabled: true  # choices: true, false; expression inference only
+    enabled: true  # choices: true, false. Compare unknown targets after prediction.
     branch_length_mode: input  # choices: input, unit; input uses supplied lengths; unit sets every branch length to 1.
     model: ER  # choices: ER, ARD
     root_prior: equal  # choices: equal, empirical

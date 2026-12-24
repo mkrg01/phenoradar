@@ -94,6 +94,11 @@ report:
       base: "#666666"
       false_negative: "#AE4980"
       false_positive: "#BE5A27"
+  phylogenetic_imputation:
+    enabled: true  # choices: true, false. Compare unknown targets after prediction.
+    branch_length_mode: input  # choices: input, unit. Use unit for trees without branch lengths.
+    model: ER  # choices: ER, ARD
+    root_prior: equal  # choices: equal, empirical
   structure:
     enabled: false  # choices: true, false
     top_orthogroups: 20

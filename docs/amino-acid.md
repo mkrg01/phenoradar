@@ -255,13 +255,28 @@ Coordinates are one-based: alignment positions refer to the original MSA;
 sequence positions count non-gap characters, including `X` and `*`. Gap coordinates
 are empty.
 
+### Phylogenetic comparison
+
+With `dataset.tree_path` and `report.phylogenetic_imputation.enabled: true`,
+`full_run` compares final predictions for unknown species with estimates from
+the tree and observed traits. See [setup and outputs](phylogenetic-imputation.md).
+The comparison is separate from training, CV, external testing and abstention.
+
+In `inference/tables/`, `phylogenetic_comparison.tsv` ranks unknowns by absolute
+probability difference. `phylogenetic_positive_candidates.tsv` selects accepted
+positives with a tree estimate below 0.5. The candidate stability figure shows
+the final estimate, outer-fold predictions and tree estimate for each species.
+Bundle `predict` writes comparisons under `inference/` without outer-fold estimates.
+
 ### Species and candidate evidence
 
 Amino-acid runs report fixed-0.5 false positives and false negatives in
 `cv/figures/species_evidence/` and `external_test/figures/species_evidence/`.
 Withheld errors have a separate `abstained/` folder. Accepted positive predictions
-go to `inference/figures/candidate_evidence/all/` by probability bin. See the
-manifest in each directory for paths. Formats and site count follow
+go to `inference/figures/candidate_evidence/` by phylogenetic group and
+probability bin. Groups are `phylo_0` (below 0.5), `phylo_1` (at least 0.5),
+`phylo_unclassified` (unavailable) or `all` (no comparison).
+See the manifest for paths. Formats and site count follow
 `report.figures.formats` and `report.figures.top_features`.
 
 The left panel shows the held-out prediction for a CV error. For external

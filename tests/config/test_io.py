@@ -169,12 +169,12 @@ def test_checked_in_amino_acid_config_contains_only_its_user_fields() -> None:
     assert list(payload)[:2] == ["feature_mode", "runtime"]
     assert config.preprocess.amino_acid.aggregation == "tpm_weighted_frequency"
     assert config.dataset.metadata.contrast_group_col == config.dataset.metadata.split_group_col
-    assert not config.report.phylogenetic_imputation.enabled
+    assert config.report.phylogenetic_imputation.enabled
     assert config.report.figures.group_display_name == "Phylogenetic block"
     assert config.report.figures.group_short_display_name == "Block"
     assert payload == yaml.safe_load(serialize_resolved_config(config, include_internal=False))
     assert "expression" not in payload["preprocess"]
-    assert "phylogenetic_imputation" not in payload["report"]
+    assert payload["report"]["phylogenetic_imputation"]["branch_length_mode"] == "input"
     assert "go_enrichment" not in payload["report"]
 
 
@@ -214,7 +214,7 @@ def test_one_user_config_groups_preprocessing_by_modality(mode: str) -> None:
     for modality in modalities:
         assert getattr(restored.preprocess, modality) == getattr(config.preprocess, modality)
     assert ("structure" in payload["report"]) == (mode != "expression")
-    assert ("phylogenetic_imputation" in payload["report"]) == (mode == "expression")
+    assert ("phylogenetic_imputation" in payload["report"]) == (mode != "combined")
     assert yaml.safe_load(serialize_resolved_config(config)) == config.model_dump(mode="python")
 
 

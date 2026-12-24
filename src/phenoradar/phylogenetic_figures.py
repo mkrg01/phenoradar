@@ -1,4 +1,4 @@
-"""Observed and imputed traits alongside expression predictions on the same tree."""
+"""Observed and imputed traits alongside model predictions on the same tree."""
 
 from __future__ import annotations
 
@@ -95,7 +95,8 @@ def _comparison_scatter(artifacts: PhylogeneticImputationArtifacts, path: Path) 
 
     ax.set(
         xlim=(-0.025, 1.025), ylim=(-0.025, 1.025),
-        xlabel=probability_axis_label("phylogeny"), ylabel=probability_axis_label("expression"),
+        xlabel=probability_axis_label("phylogeny"),
+        ylabel=probability_axis_label(artifacts.model_source),
     )
     ax.set_aspect("equal", adjustable="box")
     ticks = np.linspace(0, 1, 6)
@@ -140,7 +141,8 @@ def _candidate_scatter(
     fig, ax = plt.subplots(figsize=(5.65, 5.2), dpi=180)
     fig.subplots_adjust(left=0.11, right=0.90, bottom=0.12, top=0.965)
     ax.set(xlim=(-padding, 0.5 + padding), ylim=(0.5 - padding, 1 + padding),
-           xlabel=probability_axis_label("phylogeny"), ylabel=probability_axis_label("expression"))
+           xlabel=probability_axis_label("phylogeny"),
+           ylabel=probability_axis_label(artifacts.model_source))
     ax.xaxis.label.set_fontsize(9)
     ax.yaxis.label.set_fontsize(9)
     ax.set_aspect("equal", adjustable="box")
@@ -360,8 +362,9 @@ def _tree_comparison(
         [(0, y[tip] - .5), (1, y[tip] - .5), (1, y[tip] + .5), (0, y[tip] + .5)]
         for tip in tips
     ]
+    model_title = "Amino acids" if artifacts.model_source == "amino_acid" else "Expression"
     for ax, column, title in zip(
-        tracks, ("phylo_prob", "prob"), ("Phylogeny", "Expression"), strict=True,
+        tracks, ("phylo_prob", "prob"), ("Phylogeny", model_title), strict=True,
     ):
         values = np.array([row.get(column) for row in rows], dtype=float)
         values[~np.isfinite(values) | (values < 0) | (values > 1)] = np.nan

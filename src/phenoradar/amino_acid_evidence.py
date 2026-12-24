@@ -16,6 +16,10 @@ from phenoradar.cv import _fold_ids
 from phenoradar.figure_runtime import use_figure_settings
 from phenoradar.orthodb import orthodb_annotations_path
 from phenoradar.orthogroup_annotation import load_orthogroup_annotations
+from phenoradar.phylogenetic_imputation import (
+    PhylogeneticImputationArtifacts,
+    add_phylogenetic_evidence,
+)
 from phenoradar.table_io import read_predictions, write_tsv
 
 _SITE = ["orthogroup", "alignment_pos_1based"]
@@ -241,6 +245,7 @@ def _check_folds(frame: pl.DataFrame, expected: pl.DataFrame, folds: list[str],
 def write_amino_acid_evidence(
     run_dir: Path, output: Path, config: AppConfig, *,
     fold_tables: dict[str, pl.DataFrame] | None = None,
+    phylogeny: PhylogeneticImputationArtifacts | None = None,
 ) -> None:
     """Use saved predictions or fresh outer-fold scores. Never fit a model."""
     from phenoradar.amino_acid_evidence_figures import write_figures
@@ -275,6 +280,19 @@ def write_amino_acid_evidence(
         abstention_summary(predictions).write_csv(destination / "abstention_summary.tsv",
                                                   separator="\t", null_value="NA")
         targets = _targets(predictions, stage)
+        if stage == "inference" and not targets.is_empty():
+            # A standalone redraw can reuse the comparison without the original tree or nwkit.
+            comparison_file = tables / "phylogenetic_comparison.tsv"
+            if phylogeny is None and output != run_dir and comparison_file.is_file():
+                phylogeny = PhylogeneticImputationArtifacts(comparison=pl.read_csv(
+                    comparison_file, separator="\t",
+                    columns=["species", "phylo_prob", "prob_difference", "phylo_status"],
+                    null_values={"phylo_prob": "NA", "prob_difference": "NA"},
+                    schema_overrides={"species": pl.String, "phylo_prob": pl.Float64,
+                                      "prob_difference": pl.Float64},
+                ))
+            if phylogeny is not None:
+                targets = add_phylogenetic_evidence(targets, phylogeny)
         cross_fold = None
         if stage in FOLD_TABLES:
             filename = FOLD_TABLES[stage]

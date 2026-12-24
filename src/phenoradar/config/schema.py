@@ -908,7 +908,7 @@ class AppConfig(StrictModel):
             )
         if self.feature_mode in {"amino_acid", "combined"}:
             imputation = self.report.phylogenetic_imputation
-            if "enabled" not in imputation.model_fields_set:
+            if self.feature_mode == "combined" and "enabled" not in imputation.model_fields_set:
                 self.report.phylogenetic_imputation = imputation.model_copy(
                     update={"enabled": False}
                 )

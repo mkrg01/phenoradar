@@ -139,8 +139,12 @@ def write_figures(output: Path, stage: str, summary: pl.DataFrame, features: pl.
     used: dict[str, set[str]] = {}
     manifest = []
     for target in summary.iter_rows(named=True):
-        folder = (f"all/{figures._candidate_probability_bin(target['prob'])}" if candidate
-                  else figures._species_evidence_directory(target))
+        if candidate:
+            group, _ = figures._candidate_phylo_group(target)
+            folder = f"{group}/{figures._candidate_probability_bin(target['prob'])}"
+            target["phylo_group"] = group
+        else:
+            folder = figures._species_evidence_directory(target)
         filename = figures._candidate_filename(target["species"],
                                                 used_names=used.setdefault(folder, set()))
         relative = Path(folder) / filename

@@ -1,7 +1,7 @@
 # Phylogenetic imputation
 
-Compare expression predictions for unknown-trait species with binary-trait
-imputation from `nwkit asr`. For multicore expression full runs, PhenoRadar can
+Compare expression or amino-acid predictions for unknown-trait species with
+binary-trait imputation from `nwkit asr`. For multicore expression runs, PhenoRadar can
 start ASR from the tree and observed labels alongside model fitting. The
 comparison uses the final predictions after fitting. Only observed labels
 participate in model training, CV, and external-test evaluation.
@@ -38,13 +38,13 @@ report:
 
 | Setting | Default | Options |
 | --- | --- | --- |
-| `enabled` | `true` | Set to `false` to skip interpretation in expression `full_run` and `predict` |
+| `enabled` | `true` | Set to `false` to skip interpretation in `full_run` and `predict` |
 | `branch_length_mode` | `input` | `input` or `unit` |
 | `model` | `ER` | `ER` or `ARD`, with rates fitted by nwkit |
 | `root_prior` | `equal` | `equal` or `empirical` observed-state frequencies |
 
-Imputation runs only for unknown-trait targets in expression `full_run` and
-`predict`.
+Imputation runs only for unknown-trait targets in expression and amino-acid
+`full_run` and `predict`. It is unavailable in combined mode and `cv_only` runs.
 
 ## Trees and reference traits
 
@@ -65,7 +65,7 @@ Known traits come from metadata using `dataset.metadata.sample_id_col` and `data
 All observed, non-excluded species can serve as interpretation references,
 including external-test species. No extra reference table is needed.
 
-Expression `full_run` bundles save an integrity-verified
+Expression and amino-acid `full_run` bundles save an integrity-verified
 `observed_traits.parquet` even when imputation is disabled. `predict` merges it
 with optional metadata traits; conflicting labels are errors. The saved trait
 name is used unless `dataset.metadata.trait_state_col` is explicitly supplied. Species with known
@@ -77,7 +77,9 @@ substituted. Targets missing from the tree remain in comparison tables with `NA`
 
 ## Outputs
 
-All paths are under `inference/`:
+Paths are relative to `inference/`. Predictions from a saved model omit
+the outer-fold stability plot. For older bundles without
+`observed_traits.parquet`, supply known traits in the prediction metadata.
 
 | File | Content |
 | --- | --- |
@@ -94,10 +96,11 @@ All paths are under `inference/`:
 | `phylogenetic_imputation/metadata.json` | Settings, reference scope, hashes, command/version, status, and warnings |
 | `phylogenetic_imputation/nwkit.{stderr,stdout}.txt` | External-command diagnostics |
 
-Disabled imputation or no unknown targets produces no files. When required tree
-data, ETE4, or nwkit are unavailable, PhenoRadar records a warning and completes
+Disabled imputation or no unknown targets produces no files. Amino-acid runs
+also skip comparison when `dataset.tree_path` is null. When a configured tree,
+ETE4, or nwkit is unavailable, PhenoRadar records a warning and completes
 the prediction run. Incompatible nwkit or invalid input is an error. A numerical
-fit failure retains expression predictions, records the failure, and leaves
+fit failure retains model predictions, records the failure, and leaves
 phylogenetic probabilities unavailable. Fit-dependent files may be absent.
 
 | Column | Meaning |
@@ -107,8 +110,8 @@ phylogenetic probabilities unavailable. Fit-dependent files may be absent.
 | `phylo_status` | `observed`, `imputed`, `missing_tree_tip`, `missing_reference`, or `fit_failed` |
 | `phylo_is_imputed` | True only for successfully imputed unknown tips |
 | `is_prediction_target` | Distinguishes targets from reference-only species |
-| `prob` | Original expression probability |
-| `prob_difference` | Expression minus phylogenetic probability, for imputed unknown targets |
+| `prob` | Original model probability |
+| `prob_difference` | Model minus phylogenetic probability, for imputed unknown targets |
 | `abs_prob_difference` | Absolute difference |
 
 The labelled quadrant is drawn when comparable positive-quadrant predictions exist.
@@ -124,7 +127,7 @@ equal-to-0.5 or unavailable values are excluded. Candidate evidence TSVs include
 available phylogenetic values; evidence PDFs leave them to the dedicated plots.
 
 Tree figures retain observed references around targets. Gray means unavailable;
-unknown observed-trait cells stay gray, targets are bold, and internal-node color
+species with observed traits are bold, and internal-node color
 shows ASR state-1 probability. Differences and rankings are neither p-values nor
 probabilities of a novel evolutionary origin. Existing prediction tables and
 `true_label` values are unchanged.

@@ -47,10 +47,14 @@ from phenoradar.amino_acid_sparse import (
     training_standard_deviations,
 )
 from phenoradar.combined import ExpressionInput, ExpressionTransform, fit_expression
-from phenoradar.config import AppConfig
+from phenoradar.config import AppConfig, PredictConfig
 from phenoradar.config.io import write_resolved_config
 from phenoradar.config.predict import PredictDatasetConfig
-from phenoradar.config.schema import DEFAULT_FIGURE_FORMATS, FigureFormat
+from phenoradar.config.schema import (
+    DEFAULT_FIGURE_FORMATS,
+    FigureFormat,
+    PredictReportConfig,
+)
 from phenoradar.cv import (
     InnerCvPreprocessedFold,
     SelectedCandidate,
@@ -91,6 +95,7 @@ from phenoradar.model_selection import (
     Candidate,
     generate_candidates,
 )
+from phenoradar.phylogenetic_imputation import interpret_unknown_predictions
 from phenoradar.provenance import (
     dataset_fingerprint,
     experiment_fingerprint,
@@ -101,6 +106,7 @@ from phenoradar.provenance import (
 )
 from phenoradar.split import SplitArtifacts, build_split_artifacts
 from phenoradar.table_io import write_predictions, write_tsv
+from phenoradar.trait_reference import validate_observed_traits
 
 _SEQUENCE_TPM_CACHE_DIR = Path("runs/.phenoradar_cache/sequence_tpm")
 
@@ -759,6 +765,14 @@ def _metrics(y: np.ndarray, probabilities: np.ndarray) -> dict[str, float]:
     return binary_probability_metrics(y, probabilities, threshold=0.5)
 
 
+def _compare_phylogeny(config: AppConfig) -> bool:
+    return (
+        config.feature_mode == "amino_acid"
+        and config.dataset.tree_path is not None
+        and config.report.phylogenetic_imputation.enabled
+    )
+
+
 def run_amino_acid(
     config: AppConfig,
     run_dir: Path,
@@ -809,13 +823,14 @@ def run_amino_acid(
     fold_values = []
     coordinate_members: list[AAMember] = []
     fold_tables: dict[str, pl.DataFrame] = {}
+    final_predictions: dict[str, pl.DataFrame] = {}
     if progress:
         progress("Import alignment bytes and packed observation masks.")
     sequence = config.dataset.amino_acid
     weighted = config.preprocess.amino_acid.aggregation == "tpm_weighted_frequency"
     tpm_path = sequence.sequence_tpm_path if weighted else None
     with (
-        use_figure_settings(config.report.figures),
+        use_figure_settings(config.report.figures, amino_acid=config.feature_mode == "amino_acid"),
         ExitStack() as stack,
     ):
         reports = stack.enter_context(AAReportWriter(tables))
@@ -943,12 +958,17 @@ def run_amino_acid(
                 write_dictionary(final_report, final_report.features.scan())
                 final_report.write_site_scores()
             needed = _prediction_orthogroups(config, final)
+            observed_traits = None
             if config.feature_mode == "amino_acid":
                 from phenoradar.amino_acid_fold_predictions import (
                     fold_predictions,
                     outer_predictors,
                 )
 
+                # The split retains every non-excluded reference, including external species.
+                observed_traits = validate_observed_traits(
+                    manifest.select("species", "label").unique()
+                )
                 outer = outer_predictors(coordinate_members)
                 needed.update(site.orthogroup for group in outer.values()
                               for member in group for site in member.transform.sites)
@@ -999,6 +1019,7 @@ def run_amino_acid(
                         store,
                         all_species,
                         target_store=targets,
+                        observed_traits=observed_traits,
                     )
                     for pool, stage in [
                         ("external_test", "external_test"),
@@ -1017,6 +1038,7 @@ def run_amino_acid(
                                 on="species",
                             )
                             write_predictions(prediction, dest / f"prediction_{stage}.tsv")
+                            final_predictions[stage] = prediction
                             if pool == "external_test":
                                 write_tsv(
                                     external_test_metrics(prediction),
@@ -1040,7 +1062,10 @@ def run_amino_acid(
                         targets.cache_frequencies = True
                         fold_tables = fold_predictions(run_dir, targets, outer)
             else:
-                _save_bundle(config, run_dir / "model_bundle", final, store, all_species)
+                _save_bundle(
+                    config, run_dir / "model_bundle", final, store, all_species,
+                    observed_traits=observed_traits,
+                )
             _write(
                 model_dir / "selected_site_sequence_map.tsv",
                 _coordinate_rows(store, final, training_species),
@@ -1056,10 +1081,23 @@ def run_amino_acid(
         if config.feature_mode == "amino_acid":
             from phenoradar.amino_acid_evidence import EvidenceError, write_amino_acid_evidence
 
+            phylogeny = None
+            if "inference" in final_predictions and _compare_phylogeny(config):
+                if progress:
+                    progress("Compare amino-acid predictions with phylogenetic imputation.")
+                phylogeny = interpret_unknown_predictions(
+                    config, predictions=final_predictions["inference"], run_dir=run_dir,
+                    fold_predictions=fold_tables.get("inference"),
+                    external_test_predictions=final_predictions.get("external_test"),
+                    model_source="amino_acid",
+                )
+                warnings.extend(phylogeny.warnings)
             if progress:
                 progress("Explain amino-acid errors and positive candidates.")
             try:
-                write_amino_acid_evidence(run_dir, run_dir, config, fold_tables=fold_tables)
+                write_amino_acid_evidence(
+                    run_dir, run_dir, config, fold_tables=fold_tables, phylogeny=phylogeny,
+                )
             except EvidenceError as error:
                 warnings.append(f"Skipped amino-acid evidence: {error}")
         _write(
@@ -1144,12 +1182,16 @@ def _save_bundle(
     species: list[str],
     *,
     target_store: AlignmentStore | None = None,
+    observed_traits: pl.DataFrame | None = None,
 ) -> None:
     destination.mkdir(parents=True, exist_ok=True)
     joblib.dump(members, destination / "model_state.joblib")
     write_resolved_config(config, destination / "resolved_config.yml")
     needed = _prediction_orthogroups(config, members)
     payload_files = ["model_state.joblib", "resolved_config.yml"]
+    if observed_traits is not None:
+        observed_traits.write_parquet(destination / "observed_traits.parquet")
+        payload_files.append("observed_traits.parquet")
     weighted = config.preprocess.amino_acid.aggregation == "tpm_weighted_frequency"
     if weighted:
         with gzip.open(
@@ -1216,6 +1258,7 @@ def predict_amino_acid(
     group_display_name: str | None = None,
     group_short_display_name: str | None = None,
     prediction_dataset: PredictDatasetConfig | None = None,
+    prediction_report: PredictReportConfig | None = None,
 ) -> Path:
     from phenoradar.config import load_and_resolve_config
 
@@ -1226,6 +1269,7 @@ def predict_amino_acid(
         "model_state.joblib",
         "resolved_config.yml",
         *(["sequence_tpm.tsv.gz"] if "sequence_tpm.tsv.gz" in manifest["files"] else []),
+        *(["observed_traits.parquet"] if "observed_traits.parquet" in manifest["files"] else []),
     ]:
         if sha256_file(bundle / name) != manifest["files"][name]:
             raise AlignmentError(f"Bundle checksum mismatch: {name}")
@@ -1253,6 +1297,10 @@ def predict_amino_acid(
     combined = manifest.get("feature_mode") == "combined"
     if combined != (config.feature_mode == "combined"):
         raise AlignmentError("Bundle feature mode does not match its frozen configuration")
+    if prediction_report is not None and not combined:
+        config.report.phylogenetic_imputation = prediction_report.phylogenetic_imputation
+        if "tree_axis" in prediction_report.figures.model_fields_set:
+            config.report.figures.tree_axis = prediction_report.figures.tree_axis
     if tpm_path is not None:
         if not combined:
             raise AlignmentError("OG expression input requires a combined model bundle")
@@ -1285,7 +1333,7 @@ def predict_amino_acid(
             "Initial sequence prediction requires species in the frozen alignments"
         )
     with (
-        use_figure_settings(config.report.figures),
+        use_figure_settings(config.report.figures, amino_acid=config.feature_mode == "amino_acid"),
         ExitStack() as stack,
     ):
         expression = (
@@ -1323,6 +1371,25 @@ def predict_amino_acid(
         predictions = predict_members(config, store, targets, members, tables=tables,
                                       expression=expression)
         write_predictions(predictions, tables / "prediction_inference.tsv")
+        if _compare_phylogeny(config):
+            # A portable prediction must never reopen the training metadata path.
+            comparison = PredictConfig(report=config.report)
+            comparison.dataset.tree_path = config.dataset.tree_path
+            comparison.dataset.metadata.path = str(metadata_path) if metadata_path else None
+            comparison.dataset.metadata.sample_id_col = config.dataset.metadata.sample_id_col
+            if prediction_dataset is not None:
+                comparison.dataset.metadata.exclude_col = prediction_dataset.metadata.exclude_col
+            reference = (
+                pl.read_parquet(bundle / "observed_traits.parquet")
+                if "observed_traits.parquet" in manifest["files"] else None
+            )
+            phylogeny = interpret_unknown_predictions(
+                comparison, predictions=predictions, run_dir=destination,
+                trait_name=config.dataset.metadata.trait_state_col, bundled_traits=reference,
+                model_source="amino_acid",
+            )
+            if warning_messages is not None:
+                warning_messages.extend(phylogeny.warnings)
         from phenoradar.amino_acid_stage_figures import write_prediction_interpretation
         from phenoradar.figures import write_predict_figures
 

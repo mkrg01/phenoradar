@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
 from concurrent.futures import ProcessPoolExecutor
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
 from multiprocessing import get_context
 from typing import Literal
@@ -75,12 +75,20 @@ def use_tree_axis(mode: TreeAxis) -> Iterator[None]:
 
 
 @contextmanager
-def use_figure_settings(settings: FiguresConfig) -> Iterator[None]:
+def use_figure_settings(settings: FiguresConfig, *, amino_acid: bool = False) -> Iterator[None]:
+    # Match AA evidence panels on systems whose default Arial lacks subscript digits.
+    labels = getattr(settings, "trait_state_labels", None)
+    font: AbstractContextManager[None] = nullcontext()
+    if amino_acid and labels and any(not label.isascii() for label in labels.values()):
+        from matplotlib import rc_context
+
+        font = rc_context({"font.family": "DejaVu Sans"})
     long_label = settings.group_display_name or "Group"
     short_label = settings.group_short_display_name or long_label
     with (
+        font,
         use_figure_formats(settings.formats),
-        use_trait_state_labels(getattr(settings, "trait_state_labels", None)),
+        use_trait_state_labels(labels),
         use_group_labels((long_label, short_label)),
         use_tree_axis(getattr(settings, "tree_axis", "default")),
         use_figure_colors(getattr(settings, "colors", None)),
@@ -105,11 +113,17 @@ def probability_heading() -> str:
     return trait_heading("Probability", f"{trait_label(1)} probability")
 
 
-def probability_axis_label(source: Literal["phylogeny", "expression"] | None = None) -> str:
+def probability_axis_label(
+    source: Literal["phylogeny", "expression", "amino_acid"] | None = None,
+) -> str:
     """Identify the positive state on probability axes when display names are configured."""
     positive = trait_label(1)
     if source is None:
         return trait_heading("Predicted probability", f"Predicted probability of {positive}")
+    if source == "amino_acid":
+        return trait_heading(
+            "Probability from amino acids", f"{positive} probability from amino acids"
+        )
     default_source = "gene expression" if source == "expression" else source
     return trait_heading(
         f"Probability from {default_source}", f"{positive} probability from {source}"
