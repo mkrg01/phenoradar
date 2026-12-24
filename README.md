@@ -3,9 +3,9 @@
 [![PyPI](https://img.shields.io/pypi/v/phenoradar.svg)](https://pypi.org/project/phenoradar/) [![CI](https://github.com/mkrg01/phenoradar/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mkrg01/phenoradar/actions/workflows/ci.yml)
 
 PhenoRadar uses gene expression or amino-acid alignments to predict binary
-traits across species. It evaluates predictions on held-out groups, such as
-phylogenetic blocks, and ranks the orthogroups or residues that contributed to
-each prediction.
+traits in species where those traits are unknown. It evaluates performance on
+held-out groups, such as phylogenetic blocks, and identifies the orthogroups
+or residues that contribute to each prediction.
 
 ## Expression analysis example
 
@@ -20,12 +20,10 @@ cd demo
 phenoradar run -c config.yml
 ```
 
-Each small point shows a prediction for a sample whose entire block was held
-out during training. Color indicates the known trait state.
-The run writes this figure to `cv/figures/species_probability_by_fold_and_trait.svg`
-in the new directory under `runs/`.
-
-![Predicted probability by known trait state across six held-out blocks of synthetic samples](docs/figures/species_probability_by_fold_and_trait.svg)
+Open `cv/figures/performance_metrics.pdf` in the new directory under `runs/`
+to see performance on the held-out blocks. The
+[refitting guide](docs/quickstart.md#refit-and-predict) shows how to predict
+trait states for unclassified samples.
 
 ## Analysis with your own data
 
