@@ -7,7 +7,7 @@ import numpy as np
 from scipy import sparse
 
 from phenoradar.amino_acid_encoding import EncodedBlock
-from phenoradar.amino_acid_packed import PackedAAMatrix, PackedColumns
+from phenoradar.amino_acid_packed import PackedAAMatrix, PackedColumns, ShortColumns
 from phenoradar.amino_acid_sparse import SparseFoldEncoding
 from phenoradar.resource_budget import memory_budget
 
@@ -18,7 +18,7 @@ class PackedFoldEncoding(SparseFoldEncoding):
         super().__init__(groups, training)
         self.fused = fused
         self.budget = int(memory_budget() * .65) if budget is None else budget
-        self.blocks: list[list[PackedColumns]] = [[] for _ in groups]
+        self.blocks: list[list[PackedColumns | ShortColumns]] = [[] for _ in groups]
         self.retained_bytes = 0
         self._final_blocks = True
 
@@ -30,9 +30,9 @@ class PackedFoldEncoding(SparseFoldEncoding):
         child._final_blocks = False
         return child
 
-    def _retain(self, index: int, block: PackedColumns) -> None:
-        if self._final_blocks:
-            block = block.compact()
+    def _retain(self, index: int, block: PackedColumns | ShortColumns) -> None:
+        if self._final_blocks and isinstance(block, PackedColumns):
+            block = block.finalize()
         self.retained_bytes += block.nbytes + 8 * block.shape[1]
         if self.retained_bytes > self.budget:
             raise MemoryError("Packed AA fold exceeds its available memory budget")

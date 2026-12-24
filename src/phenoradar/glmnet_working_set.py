@@ -98,13 +98,17 @@ def solve_working_set(
     intercept = float(np.log(class_weight[1]) - np.log(class_weight[0]))
     active = np.empty(0, dtype=np.int64)
     residual = weights * (expit(intercept) - y)
-    min_factor = float(factors.min())
+    # A stride-zero view represents a single penalty over all columns.
+    unique_factors = factors[:1] if factors.strides == (0,) else factors
+    min_factor = float(unique_factors.min())
     ranges = list(_column_ranges(x))
     gradients = np.empty(x.shape[1])
     for step, strength in enumerate(path):
-        l1 = strength * alpha * factors
+        l1 = strength * alpha * unique_factors
         if not np.isfinite(l1).all() or np.any(l1 <= 0):
             raise GlmnetError("The glmnet working set requires finite, positive L1 penalties")
+        if l1.shape != factors.shape:
+            l1 = np.broadcast_to(l1, factors.shape)
         # glmnet stops on changes in its objective, while the check below
         # measures gradients. Use a separate absolute gradient tolerance.
         tolerance = max(1e-9, min(1e-7, strength * alpha * min_factor * .01))

@@ -1,6 +1,7 @@
 """Exact column blocks for amino-acid matrices that exceed glmnet's CSC limit."""
 from __future__ import annotations
 
+from collections.abc import Sequence
 from copy import copy
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
@@ -62,7 +63,10 @@ class PackedColumns:
             height, matrix.data, matrix.indices, matrix.indptr, mapping, palette, planes,
         )
         fallback = matrix[:, mapping < 0] if count else matrix
-        return cls(matrix.indptr, mapping, palette[:count].copy(), planes[:count].copy(), fallback)
+        if count != width:
+            palette = palette[:count].copy()
+            planes = planes[:count].copy()
+        return cls(matrix.indptr, mapping, palette, planes, fallback)
 
     @classmethod
     def from_dense_shifted(cls, values: np.ndarray, shift: np.ndarray,
@@ -122,7 +126,26 @@ class PackedColumns:
         mapping = np.empty(width, dtype=np.int32)
         mapping[keep] = np.arange(keep.sum(), dtype=np.int32)
         mapping[~keep] = -1 - np.arange(len(skip), dtype=np.int32)
-        return cls(ptr, mapping, palette[keep], planes[keep], fallback)
+        if len(skip):
+            palette, planes = palette[keep], planes[keep]
+        return cls(ptr, mapping, palette, planes, fallback)
+
+    def finalize(self) -> PackedColumns | ShortColumns:
+        """Try the smaller row codes only once, after interleaving an entire block."""
+        height, _ = self.shape
+        pack = getattr(native, "pack_short_columns", None)
+        if (pack is not None and 0 < height <= 4096 and self.indptr[-1] >= 4096
+                and not isinstance(self.fallback, _IndexedFallback)):
+            # The existing 32-bit index needs at least four bytes per fallback
+            # entry. Beat even that lower bound without building both formats.
+            budget = self.nbytes - self.indptr.nbytes
+            if self.fallback.nnz >= 4096:
+                budget -= 8 * self.fallback.nnz
+            result = pack(height, budget, self.indptr, *self._buffers())
+            if result is not None:
+                handle, size = result
+                return ShortColumns(self.shape, self.indptr, handle, size + self.indptr.nbytes)
+        return self.compact()
 
     def compact(self) -> PackedColumns:
         """Index repeated fallback values only after merging the columns of a block."""
@@ -210,6 +233,33 @@ class PackedColumns:
             native.gather_packed_columns(*args)
 
 
+@dataclass(frozen=True)
+class ShortColumns:
+    """Native immutable row codes and per-column dictionaries, in CSC order."""
+
+    shape: tuple[int, int]
+    indptr: np.ndarray
+    _handle: Any
+    nbytes: int
+
+    def gradient(self, residual: np.ndarray, out: np.ndarray, *, fused: bool) -> None:
+        native.scan_short_columns(self._handle, fused, residual, out)
+
+    def gather(
+        self, columns: np.ndarray, indptr: np.ndarray, data: np.ndarray, indices: np.ndarray,
+    ) -> None:
+        native.gather_short_columns(self._handle, columns, indptr, data, indices)
+
+    def __reduce__(self) -> tuple[Any, tuple[sparse.csc_matrix]]:
+        # Capsules are process-local. Serialize only the logical block on demand.
+        matrix = PackedAAMatrix(self.shape[0], [self], fused=False).to_csc()
+        return _restore_columns, (matrix,)
+
+
+def _restore_columns(matrix: sparse.csc_matrix) -> PackedColumns | ShortColumns:
+    return PackedColumns.from_csc(matrix).finalize()
+
+
 def _pointers(counts: np.ndarray) -> np.ndarray:
     if counts.sum(dtype=np.int64) >= INDEX_LIMIT:
         raise ValueError("Selected AA columns exceed the local CSC index limit")
@@ -244,7 +294,8 @@ def packed_arithmetic() -> bool | None:
 class PackedAAMatrix:
     """A fold matrix built from bounded blocks; the logical offsets are 64-bit."""
 
-    def __init__(self, rows: int, blocks: list[PackedColumns], *, fused: bool) -> None:
+    def __init__(self, rows: int, blocks: Sequence[PackedColumns | ShortColumns], *,
+                 fused: bool) -> None:
         self.blocks = tuple(blocks)
         self.fused = fused
         self.boundaries = np.r_[0, np.cumsum([block.shape[1] for block in blocks], dtype=np.int64)]
@@ -291,7 +342,7 @@ class PackedAAMatrix:
             indices = np.empty(size, dtype=np.int32)
             block.gather(np.arange(width, dtype=np.int64), block.indptr, data, indices)
             local = sparse.csc_matrix((data, indices, block.indptr), shape=block.shape)
-            blocks.append(PackedColumns.from_csc(local.tocsr()[rows].tocsc()))
+            blocks.append(PackedColumns.from_csc(local.tocsr()[rows].tocsc()).finalize())
         return PackedAAMatrix(int(rows.sum()), blocks, fused=self.fused)
 
     def __getitem__(self, key: tuple[slice, slice | np.ndarray]) -> sparse.csc_matrix:
