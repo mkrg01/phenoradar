@@ -20,13 +20,19 @@ class PackedFoldEncoding(SparseFoldEncoding):
         self.budget = int(memory_budget() * .65) if budget is None else budget
         self.blocks: list[list[PackedColumns]] = [[] for _ in groups]
         self.retained_bytes = 0
+        self._final_blocks = True
 
     def fork(self) -> PackedFoldEncoding:
-        return PackedFoldEncoding(
+        child = PackedFoldEncoding(
             self.groups, self.training_species, fused=self.fused, budget=self.budget,
         )
+        # A child may still need to interleave binary and fractional columns.
+        child._final_blocks = False
+        return child
 
     def _retain(self, index: int, block: PackedColumns) -> None:
+        if self._final_blocks:
+            block = block.compact()
         self.retained_bytes += block.nbytes + 8 * block.shape[1]
         if self.retained_bytes > self.budget:
             raise MemoryError("Packed AA fold exceeds its available memory budget")

@@ -369,8 +369,11 @@ is limited. The run's `resolved_config.yml` records the selected format.
 
 The packed format keeps the fold in memory. It builds compressible columns
 directly from frequency masks, stores other columns in local CSC blocks, and
-extracts the columns requested by the oversized solver and reports. In combined
-mode the expression columns form separate blocks with their own penalty factors.
+extracts the columns requested by the oversized solver and reports. When many
+CSC entries repeat, a block can store indices into a table of exact float64
+values. This preserves the order of operations and avoids rounding the values.
+In combined mode the expression columns form separate blocks with their own
+penalty factors.
 Smaller folds use the native CSC fit. The worker planner sizes
 concurrency from the pilot fold's observed matrix size and RSS. Combined CV
 workers share the raw training expression matrix through a read-only temporary

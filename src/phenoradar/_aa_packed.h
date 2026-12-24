@@ -15,6 +15,47 @@ static uint64_t bits(double value) {
     return result;
 }
 
+/* In high-cardinality columns most entries still repeat. Store a dictionary
+ * index above the 12-bit row, retaining one word per original CSC entry.
+ * Hash collisions may duplicate a value but can never change its bits. */
+#define ROW_BITS 12
+#define ROW_MASK ((1u << ROW_BITS) - 1)
+
+static PyObject *index_fallback(PyObject *self, PyObject *args) {
+    PyObject *o[4]; Py_buffer b[4] = {{0}};
+    if (!PyArg_ParseTuple(args, "OOOO", &o[0], &o[1], &o[2], &o[3])) return NULL;
+    GET(0, 8, 0); GET(1, 4, 0); GET(2, 8, 1); GET(3, 4, 1);
+    Py_ssize_t n = b[0].len / 8, capacity = b[2].len / 8;
+    REQUIRE(shape(&b[1], n, 1, 4) && shape(&b[3], n, 1, 4));
+    REQUIRE(capacity <= (1u << (32 - ROW_BITS)));
+    const double *data = b[0].buf;
+    const int32_t *rows = b[1].buf;
+    double *dictionary = b[2].buf;
+    uint32_t *codes = b[3].buf;
+    uint32_t count = 0;
+    int valid = 1;
+    Py_BEGIN_ALLOW_THREADS
+    uint32_t slots[4096] = {0};
+    for (Py_ssize_t i = 0; i < n; ++i) {
+        if ((uint32_t)rows[i] > ROW_MASK) { valid = 0; break; }
+        uint64_t key = bits(data[i]);
+        uint32_t slot = (uint32_t)((key * UINT64_C(0x9e3779b97f4a7c15)) >> 52);
+        uint32_t id = slots[slot];
+        if (!id || bits(dictionary[id - 1]) != key) {
+            if (count == capacity) { count = 0; break; }
+            dictionary[count] = data[i];
+            slots[slot] = id = ++count;
+        }
+        codes[i] = ((id - 1) << ROW_BITS) | (uint32_t)rows[i];
+    }
+    Py_END_ALLOW_THREADS
+    REQUIRE(valid);
+    release(b, 4);
+    return PyLong_FromLong(count);
+fail:
+    release(b, 4); return NULL;
+}
+
 /* Return the number of packed columns. Keep exceptions in ordinary CSC. */
 static int32_t packed_pack(int32_t width, int32_t words, const double *data,
              const int32_t *rows, const int32_t *ptr, int32_t *mapping,
@@ -67,15 +108,18 @@ static int32_t packed_pack(int32_t width, int32_t words, const double *data,
 static inline void scan_impl(int fused, int32_t width, int32_t words, const int32_t *mapping,
           const double *values, const uint64_t *planes,
           const double *data, const int32_t *rows, const int32_t *ptr,
-          const double *residual, double *out) {
+          const double *residual, double *out, int indexed) {
     for (int32_t col = 0; col < width; col++) {
         int32_t index = mapping[col];
         double total = 0;
         if (index < 0) {
             int32_t fallback = -1 - index;
-            for (int32_t i = ptr[fallback]; i < ptr[fallback + 1]; i++)
-                total = fused ? fma(data[i], residual[rows[i]], total)
-                              : total + data[i] * residual[rows[i]];
+            for (int32_t i = ptr[fallback]; i < ptr[fallback + 1]; i++) {
+                uint32_t entry = (uint32_t)rows[i];
+                double value = data[indexed ? entry >> ROW_BITS : (uint32_t)i];
+                double r = residual[indexed ? entry & ROW_MASK : entry];
+                total = fused ? fma(value, r, total) : total + value * r;
+            }
         } else {
             const double *palette = values + 3 * (int64_t)index;
             const uint64_t *low = planes + (int64_t)index * 2 * words;
@@ -301,11 +345,15 @@ static int valid_mapping(int32_t index, Py_ssize_t packed, Py_ssize_t fallback) 
 
 static int validate_scan_indices(Py_ssize_t height, Py_ssize_t width, Py_ssize_t packed,
                                 Py_ssize_t nnz, Py_ssize_t fallback, const int32_t *mapping,
-                                const uint64_t *planes, const int32_t *rows) {
+                                const uint64_t *planes, const int32_t *rows, Py_ssize_t dictionary) {
     for (Py_ssize_t i = 0; i < width; ++i)
         if (!valid_mapping(mapping[i], packed, fallback)) return 0;
-    for (Py_ssize_t i = 0; i < nnz; ++i)
-        if (rows[i] < 0 || rows[i] >= height) return 0;
+    for (Py_ssize_t i = 0; i < nnz; ++i) {
+        uint32_t entry = (uint32_t)rows[i];
+        if (dictionary >= 0) {
+            if ((entry & ROW_MASK) >= height || (entry >> ROW_BITS) >= dictionary) return 0;
+        } else if (entry >= height) return 0;
+    }
     if (height % 64) {
         Py_ssize_t words = (height + 63) / 64;
         for (Py_ssize_t i = 0; i < 2 * packed; ++i)
@@ -316,13 +364,15 @@ static int validate_scan_indices(Py_ssize_t height, Py_ssize_t width, Py_ssize_t
 
 static PyObject *scan_packed_columns(PyObject *self, PyObject *args) {
     PyObject *o[8]; Py_buffer b[8] = {{0}};
-    int fused;
-    if (!PyArg_ParseTuple(args, "pOOOOOOOO", &fused,
-                          &o[0], &o[1], &o[2], &o[3], &o[4], &o[5], &o[6], &o[7])) return NULL;
+    int fused, indexed = 0;
+    if (!PyArg_ParseTuple(args, "pOOOOOOOO|p", &fused,
+                          &o[0], &o[1], &o[2], &o[3], &o[4], &o[5], &o[6], &o[7], &indexed))
+        return NULL;
     GET(0, 4, 0); GET(1, 8, 0); GET(2, 8, 0); GET(3, 8, 0);
     GET(4, 4, 0); GET(5, 4, 0); GET(6, 8, 0); GET(7, 8, 1);
     Py_ssize_t width = b[0].len / 4, packed = b[1].len / 24, height = b[6].len / 8;
-    Py_ssize_t nnz = b[3].len / 8, words = (height + 63) / 64, fallback = b[5].len / 4 - 1;
+    Py_ssize_t nnz = b[4].len / 4, words = (height + 63) / 64, fallback = b[5].len / 4 - 1;
+    REQUIRE(indexed || shape(&b[3], nnz, 1, 8));
     REQUIRE(width <= INT32_MAX && height <= INT32_MAX && fallback >= 0);
     REQUIRE(shape(&b[2], packed, 2 * words, 8) && shape(&b[7], width, 1, 8));
     REQUIRE(shape(&b[4], nnz, 1, 4) && csc_offsets(b[5].buf, fallback, nnz));
@@ -330,9 +380,10 @@ static PyObject *scan_packed_columns(PyObject *self, PyObject *args) {
     const uint64_t *planes = b[2].buf;
     int valid;
     Py_BEGIN_ALLOW_THREADS
-    valid = validate_scan_indices(height, width, packed, nnz, fallback, mapping, planes, rows);
+    valid = validate_scan_indices(height, width, packed, nnz, fallback, mapping, planes, rows,
+                                  indexed ? b[3].len / 8 : -1);
     if (valid) scan_impl(fused, (int32_t)width, (int32_t)words, mapping, b[1].buf, planes,
-                         b[3].buf, rows, b[5].buf, b[6].buf, b[7].buf);
+                         b[3].buf, rows, b[5].buf, b[6].buf, b[7].buf, indexed);
     Py_END_ALLOW_THREADS
     REQUIRE(valid);
     release(b, 8); Py_RETURN_NONE;
@@ -342,7 +393,8 @@ fail:
 
 typedef struct {
     PyObject *owners[4];  /* Immutable bytes, also used by the NumPy index views. */
-    Py_ssize_t height, width, packed, nnz;
+    Py_ssize_t height, width, packed, values;
+    int indexed;
 } PackedScanPlan;
 
 static const char packed_scan_name[] = "phenoradar.packed_scan_plan";
@@ -355,9 +407,10 @@ static void free_packed_scan(PyObject *capsule) {
 
 static PyObject *prepare_packed_scan(PyObject *self, PyObject *args) {
     PyObject *o[4];
-    Py_ssize_t height, packed;
-    if (!PyArg_ParseTuple(args, "nnOOOO", &height, &packed, &o[0], &o[1], &o[2], &o[3]))
-        return NULL;
+    Py_ssize_t height, packed, dictionary = -1;
+    if (!PyArg_ParseTuple(args, "nnOOOO|n", &height, &packed, &o[0], &o[1], &o[2], &o[3],
+                          &dictionary)) return NULL;
+    REQUIRE(dictionary >= -1 && dictionary <= (Py_ssize_t)(1u << (32 - ROW_BITS)));
     REQUIRE(height >= 0 && height <= INT32_MAX && packed >= 0 && packed <= INT32_MAX);
     for (int i = 0; i < 4; ++i) REQUIRE(PyBytes_CheckExact(o[i]));
     Py_ssize_t width = PyBytes_GET_SIZE(o[0]) / 4, words = (height + 63) / 64;
@@ -374,14 +427,15 @@ static PyObject *prepare_packed_scan(PyObject *self, PyObject *args) {
             validate_scan_indices(height, width, packed, nnz, fallback,
                                   (const int32_t *)PyBytes_AS_STRING(o[0]),
                                   (const uint64_t *)PyBytes_AS_STRING(o[1]),
-                                  (const int32_t *)PyBytes_AS_STRING(o[2]));
+                                  (const int32_t *)PyBytes_AS_STRING(o[2]), dictionary);
     Py_END_ALLOW_THREADS
     REQUIRE(valid);
     PackedScanPlan *plan = PyMem_Malloc(sizeof(*plan));
     if (!plan) return PyErr_NoMemory();
     PyObject *capsule = PyCapsule_New(plan, packed_scan_name, free_packed_scan);
     if (!capsule) { PyMem_Free(plan); return NULL; }
-    plan->height = height; plan->width = width; plan->packed = packed; plan->nnz = nnz;
+    plan->height = height; plan->width = width; plan->packed = packed; plan->indexed = dictionary >= 0;
+    plan->values = plan->indexed ? dictionary : nnz;
     for (int i = 0; i < 4; ++i) {
         Py_INCREF(o[i]);
         plan->owners[i] = o[i];
@@ -399,7 +453,7 @@ static PyObject *scan_validated_packed_columns(PyObject *self, PyObject *args) {
     PackedScanPlan *plan = PyCapsule_GetPointer(capsule, packed_scan_name);
     if (!plan) return NULL;
     GET(0, 8, 0); GET(1, 8, 0); GET(2, 8, 0); GET(3, 8, 1);
-    REQUIRE(shape(&b[0], plan->packed, 3, 8) && shape(&b[1], plan->nnz, 1, 8));
+    REQUIRE(shape(&b[0], plan->packed, 3, 8) && shape(&b[1], plan->values, 1, 8));
     REQUIRE(shape(&b[2], plan->height, 1, 8) && shape(&b[3], plan->width, 1, 8));
     const int32_t *mapping = (const int32_t *)PyBytes_AS_STRING(plan->owners[0]);
     const uint64_t *planes = (const uint64_t *)PyBytes_AS_STRING(plan->owners[1]);
@@ -408,7 +462,7 @@ static PyObject *scan_validated_packed_columns(PyObject *self, PyObject *args) {
     int32_t words = (int32_t)((plan->height + 63) / 64);
     Py_BEGIN_ALLOW_THREADS
     scan_impl(fused, (int32_t)plan->width, words, mapping, b[0].buf, planes,
-              b[1].buf, rows, ptr, b[2].buf, b[3].buf);
+              b[1].buf, rows, ptr, b[2].buf, b[3].buf, plan->indexed);
     Py_END_ALLOW_THREADS
     release(b, 4); Py_RETURN_NONE;
 fail:
@@ -417,16 +471,18 @@ fail:
 
 static PyObject *gather_packed_columns(PyObject *self, PyObject *args) {
     PyObject *o[10]; Py_buffer b[10] = {{0}};
-    int height;
-    if (!PyArg_ParseTuple(args, "iOOOOOOOOOO", &height,
-                          &o[0], &o[1], &o[2], &o[3], &o[4], &o[5], &o[6], &o[7], &o[8], &o[9]))
+    int height, indexed = 0;
+    if (!PyArg_ParseTuple(args, "iOOOOOOOOOO|p", &height,
+                          &o[0], &o[1], &o[2], &o[3], &o[4], &o[5], &o[6], &o[7], &o[8], &o[9],
+                          &indexed))
         return NULL;
     GET(0, 4, 0); GET(1, 8, 0); GET(2, 8, 0); GET(3, 8, 0); GET(4, 4, 0);
     GET(5, 4, 0); GET(6, 8, 0); GET(7, 4, 0); GET(8, 8, 1); GET(9, 4, 1);
     REQUIRE(height >= 0);
     int words = height / 64 + (height % 64 != 0);
     Py_ssize_t width = b[0].len / 4, packed = b[1].len / 24, fallback = b[5].len / 4 - 1;
-    Py_ssize_t nnz = b[3].len / 8, count = b[6].len / 8, out_nnz = b[8].len / 8;
+    Py_ssize_t nnz = b[4].len / 4, count = b[6].len / 8, out_nnz = b[8].len / 8;
+    REQUIRE(indexed || shape(&b[3], nnz, 1, 8));
     REQUIRE(fallback >= 0 && shape(&b[2], packed, 2 * (Py_ssize_t)words, 8));
     REQUIRE(shape(&b[4], nnz, 1, 4) && csc_offsets(b[5].buf, fallback, nnz));
     REQUIRE(shape(&b[7], count + 1, 1, 4) && shape(&b[9], out_nnz, 1, 4));
@@ -459,7 +515,16 @@ static PyObject *gather_packed_columns(PyObject *self, PyObject *args) {
         } else {
             int32_t start = ptr[-1 - index];
             if (length != ptr[-index] - start) { valid = 0; break; }
-            if (length) {
+            if (indexed) {
+                for (int32_t i = 0; i < length; ++i) {
+                    uint32_t entry = (uint32_t)rows[start + i];
+                    if ((entry & ROW_MASK) >= (uint32_t)height ||
+                        (entry >> ROW_BITS) >= b[3].len / 8) { valid = 0; break; }
+                    out[dest + i] = data[entry >> ROW_BITS];
+                    indices[dest + i] = (int32_t)(entry & ROW_MASK);
+                }
+                if (!valid) break;
+            } else if (length) {
                 memcpy(out + dest, data + start, (size_t)length * sizeof(*out));
                 memcpy(indices + dest, rows + start, (size_t)length * sizeof(*indices));
             }
