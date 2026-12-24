@@ -328,7 +328,9 @@ class ExpressionTransformConfig(StrictModel):
     method: ExpressionTransformMethod = "log1p"
     pseudocount: ExpressionPseudocount = Field(
         default=1.0,
-        description="Scale q for log(1 + TPM/q); auto uses median training 1e6 / OG count.",
+        description=(
+            "Scale q for log(1 + TPM/q); auto uses the training median of 1e6 / recorded OG count."
+        ),
     )
 
     @model_validator(mode="after")
@@ -350,7 +352,7 @@ class MissingExpressionConfig(StrictModel):
 
     method: Literal["none", "neutral"] = Field(
         default="none",
-        description="Neutral requires logistic_elasticnet, log1p, standard scaling and nan fill.",
+        description="Neutral requires log1p, standard scaling and nan fill.",
     )
     zero_as_missing: bool = Field(
         default=False, description="True treats explicit TPM=0 as unknown in neutral mode."
@@ -363,7 +365,7 @@ class AbstentionConfig(StrictModel):
     enabled: bool = False
     threshold: float = Field(
         default=0.8, gt=0.0, le=1.0, allow_inf_nan=False,
-        description="Minimum information coverage.",
+        description="Minimum fraction of absolute coefficient weight on observed features.",
     )
 
     @field_validator("threshold", mode="before")
@@ -646,7 +648,8 @@ class FiguresConfig(StrictModel):
     )
 
     trait_state_labels: dict[int, str] | None = Field(
-        default=None, description='Optional display names, e.g. {0: "C₃", 1: "C₄"}.'
+        default=None,
+        description='Optional display names, e.g. {0: "C₃", 1: "C₄"}. Null uses numeric states.',
     )
     group_display_name: str | None = Field(
         default=None,
@@ -710,7 +713,9 @@ class PhylogeneticImputationConfig(StrictModel):
     """Optional interpretation of unknown-species predictions using observed traits."""
 
     enabled: bool = True
-    branch_length_mode: Literal["input", "unit"] = "input"
+    branch_length_mode: Literal["input", "unit"] = Field(
+        default="input", description="Input uses the supplied branch lengths."
+    )
     model: Literal["ER", "ARD"] = "ER"
     root_prior: Literal["equal", "empirical"] = "equal"
 

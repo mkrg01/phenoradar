@@ -18,7 +18,8 @@ The repository's `config_expression.yml` uses
 zero filling for absent expression values, an automatic pseudocount, and model
 selection. Its sparse feature filter uses `split_group_equal` weighting and `any_trait`
 scope with a threshold of `0.8`. It uses a parallelism budget of eight CPUs.
-The defaults below describe `phenoradar config` without `-c`.
+Both repository examples use C₃ and C₄ as display labels and an age axis for
+the dated species tree. The defaults below describe `phenoradar config` without `-c`.
 
 Use these sections to find settings:
 

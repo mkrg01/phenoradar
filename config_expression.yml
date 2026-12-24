@@ -1,3 +1,4 @@
+# Run from the directory containing c4_dataset, or edit the paths below.
 feature_mode: expression
 
 runtime:
@@ -9,17 +10,18 @@ dataset:
     path: c4_dataset/metadata/species_metadata.tsv
     sample_id_col: species
     trait_state_col: C4
-    split_group_col: phylogenetic_block_id  # CV, sampling and weighting.
-    contrast_group_col: phylogenetic_block_id  # Use phylogenetic_block_id_all for multi-tree prep outputs.
+    # Use phylogenetic_block_id_all for both group columns with multi-tree prep outputs.
+    split_group_col: phylogenetic_block_id  # Group kept intact for CV; also used for sampling and model weighting.
+    contrast_group_col: phylogenetic_block_id  # Within-group contrasts; null disables contrasts.
     summary_group_col: family  # Grouping for summary figures.
-    exclude_col: null  # type: string or null
+    exclude_col: null  # Optional metadata column flagging samples to exclude.
   orthogroup_tpm:
     path: c4_dataset/orthogroups/expression/tpm.tsv.gz
     sample_id_col: species
     orthogroup_col: orthogroup
     value_col: tpm
-  tree_path: c4_dataset/phylogeny/all/dating/species_tree.dated.nwk
-  orthodb_release: v12.2  # Exact OrthoDB release used to assign the input orthogroup IDs.
+  tree_path: c4_dataset/phylogeny/all/dating/species_tree.dated.nwk  # Set to null without a tree.
+  orthodb_release: v12.2  # Match the OrthoDB release used to assign the input OG IDs.
 
 split:
   require_both_trait_states_per_group: false  # choices: true, false; true reserves single-state groups for external testing.
@@ -29,36 +31,36 @@ split:
 sampling:
   strategy: all_samples  # choices: all_samples, group_balanced
   max_samples_per_trait_state_per_group: null  # Per-state cap for group_balanced; null for all_samples.
-  sampled_set_count: 1
+  sampled_set_count: 1  # Number of sampled training sets; 1 for all_samples.
   training_group_count: null  # Number of training groups per scope; null keeps all.
-  group_subsample_repeats: 1
+  group_subsample_repeats: 1  # Independent group subsets when training_group_count is set.
 
 preprocess:
   expression:
-    absent_feature_fill: 0  # choices: 0, nan; nan requires neutral missing-expression handling
+    absent_feature_fill: 0  # choices: 0, nan; nan requires neutral missing-expression handling.
     missing_expression:
-      method: none  # choices: none, neutral; neutral requires logistic_elasticnet/log1p/standard
-      zero_as_missing: false  # choices: true, false; true treats explicit TPM=0 as unknown
+      method: none  # choices: none, neutral; neutral requires log1p, standard scaling and nan fill.
+      zero_as_missing: false  # choices: true, false; true treats explicit TPM=0 as unknown in neutral mode.
     expression_transform:
       method: log1p  # choices: none, log1p
-      pseudocount: auto  # Positive TPM scale or auto (training median of 1e6 / mapped OG count).
+      pseudocount: auto  # Positive scale q in log(1 + TPM/q), or auto (training median of 1e6 / recorded OG count).
     sparse_feature_filter:
       enabled: true  # choices: true, false
       min_nonzero_fraction: 0.8  # type: number or null
-      scope: any_trait  # choices: all_samples, any_trait, trait_0, trait_1
-      weighting: split_group_equal  # choices: species, split_group_equal
+      scope: any_trait  # choices: all_samples, any_trait, trait_0, trait_1; any_trait keeps OGs passing in either state.
+      weighting: split_group_equal  # choices: species, split_group_equal; Equal weight per training group.
     ranked_feature_filter:
       method: none  # choices: none, within_contrast_group, unpaired, variance
       max_features: null  # type: integer or null
       min_contrast_groups: 1
-      higher_in_trait: null  # choices: 0, 1, null; null keeps either direction
+      higher_in_trait: null  # choices: 0, 1, null; Restrict ranked contrasts by direction; null keeps either direction.
     feature_scaling:
       method: standard  # choices: none, standard
       clip_to_training_range: true  # choices: true, false; clamp each OG to its fitted training minimum and maximum.
 
 model:
   coefficient_constraint: none  # choices: none, nonnegative, nonpositive
-  weighting: split_group_trait_state_equal  # choices: none, split_group_trait_state_equal
+  weighting: split_group_trait_state_equal  # choices: none, split_group_trait_state_equal; Equal total weight per group and trait state.
 
 model_selection:
   selected_candidate_count: 1  # type: integer or null
@@ -80,20 +82,22 @@ model_selection:
   inner_cv_strategy: stratified_group_kfold  # choices: logo, group_kfold, stratified_group_kfold, null
   inner_cv_n_splits: 5  # Required for group K-fold strategies; null for logo or no inner CV.
   selection_metric: log_loss  # choices: mcc, balanced_accuracy, log_loss
-  selection_rule: best  # choices: best, one_se; one_se prefers simpler models within best-score SE
+  selection_rule: best  # choices: best, one_se; one_se prefers simpler models within one SE of the best score.
 
 abstention:
   enabled: false  # choices: true, false
-  threshold: 0.8  # fixed observed coefficient fraction; not a probability threshold
+  threshold: 0.8  # Minimum fraction of absolute coefficient weight supported by observed features.
 
 report:
   figures:
     top_features: 20  # 1 to 100
     formats: [pdf]  # choices: [pdf], [svg], [pdf, svg]
-    trait_state_labels: null  # Optional display names, e.g. {0: "C₃", 1: "C₄"}.
+    trait_state_labels:  # Display names for states 0 and 1; null uses the trait name and numeric states.
+      0: "C₃"
+      1: "C₄"
     group_display_name: null  # Auto: Phylogenetic block or Sister-clade pair from dataset.metadata.split_group_col.
     group_short_display_name: null  # Optional short display name for panel titles and tree columns.
-    tree_axis: default  # choices: default, age; age requires a dated tree in Ma.
+    tree_axis: age  # choices: default, age; age requires a dated tree in Ma.
     colors:  # RGB hex codes; keep the quotes around #RRGGBB values.
       trait_0: "#293449"
       trait_1: "#00865F"
@@ -103,30 +107,30 @@ report:
       false_positive: "#BE5A27"
   phylogenetic_imputation:
     enabled: true  # choices: true, false; expression inference only
-    branch_length_mode: input  # Use the dated tree's branch lengths.
+    branch_length_mode: input  # choices: input, unit; input uses the supplied branch lengths.
     model: ER  # choices: ER, ARD
     root_prior: equal  # choices: equal, empirical
   go_enrichment:
     enabled: false  # choices: true, false
     coefficient_groups: [positive, negative]  # choices: positive, negative, all
     ontology_release: "2026-12-14"  # GO releases at https://github.com/geneontology/go-ontology/releases/
-    aspects: [BP, MF, CC]  # choices: BP, MF, CC; use [BP] for biological processes.
+    aspects: [BP, MF, CC]  # choices: BP, MF, CC; biological process, molecular function, cellular component.
     fdr: 0.05  # BH-adjusted p-value cutoff per scope and coefficient group.
   kegg_enrichment:
     enabled: false  # choices: true, false
     coefficient_groups: [positive, negative]  # choices: positive, negative, all
-    annotation_dir: null  # phenoradar_prep directory containing og_kos.tsv and KO sets.
+    annotation_dir: null  # phenoradar_prep KEGG output: og_kos.tsv, ko_modules.tsv, ko_pathways.tsv.
     fdr: 0.05  # BH-adjusted p-value cutoff per collection, scope and coefficient group.
   mapman_enrichment:
     enabled: false  # choices: true, false
     coefficient_groups: [positive, negative]  # choices: positive, negative, all
-    annotation_dir: null  # Directory produced by phenoradar_prep annotate_mapman.py.
-    bin_depth: 2
-    fdr: 0.05
+    annotation_dir: null  # phenoradar_prep Mercator annotation directory containing og_mapman.tsv.
+    bin_depth: 2  # MapMan hierarchy depth to test.
+    fdr: 0.05  # BH-adjusted p-value cutoff per scope and coefficient group.
   cell_type_expression:
     enabled: false  # choices: true, false
     coefficient_groups: [positive, negative]  # choices: positive, negative, all
-    atlas: null  # To enable, replace null with the mapping below.
+    atlas: null  # Required when cell_type_expression is enabled; use the mapping below.
     # atlas:
     #   h5ad_path: path/to/atlas.h5ad
     #   gene_to_orthogroup_path: path/to/gene_to_orthogroup.tsv
