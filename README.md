@@ -2,11 +2,12 @@
 
 [![PyPI](https://img.shields.io/pypi/v/phenoradar.svg)](https://pypi.org/project/phenoradar/) [![CI](https://github.com/mkrg01/phenoradar/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mkrg01/phenoradar/actions/workflows/ci.yml)
 
-PhenoRadar predicts binary traits from gene expression, amino-acid alignments,
-or both. It learns from species with known trait states and scores species
-whose trait states are unknown. Cross-validation can hold out entire clades
-to measure how well predictions transfer, and the fitted models identify
-orthogroups or residues that contribute to the predictions.
+PhenoRadar uses RNA-seq data to predict which species may have a trait of
+interest. It learns from species with known trait states and evaluates how
+well those predictions transfer to lineages held out from training.
+The companion pipeline
+[`phenoradar_prep`](https://github.com/mkrg01/phenoradar_prep) prepares
+RNA-seq datasets for comparison across species.
 
 ## Example
 
@@ -28,10 +29,8 @@ The last command prints the run directory. Open
 
 ## Documentation
 
-Use data prepared with [`phenoradar_prep`](https://github.com/mkrg01/phenoradar_prep)
-or assemble the [input tables](docs/data-format.md) directly.
-
 - [Training and prediction](docs/quickstart.md)
+- [Input formats](docs/data-format.md)
 - [Amino-acid alignments and combined models](docs/amino-acid.md)
 - [Configuration](docs/configuration.md)
 - [Results](docs/output-artifacts.md)
