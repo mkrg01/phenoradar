@@ -3497,6 +3497,7 @@ def _fit_selected_estimator(
             sample_weight=sample_weight,
             penalty_factor=estimator.penalty_factor,
             coefficient_constraint=estimator.coefficient_constraint,
+            compute_kkt="last",
         )[-1]
     except GlmnetError as exc:
         raise CVError(str(exc)) from exc

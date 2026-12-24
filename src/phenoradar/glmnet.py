@@ -7,7 +7,7 @@ NumPy coefficients, so no R runtime, subprocess, or lambda interpolation is need
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 from glmnet._glmnet import lognet, lsolns, splognet
@@ -187,7 +187,7 @@ def fit_glmnet_path(
     sample_weight: np.ndarray | None = None,
     penalty_factor: np.ndarray | None = None,
     coefficient_constraint: CoefficientConstraint = "none",
-    compute_kkt: bool = True,
+    compute_kkt: bool | Literal["last"] = True,
     copy_x: bool = True,
     compact_coefficients: bool = False,
 ) -> list[GlmnetLogisticRegression]:
@@ -198,6 +198,9 @@ def fit_glmnet_path(
     Explicit lambdas disable automatic path truncation in the glmnet core.
     Intermediate positive lambdas improve warm starts on coarse candidate grids;
     only exact requested models are extracted, scored, or returned.
+
+    With compute_kkt="last", attach the post-fit residual only to the last
+    requested model. Native convergence and working-set checks are unchanged.
     """
     if coefficient_constraint not in _COEFFICIENT_BOUNDS:
         raise GlmnetError(f"Unknown coefficient constraint: {coefficient_constraint!r}")
@@ -382,7 +385,7 @@ def fit_glmnet_path(
         shared_penalties = factors.copy()
         shared_penalties.flags.writeable = False
     models = []
-    for strength in requested:
+    for position, strength in enumerate(requested):
         index = int(np.flatnonzero(path == strength)[0])
         model = (_CompactGlmnetModel if compact_coefficients else GlmnetLogisticRegression)(
             lambda_=float(strength), alpha=alpha, thresh=thresh, maxit=int(maxit),
@@ -401,7 +404,7 @@ def fit_glmnet_path(
         model.path_length_ = len(path)
         model.native_path_length_ = native_path_length
         model.converged_ = True
-        if compute_kkt:
+        if compute_kkt and (compute_kkt != "last" or position == requested.size - 1):
             residual = weights * (expit(x @ model.coef_ + model.intercept_) - y)
             gradient = (
                 np.asarray(x.T @ residual).reshape(-1)
@@ -427,7 +430,7 @@ def fit_glmnet_path(
 def _fit_oversized_path(
     x: Any, y: np.ndarray, weights: np.ndarray, factors: np.ndarray,
     requested: np.ndarray, path: np.ndarray, *, alpha: float, thresh: float, maxit: int,
-    keep_factors: bool, compute_kkt: bool, compact_coefficients: bool,
+    keep_factors: bool, compute_kkt: bool | Literal["last"], compact_coefficients: bool,
     coefficient_constraint: CoefficientConstraint,
 ) -> list[GlmnetLogisticRegression]:
     if coefficient_constraint != "none":
@@ -443,7 +446,7 @@ def _fit_oversized_path(
     ), strict=True):
         solutions[float(strength)] = solution
     models = []
-    for strength in requested:
+    for position, strength in enumerate(requested):
         solution = solutions[float(strength)]
         intercept, columns, coef, passes, fits, kkt = solution
         model = (_CompactGlmnetModel if compact_coefficients else GlmnetLogisticRegression)(
@@ -464,7 +467,7 @@ def _fit_oversized_path(
         model.native_path_length_ = fits
         model.converged_ = True
         model.used_working_set_ = True
-        if compute_kkt:
+        if compute_kkt and (compute_kkt != "last" or position == requested.size - 1):
             model.kkt_residual_ = kkt
         models.append(model)
     return models
