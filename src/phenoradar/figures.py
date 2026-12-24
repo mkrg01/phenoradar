@@ -4755,6 +4755,7 @@ def _candidate_feature_labels(
     fig: Figure,
     max_width_px: float,
     fontsize: float,
+    site_labels: bool = False,
 ) -> list[str]:
     lookup = (
         _orthogroup_annotation_lookup(orthogroup_annotations)
@@ -4764,7 +4765,9 @@ def _candidate_feature_labels(
     font = FontProperties(size=fontsize)
     labels: list[str] = []
     for feature in features:
-        parts = [lookup[feature], feature] if feature in lookup else [feature]
+        og, display = _feature_address(feature) if site_labels else (feature, feature)
+        annotation = lookup.get(feature, lookup.get(og))
+        parts = [annotation, display] if annotation else [display]
         lines = []
         for part in parts:
             width = 39
@@ -5125,10 +5128,37 @@ def _candidate_evidence_figure(
             "Candidate reference expression schema is invalid: " + ", ".join(missing_reference)
         )
 
-    ordered = candidate_features.sort("local_rank")
+    fig = _evidence_panels(
+        candidate=candidate, ordered=candidate_features.sort("local_rank"),
+        reference=reference_expression, target_column=expression_col,
+        model_label=model_label, model_rows=model_rows,
+        orthogroup_annotations=orthogroup_annotations, trait_name=trait_name,
+        evidence_context=evidence_context, probability_threshold=probability_threshold,
+        model_input_standardized=model_input_standardized,
+    )
+    _save_pdf_figure(fig, out_path, title=title)
+
+
+def _evidence_panels(
+    *,
+    candidate: dict[str, Any],
+    ordered: pl.DataFrame,
+    reference: pl.DataFrame,
+    target_column: str,
+    model_label: str,
+    model_rows: list[tuple[str, float]],
+    orthogroup_annotations: pl.DataFrame | None,
+    trait_name: str,
+    evidence_context: str,
+    probability_threshold: float = FIXED_PROBABILITY_THRESHOLD_VALUE,
+    model_input_standardized: bool = False,
+    frequency_label: str | None = None,
+) -> Figure:
+    """Align feature names, signed contributions and training distributions by rank."""
+    residue_frequency = frequency_label is not None
     features = ordered["feature"].to_list()
     contributions = np.asarray(ordered["contribution_mean"].to_numpy(), dtype=float)
-    expression = np.asarray(ordered[expression_col].to_numpy(), dtype=float)
+    target = np.asarray(ordered[target_column].to_numpy(), dtype=float)
     show_model_input = "target_model_input" in ordered.columns
     # The empty grid column reserves space for the full annotation and feature ID.
     width_mm = 245 if show_model_input else 180
@@ -5142,14 +5172,16 @@ def _candidate_evidence_figure(
     ax_contribution = fig.add_subplot(grid[0, 2])
     ax_expression = fig.add_subplot(grid[0, 3], sharey=ax_contribution)
     label_space = ax_contribution.get_position().x0 - ax_stability.get_position().x1
-    label_fontsize = 5.7
+    label_fontsize = 6.0 if residue_frequency else 5.7
     labels = _candidate_feature_labels(
         features, orthogroup_annotations, fig=fig,
         max_width_px=label_space * fig.bbox.width - 9 * _FIG_DPI / 72,
-        fontsize=label_fontsize,
+        fontsize=label_fontsize, site_labels=residue_frequency,
     )
     max_lines = max(len(label.splitlines()) for label in labels)
     row_height_mm = max(6.65, (6 * max_lines + 1) * 25.4 / 72)
+    if residue_frequency:
+        row_height_mm = max(7.5, (6 * max_lines + 3) * 25.4 / 72)
     height_mm = 7 + max(95, 22 + max(row_height_mm * len(features), 2.9 * len(model_rows)))
     fig.set_size_inches(width_mm / 25.4, height_mm / 25.4)
     grid.update(top=1 - 17 / height_mm, bottom=12 / height_mm)
@@ -5170,11 +5202,12 @@ def _candidate_evidence_figure(
     score_label = {
         "log_odds": f"{trait_label(1, trait_name)} log-odds",
     }.get(str(candidate.get("linear_score_kind")), "linear score")
-    ax_contribution.set_xlabel(f"Contribution to {score_label}")
+    term = "Site contribution" if residue_frequency else "Contribution"
+    ax_contribution.set_xlabel(f"{term} to {score_label}")
     intercept = candidate.get("linear_score_intercept")
     feature_sum = candidate.get("linear_score_feature_sum")
     if (
-        intercept is not None and feature_sum is not None
+        not residue_frequency and intercept is not None and feature_sum is not None
         and np.isfinite([intercept, feature_sum]).all()
     ):
         equation = _evidence_score_equation(
@@ -5206,10 +5239,18 @@ def _candidate_evidence_figure(
     target_label = {
         "cv_error": "OOF species", "external_test": "External test species",
     }.get(evidence_context, "Focal sample")
-    _draw_evidence_expression(
-        ax_expression, features, reference_expression, expression, trait_name, target_label,
-    )
     panels = [ax_stability, ax_contribution, ax_expression]
+    if frequency_label is not None:
+        from phenoradar.amino_acid_evidence_figures import draw_residue_frequencies
+
+        panels.append(draw_residue_frequencies(
+            ax_expression, features, reference, target,
+            trait_name, evidence_context, frequency_label,
+        ))
+    else:
+        _draw_evidence_expression(
+            ax_expression, features, reference, target, trait_name, target_label,
+        )
     if show_model_input:
         ax_model = fig.add_subplot(grid[0, 4], sharey=ax_contribution)
         model_inputs = _evidence_model_input_values(ordered, target=True)
@@ -5218,7 +5259,7 @@ def _candidate_evidence_figure(
             np.arange(len(features)), [len(values) for values in model_inputs],
         )
         _draw_evidence_expression(
-            ax_model, features, reference_expression,
+            ax_model, features, reference,
             np.asarray([value for values in model_inputs for value in values], dtype=float),
             trait_name, target_label, model_input_label=model_input_label,
             target_positions=target_positions,
@@ -5228,7 +5269,7 @@ def _candidate_evidence_figure(
         ax.spines["left"].set_visible(False)
 
     _draw_evidence_title(fig, str(candidate["species"]))
-    _save_pdf_figure(fig, out_path, title=title)
+    return fig
 
 
 def write_candidate_evidence_figures(

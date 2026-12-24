@@ -807,6 +807,7 @@ def run_amino_acid(
     metrics = []
     fold_values = []
     coordinate_members: list[AAMember] = []
+    fold_tables: dict[str, pl.DataFrame] = {}
     if progress:
         progress("Import alignment bytes and packed observation masks.")
     sequence = config.dataset.amino_acid
@@ -941,6 +942,15 @@ def run_amino_acid(
                 write_dictionary(final_report, final_report.features.scan())
                 final_report.write_site_scores()
             needed = _prediction_orthogroups(config, final)
+            if config.feature_mode == "amino_acid":
+                from phenoradar.amino_acid_fold_predictions import (
+                    fold_predictions,
+                    outer_predictors,
+                )
+
+                outer = outer_predictors(coordinate_members)
+                needed.update(site.orthogroup for group in outer.values()
+                              for member in group for site in member.transform.sites)
             target_species = (
                 sorted(set(all_species) - set(training_species))
                 if weighted
@@ -1023,6 +1033,11 @@ def run_amino_acid(
                                 dest / "selected_site_sequence_map.tsv",
                                 _coordinate_rows(targets, final, target["species"].to_list()),
                             )
+                    if config.feature_mode == "amino_acid":
+                        if progress:
+                            progress("Predict discovery species and external errors by outer fold.")
+                        targets.cache_frequencies = True
+                        fold_tables = fold_predictions(run_dir, targets, outer)
             else:
                 _save_bundle(config, run_dir / "model_bundle", final, store, all_species)
             _write(
@@ -1037,6 +1052,15 @@ def run_amino_acid(
             run_dir, config, final if config.runtime.execution_stage == "full_run" else None,
             report=reports, store=store, expression=expression,
         ))
+        if config.feature_mode == "amino_acid":
+            from phenoradar.amino_acid_evidence import EvidenceError, write_amino_acid_evidence
+
+            if progress:
+                progress("Explain amino-acid errors and positive candidates.")
+            try:
+                write_amino_acid_evidence(run_dir, run_dir, config, fold_tables=fold_tables)
+            except EvidenceError as error:
+                warnings.append(f"Skipped amino-acid evidence: {error}")
         _write(
             model_dir / "thresholds.tsv",
             [

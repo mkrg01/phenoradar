@@ -255,6 +255,60 @@ Coordinates are one-based: alignment positions refer to the original MSA;
 sequence positions count non-gap characters, including `X` and `*`. Gap coordinates
 are empty.
 
+### Species and candidate evidence
+
+Amino-acid runs report fixed-0.5 false positives and false negatives in
+`cv/figures/species_evidence/` and `external_test/figures/species_evidence/`.
+Withheld errors have a separate `abstained/` folder. Accepted positive predictions
+go to `inference/figures/candidate_evidence/all/` by probability bin. See the
+manifest in each directory for paths. Formats and site count follow
+`report.figures.formats` and `report.figures.top_features`.
+
+The left panel shows the held-out prediction for a CV error. For external
+errors and inference candidates, it shows predictions from each outer CV fold.
+The red line marks the final refit used for the decision and site explanation.
+The dotted line marks 0.5. Fold predictions do not affect model selection,
+abstention or the final probability.
+
+- `inference/tables/prediction_inference_by_fold.tsv` contains every discovery
+  species, with member probabilities averaged within each fold.
+- `external_test/tables/species_model_probabilities.tsv` contains one row per
+  external error, fold and member. Final refit members are in
+  `species_refit_model_probabilities.tsv`.
+- `cv/tables/cv_species_model_probabilities.tsv` contains only the members
+  that held out the misclassified species.
+
+Each row identifies an OG, one-based alignment position and residue with the
+largest mean absolute contribution. The bar sums signed contributions across
+all residues at that site. Sites rank by mean absolute contribution, counting
+omitted sites as zero.
+
+For each training group, the stacked bar shows the percentages of species
+with residue frequency `f = 0`, `0 < f < 1` and `f = 1` (light to dark).
+Circles and triangles mark group means of the original frequencies. The black
+diamond marks the focal species. TPM weighting, when enabled, applies within
+a species. Only training species recorded in `training_group_subsets.tsv`
+count, once each. Missing sites are excluded from both summaries.
+An absent residue at an observed site counts as zero. A blank bar indicates
+no observations for that group.
+
+Each stage writes an abstention summary, plus evidence, feature and reference
+tables when targets exist. Join frequencies by scope, OG, position and residue.
+To redraw, keep the fold tables, split, resolved config, model reports,
+training group audits with `sampled_species_json`, site effects and sequence
+maps and run
+`python -m phenoradar.amino_acid_evidence RUN_DIR NEW_OUTPUT_DIR`.
+Use `--trait-state-labels C₃ C₄` to override display names for this export.
+
+For frequency-mode runs with these audits but missing fold predictions, add
+`--recover-fold-predictions` from the original working directory. This reads
+the original metadata, alignments and any sequence TPM, checks input hashes
+and reproduces held-out and refit probabilities within 1e-8 without training.
+Older `best_covered` runs lack the representative selection masks needed for
+recovery. New runs save fold predictions for all three aggregation methods.
+
+### Combined outputs
+
 Combined mode adds:
 
 | Table | Content |
