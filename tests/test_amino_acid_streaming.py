@@ -21,6 +21,7 @@ from phenoradar.feature_stability import build_feature_stability_tables
 from phenoradar.glmnet import GlmnetLogisticRegression
 from phenoradar.interpret import ModelFeatureEntry, build_interpretation_tables
 from phenoradar.model_selection import Candidate
+from phenoradar.table_io import read_predictions
 
 
 def model(beta: np.ndarray) -> GlmnetLogisticRegression:
@@ -227,8 +228,11 @@ def test_sparse_predictions_match_full_inputs_and_local_explanations(
             metadata = tmp_path / "targets.tsv"
             metadata.write_text("species\nheld\n")
             dest = predict_amino_acid(bundle, tmp_path / "frozen", metadata_path=metadata)
-            frozen = pl.read_csv(dest / "inference/tables/prediction_inference.tsv", separator="\t")
-            assert_frame_equal(frozen, expected.filter(pl.col("species") == "held"))
+            frozen = read_predictions(dest / "inference/tables/prediction_inference.tsv")
+            assert frozen["true_label"].to_list() == [None]
+            assert_frame_equal(
+                frozen.drop("true_label"), expected.filter(pl.col("species") == "held"),
+            )
             scores = pl.read_csv(
                 dest / "inference/tables/amino_acid_site_scores.tsv", separator="\t",
             )
