@@ -88,7 +88,7 @@ def test_sequence_comparison_rejects_changed_or_unverified_inputs(case: str) -> 
 def _write_condition(
     run_dir: Path,
     *,
-    points: dict[str, float],
+    points: dict[str, float | None],
 ) -> None:
     cv_tables = run_dir / "cv" / "tables"
     split_tables = run_dir / "split" / "tables"
@@ -97,13 +97,12 @@ def _write_condition(
     (run_dir / "resolved_config.yml").write_text("runtime:\n  n_jobs: 1\n", encoding="utf-8")
     pl.DataFrame(
         {
-            "aggregate_scope": [None] * len(_METRICS) + ["micro"] * len(_METRICS),
-            "fold_id": [1] * len(_METRICS) + [None] * len(_METRICS),
-            "metric": [*list(_METRICS), *list(_METRICS)],
-            "metric_value": [
-                *[points[metric] for metric in _METRICS],
-                *[points[metric] for metric in _METRICS],
-            ],
+            "aggregate_scope": [scope for scope in ("fold", "pooled", "macro") for _ in _METRICS],
+            "fold_id": [1] * len(_METRICS) + [None] * (2 * len(_METRICS)),
+            "metric": list(_METRICS) * 3,
+            "metric_value": [points[metric] for metric in _METRICS] * 3,
+            "n_valid_folds": [None] * len(_METRICS)
+            + [int(points[metric] is not None) for metric in _METRICS] * 2,
         }
     ).write_csv(cv_tables / "metrics_cv.tsv", separator="\t", null_value="NA")
     pl.DataFrame(
@@ -117,7 +116,8 @@ def _write_condition(
         }
     ).write_csv(split_tables / "split_manifest.tsv", separator="\t")
     pl.DataFrame(
-        {"fold_id": ["0"], "species": ["sp1"], "label": [1], "prob": [0.8]}
+        {"fold_id": ["0"], "sample_id": ["sp1"], "true_label": [1], "prob": [0.8],
+         "pred_label_fixed_threshold": [1]}
     ).write_csv(cv_tables / "prediction_cv.tsv", separator="\t")
     (run_dir / "run_metadata.json").write_text(
         json.dumps(
@@ -260,18 +260,18 @@ def test_generate_study_report_preserves_order_and_uses_pooled_metric_difference
         ),
         (
             (
-                "sampling.training_group_count=5; sampling.group_subsample_repeat_index=2",
-                "sampling.training_group_count=null; sampling.group_subsample_repeat_index=1",
+                "sampling.training_group_count=5; sampling.subsample_repeat_index=2",
+                "sampling.training_group_count=null; sampling.subsample_repeat_index=1",
             ),
             "training_group_count",
             ("5 (repeat 2)", "null (repeat 1)"),
         ),
         (
             (
-                "sampling.training_group_count=5; sampling.group_subsample_repeat_index=1",
-                "sampling.training_group_count=5; sampling.group_subsample_repeat_index=2",
+                "sampling.training_group_count=5; sampling.subsample_repeat_index=1",
+                "sampling.training_group_count=5; sampling.subsample_repeat_index=2",
             ),
-            "group_subsample_repeat_index",
+            "subsample_repeat_index",
             ("1", "2"),
         ),
         (
@@ -441,7 +441,7 @@ def test_ranked_sensitivity_metadata_rejects_additional_direction_axis() -> None
     assert _ranked_sensitivity_metadata(manifest_rows) == []
 
 
-def test_generate_study_report_aggregates_training_group_subsample_repeats(
+def test_generate_study_report_aggregates_training_subsample_repeats(
     tmp_path: Path,
 ) -> None:
     specs = [
@@ -452,33 +452,41 @@ def test_generate_study_report_aggregates_training_group_subsample_repeats(
     manifest_rows: list[dict[str, object]] = []
     for index, condition_id, training_group_count, repeat, point in specs:
         run_dir = tmp_path / "conditions" / condition_id
-        points = {metric: point for metric in _METRICS}
+        points = {
+            metric: None if repeat == 2 and metric == "mcc" else point for metric in _METRICS
+        }
         _write_condition(run_dir, points=points)
         model_tables = run_dir / "model" / "tables"
         model_tables.mkdir(parents=True)
         effective_count = 4 if training_group_count is None else training_group_count
-        pl.DataFrame(
+        counts = [
             {
-                "scope": ["outer_fold", "outer_fold"],
-                "fold_id": ["1", "2"],
-                "group_subsample_repeat_index": [repeat, repeat],
-                "n_training_groups_selected": [effective_count, effective_count],
+                "scope": f"outer_fold_{fold}" if repeat == 2 else "outer_fold",
+                "fold_id": f"outer_fold_{fold}" if repeat == 2 else fold,
+                "subsample_repeat_index": repeat,
+                "training_group_count_requested": training_group_count,
+                "n_training_groups_selected": effective_count,
+                "n_sampled_species": index + n_positive if group else 0,
+                "n_sampled_label0": index if group else 0,
+                "n_sampled_label1": n_positive if group else 0,
             }
-        ).write_csv(
+            for fold, n_positive in (("01", 1), ("2", 2))
+            for group in range(effective_count + 1)
+        ]
+        counts.append({**counts[-1], "scope": "final_refit", "fold_id": "NA"})
+        pl.DataFrame(counts).write_csv(
             model_tables / "training_group_subsets.tsv",
             separator="\t",
         )
+        varying: dict[str, int | None] = {"sampling.subsample_repeat_index": repeat}
+        if repeat == 1:
+            varying["sampling.training_group_count"] = training_group_count
         manifest_rows.append(
             {
                 "condition_index": index,
                 "condition_id": condition_id,
                 "condition_label": condition_id,
-                "varying_parameters_json": json.dumps(
-                    {
-                        "sampling.training_group_count": training_group_count,
-                        "sampling.group_subsample_repeat_index": repeat,
-                    }
-                ),
+                "varying_parameters_json": json.dumps(varying),
                 "status": "completed",
                 "run_dir": str(run_dir),
             }
@@ -500,23 +508,56 @@ def test_generate_study_report_aggregates_training_group_subsample_repeats(
     ).row(0, named=True)
     assert full["training_group_count_label"] == "All available"
     assert full["effective_training_groups_mean"] == 4.0
+    assert "point_estimates_json" not in sensitivity.columns
     assert (tmp_path / "tables" / "training_group_sensitivity.tsv").exists()
-    assert {path.name for path in (tmp_path / "figures").glob("training_group_sensitivity.*")} == {
-        "training_group_sensitivity.svg",
-    }
-    sensitivity_svg = (
-        tmp_path / "figures" / "training_group_sensitivity.svg"
-    ).read_text(encoding="utf-8")
-    assert "Number of training groups" in sensitivity_svg
+    by_repeat = pl.read_csv(
+        tmp_path / "tables/training_group_sensitivity_by_repeat.tsv",
+        separator="\t", null_values="NA",
+    )
+    assert by_repeat.height == len(specs) * 2 * len(_METRICS)
+    assert by_repeat.select("condition_id", "aggregation", "metric").is_duplicated().sum() == 0
+    roc = by_repeat.filter(
+        (pl.col("aggregation") == "macro") & (pl.col("metric") == "roc_auc")
+    )
+    assert roc.select("condition_id", "subsample_repeat_index", "point_estimate").rows() == [
+        ("limited_1", 1, 0.60), ("limited_2", 2, 0.80), ("full", 1, 0.90),
+    ]
+    assert by_repeat.filter(pl.col("point_estimate").is_null()).select(
+        "condition_id", "metric", "n_valid_folds"
+    ).rows() == [("limited_2", "mcc", 0)] * 2
+    composition = pl.read_csv(
+        tmp_path / "tables/training_set_composition_by_fold.tsv", separator="\t", null_values="NA",
+        schema_overrides={"fold_id": pl.String},
+    )
+    assert composition.select(
+        "condition_id", "subsample_repeat_index", "fold_id", "n_training_groups_selected",
+        "n_training_samples", "n_training_label0", "n_training_label1",
+    ).rows() == [
+        ("limited_1", 1, "01", 2, 4, 2, 2),
+        ("limited_1", 1, "2", 2, 6, 2, 4),
+        ("limited_2", 2, "01", 2, 6, 4, 2),
+        ("limited_2", 2, "2", 2, 8, 4, 4),
+        ("full", 1, "01", 4, 16, 12, 4),
+        ("full", 1, "2", 4, 20, 12, 8),
+    ]
+    assert limited["training_runs_median"] == 6
+    for variation in ("points", "iqr"):
+        sensitivity_svg = (
+            tmp_path / "figures" / f"training_group_sensitivity_pooled_{variation}.svg"
+        ).read_text(encoding="utf-8")
+        assert "Number of training groups" in sensitivity_svg
     assert "ROC AUC" in sensitivity_svg
     assert "Training-group count sensitivity" not in sensitivity_svg
     assert "Maximum training groups" not in sensitivity_svg
 
     repeat_only = _build_training_group_sensitivity(
-        artifacts.condition_metrics,
+        by_repeat.select(
+            "condition_index", "condition_id", "aggregation", "metric",
+            "point_estimate", "n_valid_folds", pl.lit("").alias("condition_label"),
+        ),
         manifest_rows[:2],
     )
     assert repeat_only is not None
-    assert repeat_only.filter(pl.col("metric") == "roc_auc").row(0, named=True)[
+    assert repeat_only[0].filter(pl.col("metric") == "roc_auc").row(0, named=True)[
         "n_subset_repeats"
     ] == 2

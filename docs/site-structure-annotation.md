@@ -1,230 +1,64 @@
-# External reference numbering and protein structures
+# Map selected sites onto protein structures
 
-Structure annotation is optional postprocessing for completed amino-acid and
-combined runs. It uses the fitted model's site scores and input alignment.
+Use this report after an amino-acid or combined run to find full-length
+residue numbers for selected alignment columns and locate them on available
+protein structures.
 
-## Run automatically from YAML
+## Annotate a run
 
-Install `phenoradar[structure]`, MAFFT and PyMOL. Enabling the structure report
-saves the mapped structures, annotated PyMOL sessions and PDFs.
-
-```yaml
-report:
-  structure:
-    enabled: true
-    top_orthogroups: 20
-```
-
-Run `phenoradar run -c sequence.yml` as usual. PhenoRadar uses final-model sites for
-`full_run` and outer-CV sites for `cv_only`. It ranks OGs by their maximum mean
-site PSS, with ties broken by OG ID, and maps their selected sites. For each OG,
-it searches RCSB PDB with the training MSA row closest to the median ungapped
-length, breaking ties by sequence ID. Gaps are removed before search. For a query
-shorter than 25 residues, it skips the PDB search and still looks for a verified
-reference and AlphaFold model. The search sequence is sent to RCSB for eligible
-queries and is separate from the full-length coordinate reference.
-
-Results are written to `RUN/site_annotations/`. `RUN/site_annotation_inputs/`
-contains the generated query FASTA, candidate catalog and `status.json`, which
-records duration and success or failure independently of model fitting.
-Automatic reports look for `mafft` and `pymol` on `PATH` and cache resources
-under `runs/.phenoradar_cache/site_resources`. Open `sites.pse`
-directly in PyMOL or run `pymol sites.pml` from the structure directory to
-rebuild the session with the saved coordinates.
-
-## Run separately on completed results
-
-Install `phenoradar[structure]` plus the MAFFT and PyMOL executables separately.
-PyMOL can run in a different environment; pass its executable explicitly.
+Install `phenoradar[structure]` and put MAFFT on `PATH`. PyMOL is required
+to render structures. For an existing run, prepare the reference catalog
+using the run's OrthoDB release, then map the selected sites.
 
 ```bash
 phenoradar prepare-site-references \
-  --run-dir RUN --orthodb-release v12.2 --out references.json \
-  --cache-dir site_resource_cache
+  --run-dir runs/RUN_ID --orthodb-release v12.2 --out references.json
 
 phenoradar annotate-sites \
-  --run-dir RUN --catalog references.json --out site_annotations \
-  --cache-dir site_resource_cache --mafft-exe mafft --pymol-exe pymol
+  --run-dir runs/RUN_ID --catalog references.json --out site_annotations
 ```
 
-Both commands accept repeated `--orthogroup OG` to process a subset. `--scope final`
-uses sites with PSS > 1e-12 in the final ensemble; `--scope cv` uses the outer-CV
-union. Scope is explicit and defaults to final, including for cv-only runs.
-All requested sites are retained in the correspondence tables.
+For a CV-only run, pass `--scope cv` to both commands. To generate the report
+during model fitting, set `report.structure.enabled: true`. It goes to
+`site_annotations/` in the run directory. Use `--no-render` with
+`annotate-sites` to save the mappings without PyMOL.
 
-## Prioritize experimental structures at selected sites
+## Find structures for particular sites
 
-Supply a FASTA with one ungapped protein sequence per OG. Use the
-OG ID as the first token of the header and include the source sequence ID in the
-description. The query sequence is sent to the RCSB PDB sequence-search service.
-An optional sites TSV has the columns `orthogroup`, `alignment_pos_1based`, and
-`required` (optional, `true` or `false`). Use the column numbers in the exact MSA
-used by the run. With no sites TSV, selection uses all sites in the requested scope.
+To look for an experimental structure covering a site of interest,
+pass `--pdb-query-fasta queries.fa` to `prepare-site-references`. Each
+record must be an ungapped protein sequence with its OG ID as the first
+header token. The query is sent to the RCSB PDB search service. Use
+`--sites sites.tsv` with `annotate-sites` to specify alignment columns.
+The table needs `orthogroup` and `alignment_pos_1based` and can include a
+boolean `required` column. Mark a site as required when the displayed chain
+must contain a deposited Cα at that position.
 
-```bash
-phenoradar prepare-site-references \
-  --run-dir RUN --pdb-query-fasta queries.fa \
-  --cache-dir site_resource_cache --out pdb_candidates.json
+The search path ranks experimental matches that cover the requested sites.
+Check `pdb_site_candidates.tsv` for sequence and projection details before
+interpreting the structure. Search matches can come from other species.
+If no experimental chain qualifies, the workflow can use AlphaFold models
+linked to verified OG members.
 
-phenoradar annotate-sites \
-  --run-dir RUN --catalog pdb_candidates.json --sites sites.tsv \
-  --cache-dir site_resource_cache --out site_annotations --no-render
-```
+## Check coordinate mappings
 
-The search screens up to 100 experimentally determined PDB polymer entities per
-query (E-value cutoff 1, sequence identity cutoff 0.25). Search identity, E-value
-and the query and polymer alignment intervals are recorded. Candidates with UniProtKB
-accessions are projected onto the fixed MSA and mapped through SIFTS-enriched
-PDBe mmCIF files. These PDB structures represent sequence matches, with their
-source species recorded and OG membership marked as unverified.
+The default OrthoDB reference workflow adds full-length verified OG members
+to the original alignment with MAFFT while preserving the alignment columns.
+It uses core columns callable in at least 80% of training species. Each
+species contributes its best-matching gene to the median similarity used
+to rank references. A reference must be full length and pass the coverage
+and identity checks. The default minimum core coverage is 80% and the
+minimum median identity is 30%. Check `selected_reference.json` and
+`reference_species_matches.tsv` for the choice and its evidence.
 
-An eligible chain contains a deposited Cα in the search interval at every
-required site and at least one requested site. The number of mapped sites wins,
-followed by RCSB search score and PDB, chain and UniProt identifier order.
-Screening can stop when the highest-ranked chain with complete site coverage is
-found. The `pdb_site_candidates.tsv` table records observed columns, search
-intervals and reasons for excluding or skipping candidates. Check the local
-projection for sites interpreted individually.
+Use `site_reference_map.tsv` to translate alignment columns into full-length
+residue numbers. For structures, use `site_structure_map.tsv` to check the
+chain, deposited residue number, and mapping status. Experimental mappings
+use residue-level SIFTS. Unresolved sites remain in the tables.
+See the [SIFTS documentation](https://www.ebi.ac.uk/pdbe/docs/sifts/methodology.html).
 
-If the PDB search yields no eligible chain, the AlphaFold fallback uses
-UniProtKB sequences that exactly match linked OG members in the run's OrthoDB
-release. Its models are ranked by observed site coverage and mean mapped-site
-pLDDT. Automatic reports infer the release from the OG annotation filename,
-such as `odb12v2_OGs.tab.gz`. For a filename without a release, the standalone
-commands accept `--orthodb-release`. A portable catalog freezes
-the selected structure and site list. To replay, use the same sites TSV and
-`--offline`.
-
-## OrthoDB snapshot and complete candidate collection
-
-OrthoDB reference catalogs require an exact release. Annotation checks it against the run's
-`odb12v2_OGs`-style annotation filename; when that information is absent, supply
-`--orthodb-release` explicitly. OG identifiers are not portable across releases.
-
-Preparation enumerates every member of each requested OG from the versioned
-OrthoDB API, checks the member count, obtains each gene's UniProt cross-references,
-and retrieves its UniProt sequence. This can require many first-use requests.
-For larger batches, supply the same-release `--og2genes FILE --gene-xrefs FILE`
-dumps instead; they are streamed once and their hashes are recorded. The caller
-must supply dumps from the declared release. No candidate limit is applied.
-Only UniProt sequences exactly matching a linked full-length OrthoDB FASTA member
-enter the verified pool. Missing accessions and sequence/version differences stay
-in the catalog's exclusions; they are not silently replaced by a similar hit.
-
-The cache freezes URL responses, checksums, retrieval timestamps and response
-headers, including explicit 404 absences. Timeouts, incomplete responses and
-server errors fail the command. `--offline` requires all resources to be cached.
-Use a new cache directory to intentionally refresh a resource snapshot.
-
-## Reference policy: species-balanced-reference-1
-
-Reference choice uses the training species recorded in the saved split manifest,
-not external/inference targets, labels, TPM, PSS, selected-site coverage, or
-structure availability. A missing species contributes zero rather than being
-removed from the comparison. All folds use the same display-only reference.
-
-1. Define core columns as input-MSA columns containing at least one canonical
-   residue in at least 80% of training species. Conserved columns are included.
-2. Add full-length candidates with MAFFT `--amino --anysymbol --add --keeplength --mapout --thread 1`.
-   Original training rows must remain byte-identical. Identical candidate
-   sequences are aligned once; their distinct accessions remain in the ranking.
-3. In core columns, let I be identity over jointly canonical positions and let
-   C1/C2 be the fractions of each sequence's canonical positions that are jointly
-   canonical. Gene similarity is `I * min(C1, C2)`, equivalently the identical
-   count divided by the larger canonical-residue count. No overlap scores zero.
-4. For each species, use its gene with maximum similarity, breaking ties by
-   sequence ID. Rank candidates by the median species similarity, descending.
-   Copy number never increases a species' weight. This is a coordinate reference,
-   not a new test proving one-to-one orthology or shared biological function.
-5. Require verified membership, a non-fragment UniProt record, at least 80% core
-   coverage, and at least 30% median identity for those species/gene matches.
-   No qualifying candidate gives `reference_unavailable`; thresholds are not
-   relaxed separately for an OG. Tie-breaks are core coverage, reviewed status,
-   then accession in ascending lexical order.
-
-These are explicit initial QC thresholds, not guarantees of residue homology.
-`--policy JSON` can change the three thresholds globally; the full policy is saved.
-Its default contents are:
-
-```json
-{"core_species_fraction": 0.8, "minimum_reference_coverage": 0.8, "minimum_median_identity": 0.3}
-```
-
-Validate changed policies independently, not by maximizing classification metrics.
-`--reference-overrides TSV` has `orthogroup` and `accession` columns, must refer to
-catalog candidates, and is recorded as manual even if it fails automatic QC.
-
-Reference positions come from MAFFT's map of the *full* input reference sequence.
-Do not count non-gap residues in a trimmed MSA to infer whole-protein positions.
-Original MSA columns and full-length reference positions are retained separately;
-reference gaps and unknown residues remain explicit unmapped states.
-
-## Structures and selection
-
-References are fixed before searching structures. PDB chains must map to that
-same UniProt accession through residue-level SIFTS, preserving author chain,
-residue number, insertion code, unobserved residues and sequence differences.
-Screen all listed candidates using observed core coverage. Within each experimental
-method, choose a chain with at least the reference policy's minimum core coverage,
-ranked by core coverage, observed sequence identity, resolution where defined,
-then PDB/chain ID. Experimental methods are not combined into a quality score.
-Rejected partial structures remain in the screening table. Coordinate/SIFTS
-inconsistencies fail instead of silently selecting a different structure.
-
-Same-reference AlphaFold models are supplementary, or the main view if PDB is
-unavailable. Sequence versions and fragment intervals must match the frozen
-reference. Relevant fragments have separate views; do not infer distances across
-fragments. Only the first deposited model is displayed for experimental ensembles.
-Alternate-location CA coordinates use deposited order. pLDDT remains a distinct
-local-confidence measure, not PhenoRadar importance or alignment confidence.
-
-New reference catalogs retain exact UniProtKB `Active site` and `Binding site`
-features from the verified reference, including ligand IDs and evidence. The
-`functional_site_map.tsv` records both mapped and unresolved feature positions.
-Prepare the reference catalog again to add UniProt features to older catalogs.
-For experimental structures, `pdb_ligands.tsv` lists deposited non-water,
-non-polymer components in the displayed model, including ions and additives.
-
-The structure figure combines mapped sites with the available functional context.
-When a selected site is also a UniProt functional site, a colored ring surrounds
-its selected-site marker in the structure and the PDF legend.
-PyMOL opens the same view and supports toggling `UniProt_active_sites` (blue),
-`UniProt_binding_sites` (green), and `PDB_ligands` (orange) independently.
-
-## Outputs and PDF display
-
-The new output directory contains `manifest.json` and a portable
-`reference_catalog.json`. Reuse the latter with `--offline` to replay references
-and copied structure/SIFTS inputs in another new directory with the same split,
-alignment-input inventory and policy. For changed inputs/policy, use the original
-prepared catalog and resource cache so all structure candidates are screened again.
-Do not overwrite
-annotation directories. Run/alignment hashes, candidate and structure rankings,
-QC failures, chosen species genes, commands and tool versions are retained.
-
-Each OG has `reference_candidates.tsv`, `reference_species_matches.tsv`,
-`selected_reference.json`, `reference.fa`, `site_reference_map.tsv`, and structure
-screening/selection tables. When the cached OrthoDB release has a name for
-the OG, the mapping tables, PDF header and PyMOL group include that name alongside
-the OG ID. The portable catalog retains the names for offline replay.
-Each structure folder contains the copied coordinates,
-`site_structure_map.tsv`, `scene.json`, `render.py`, `sites.pml`, `sites.pse`,
-`rendering.json`, and `sites.pdf`. Run `pymol -cq render.py` **in that folder**
-to regenerate its saved scenes. `--no-render` writes mapping and scene scripts
-without requiring PyMOL; the manifest explicitly records that rendering was skipped.
-
-The 180 mm wide PDF shows six orthographic views at the same scale in a
-three-column layout, with the OG name and ID alongside the structure identifier.
-Target chains are emphasized and other protein chains
-are muted. The legend identifies the available functional layers and uses
-distinct colors for up to eight mapped sites, with their MSA columns,
-structure residues, and mean PSS. Larger sets use red site markers.
-AlphaFold models also have a pLDDT figure. The `site_structure_map.tsv` table
-contains all requested sites, their PSS and CV selection frequencies, and
-their mapping status.
-
-PyMOL hides residue labels by default. Use `show labels, selected_sites` to
-reveal them or select `MSA_<column>` to locate an individual site.
-
-SIFTS: https://www.ebi.ac.uk/pdbe/docs/sifts/methodology.html
-MAFFT: https://mafft.cbrc.jp/alignment/software/addsequences.html
+Open `sites.pdf` or `sites.pse` from the chosen structure's directory. Keep
+the run, the prepared reference catalog, and its resource cache for replay.
+The output's `reference_catalog.json` also retains the selected references
+and structure inputs for `--offline` replay with the same alignment, split,
+and policy. Pass the same sites TSV if you chose a subset.

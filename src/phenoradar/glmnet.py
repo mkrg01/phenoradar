@@ -7,7 +7,7 @@ NumPy coefficients, so no R runtime, subprocess, or lambda interpolation is need
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 from glmnet._glmnet import lognet, lsolns, splognet
@@ -41,6 +41,13 @@ _COEFFICIENT_BOUNDS = {
 
 class GlmnetError(ValueError):
     """Raised when glmnet cannot return the complete requested path."""
+
+
+def _dense_has_variation(x: np.ndarray) -> bool:
+    """Test for any nonconstant column without filtering the solver input."""
+    if np.any(np.ptp(x[:, :64], axis=0) > 0):
+        return True
+    return bool(x.shape[1] > 64 and np.any(np.ptp(x[:, 64:], axis=0) > 0))
 
 
 def _sparse_has_variation(x: Any) -> bool:
@@ -129,6 +136,9 @@ class GlmnetLogisticRegression(ClassifierMixin, BaseEstimator):  # type: ignore[
             columns = np.flatnonzero(self.coef_)
             return np.asarray(X[:, columns] @ self.coef_[columns] + self.intercept_)
         x = check_array(X, accept_sparse="csc", dtype=np.float64, ensure_min_features=0)
+        return self._decision_from_validated(x)
+
+    def _decision_from_validated(self, x: Any) -> np.ndarray:
         if x.shape[1] != self.n_features_in_:
             raise ValueError(f"Expected {self.n_features_in_} features, got {x.shape[1]}")
         return np.asarray(x @ self.coef_ + self.intercept_, dtype=float).reshape(-1)
@@ -187,7 +197,7 @@ def fit_glmnet_path(
     sample_weight: np.ndarray | None = None,
     penalty_factor: np.ndarray | None = None,
     coefficient_constraint: CoefficientConstraint = "none",
-    compute_kkt: bool = True,
+    compute_kkt: bool | Literal["last"] = True,
     copy_x: bool = True,
     compact_coefficients: bool = False,
 ) -> list[GlmnetLogisticRegression]:
@@ -198,6 +208,9 @@ def fit_glmnet_path(
     Explicit lambdas disable automatic path truncation in the glmnet core.
     Intermediate positive lambdas improve warm starts on coarse candidate grids;
     only exact requested models are extracted, scored, or returned.
+
+    With compute_kkt="last", attach the post-fit residual only to the last
+    requested model. Native convergence and working-set checks are unchanged.
     """
     if coefficient_constraint not in _COEFFICIENT_BOUNDS:
         raise GlmnetError(f"Unknown coefficient constraint: {coefficient_constraint!r}")
@@ -287,7 +300,7 @@ def fit_glmnet_path(
             )
         variable = _sparse_has_variation(x)
     else:
-        variable = bool(np.any(np.ptp(x, axis=0) > 0))
+        variable = _dense_has_variation(x)
 
     if not variable:
         # The native solver rejects all-constant designs; the exact optimum is
@@ -382,7 +395,7 @@ def fit_glmnet_path(
         shared_penalties = factors.copy()
         shared_penalties.flags.writeable = False
     models = []
-    for strength in requested:
+    for position, strength in enumerate(requested):
         index = int(np.flatnonzero(path == strength)[0])
         model = (_CompactGlmnetModel if compact_coefficients else GlmnetLogisticRegression)(
             lambda_=float(strength), alpha=alpha, thresh=thresh, maxit=int(maxit),
@@ -401,7 +414,7 @@ def fit_glmnet_path(
         model.path_length_ = len(path)
         model.native_path_length_ = native_path_length
         model.converged_ = True
-        if compute_kkt:
+        if compute_kkt and (compute_kkt != "last" or position == requested.size - 1):
             residual = weights * (expit(x @ model.coef_ + model.intercept_) - y)
             gradient = (
                 np.asarray(x.T @ residual).reshape(-1)
@@ -427,7 +440,7 @@ def fit_glmnet_path(
 def _fit_oversized_path(
     x: Any, y: np.ndarray, weights: np.ndarray, factors: np.ndarray,
     requested: np.ndarray, path: np.ndarray, *, alpha: float, thresh: float, maxit: int,
-    keep_factors: bool, compute_kkt: bool, compact_coefficients: bool,
+    keep_factors: bool, compute_kkt: bool | Literal["last"], compact_coefficients: bool,
     coefficient_constraint: CoefficientConstraint,
 ) -> list[GlmnetLogisticRegression]:
     if coefficient_constraint != "none":
@@ -443,7 +456,7 @@ def _fit_oversized_path(
     ), strict=True):
         solutions[float(strength)] = solution
     models = []
-    for strength in requested:
+    for position, strength in enumerate(requested):
         solution = solutions[float(strength)]
         intercept, columns, coef, passes, fits, kkt = solution
         model = (_CompactGlmnetModel if compact_coefficients else GlmnetLogisticRegression)(
@@ -464,7 +477,7 @@ def _fit_oversized_path(
         model.native_path_length_ = fits
         model.converged_ = True
         model.used_working_set_ = True
-        if compute_kkt:
+        if compute_kkt and (compute_kkt != "last" or position == requested.size - 1):
             model.kkt_residual_ = kkt
         models.append(model)
     return models
@@ -478,9 +491,21 @@ def _check_packed_width(x: PackedAAMatrix, p: int) -> None:
 def predict_glmnet_path(
     models: Sequence[GlmnetLogisticRegression], x: Any,
 ) -> list[np.ndarray]:
-    """Validate once and skip exact-zero columns when scoring a wide fitted path."""
+    """Share validation across dense path models and prune exact zeros on wide paths."""
     if not models:
         return []
+    if (
+        isinstance(x, np.ndarray) and x.ndim == 2 and x.shape[1] < 100_000
+        and all(type(m) is GlmnetLogisticRegression for m in models)
+    ):
+        # Keep the same per-model dot products and summation order as predict_proba.
+        values = check_array(x, accept_sparse="csc", dtype=np.float64, ensure_min_features=0)
+        probabilities = []
+        for model in models:
+            check_is_fitted(model, ["coef_", "intercept_", "n_features_in_"])
+            probabilities.append(expit(model._decision_from_validated(values)))
+        return probabilities
+
     from phenoradar.amino_acid_prediction import DeferredAAValidation
 
     p = models[0].n_features_in_

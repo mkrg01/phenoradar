@@ -153,7 +153,7 @@ def serialize_resolved_config(
     payload = config.model_dump(mode="python")
     if not include_internal and isinstance(config, AppConfig):
         mode = config.feature_mode
-        payload["sampling"].pop("group_subsample_repeat_index", None)
+        payload["sampling"].pop("subsample_repeat_index", None)
         if mode == "expression":
             payload["dataset"].pop("amino_acid")
             payload["preprocess"].pop("amino_acid")
@@ -161,9 +161,10 @@ def serialize_resolved_config(
             payload["runtime"].pop("amino_acid_matrix")
         else:
             payload["model"].pop("coefficient_constraint")
-            for name in ("phylogenetic_imputation", "go_enrichment", "kegg_enrichment",
-                         "mapman_enrichment"):
-                payload["report"].pop(name)
+            if mode == "combined":
+                payload["report"].pop("phylogenetic_imputation")
+                for name in ("go_enrichment", "kegg_enrichment", "mapman_enrichment"):
+                    payload["report"].pop(name)
         if mode == "amino_acid":
             payload["preprocess"].pop("expression")
         if mode != "combined":

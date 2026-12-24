@@ -209,15 +209,19 @@ def test_combined_full_run_and_frozen_predictions(
                 assert (tables / f"{modality}_feature_importance.tsv").is_file()
     oof = pl.read_csv(destination / "cv/tables/prediction_cv.tsv", separator="\t")
     assert not list(destination.rglob("*effect_range*"))
-    assert oof.height == 8 and oof["species"].n_unique() == 8
+    assert oof.height == 8 and oof["sample_id"].n_unique() == 8
     for stage, sample in [("external_test", "external"), ("inference", "unknown")]:
         subset = tmp_path / f"{sample}.tsv"
         subset.write_text(f"species\n{sample}\n")
         result = predict_amino_acid(bundle, tmp_path / sample, metadata_path=subset)
-        predicted = pl.read_csv(result / "predict/tables/pred_predict.tsv", separator="\t")
-        original = pl.read_csv(destination / stage / "tables" / f"pred_{stage}.tsv", separator="\t")
+        predicted = pl.read_csv(
+            result / "inference/tables/prediction_inference.tsv", separator="\t",
+        )
+        original = pl.read_csv(
+            destination / stage / "tables" / f"prediction_{stage}.tsv", separator="\t",
+        )
         np.testing.assert_allclose(predicted["prob"], original["prob"], rtol=0, atol=1e-12)
-        local = pl.read_csv(result / "predict/tables/combined_modality_contributions.tsv",
+        local = pl.read_csv(result / "inference/tables/combined_modality_contributions.tsv",
                             separator="\t")
         np.testing.assert_allclose(local["logit"], local["expression_contribution"]
                                    + local["amino_acid_contribution"] + local["intercept"])

@@ -21,6 +21,7 @@ def write_group_summary_artifacts(
     source_table_name: str,
     config: AppConfig | PredictConfig,
     timing_recorder: TimingRecorder | None = None,
+    render: bool = True,
 ) -> list[str]:
     summary_started = None if timing_recorder is None else timing_recorder.start()
     if config.dataset.metadata.path is None:
@@ -39,7 +40,6 @@ def write_group_summary_artifacts(
     tables_dir = run_dir / stage / "tables"
     figures_dir = run_dir / stage / "figures"
     tables_dir.mkdir(parents=True, exist_ok=True)
-    figures_dir.mkdir(parents=True, exist_ok=True)
     artifacts.summary.write_csv(
         tables_dir / f"group_summary_{artifacts.suffix}.tsv",
         separator="\t",
@@ -56,6 +56,9 @@ def write_group_summary_artifacts(
         timing_recorder.record_since(
             summary_started, scope="artifacts", stage=f"{stage}_group_summary_tables"
         )
+    if not render:
+        return []
+    figures_dir.mkdir(parents=True, exist_ok=True)
     figure_started = None if timing_recorder is None else timing_recorder.start()
     try:
         with use_figure_settings(config.report.figures):

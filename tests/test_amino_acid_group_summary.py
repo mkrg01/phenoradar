@@ -59,15 +59,15 @@ def test_sequence_modes_write_group_probabilities_for_all_run_stages_and_predict
     predicted = predict_amino_acid(out / "model_bundle", tmp_path / "predict",
                                    metadata_path=subset, warning_messages=warnings)
     assert warnings == []
-    assert (predicted / "predict/figures" / f"probability_by_{column}.pdf").exists()
-    actual = pl.read_csv(predicted / "predict/tables/pred_predict.tsv",
-                         separator="\t").sort("species")
+    assert (predicted / "inference/figures" / f"probability_by_{column}.pdf").exists()
+    actual = pl.read_csv(predicted / "inference/tables/prediction_inference.tsv",
+                         separator="\t").sort("sample_id")
     expected = pl.concat([
-        pl.read_csv(out / f"{stage}/tables/pred_{stage}.tsv", separator="\t").select(
-            "species", "prob"
+        pl.read_csv(out / f"{stage}/tables/prediction_{stage}.tsv", separator="\t").select(
+            "sample_id", "prob"
         )
         for stage in ["external_test", "inference"]
-    ]).sort("species")
+    ]).sort("sample_id")
     np.testing.assert_allclose(actual["prob"], expected["prob"], rtol=0, atol=1e-12)
 
     if mode == "amino_acid" and column == "family":
@@ -80,7 +80,7 @@ def test_sequence_modes_write_group_probabilities_for_all_run_stages_and_predict
             "--metadata-path", str(subset), "-c", str(override), "--quiet"])
         assert result.exit_code == 0, result.output
         assert len(list((tmp_path / "runs").glob(
-            "*_predict_*/predict/figures/probability_by_order.pdf"))) == 1
+            "*_predict_*/inference/figures/probability_by_order.pdf"))) == 1
 
 
 def test_sequence_cv_only_writes_only_oof_group_summary(tmp_path: Path) -> None:

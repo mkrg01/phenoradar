@@ -185,9 +185,12 @@ def test_combined_fallback_reaches_cv_refit_and_saved_predictions(tmp_path, monk
     result = run_amino_acid(config, tmp_path / "fallback")
     models = joblib.load(result / "model_bundle/model_state.joblib")
     assert all(member.model.used_working_set_ for member in models)
-    for filename in ("cv/tables/prediction_cv.tsv", "external_test/tables/pred_external_test.tsv",
-                     "inference/tables/pred_inference.tsv"):
-        original = pl.read_csv(reference / filename, separator="\t").sort("species")
-        actual = pl.read_csv(result / filename, separator="\t").sort("species")
-        assert actual["species"].to_list() == original["species"].to_list()
+    for filename in (
+        "cv/tables/prediction_cv.tsv",
+        "external_test/tables/prediction_external_test.tsv",
+        "inference/tables/prediction_inference.tsv",
+    ):
+        original = pl.read_csv(reference / filename, separator="\t").sort("sample_id")
+        actual = pl.read_csv(result / filename, separator="\t").sort("sample_id")
+        assert actual["sample_id"].to_list() == original["sample_id"].to_list()
         np.testing.assert_allclose(actual["prob"], original["prob"], rtol=0, atol=3e-4)

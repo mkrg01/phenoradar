@@ -190,20 +190,20 @@ def test_sequence_modes_write_group_and_cv_prediction_trees(
         separator='\t', schema_overrides={'fold_id': pl.String, 'group_id': pl.String}
     ).sort('species')
     oof = pl.read_csv(out / 'cv/tables/prediction_cv.tsv', separator='\t',
-                     schema_overrides={'fold_id': pl.String}).sort('species')
+                     schema_overrides={'fold_id': pl.String}).sort('sample_id')
     assert tree_table.height == 8
-    assert tree_table['species'].to_list() == oof['species'].to_list()
+    assert tree_table['species'].to_list() == oof['sample_id'].to_list()
     assert tree_table['fold_id'].to_list() == oof['fold_id'].to_list()
     assert tree_table['group_id'].to_list() == tree_table['fold_id'].to_list()
     heatmap = pl.read_csv(out / 'cv/tables/tree_feature_heatmap_amino_acid_annotation.tsv',
         separator='\t', schema_overrides={'fold_id': pl.String, 'group_id': pl.String})
     identities = heatmap.select('species', 'fold_id', 'group_id').unique().sort('species')
     assert identities.equals(tree_table.select('species', 'fold_id', 'group_id'))
-    assert tree_table['true_label'].to_list() == oof['label'].to_list()
+    assert tree_table['true_label'].to_list() == oof['true_label'].to_list()
     assert tree_table['pred_label'].to_list() == oof['pred_label_selective'].to_list()
     np.testing.assert_allclose(tree_table['prob'], oof['prob'], rtol=0, atol=5e-9)
     groups = pl.read_csv(out / 'cv/tables/tree_contrast_pairs_annotation.tsv', separator='\t')
-    assert set(groups['species']) == set(oof['species'])
+    assert set(groups['species']) == set(oof['sample_id'])
     external_table = out / 'external_test/tables/tree_prediction_external_annotation.tsv'
     assert external_table.exists() == full
     if full:
@@ -238,14 +238,14 @@ def test_sequence_modes_write_group_and_cv_prediction_trees(
         targets.write_text('species\nunknown\n')
         predicted = predict_amino_acid(out / 'model_bundle', tmp_path / 'predicted',
                                        metadata_path=targets, figure_formats=("svg",))
-        table = pl.read_csv(predicted / 'predict/tables/'
+        table = pl.read_csv(predicted / 'inference/tables/'
                             'tree_feature_heatmap_amino_acid_annotation.tsv', separator='\t')
         assert set(table['species']) == {'unknown'}
         assert table['true_label'].null_count() == table.height and 'fold_id' not in table.columns
-        assert (predicted / 'predict/figures/tree_feature_heatmap_amino_acid.svg').exists()
-        assert not (predicted / 'predict/figures/amino_acid_frequency_by_confusion.svg').exists()
+        assert (predicted / 'inference/figures/tree_feature_heatmap_amino_acid.svg').exists()
+        assert not (predicted / 'inference/figures/amino_acid_frequency_by_confusion.svg').exists()
         assert (
-            predicted / 'predict/figures/amino_acid_composition_by_group_prediction.svg'
+            predicted / 'inference/figures/amino_acid_composition_by_group_prediction.svg'
         ).exists()
 
 
@@ -278,7 +278,9 @@ def test_sequence_context_trees_fall_back_to_split_group_without_contrast_pairs(
     assert (out / 'cv/figures/tree_feature_heatmap_amino_acid.svg').exists()
     annotation = pl.read_csv(out / 'cv/tables/tree_prediction_cv_annotation.tsv', separator='\t')
     oof = pl.read_csv(out / 'cv/tables/prediction_cv.tsv', separator='\t')
-    expected = oof.select('species').join(metadata.select('species', 'family'), on='species')
+    expected = oof.select(pl.col('sample_id').alias('species')).join(
+        metadata.select('species', 'family'), on='species',
+    )
     actual = annotation.select('species', pl.col('group_id').alias('family'))
     assert actual.sort('species').equals(expected.sort('species'))
 

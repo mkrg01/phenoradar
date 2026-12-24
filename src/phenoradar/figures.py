@@ -75,6 +75,7 @@ from phenoradar.metrics import (
     binary_probability_metrics,
     metric_higher_is_better,
 )
+from phenoradar.table_io import write_tsv
 from phenoradar.timing import TimingRecorder
 
 matplotlib.use("Agg")
@@ -198,7 +199,7 @@ def _prediction_population_figures(
                         )
                 if message is None:
                     func(**call)
-                else:
+                elif bound.arguments.get("render", True):
                     for path in outputs.values():
                         _write_message_figure(
                             title="",
@@ -822,15 +823,13 @@ def _cv_metrics_overview(
     required = {"aggregate_scope", "fold_id", "metric", "metric_value"}
     if not required.issubset(metrics_cv.columns):
         raise FigureError("metrics_cv.tsv schema is invalid for performance_metrics.svg")
-    aggregate = metrics_cv.filter(
-        pl.col("aggregate_scope").is_in(["macro", "micro"]) & (pl.col("fold_id") == "NA")
-    )
+    aggregate = metrics_cv.filter(pl.col("aggregate_scope").is_in(["macro", "pooled"]))
     present = set(aggregate["metric"].to_list())
     metrics = [(name, label) for name, label in _PERFORMANCE_METRICS if name in present]
     if not metrics:
-        raise FigureError("metrics_cv.tsv does not contain macro/micro aggregate rows")
+        raise FigureError("metrics_cv.tsv does not contain macro or pooled aggregate rows")
 
-    per_fold = metrics_cv.filter(pl.col("fold_id").is_not_null() & (pl.col("fold_id") != "NA"))
+    per_fold = metrics_cv.filter(pl.col("aggregate_scope") == "fold")
     fold_ids = sorted(
         {str(value) for value in per_fold["fold_id"].to_list()},
         key=lambda value: (0, int(value)) if value.isdigit() else (1, value),
@@ -859,7 +858,7 @@ def _cv_metrics_overview(
         aggregate_lookup = dict(aggregate.filter(pl.col("metric") == metric).select(
             "aggregate_scope", "metric_value"
         ).iter_rows())
-        summary = [aggregate_lookup.get(scope) for scope in ("macro", "micro")]
+        summary = [aggregate_lookup.get(scope) for scope in ("macro", "pooled")]
         limits = values[finite].tolist() + [value for value in summary if value is not None]
         _performance_axis(ax, metric, limits)
         if fold_ids:
@@ -897,10 +896,10 @@ def _cv_population_metric_rows(oof_predictions: pl.DataFrame) -> list[dict[str, 
     rows: list[dict[str, Any]] = []
     for name, value in pooled.items():
         finite = [scores[name] for _, scores in folds if np.isfinite(scores[name])]
-        rows.extend({"fold_id": fold_id, "aggregate_scope": "NA", "metric": name,
+        rows.extend({"fold_id": fold_id, "aggregate_scope": "fold", "metric": name,
                      "metric_value": scores[name]} for fold_id, scores in folds)
-        for scope, score in (("micro", value), ("macro", np.mean(finite) if finite else np.nan)):
-            rows.append({"fold_id": "NA", "aggregate_scope": scope, "metric": name,
+        for scope, score in (("pooled", value), ("macro", np.mean(finite) if finite else np.nan)):
+            rows.append({"fold_id": None, "aggregate_scope": scope, "metric": name,
                          "metric_value": float(score)})
     return rows
 
@@ -3056,7 +3055,8 @@ def _mean_pr_points(curves: Sequence[tuple[np.ndarray, np.ndarray]]) -> tuple[
 
 @_prediction_population_figures("oof_predictions", require_two_labels=True)
 def _macro_roc_pr_curves_cv(
-    oof_predictions: pl.DataFrame, *, roc_out_path: Path, pr_out_path: Path,
+    oof_predictions: pl.DataFrame, *, roc_out_path: Path, pr_out_path: Path, tables_dir: Path,
+    render: bool = True,
 ) -> None:
     if "fold_id" not in oof_predictions.columns:
         raise FigureError("prediction_cv.tsv is missing fold_id for macro ROC/PR curves")
@@ -3066,6 +3066,7 @@ def _macro_roc_pr_curves_cv(
     auc_scores = []
     ap_scores = []
     prevalences = []
+    fold_ids = []
     for fold in oof_predictions.partition_by("fold_id"):
         valid = fold.filter(pl.col("label").is_in([0, 1]) & pl.col("prob").is_finite())
         if valid["label"].n_unique() < 2:
@@ -3078,29 +3079,54 @@ def _macro_roc_pr_curves_cv(
         auc_scores.append(roc_auc_score(labels, probabilities))
         ap_scores.append(average_precision_score(labels, probabilities))
         prevalences.append(float(np.mean(labels)))
+        fold_ids.append(str(valid["fold_id"][0]))
     if not roc_curves:
         raise FigureError("Macro ROC/PR curves require at least one fold with both labels")
 
     count = len(roc_curves)
+    mean_prevalence = float(np.mean(prevalences))
     for is_pr, curves, points, path in (
         (False, roc_curves, _mean_roc_points, roc_out_path),
         (True, pr_curves, _mean_pr_points, pr_out_path),
     ):
-        fig, ax = _performance_curve_axes(
-            is_pr=is_pr, baseline=float(np.mean(prevalences)) if is_pr else None, macro=True,
-        )
-        for index, (x, y) in enumerate(curves):
-            ax.plot(x, y, color=figure_colors().fold_curve, linewidth=0.65, alpha=0.42,
-                    drawstyle="steps-post" if is_pr else "default",
-                    label=f"Held-out folds (n = {count})" if index == 0 else None, zorder=2)
         x, y = points(curves)
-        metric_label, scores = ("Mean average precision", ap_scores) if is_pr else (
-            "Mean ROC AUC", auc_scores,
+        scores = ap_scores if is_pr else auc_scores
+        mean_score = float(np.mean(scores))
+        if render:
+            fig, ax = _performance_curve_axes(
+                is_pr=is_pr, baseline=mean_prevalence if is_pr else None, macro=True,
+            )
+            for index, (fold_x, fold_y) in enumerate(curves):
+                ax.plot(fold_x, fold_y, color=figure_colors().fold_curve, linewidth=0.65,
+                        alpha=0.42,
+                        drawstyle="steps-post" if is_pr else "default",
+                        label=f"Held-out folds (n = {count})" if index == 0 else None, zorder=2)
+            metric_label = "Mean average precision" if is_pr else "Mean ROC AUC"
+            label = f"{metric_label} = {_format_performance_value(mean_score)}"
+            ax.plot(x, y, color=figure_colors().foreground, linewidth=1.25,
+                    drawstyle="steps-pre" if is_pr else "default", label=label, zorder=3)
+            _finish_performance_curve(fig, ax, path)
+        x_name, y_name, metric = ("recall", "precision", "average_precision") if is_pr else (
+            "false_positive_rate", "true_positive_rate", "roc_auc",
         )
-        label = f"{metric_label} = {_format_performance_value(float(np.mean(scores)))}"
-        ax.plot(x, y, color=figure_colors().foreground, linewidth=1.25,
-                drawstyle="steps-pre" if is_pr else "default", label=label, zorder=3)
-        _finish_performance_curve(fig, ax, path)
+        table = pl.concat([
+            pl.DataFrame({
+                "curve_scope": "macro" if fold is None else "fold",
+                "fold_id": fold,
+                "point_index": np.arange(curve_x.size),
+                x_name: curve_x,
+                y_name: curve_y,
+                metric: score,
+                "positive_prevalence": prevalence,
+            }, schema_overrides={"fold_id": pl.String})
+            for fold, (curve_x, curve_y), score, prevalence in zip(
+                [*fold_ids, None], [*curves, (x, y)],
+                [*scores, mean_score], [*prevalences, mean_prevalence], strict=True,
+            )
+        ])
+        tsv_path = tables_dir / path.relative_to(tables_dir.parent / "figures").with_suffix(".tsv")
+        tsv_path.parent.mkdir(parents=True, exist_ok=True)
+        write_tsv(table, tsv_path)
 
 
 @_prediction_population_figures("pred_external_test", require_two_labels=True)
@@ -3231,7 +3257,7 @@ def _cv_external_comparison_by_population(
         raise FigureError("External test predictions are empty; cannot compare metrics")
     cv_rows = _cv_population_metric_rows(oof_predictions)
     cv_scores = {(row["aggregate_scope"], row["metric"]): row["metric_value"]
-                 for row in cv_rows if row["fold_id"] == "NA"}
+                 for row in cv_rows if row["fold_id"] is None}
     external = binary_probability_metrics(
         pred_external_test["true_label"].to_numpy(), pred_external_test["prob"].to_numpy(),
         threshold=FIXED_PROBABILITY_THRESHOLD_VALUE,
@@ -3249,7 +3275,7 @@ def _cv_external_comparison_by_population(
     labels = ["CV (macro)", "CV (pooled)", test_label]
     metric_axes = zip(axes.flat, _PERFORMANCE_METRICS, strict=True)
     for index, (ax, (metric, title)) in enumerate(metric_axes):
-        values = [cv_scores[("macro", metric)], cv_scores[("micro", metric)], external[metric]]
+        values = [cv_scores[("macro", metric)], cv_scores[("pooled", metric)], external[metric]]
         limits = [row["metric_value"] for row in cv_rows if row["metric"] == metric]
         _performance_axis(ax, metric, [*limits, external[metric]])
         ax.axhline(1.65, color="#aaaaaa", linewidth=0.6)
@@ -4281,6 +4307,7 @@ def write_run_figures(
     timing_recorder: TimingRecorder | None = None,
     workers: FigureWorkers | None = None,
     cv_group_labels: dict[str, str] | None = None,
+    render: bool = True,
 ) -> list[str]:
     """Write run-level figures under <run_dir>/<stage>/figures.
 
@@ -4288,6 +4315,19 @@ def write_run_figures(
     comparisons use prediction tables so accepted-only populations and fold means
     can be evaluated with the same definitions.
     """
+    if not render:
+        cv_dir = run_dir / "cv" / "figures"
+        try:
+            _macro_roc_pr_curves_cv(
+                oof_predictions,
+                roc_out_path=cv_dir / "roc_curve_macro.svg",
+                pr_out_path=cv_dir / "pr_curve_macro.svg",
+                tables_dir=cv_dir.parent / "tables",
+                render=False,
+            )
+        except FigureError as exc:
+            return [str(exc)]
+        return []
     stage_dirs = _stage_figure_dirs(run_dir)
     cv_dir = stage_dirs["cv"]
     model_dir = stage_dirs["model"]
@@ -4529,6 +4569,10 @@ def write_run_figures(
         },
         catch_figure_error=True,
     )
+    cv_tables_dir = cv_dir.parent / "tables"
+    for subdir in (cv_tables_dir, cv_tables_dir / "accepted_only"):
+        for curve in ("roc_curve_macro.tsv", "pr_curve_macro.tsv"):
+            (subdir / curve).unlink(missing_ok=True)
     add_job(
         "macro_roc_pr_curves_cv",
         _macro_roc_pr_curves_cv,
@@ -4536,6 +4580,7 @@ def write_run_figures(
         {
             "roc_out_path": cv_dir / "roc_curve_macro.svg",
             "pr_out_path": cv_dir / "pr_curve_macro.svg",
+            "tables_dir": cv_tables_dir,
         },
         catch_figure_error=True,
     )
@@ -4722,6 +4767,16 @@ _CV_SPECIES_EVIDENCE_MANIFEST_SCHEMA = {
 }
 
 
+def _candidate_phylo_group(candidate: dict[str, Any]) -> tuple[str, float | None]:
+    """Distinguish an unavailable tree estimate from a run without imputation."""
+    if "phylo_prob" not in candidate:
+        return "all", None
+    probability = candidate["phylo_prob"]
+    if probability is None or not np.isfinite(probability) or not 0 <= probability <= 1:
+        return "phylo_unclassified", None
+    return ("phylo_1" if probability >= .5 else "phylo_0"), float(probability)
+
+
 def _candidate_probability_bin(probability: float) -> str:
     if not np.isfinite(probability) or probability < 0.0 or probability > 1.0:
         raise FigureError("Candidate probability must be finite and within [0, 1]")
@@ -4755,6 +4810,7 @@ def _candidate_feature_labels(
     fig: Figure,
     max_width_px: float,
     fontsize: float,
+    site_labels: bool = False,
 ) -> list[str]:
     lookup = (
         _orthogroup_annotation_lookup(orthogroup_annotations)
@@ -4764,7 +4820,9 @@ def _candidate_feature_labels(
     font = FontProperties(size=fontsize)
     labels: list[str] = []
     for feature in features:
-        parts = [lookup[feature], feature] if feature in lookup else [feature]
+        og, display = _feature_address(feature) if site_labels else (feature, feature)
+        annotation = lookup.get(feature, lookup.get(og))
+        parts = [annotation, display] if annotation else [display]
         lines = []
         for part in parts:
             width = 39
@@ -5125,10 +5183,37 @@ def _candidate_evidence_figure(
             "Candidate reference expression schema is invalid: " + ", ".join(missing_reference)
         )
 
-    ordered = candidate_features.sort("local_rank")
+    fig = _evidence_panels(
+        candidate=candidate, ordered=candidate_features.sort("local_rank"),
+        reference=reference_expression, target_column=expression_col,
+        model_label=model_label, model_rows=model_rows,
+        orthogroup_annotations=orthogroup_annotations, trait_name=trait_name,
+        evidence_context=evidence_context, probability_threshold=probability_threshold,
+        model_input_standardized=model_input_standardized,
+    )
+    _save_pdf_figure(fig, out_path, title=title)
+
+
+def _evidence_panels(
+    *,
+    candidate: dict[str, Any],
+    ordered: pl.DataFrame,
+    reference: pl.DataFrame,
+    target_column: str,
+    model_label: str,
+    model_rows: list[tuple[str, float]],
+    orthogroup_annotations: pl.DataFrame | None,
+    trait_name: str,
+    evidence_context: str,
+    probability_threshold: float = FIXED_PROBABILITY_THRESHOLD_VALUE,
+    model_input_standardized: bool = False,
+    frequency_label: str | None = None,
+) -> Figure:
+    """Align feature names, signed contributions and training distributions by rank."""
+    residue_frequency = frequency_label is not None
     features = ordered["feature"].to_list()
     contributions = np.asarray(ordered["contribution_mean"].to_numpy(), dtype=float)
-    expression = np.asarray(ordered[expression_col].to_numpy(), dtype=float)
+    target = np.asarray(ordered[target_column].to_numpy(), dtype=float)
     show_model_input = "target_model_input" in ordered.columns
     # The empty grid column reserves space for the full annotation and feature ID.
     width_mm = 245 if show_model_input else 180
@@ -5142,14 +5227,16 @@ def _candidate_evidence_figure(
     ax_contribution = fig.add_subplot(grid[0, 2])
     ax_expression = fig.add_subplot(grid[0, 3], sharey=ax_contribution)
     label_space = ax_contribution.get_position().x0 - ax_stability.get_position().x1
-    label_fontsize = 5.7
+    label_fontsize = 6.0 if residue_frequency else 5.7
     labels = _candidate_feature_labels(
         features, orthogroup_annotations, fig=fig,
         max_width_px=label_space * fig.bbox.width - 9 * _FIG_DPI / 72,
-        fontsize=label_fontsize,
+        fontsize=label_fontsize, site_labels=residue_frequency,
     )
     max_lines = max(len(label.splitlines()) for label in labels)
     row_height_mm = max(6.65, (6 * max_lines + 1) * 25.4 / 72)
+    if residue_frequency:
+        row_height_mm = max(7.5, (6 * max_lines + 3) * 25.4 / 72)
     height_mm = 7 + max(95, 22 + max(row_height_mm * len(features), 2.9 * len(model_rows)))
     fig.set_size_inches(width_mm / 25.4, height_mm / 25.4)
     grid.update(top=1 - 17 / height_mm, bottom=12 / height_mm)
@@ -5170,11 +5257,12 @@ def _candidate_evidence_figure(
     score_label = {
         "log_odds": f"{trait_label(1, trait_name)} log-odds",
     }.get(str(candidate.get("linear_score_kind")), "linear score")
-    ax_contribution.set_xlabel(f"Contribution to {score_label}")
+    term = "Site contribution" if residue_frequency else "Contribution"
+    ax_contribution.set_xlabel(f"{term} to {score_label}")
     intercept = candidate.get("linear_score_intercept")
     feature_sum = candidate.get("linear_score_feature_sum")
     if (
-        intercept is not None and feature_sum is not None
+        not residue_frequency and intercept is not None and feature_sum is not None
         and np.isfinite([intercept, feature_sum]).all()
     ):
         equation = _evidence_score_equation(
@@ -5206,10 +5294,18 @@ def _candidate_evidence_figure(
     target_label = {
         "cv_error": "OOF species", "external_test": "External test species",
     }.get(evidence_context, "Focal sample")
-    _draw_evidence_expression(
-        ax_expression, features, reference_expression, expression, trait_name, target_label,
-    )
     panels = [ax_stability, ax_contribution, ax_expression]
+    if frequency_label is not None:
+        from phenoradar.amino_acid_evidence_figures import draw_residue_frequencies
+
+        panels.append(draw_residue_frequencies(
+            ax_expression, features, reference, target,
+            trait_name, evidence_context, frequency_label,
+        ))
+    else:
+        _draw_evidence_expression(
+            ax_expression, features, reference, target, trait_name, target_label,
+        )
     if show_model_input:
         ax_model = fig.add_subplot(grid[0, 4], sharey=ax_contribution)
         model_inputs = _evidence_model_input_values(ordered, target=True)
@@ -5218,7 +5314,7 @@ def _candidate_evidence_figure(
             np.arange(len(features)), [len(values) for values in model_inputs],
         )
         _draw_evidence_expression(
-            ax_model, features, reference_expression,
+            ax_model, features, reference,
             np.asarray([value for values in model_inputs for value in values], dtype=float),
             trait_name, target_label, model_input_label=model_input_label,
             target_positions=target_positions,
@@ -5228,7 +5324,7 @@ def _candidate_evidence_figure(
         ax.spines["left"].set_visible(False)
 
     _draw_evidence_title(fig, str(candidate["species"]))
-    _save_pdf_figure(fig, out_path, title=title)
+    return fig
 
 
 def write_candidate_evidence_figures(
@@ -5280,16 +5376,7 @@ def write_candidate_evidence_figures(
             directory = _species_evidence_directory(candidate)
         else:
             probability_bin = _candidate_probability_bin(probability)
-            phylo_group = "all"
-            if "phylo_prob" in candidates.columns:
-                raw_probability = candidate["phylo_prob"]
-                if raw_probability is not None and np.isfinite(raw_probability) and (
-                    0.0 <= raw_probability <= 1.0
-                ):
-                    phylo_probability = float(raw_probability)
-                    phylo_group = "phylo_1" if phylo_probability >= 0.5 else "phylo_0"
-                else:
-                    phylo_group = "phylo_unclassified"
+            phylo_group, phylo_probability = _candidate_phylo_group(candidate)
             directory = f"{phylo_group}/{probability_bin}"
         used_names = used_names_by_directory.setdefault(directory, set())
         filename = _candidate_filename(species, used_names=used_names)
@@ -5588,10 +5675,9 @@ def write_predict_figures(
     run_dir: Path,
     pred_predict: pl.DataFrame,
     require_uncertainty: bool = False,
-    stage: str = "inference",
 ) -> None:
-    """Write predict-level figures under <run_dir>/<stage>/figures."""
-    inference_dir = run_dir / stage / "figures"
+    """Write bundle prediction figures under inference/figures."""
+    inference_dir = run_dir / "inference" / "figures"
     inference_dir.mkdir(parents=True, exist_ok=True)
     _predict_probability_distribution(
         pred_predict,

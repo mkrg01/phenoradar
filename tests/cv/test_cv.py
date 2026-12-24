@@ -15,7 +15,7 @@ from sklearn.metrics import (
 )
 
 import phenoradar.cv as cv_mod
-from phenoradar.config import ConfigError, load_and_resolve_config
+from phenoradar.config import AppConfig, ConfigError, load_and_resolve_config
 from phenoradar.cv import (
     CVError,
     ExpressionMatrixBuilder,
@@ -117,7 +117,7 @@ def test_run_outer_cv_generates_metrics_and_thresholds(tmp_path: Path) -> None:
 
     assert cv_artifacts.oof_predictions.height == 4
     scopes = set(cv_artifacts.metrics_cv.select("aggregate_scope").to_series().to_list())
-    assert {"NA", "macro", "micro"}.issubset(scopes)
+    assert {"fold", "macro", "pooled"}.issubset(scopes)
     assert {
         "fold_id",
         "split",
@@ -201,13 +201,13 @@ def test_run_outer_cv_generates_metrics_and_thresholds(tmp_path: Path) -> None:
         "n_features_ever_selected",
         "sign_agreement_mean",
     }.issubset(cv_artifacts.feature_stability_summary.columns)
-    aggregate_rows = cv_artifacts.metrics_cv.filter(pl.col("fold_id") == "NA")
+    aggregate_rows = cv_artifacts.metrics_cv.filter(pl.col("fold_id").is_null())
     assert aggregate_rows.height > 0
     assert aggregate_rows.filter(pl.col("n_valid_folds").is_null()).height == 0
     oof = cv_artifacts.oof_predictions
     pooled_loss = cv_mod._binary_log_loss(oof["label"].to_numpy(), oof["prob"].to_numpy())
     logged_loss = aggregate_rows.filter(
-        (pl.col("metric") == "log_loss") & (pl.col("aggregate_scope") == "micro")
+        (pl.col("metric") == "log_loss") & (pl.col("aggregate_scope") == "pooled")
     )["metric_value"][0]
     assert logged_loss == pytest.approx(pooled_loss)
     assert "uncertainty_std" not in cv_artifacts.oof_predictions.columns
@@ -220,7 +220,7 @@ def test_run_outer_cv_generates_metrics_and_thresholds(tmp_path: Path) -> None:
         "scope",
         "fold_id",
         "group_col",
-        "group_subsample_repeat_index",
+        "subsample_repeat_index",
         "training_group_count_requested",
         "n_training_groups_available",
         "n_training_groups_selected",
@@ -460,13 +460,19 @@ runtime:
     original_transform = cv_mod._apply_expression_transform_for_config
     original_fit_outer_sample_set = cv_mod._fit_outer_sample_set
     original_predict_inference_plan = cv_mod._predict_outer_inference_plan
+    original_deferred = cv_mod._run_deferred_outer_inference
     inference_transform_shapes: list[tuple[int, int]] = []
     shared_inference_matrices: list[np.ndarray] = []
 
     def _tracked_transform(config_arg: object, matrix: np.ndarray) -> np.ndarray:
-        if matrix.shape[0] == 1:
-            inference_transform_shapes.append(matrix.shape)
+        inference_transform_shapes.append(matrix.shape)
         return original_transform(config_arg, matrix)  # type: ignore[arg-type]
+
+    def _tracked_deferred(*args: object, **kwargs: object) -> object:
+        # A single misclassified validation row has the same shape as inference.
+        with monkeypatch.context() as inference:
+            inference.setattr(cv_mod, "_apply_expression_transform_for_config", _tracked_transform)
+            return original_deferred(*args, **kwargs)  # type: ignore[arg-type]
 
     def _tracked_fit_outer_sample_set(*args: object, **kwargs: object) -> object:
         inference_matrix = kwargs["x_inference_matrix"]
@@ -481,7 +487,7 @@ runtime:
         shared_inference_matrices.append(inference_matrix)
         return original_predict_inference_plan(*args)  # type: ignore[arg-type]
 
-    monkeypatch.setattr(cv_mod, "_apply_expression_transform_for_config", _tracked_transform)
+    monkeypatch.setattr(cv_mod, "_run_deferred_outer_inference", _tracked_deferred)
     monkeypatch.setattr(cv_mod, "_fit_outer_sample_set", _tracked_fit_outer_sample_set)
     monkeypatch.setattr(cv_mod, "_predict_outer_inference_plan", _tracked_predict_inference_plan)
 
@@ -505,7 +511,7 @@ def test_metrics_dataframe_handles_valid_fold_counts_after_schema_inference_limi
         for fold_index in range(21)
         for row in cv_mod._metric_rows(
             fold_id=f"fold_{fold_index}",
-            aggregate_scope="NA",
+            aggregate_scope="fold",
             metrics=fold_metrics,
             n_pos=1,
             n_neg=1,
@@ -596,7 +602,6 @@ dataset:
 sampling:
   strategy: all_samples
   max_samples_per_trait_state_per_group: null
-  sampled_set_count: 1
 """.strip()
         + "\n",
     )
@@ -606,7 +611,7 @@ sampling:
     artifacts = run_outer_cv(config, split_artifacts.split_manifest)
 
     assert artifacts.oof_predictions.height == 6
-    per_fold = artifacts.metrics_cv.filter(pl.col("aggregate_scope") == "NA")
+    per_fold = artifacts.metrics_cv.filter(pl.col("aggregate_scope") == "fold")
     single_class_folds = per_fold.filter(pl.col("fold_id").is_in(["1", "2"]))
     assert (
         single_class_folds.filter(pl.col("metric") == "brier")
@@ -725,27 +730,17 @@ preprocess: {}
     assert cv_artifacts.thresholds.height > 0
 
 
-def test_group_balanced_sampling_caps_requested_count(tmp_path: Path) -> None:
+def test_group_balanced_sampling_uses_one_set(tmp_path: Path) -> None:
     metadata, tpm = _write_fixture(tmp_path)
-    config = load_and_resolve_config(
-        [
-            _config_path(
-                tmp_path,
-                metadata,
-                tpm,
-                extra="""
-sampling:
-  strategy: group_balanced
-  sampled_set_count: 5
-""".strip(),
-            )
-        ]
-    )
-    split_artifacts = build_split_artifacts(config)
+    config = load_and_resolve_config([
+        _config_path(tmp_path, metadata, tpm, extra="sampling:\n  strategy: group_balanced")
+    ])
+    result = run_outer_cv(config, build_split_artifacts(config).split_manifest)
+    selected = result.training_group_subsets.filter(pl.col("selected"))
+    assert (selected["n_sampled_species"] == 2).all()
+    assert (selected["n_sampled_label0"] == 1).all()
+    assert (selected["n_sampled_label1"] == 1).all()
 
-    cv_artifacts = run_outer_cv(config, split_artifacts.split_manifest)
-
-    assert any("sampled_set_count exceeded" in warning for warning in cv_artifacts.warnings)
 
 
 def test_outer_cv_emits_ensemble_artifacts_when_ensemble_size_gt_one(tmp_path: Path) -> None:
@@ -801,7 +796,9 @@ def test_outer_cv_emits_ensemble_artifacts_when_ensemble_size_gt_one(tmp_path: P
 sampling:
   strategy: group_balanced
   max_samples_per_trait_state_per_group: 1
-  sampled_set_count: 2
+model_selection:
+  search_space:
+    lambda: [0.005, 0.01]
 """.strip(),
             )
         ]
@@ -1336,7 +1333,7 @@ def test_split_group_trait_state_equal_weights_balance_observed_cells_with_singl
     assert weights[groups == "both"].sum() == pytest.approx(2 * cell_weight)
 
 
-def test_outer_cv_selection_runs_per_sample_set(
+def test_outer_cv_selection_runs_on_single_sample_set(
     tmp_path: Path,
 ) -> None:
     metadata = _write(
@@ -1399,7 +1396,6 @@ def test_outer_cv_selection_runs_per_sample_set(
 sampling:
   strategy: group_balanced
   max_samples_per_trait_state_per_group: 1
-  sampled_set_count: 2
 model_selection:
   search_strategy: grid
   search_space:
@@ -1420,13 +1416,13 @@ model_selection:
     selected = cv_artifacts.model_selection_selected
     trials = cv_artifacts.model_selection_trials
     trials_summary = cv_artifacts.model_selection_trials_summary
-    assert set(selected.select("sample_set_id").to_series().to_list()) == {0, 1}
-    assert set(selected.select("selection_source_sample_set_id").to_series().to_list()) == {0, 1}
-    assert set(trials.select("sample_set_id").to_series().to_list()) == {0, 1}
-    assert set(trials_summary.select("sample_set_id").to_series().to_list()) == {0, 1}
+    assert set(selected.select("sample_set_id").to_series().to_list()) == {0}
+    assert set(selected.select("selection_source_sample_set_id").to_series().to_list()) == {0}
+    assert set(trials.select("sample_set_id").to_series().to_list()) == {0}
+    assert set(trials_summary.select("sample_set_id").to_series().to_list()) == {0}
     candidate_timings = cv_artifacts.timing.filter(pl.col("stage") == "candidate_score")
     assert candidate_timings.height > 0
-    assert set(candidate_timings.get_column("sample_set_id")) == {0, 1}
+    assert set(candidate_timings.get_column("sample_set_id")) == {0}
     # One timing row represents a whole lambda path, shared by candidates.
     assert set(candidate_timings.get_column("candidate_index")) == {None}
     assert candidate_timings.get_column("fold_id").null_count() == 0
@@ -1434,98 +1430,8 @@ model_selection:
         pl.col("stage") == "inner_cv_preprocessing"
     )
     assert inner_preprocessing_timings.height > 0
-    assert set(inner_preprocessing_timings.get_column("sample_set_id")) == {0, 1}
+    assert set(inner_preprocessing_timings.get_column("sample_set_id")) == {0}
 
-
-def test_outer_cv_selection_can_reuse_first_sample_set(
-    tmp_path: Path,
-) -> None:
-    metadata = _write(
-        tmp_path / "species_metadata.tsv",
-        "\n".join(
-            [
-                "species\tC4\tcontrast_pair_id",
-                "g1_pos1\t1\tg1",
-                "g1_pos2\t1\tg1",
-                "g1_neg1\t0\tg1",
-                "g1_neg2\t0\tg1",
-                "g2_pos1\t1\tg2",
-                "g2_pos2\t1\tg2",
-                "g2_neg1\t0\tg2",
-                "g2_neg2\t0\tg2",
-                "g3_pos1\t1\tg3",
-                "g3_pos2\t1\tg3",
-                "g3_neg1\t0\tg3",
-                "g3_neg2\t0\tg3",
-                "g4_pos1\t1\tg4",
-                "g4_pos2\t1\tg4",
-                "g4_neg1\t0\tg4",
-                "g4_neg2\t0\tg4",
-            ]
-        )
-        + "\n",
-    )
-    tpm = _write(
-        tmp_path / "tpm.tsv",
-        "\n".join(
-            [
-                "species\torthogroup\ttpm",
-                "g1_pos1\tOG1\t5.0",
-                "g1_pos2\tOG1\t5.1",
-                "g1_neg1\tOG1\t1.0",
-                "g1_neg2\tOG1\t1.1",
-                "g2_pos1\tOG1\t4.8",
-                "g2_pos2\tOG1\t4.9",
-                "g2_neg1\tOG1\t0.8",
-                "g2_neg2\tOG1\t0.9",
-                "g3_pos1\tOG1\t5.2",
-                "g3_pos2\tOG1\t5.3",
-                "g3_neg1\tOG1\t1.2",
-                "g3_neg2\tOG1\t1.3",
-                "g4_pos1\tOG1\t5.4",
-                "g4_pos2\tOG1\t5.5",
-                "g4_neg1\tOG1\t1.4",
-                "g4_neg2\tOG1\t1.5",
-            ]
-        )
-        + "\n",
-    )
-    config = load_and_resolve_config(
-        [
-            _config_path(
-                tmp_path,
-                metadata,
-                tpm,
-                extra="""
-sampling:
-  strategy: group_balanced
-  max_samples_per_trait_state_per_group: 1
-  sampled_set_count: 2
-model_selection:
-  search_strategy: grid
-  search_space:
-    lambda: [0.005, 0.01]
-  selected_candidate_count: 1
-  inner_cv_strategy: logo
-  candidate_source_policy: reuse_first_sample_set
-""".strip(),
-            )
-        ]
-    )
-    split_artifacts = build_split_artifacts(config)
-
-    cv_artifacts = run_outer_cv(config, split_artifacts.split_manifest)
-
-    assert cv_artifacts.model_selection_selected is not None
-    assert cv_artifacts.model_selection_trials is not None
-    assert cv_artifacts.model_selection_trials_summary is not None
-    selected = cv_artifacts.model_selection_selected
-    trials = cv_artifacts.model_selection_trials
-    trials_summary = cv_artifacts.model_selection_trials_summary
-    assert set(selected.select("sample_set_id").to_series().to_list()) == {0, 1}
-    assert set(selected.select("selection_source_sample_set_id").to_series().to_list()) == {0}
-    assert set(trials.select("sample_set_id").to_series().to_list()) == {0}
-    assert set(trials_summary.select("sample_set_id").to_series().to_list()) == {0}
 
 
 def test_logistic_invalid_search_space_is_rejected_before_outer_cv(tmp_path: Path) -> None:
@@ -4134,8 +4040,7 @@ sampling:
             config=config,
             y_train=np.array([1, 1, 0, 0], dtype=int),
             groups_train=np.array(["g1", "g1", "g2", "g2"], dtype=str),
-            training_scope_id="fold_0",
-            warnings=[],
+            species=["s0", "s1", "s2", "s3"],
         )
 
 
@@ -4150,14 +4055,14 @@ def test_training_group_subsets_are_reproducible_and_nested(tmp_path: Path) -> N
     config_two = config.model_copy(
         update={
             "sampling": config.sampling.model_copy(
-                update={"training_group_count": 2, "group_subsample_repeat_index": 3}
+                update={"training_group_count": 2, "subsample_repeat_index": 3}
             )
         }
     )
     config_three = config.model_copy(
         update={
             "sampling": config.sampling.model_copy(
-                update={"training_group_count": 3, "group_subsample_repeat_index": 3}
+                update={"training_group_count": 3, "subsample_repeat_index": 3}
             )
         }
     )
@@ -4225,7 +4130,6 @@ def test_sample_training_sets_uses_only_selected_groups(tmp_path: Path) -> None:
 sampling:
   strategy: all_samples
   max_samples_per_trait_state_per_group: null
-  sampled_set_count: 1
   training_group_count: 1
 """.strip(),
             )
@@ -4236,8 +4140,7 @@ sampling:
         config=config,
         y_train=np.array([0, 1, 0, 1], dtype=int),
         groups_train=np.array(["g1", "g1", "g2", "g2"], dtype=str),
-        training_scope_id="fold_1",
-        warnings=[],
+        species=["s0", "s1", "s2", "s3"],
         selected_group_ids=("g2",),
     )
 
@@ -4274,45 +4177,9 @@ sampling:
             config=config_bad,
             y_train=np.array([0, 1, 0, 1], dtype=int),
             groups_train=np.array(["g1", "g1", "g2", "g2"], dtype=str),
-            training_scope_id="fold_0",
-            warnings=[],
+            species=["s0", "s1", "s2", "s3"],
         )
 
-
-def test_sample_training_sets_rejects_when_unique_generation_does_not_progress(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    class _FixedRng:
-        def choice(self, values: np.ndarray, size: int, replace: bool) -> np.ndarray:
-            _ = replace
-            return np.array([int(values[0])] * size, dtype=int)
-
-    metadata, tpm = _write_fixture(tmp_path)
-    config = load_and_resolve_config(
-        [
-            _config_path(
-                tmp_path,
-                metadata,
-                tpm,
-                extra="""
-sampling:
-  strategy: group_balanced
-  max_samples_per_trait_state_per_group: 1
-  sampled_set_count: 2
-""".strip(),
-            )
-        ]
-    )
-    monkeypatch.setattr(cv_mod.np.random, "default_rng", lambda *_args, **_kwargs: _FixedRng())
-
-    with pytest.raises(CVError, match="Failed to generate deterministic unique sampled sets"):
-        cv_mod._sample_training_sets(
-            config=config,
-            y_train=np.array([0, 0, 1, 1], dtype=int),
-            groups_train=np.array(["g1", "g1", "g1", "g1"], dtype=str),
-            training_scope_id="fold_0",
-            warnings=[],
-        )
 
 
 def test_split_group_trait_state_equal_weights_rejects_non_positive_mean(
@@ -4679,3 +4546,54 @@ def test_run_outer_cv_sets_macro_metric_to_nan_when_all_fold_values_are_nan(
 
     assert macro_rows.height > 0
     assert macro_rows.filter(pl.col("metric_value").is_nan()).height == macro_rows.height
+
+
+def test_training_subset_preserves_validation_and_balanced_members(tmp_path: Path) -> None:
+    metadata, tpm = _write_fixture(tmp_path)
+    frame = pl.read_csv(metadata, separator="\t")
+    # First duplicate each group/state; only the original members are eligible in the pair.
+    frame = frame.with_columns(pl.lit("pair").alias("pair_membership"))
+    duplicated = frame.with_columns(
+        (pl.col("species") + "_copy").alias("species"),
+        pl.lit(None, dtype=pl.String).alias("pair_membership"),
+    )
+    pl.concat([frame, duplicated]).write_csv(metadata, separator="\t")
+    expression = pl.read_csv(tpm, separator="\t")
+    pl.concat([expression, expression.with_columns(
+        (pl.col("species") + "_copy").alias("species")
+    )]).write_csv(tpm, separator="\t")
+    config = load_and_resolve_config([_config_path(tmp_path, metadata, tpm)])
+    split = build_split_artifacts(config).split_manifest
+    full = run_outer_cv(config, split)
+    config.sampling.training_subset_col = "pair_membership"
+    config.sampling.strategy = "group_balanced"
+    config.sampling.max_samples_per_trait_state_per_group = 1
+    restricted = run_outer_cv(config, split)
+    columns = ["fold_id", "species", "label"]
+    assert full.oof_predictions.select(columns).sort(columns).equals(
+        restricted.oof_predictions.select(columns).sort(columns)
+    )
+    audit = restricted.training_group_subsets.filter(pl.col("selected"))
+    assert all("_copy" not in members for members in audit["sampled_species_json"])
+    assert (audit["n_sampled_species"] == 2).all()
+
+
+def test_balanced_member_selection_is_nested_and_repeat_specific() -> None:
+    config = AppConfig()
+    config.sampling.strategy = "group_balanced"
+    config.sampling.max_samples_per_trait_state_per_group = 1
+    species = [f"s{i}" for i in range(24)]
+    groups = np.repeat(["a", "b", "c"], 8)
+    states = np.tile([0, 0, 0, 0, 1, 1, 1, 1], 3)
+    chosen = cv_mod._sample_training_sets(config, states, groups, species, ("a", "b"))[0]
+    larger = cv_mod._sample_training_sets(config, states, groups, species, ("a", "b", "c"))[0]
+    assert set(chosen) < set(larger)
+    # Reordering input names does not affect membership.
+    reversed_indices = cv_mod._sample_training_sets(
+        config, states[::-1], groups[::-1], species[::-1], ("a", "b")
+    )[0]
+    assert {species[i] for i in chosen} == {species[::-1][i] for i in reversed_indices}
+    config.sampling.subsample_repeat_index = 2
+    repeated = cv_mod._sample_training_sets(config, states, groups, species, ("a", "b"))[0]
+    assert set(chosen) != set(repeated)
+    assert len(chosen) == len(repeated) == 4

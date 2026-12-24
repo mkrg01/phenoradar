@@ -58,7 +58,7 @@ def _minimal_metrics_cv() -> pl.DataFrame:
     return pl.DataFrame(
         [
             {
-                "aggregate_scope": "NA",
+                "aggregate_scope": "fold",
                 "fold_id": "0",
                 "metric": "mcc",
                 "metric_value": 0.5,
@@ -76,7 +76,7 @@ def _minimal_metrics_cv() -> pl.DataFrame:
                 "n_valid_folds": 1,
             },
             {
-                "aggregate_scope": "micro",
+                "aggregate_scope": "pooled",
                 "fold_id": "NA",
                 "metric": "mcc",
                 "metric_value": 0.5,
@@ -481,7 +481,9 @@ def test_write_run_figures_writes_top_feature_expression_by_confusion(
     assert "Features ordered by mean CV importance" not in svg_text
     assert r"$\log_2(\mathrm{TPM}+1)$" in svg_text
     assert "beta carbonic anhydrase" in svg_text
-    assert "photosynthetic annotation" in svg_text
+    # Annotation labels can wrap at different points with different installed fonts.
+    rendered_text = " ".join(" ".join(ET.fromstring(svg_text).itertext()).split())
+    assert "photosynthetic annotation" in rendered_text
     assert "OG1" in svg_text
     assert "importance=" not in svg_text
     assert "β=" not in svg_text
@@ -1128,12 +1130,12 @@ def test_write_run_figures_rejects_invalid_metrics_schema(tmp_path: Path) -> Non
 
 
 def test_write_run_figures_rejects_metrics_without_aggregate_rows(tmp_path: Path) -> None:
-    with pytest.raises(FigureError, match="does not contain macro/micro aggregate rows"):
+    with pytest.raises(FigureError, match="does not contain macro or pooled aggregate rows"):
         write_run_figures(
             run_dir=tmp_path / "run",
             metrics_cv=pl.DataFrame(
                 {
-                    "aggregate_scope": ["NA"],
+                    "aggregate_scope": ["fold"],
                     "fold_id": ["0"],
                     "metric": ["mcc"],
                     "metric_value": [0.5],
@@ -1963,6 +1965,70 @@ def test_mean_cv_curves_preserve_exact_fold_auc_and_ap() -> None:
     assert np.sum(np.diff(recall) * precision[1:]) == pytest.approx(np.mean(aps))
 
 
+def test_macro_cv_curve_tables_match_the_plotted_curves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    predictions = pl.DataFrame({
+        "fold_id": ["01"] * 4 + ["2"] * 3 + ["3"] * 2,
+        "label": [0, 1, 0, 1, 0, 0, 1, 0, 0],
+        "prob": [0.1, 0.4, 0.6, 0.9, 0.11, 0.4, 0.8, 0.43, 0.1],
+        "decision_status": ["accepted"] * 6 + ["abstained", "accepted", "accepted"],
+    })
+    plotted = {}
+    finish = figures_mod._finish_performance_curve
+
+    def record(fig, ax, path):
+        plotted[path] = [(line.get_xdata(), line.get_ydata()) for line in ax.lines[1:]]
+        finish(fig, ax, path)
+
+    monkeypatch.setattr(figures_mod, "_finish_performance_curve", record)
+    figures, tables = tmp_path / "figures", tmp_path / "tables"
+    figures.mkdir()
+    figures_mod._macro_roc_pr_curves_cv(
+        predictions,
+        roc_out_path=figures / "roc_curve_macro.svg",
+        pr_out_path=figures / "pr_curve_macro.svg",
+        tables_dir=tables,
+    )
+    assert len(plotted) == 4
+    skipped = tmp_path / "skipped"
+    figures_mod._macro_roc_pr_curves_cv(
+        predictions,
+        roc_out_path=skipped / "figures/roc_curve_macro.svg",
+        pr_out_path=skipped / "figures/pr_curve_macro.svg",
+        tables_dir=skipped / "tables",
+        render=False,
+    )
+    assert not (skipped / "figures").exists()
+    for path, curves in plotted.items():
+        tsv = tables / path.relative_to(figures).with_suffix(".tsv")
+        assert tsv.read_bytes() == (skipped / tsv.relative_to(tmp_path)).read_bytes()
+        data = pl.read_csv(tsv, separator="\t", null_values="NA",
+                           schema_overrides={"fold_id": pl.String})
+        is_roc = path.stem.startswith("roc")
+        x_name, y_name = ("false_positive_rate", "true_positive_rate") if is_roc else (
+            "recall", "precision",
+        )
+        partitions = data.partition_by("curve_scope", "fold_id", maintain_order=True)
+        fold_ids = ["01"] if path.parent.name == "accepted_only" else ["01", "2"]
+        assert [part["fold_id"][0] for part in partitions] == [*fold_ids, None]
+        for points, (x, y) in zip(partitions, curves, strict=True):
+            assert points["point_index"].to_list() == list(range(len(x)))
+            np.testing.assert_array_equal(points[x_name], x)
+            np.testing.assert_array_equal(points[y_name], y)
+        macro = partitions[-1]
+        x = macro[x_name].to_numpy()
+        y = macro[y_name].to_numpy()
+        if is_roc:
+            area = np.trapezoid(y, x)
+            assert macro["roc_auc"][0] == pytest.approx(area)
+        else:
+            assert macro["average_precision"][0] == pytest.approx(np.sum(np.diff(x) * y[1:]))
+            assert macro["positive_prevalence"][0] == pytest.approx(
+                np.mean([part["positive_prevalence"][0] for part in partitions[:-1]])
+            )
+
+
 def test_cv_metric_overview_retains_unequal_fold_scores_and_log_loss(tmp_path: Path) -> None:
     frame = pl.DataFrame({
         "fold_id": ["1", "1", "2", "2", "2", "2"],
@@ -1971,13 +2037,13 @@ def test_cv_metric_overview_retains_unequal_fold_scores_and_log_loss(tmp_path: P
     })
     data = pl.DataFrame(figures_mod._cv_population_metric_rows(frame))
     log_loss = data.filter(pl.col("metric") == "log_loss")
-    fold_losses = log_loss.filter(pl.col("aggregate_scope") == "NA").sort("fold_id")[
+    fold_losses = log_loss.filter(pl.col("aggregate_scope") == "fold").sort("fold_id")[
         "metric_value"
     ].to_numpy()
     assert log_loss.filter(pl.col("aggregate_scope") == "macro")["metric_value"][0] == (
         pytest.approx(np.mean(fold_losses))
     )
-    assert log_loss.filter(pl.col("aggregate_scope") == "micro")["metric_value"][0] == (
+    assert log_loss.filter(pl.col("aggregate_scope") == "pooled")["metric_value"][0] == (
         pytest.approx(np.average(fold_losses, weights=[2, 4]))
     )
     path = tmp_path / "performance_metrics.svg"

@@ -1,114 +1,52 @@
-# Quickstart
+# Training and prediction
 
-PhenoRadar requires Python 3.12+. The commands below use expression data;
-for sequence inputs, see [amino-acid and combined modes](amino-acid.md).
+An expression analysis needs a metadata table with trait labels and a table
+of orthogroup TPMs. Both are outputs of
+[`phenoradar_prep`](https://github.com/mkrg01/phenoradar_prep). See the
+[input formats](data-format.md) for custom tables or the
+[sequence guide](amino-acid.md) for alignments.
 
-## Run the example dataset
+## Cross-validation
 
-```bash
-pip install phenoradar
-phenoradar dataset
-phenoradar config --out demo.yml
-phenoradar run -c demo.yml
-```
-
-`dataset` copies the bundled data into `testdata/c4_tiny/` without network
-access. `config` writes built-in defaults to `demo.yml`; these differ from the
-repository's `config_expression.yml`.
-
-The default run performs cross-validation (CV) and writes
-`runs/<timestamp>_run_<id>/`. Start with:
-
-| File | What to check |
-| --- | --- |
-| `run_metadata.json` | Completion status and warnings |
-| `cv/tables/metrics_cv.tsv` | Per-fold and aggregate performance |
-| `cv/tables/prediction_cv.tsv` | Held-out predictions for each species |
-| `cv/figures/` | Performance and feature plots |
-
-See [outputs and interpretation](output-artifacts.md) for the complete guide.
-
-## Use your own data
-
-Start from `config_expression.yml` in the repository. Point `c4_dataset` at
-a completed `phenoradar_prep` analysis directory, or replace the prefix in the
-paths below. Use the metadata, expression data and dated tree from the same
-analysis. See [data format](data-format.md) for required columns.
-
-```yaml
-feature_mode: expression
-
-runtime:
-  n_jobs: 4
-
-dataset:
-  metadata:
-    path: c4_dataset/metadata/species_metadata.tsv
-    split_group_col: phylogenetic_block_id
-    contrast_group_col: phylogenetic_block_id
-  orthogroup_tpm:
-    path: c4_dataset/orthogroups/expression/tpm.tsv.gz
-  tree_path: c4_dataset/phylogeny/all/dating/species_tree.dated.nwk
-
-report:
-  phylogenetic_imputation:
-    branch_length_mode: input
-```
-
-If the analysis exports contrasts for multiple tree branches, use
-`phylogenetic_block_id_all` in both settings. The `all` tree includes
-selected samples with unknown traits. To validate and inspect settings before
-training:
+Save [`config_expression.yml`](../config_expression.yml) and set the input
+paths relative to the directory from which you run PhenoRadar. Set
+`dataset.metadata.split_group_col` to the column containing groups to hold
+out together, such as phylogenetic blocks. Set `runtime.n_jobs` to the number
+of CPUs available. If you have no tree, set `dataset.tree_path: null` and
+disable `report.phylogenetic_imputation.enabled`.
 
 ```bash
-phenoradar config -c config_expression.yml --out resolved.yml
 phenoradar run -c config_expression.yml
 ```
 
-Add `--verbose` for detailed logs or `--quiet` for final summaries and warnings.
+The command prints the new directory under `runs/`. Start with
+`cv/figures/performance_metrics.pdf` to compare performance across the
+held-out groups. See [cross-validation results](output-artifacts.md#cross-validation).
 
-## Export a model and predict
+## Refit and predict
 
-A full run refits on the eligible labeled training pool, evaluates external-test
-species, predicts unknown species, and exports a reusable model bundle. Use the
-same YAML as for cross-validation:
+Leave the trait field empty for samples whose trait state is unknown. A full
+run performs cross-validation, then fits a final model on the labeled
+samples eligible for training. It scores the unlabeled samples and any
+reserved test set.
 
 ```bash
 phenoradar run -c config_expression.yml --execution-stage full_run
 ```
 
-Replace `RUN_ID` below with that run's directory name:
+Predictions for unknown samples go to
+`inference/tables/prediction_inference.tsv`. The run saves the fitted
+model and its preprocessing in `model_bundle/`. To score a new expression
+table, use orthogroups from the same OrthoDB release and replace `RUN_ID`
+with the directory name of the completed run.
 
 ```bash
-phenoradar predict \
-  --model-bundle runs/RUN_ID/model_bundle \
-  --tpm-path data/tpm_predict.tsv \
-  --n-jobs 4
+phenoradar predict --model-bundle runs/RUN_ID/model_bundle --tpm-path data/new_tpm.tsv.gz
 ```
 
-All species in the TPM file are predicted. To select a subset or supply family
-annotations, add `--metadata-path data/prediction_species.tsv`; only its
-`species` column is required.
+By default, `predict` scores every sample in the TPM table. Supply
+`--metadata-path data/targets.tsv` to select samples or provide annotations.
+The prediction table has the same name in the new output directory.
 
-Results appear in `runs/<timestamp>_predict_<id>/`, with predictions in
-`inference/tables/prediction_inference.tsv`. Learned preprocessing and decision
-policies come from the bundle.
-
-## Compare settings or runs
-
-To compare one setting on the same outer split, give a scalar setting an ordered
-list in your config:
-
-```yaml
-preprocess:
-  expression:
-    ranked_feature_filter:
-      method: [none, within_contrast_group, unpaired, variance]
-      max_features: 100
-```
-
-Run as usual. Results appear under `runs/<timestamp>_study_<id>/`, with one run
-per condition and comparison tables and figures. Only one setting may vary per
-study; see [multi-condition runs](configuration.md#ordered-multi-condition-runs).
-
-For other tasks, use the [documentation index](README.md).
+See the [results guide](output-artifacts.md) for individual predictions and
+the [configuration guide](configuration.md) to change the analysis.

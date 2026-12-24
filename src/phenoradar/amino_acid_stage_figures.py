@@ -88,7 +88,7 @@ def write_prediction_interpretation(
     warnings.extend(write_group_trait_composition(
         run_dir, store, sites, context, stage=stage,
         aggregation=config.preprocess.amino_acid.aggregation, annotations=annotations,
-        prediction_labels=stage in {"inference", "predict"},
+        prediction_labels=stage == "inference",
         trait_name=config.dataset.metadata.trait_state_col,
     ))
     if expression is not None:

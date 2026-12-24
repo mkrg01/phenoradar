@@ -23,7 +23,6 @@ def measured(monkeypatch):
     config.feature_mode = "amino_acid"
     config.runtime.amino_acid_matrix = "packed"
     config.runtime.n_jobs = 24
-    config.sampling.sampled_set_count = 1
     config.model_selection.selected_candidate_count = 1
     usage = SparseUsage(18_060_696_328, 595_635_480, 28_685_914_112)
     return config, usage
@@ -38,7 +37,7 @@ def test_measured_packed_pilot_admits_three_scores_without_reducing_refits(measu
 
 
 @pytest.mark.parametrize("case", [
-    "unmeasured", "large_peak", "more_refit_rows", "ensemble", "sampled_ensemble",
+    "unmeasured", "large_peak", "more_refit_rows", "ensemble",
 ])
 def test_packed_admission_falls_back_when_headroom_is_not_proven(measured, case):
     config, usage = measured
@@ -51,8 +50,6 @@ def test_packed_admission_falls_back_when_headroom_is_not_proven(measured, case)
         refit_rows = 1500
     elif case == "ensemble":
         config.model_selection.selected_candidate_count = 2
-    else:
-        config.sampling.sampled_set_count = 2
     assert queue_workers(config, usage, 665, 16_584_806, 20, refit_rows, True) == (
         queue_workers(config, usage, 665, 16_584_806, 20, refit_rows)
     )

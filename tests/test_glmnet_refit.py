@@ -252,3 +252,52 @@ def test_sample_set_refits_rebuild_paths_using_own_preprocessing_and_weights(
     assert models[0] is not models[1]
     assert not np.shares_memory(models[0].coef_, models[1].coef_)
     np.testing.assert_array_equal(x, original_x)
+
+
+@pytest.mark.parametrize("constant", [False, True])
+@pytest.mark.parametrize("sparse_input", [False, True])
+@pytest.mark.parametrize("constraint", ["none", "nonnegative", "nonpositive"])
+def test_last_diagnostic_preserves_requested_path(
+    constant: bool, sparse_input: bool, constraint: str,
+) -> None:
+    from scipy.sparse import csc_matrix
+
+    x, y, weights = _weighted_problem()
+    if constant:
+        x.fill(1.)
+    design = csc_matrix(x) if sparse_input else x
+    # Last requested, not last in native order. Duplicate requests remain independent.
+    strengths = [0.1, 0.013, 0.05, 0.1]
+    options: dict[str, Any] = dict(
+        sample_weight=weights, coefficient_constraint=constraint, alpha=0.5,
+        penalty_factor=np.linspace(0.5, 1.5, x.shape[1]),
+    )
+    reference = fit_glmnet_path(design, y, strengths, **options)
+    actual = fit_glmnet_path(design, y, strengths, compute_kkt="last", **options)
+    assert all(hasattr(m, "kkt_residual_") for m in reference)
+    assert [hasattr(m, "kkt_residual_") for m in actual] == [False, False, False, True]
+    assert reference[-1].kkt_residual_ == actual[-1].kkt_residual_
+    for a, b in zip(reference, actual, strict=True):
+        np.testing.assert_array_equal(a.coef_, b.coef_)
+        np.testing.assert_array_equal(a.predict_proba(design), b.predict_proba(design))
+        for field in ("intercept_", "path_length_", "native_path_length_", "n_iter_", "lambda_"):
+            assert getattr(a, field) == getattr(b, field)
+
+
+def test_refit_skips_only_discarded_model_diagnostics(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import Mock
+
+    import phenoradar.glmnet as backend
+
+    x, y, weights = _weighted_problem()
+    path = [0.2, 0.08, 0.02, 0.01]
+    reference = fit_glmnet_path(x, y, path, sample_weight=weights)[-1]
+    tracker = Mock(wraps=backend.expit)
+    monkeypatch.setattr(backend, "expit", tracker)
+    estimator = GlmnetLogisticRegression(lambda_=path[-1])
+    source = _source([{"lambda": path[-1]}], [{"lambda": strength} for strength in path])
+    cv._fit_selected_estimator(estimator, x, y, weights, source)
+    assert tracker.call_count == 1
+    assert estimator.path_length_ == len(path)
+    assert estimator.kkt_residual_ == reference.kkt_residual_
+    np.testing.assert_array_equal(estimator.coef_, reference.coef_)

@@ -286,7 +286,6 @@ split:
 {enabled_line}sampling:
   strategy: {sampling_strategy}
   max_samples_per_trait_state_per_group: null
-  sampled_set_count: 1
 """,
     )
     return load_and_resolve_config([config_path])
@@ -800,7 +799,6 @@ dataset:
 sampling:
   strategy: all_samples
   max_samples_per_trait_state_per_group: null
-  sampled_set_count: 1
 """.strip()
         + "\n",
     )
@@ -853,7 +851,6 @@ dataset:
 sampling:
   strategy: all_samples
   max_samples_per_trait_state_per_group: null
-  sampled_set_count: 1
 """.strip()
         + "\n",
     )
@@ -896,7 +893,6 @@ split:
 sampling:
   strategy: all_samples
   max_samples_per_trait_state_per_group: null
-  sampled_set_count: 1
 """.strip()
         + "\n",
     )

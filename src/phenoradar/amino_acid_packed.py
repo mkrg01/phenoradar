@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from copy import copy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from typing import Any
 
@@ -14,7 +14,17 @@ from phenoradar.amino_acid_kernels import native, packed_csc
 INDEX_LIMIT = np.iinfo(np.int32).max
 
 
-def _csc_bytes(matrix: sparse.csc_matrix) -> int:
+@dataclass
+class _IndexedFallback:
+    """One 32-bit (value ID, row) per CSC entry, with exact float64 values."""
+
+    data: np.ndarray
+    indices: np.ndarray
+    indptr: np.ndarray
+    shape: tuple[int, int]
+
+
+def _csc_bytes(matrix: sparse.csc_matrix | _IndexedFallback) -> int:
     return int(matrix.data.nbytes + matrix.indices.nbytes + matrix.indptr.nbytes)
 
 
@@ -26,7 +36,7 @@ class PackedColumns:
     mapping: np.ndarray
     values: np.ndarray
     planes: np.ndarray
-    fallback: sparse.csc_matrix
+    fallback: sparse.csc_matrix | _IndexedFallback
     _scan_plan: tuple[Any, tuple[np.ndarray, ...]] | None = field(
         default=None, init=False, repr=False, compare=False,
     )
@@ -114,7 +124,27 @@ class PackedColumns:
         mapping[~keep] = -1 - np.arange(len(skip), dtype=np.int32)
         return cls(ptr, mapping, palette[keep], planes[keep], fallback)
 
+    def compact(self) -> PackedColumns:
+        """Index repeated fallback values only after merging the columns of a block."""
+        matrix = self.fallback
+        encode = getattr(native, "index_fallback", None)
+        if (encode is None or isinstance(matrix, _IndexedFallback)
+                or matrix.shape[0] > 4096 or matrix.nnz < 4096):
+            return self
+        # Reserve 12 bits for a row and 20 for the dictionary index. Abandon
+        # the attempt unless at least half the double values can be removed.
+        dictionary = np.empty(min(matrix.nnz // 2, 1 << 20), dtype=np.float64)
+        codes = np.empty(matrix.nnz, dtype=np.uint32)
+        count = encode(matrix.data, matrix.indices, dictionary, codes)
+        if not count:
+            return self
+        indexed = _IndexedFallback(dictionary[:count].copy(), codes, matrix.indptr, matrix.shape)
+        return replace(self, fallback=indexed)
+
     def interleave(self, other: PackedColumns, order: np.ndarray) -> PackedColumns:
+        if (isinstance(self.fallback, _IndexedFallback)
+                or isinstance(other.fallback, _IndexedFallback)):
+            raise ValueError("Interleave AA blocks before indexing their fallback values")
         mapping = other.mapping.copy()
         mapping[mapping >= 0] += len(self.values)
         mapping[mapping < 0] -= self.fallback.shape[1]
@@ -133,7 +163,11 @@ class PackedColumns:
     def _prepare_scan(self) -> None:
         structural = (self.mapping, self.planes, self.fallback.indices, self.fallback.indptr)
         owners = tuple(array.tobytes() for array in structural)
-        plan = native.prepare_packed_scan(self.shape[0], len(self.values), *owners)
+        if isinstance(self.fallback, _IndexedFallback):
+            plan = native.prepare_packed_scan(self.shape[0], len(self.values), *owners,
+                                              len(self.fallback.data))
+        else:
+            plan = native.prepare_packed_scan(self.shape[0], len(self.values), *owners)
         mapping, planes, rows, offsets = (
             np.frombuffer(owner, dtype=array.dtype).reshape(array.shape)
             for array, owner in zip(structural, owners, strict=True)
@@ -156,7 +190,10 @@ class PackedColumns:
                     and self.fallback.indices is rows and self.fallback.indptr is offsets):
                 scan(plan, fused, self.values, self.fallback.data, residual, out)
                 return
-        native.scan_packed_columns(fused, *self._buffers(), residual, out)
+        if isinstance(self.fallback, _IndexedFallback):
+            native.scan_packed_columns(fused, *self._buffers(), residual, out, True)
+        else:
+            native.scan_packed_columns(fused, *self._buffers(), residual, out)
 
     def __getstate__(self) -> dict[str, Any]:
         state = self.__dict__.copy()
@@ -166,9 +203,11 @@ class PackedColumns:
     def gather(
         self, columns: np.ndarray, indptr: np.ndarray, data: np.ndarray, indices: np.ndarray,
     ) -> None:
-        native.gather_packed_columns(
-            self.shape[0], *self._buffers(), columns, indptr, data, indices
-        )
+        args = (self.shape[0], *self._buffers(), columns, indptr, data, indices)
+        if isinstance(self.fallback, _IndexedFallback):
+            native.gather_packed_columns(*args, True)
+        else:
+            native.gather_packed_columns(*args)
 
 
 def _pointers(counts: np.ndarray) -> np.ndarray:

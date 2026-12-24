@@ -58,10 +58,10 @@ jobs:
         run: uv run mypy src
       - name: Pytest
         run: uv run pytest -q
-      - name: Build wheel for package-data smoke test
+      - name: Build wheel for the example
         if: matrix.python-version == '3.12'
         run: uv build --wheel
-      - name: Smoke test dataset command from installed wheel
+      - name: Run the documented example from the installed wheel
         if: matrix.python-version == '3.12'
         run: |
           uv venv --python "${{ matrix.python-version }}" "${RUNNER_TEMP}/phenoradar-wheel-smoke"
@@ -79,8 +79,8 @@ jobs:
           assert snapshot["git_source"] == "unavailable"
           assert snapshot["git_commit"] == "unknown"
           PY
-          "${RUNNER_TEMP}/phenoradar-wheel-smoke/bin/phenoradar" dataset --out c4_tiny
-          test -f c4_tiny/species_metadata.tsv
-          test -f c4_tiny/species_trait.tsv
-          test -f c4_tiny/ncbi_tree.nwk
-          test -f c4_tiny/tpm.tsv
+          "${RUNNER_TEMP}/phenoradar-wheel-smoke/bin/phenoradar" dataset
+          cd demo
+          "${RUNNER_TEMP}/phenoradar-wheel-smoke/bin/phenoradar" run -c config.yml --execution-stage full_run
+          test -s runs/*_run_*/cv/figures/performance_metrics.pdf
+          test -s runs/*_run_*/inference/tables/prediction_inference.tsv

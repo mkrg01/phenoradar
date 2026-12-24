@@ -220,8 +220,9 @@ def test_indexed_preprocessing_preserves_repeated_training_rows_and_empty_valida
     _assert_same_preprocessing(expected, actual)
 
 
+@pytest.mark.parametrize("method", ["within_contrast_group", "unpaired", "variance"])
 def test_inner_fold_builder_never_materializes_all_columns_before_selection(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, method: str,
 ) -> None:
     monkeypatch.setattr(cv, "_SPARSE_FILTER_BLOCK_CELLS", 16)
     monkeypatch.setattr(cv, "_NEUTRAL_FILTER_BLOCK_CELLS", 16)
@@ -231,7 +232,7 @@ def test_inner_fold_builder_never_materializes_all_columns_before_selection(
                 "absent_feature_fill": "nan",
                 "missing_expression": {"method": "neutral"},
                 "sparse_feature_filter": {"min_nonzero_fraction": 1.0},
-                "ranked_feature_filter": {"method": "within_contrast_group", "max_features": 2},
+                "ranked_feature_filter": {"method": method, "max_features": 2},
             }},
             "model_selection": {"selected_candidate_count": 1, "inner_cv_strategy": "logo"},
         }

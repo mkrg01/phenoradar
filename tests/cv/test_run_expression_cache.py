@@ -62,7 +62,6 @@ def _config(tmp_path: Path) -> AppConfig:
             "runtime": {"execution_stage": "full_run", "n_jobs": 2},
             "sampling": {
                     "strategy": "all_samples",
-                    "sampled_set_count": 1,
                     "max_samples_per_trait_state_per_group": None,
                 },
             "model_selection": {
@@ -517,7 +516,6 @@ def test_deferred_inference_matches_eager_full_matrix(
                     out.write(f"{species}_copy\t{feature}\t{float(value) * 1.1}\n")
         config.sampling.strategy = "group_balanced"
         config.sampling.max_samples_per_trait_state_per_group = 1
-        config.sampling.sampled_set_count = 2
     split = build_split_artifacts(config).split_manifest
     expected = _run_eager_outer_cv(config, split, monkeypatch)
     actual = run_outer_cv(config, split)
@@ -527,7 +525,7 @@ def test_deferred_inference_matches_eager_full_matrix(
     assert "deferred_inference" in stages
     assert "inference" in set(actual.top_feature_expression["species"])
     if mode == "sampled":
-        assert set(actual.retained_features["sample_set_id"]) == {0, 1}
+        assert set(actual.retained_features["sample_set_id"]) == {0}
     if mode == "dense":
         assert set(actual.retained_features["feature"]) == {"BASE", "DOWN", "UP"}
 

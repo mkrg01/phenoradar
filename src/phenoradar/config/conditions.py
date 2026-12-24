@@ -1,8 +1,9 @@
-"""Ordered multi-condition expansion for scalar configuration fields."""
+"""Ordered multi-condition expansion for scalar sweeps and named settings."""
 
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from hashlib import sha256
@@ -66,12 +67,12 @@ _RANKED_MAX_FEATURES_PATH = (
 )
 _RANKED_MAX_FEATURES_DOTTED_PATH = ".".join(_RANKED_MAX_FEATURES_PATH)
 _TRAINING_GROUP_COUNT_PATH = ("sampling", "training_group_count")
-_GROUP_SUBSAMPLE_REPEAT_INDEX_PATH = (
+_SUBSAMPLE_REPEAT_INDEX_PATH = (
     "sampling",
-    "group_subsample_repeat_index",
+    "subsample_repeat_index",
 )
-_GROUP_SUBSAMPLE_REPEAT_INDEX_DOTTED_PATH = ".".join(
-    _GROUP_SUBSAMPLE_REPEAT_INDEX_PATH
+_SUBSAMPLE_REPEAT_INDEX_DOTTED_PATH = ".".join(
+    _SUBSAMPLE_REPEAT_INDEX_PATH
 )
 
 
@@ -151,19 +152,19 @@ def _collect_dimensions(
 
 
 def _condition_dimensions(raw: dict[str, Any]) -> list[ConditionDimension]:
-    """Collect explicit list axes and the generated group-subsample repeat axis."""
+    """Collect explicit list axes and the generated subsampling repeat axis."""
     sampling = raw.get("sampling")
     if isinstance(sampling, dict):
-        repeat_count = sampling.get("group_subsample_repeats", 1)
+        repeat_count = sampling.get("subsample_repeats", 1)
         if isinstance(repeat_count, list):
             raise ConfigError(
-                "sampling.group_subsample_repeats must be one integer repeat count, "
+                "sampling.subsample_repeats must be one integer repeat count, "
                 "not a condition list"
             )
-        if "group_subsample_repeat_index" in sampling and repeat_count != 1:
+        if "subsample_repeat_index" in sampling and repeat_count != 1:
             raise ConfigError(
-                "sampling.group_subsample_repeat_index is generated internally and "
-                "cannot be combined with group_subsample_repeats greater than 1"
+                "sampling.subsample_repeat_index is generated internally and "
+                "cannot be combined with subsample_repeats greater than 1"
             )
     else:
         repeat_count = 1
@@ -188,7 +189,7 @@ def _condition_dimensions(raw: dict[str, Any]) -> list[ConditionDimension]:
             )
         dimensions.append(
             ConditionDimension(
-                path=_GROUP_SUBSAMPLE_REPEAT_INDEX_PATH,
+                path=_SUBSAMPLE_REPEAT_INDEX_PATH,
                 values=tuple(range(1, repeat_count + 1)),
             )
         )
@@ -229,14 +230,17 @@ def _normalize_inactive_condition_fields(
 
     sampling = raw.get("sampling")
     if isinstance(sampling, dict):
-        if "group_subsample_repeat_index" in sampling:
+        if "subsample_repeat_index" in sampling:
             # The source repeat count is orchestration-only. Each resolved
             # condition executes one generated repeat index.
-            sampling["group_subsample_repeats"] = 1
-        if sampling.get("training_group_count") is None:
-            sampling["group_subsample_repeat_index"] = 1
+            sampling["subsample_repeats"] = 1
+        if (
+            sampling.get("training_group_count") is None
+            and sampling.get("strategy", "all_samples") == "all_samples"
+        ):
+            sampling["subsample_repeat_index"] = 1
             for position, (path, _value) in enumerate(values):
-                if path == _GROUP_SUBSAMPLE_REPEAT_INDEX_DOTTED_PATH:
+                if path == _SUBSAMPLE_REPEAT_INDEX_DOTTED_PATH:
                     values[position] = (path, 1)
 
 
@@ -248,8 +252,11 @@ def _differs_only_by_inactive_fields(
     inactive_paths: set[str] = set()
     if resolved.preprocess.expression.ranked_feature_filter.method == "none":
         inactive_paths.add(_RANKED_MAX_FEATURES_DOTTED_PATH)
-    if resolved.sampling.training_group_count is None:
-        inactive_paths.add(_GROUP_SUBSAMPLE_REPEAT_INDEX_DOTTED_PATH)
+    if (
+        resolved.sampling.training_group_count is None
+        and resolved.sampling.strategy == "all_samples"
+    ):
+        inactive_paths.add(_SUBSAMPLE_REPEAT_INDEX_DOTTED_PATH)
     differing_paths = {
         previous_path
         for (previous_path, previous_value), (current_path, current_value) in zip(
@@ -276,13 +283,56 @@ def _display_value(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
+def _named_study_conditions(
+    raw: dict[str, Any], dimensions: Sequence[ConditionDimension],
+) -> list[tuple[str | None, dict[str, Any]]]:
+    """Expand named overrides without allowing changes to the shared split or sweep axes."""
+    study = raw.pop("study", None)
+    if study is None:
+        return [(None, raw)]
+    if not isinstance(study, dict) or set(study) != {"conditions"}:
+        raise ConfigError("study must contain a conditions list")
+    entries = study["conditions"]
+    if not isinstance(entries, list) or not entries:
+        raise ConfigError("study.conditions must be a nonempty list")
+    reserved = {dimension.path for dimension in dimensions}
+    reserved.update({("sampling", "subsample_repeats"), _SUBSAMPLE_REPEAT_INDEX_PATH})
+
+    def validate_overrides(mapping: dict[str, Any], prefix: tuple[str, ...] = ()) -> None:
+        for key, value in mapping.items():
+            path = (*prefix, key)
+            if _is_forbidden_dimension(path) or path in reserved:
+                raise ConfigError(
+                    f"Study conditions cannot override shared setting {'.'.join(path)}"
+                )
+            if isinstance(value, dict):
+                validate_overrides(value, path)
+
+    scenarios: list[tuple[str | None, dict[str, Any]]] = []
+    names: set[str] = set()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise ConfigError("Each study condition must be a mapping with a name")
+        name = entry.get("name")
+        if not isinstance(name, str) or not name.strip() or name.strip() in names:
+            raise ConfigError("Study condition names must be unique nonempty strings")
+        name = name.strip()
+        names.add(name)
+        overrides = {key: value for key, value in entry.items() if key != "name"}
+        validate_overrides(overrides)
+        if _collect_dimensions(overrides, AppConfig):
+            raise ConfigError("Condition lists belong in the shared config, not named overrides")
+        scenarios.append((name, _deep_merge_dicts(raw, overrides)))
+    return scenarios
+
+
 def has_condition_dimensions(
     config_paths: list[Path],
     execution_stage_override: ExecutionStage | None = None,
 ) -> bool:
     """Return whether a config expands into multiple study conditions."""
     raw = _merged_raw_config(config_paths, execution_stage_override)
-    return bool(_condition_dimensions(raw))
+    return "study" in raw or bool(_condition_dimensions(raw))
 
 
 def load_config_conditions(
@@ -294,6 +344,7 @@ def load_config_conditions(
     """Expand and validate all ordered study conditions in a config."""
     raw = _merged_raw_config(config_paths, execution_stage_override)
     dimensions = tuple(_condition_dimensions(raw))
+    scenarios = _named_study_conditions(raw, dimensions)
     forbidden = [
         dimension.dotted_path
         for dimension in dimensions
@@ -307,13 +358,13 @@ def load_config_conditions(
 
     sampling = raw.get("sampling")
     generated_repeats = (
-        isinstance(sampling, dict) and sampling.get("group_subsample_repeats", 1) != 1
+        isinstance(sampling, dict) and sampling.get("subsample_repeats", 1) != 1
     )
     varying_paths = [
         dimension.dotted_path
         for dimension in dimensions
         if any(value != dimension.values[0] for value in dimension.values[1:])
-        and not (generated_repeats and dimension.path == _GROUP_SUBSAMPLE_REPEAT_INDEX_PATH)
+        and not (generated_repeats and dimension.path == _SUBSAMPLE_REPEAT_INDEX_PATH)
     ]
     if len(varying_paths) > 1:
         raise ConfigError(
@@ -322,48 +373,57 @@ def load_config_conditions(
             + ". Use separate studies to vary different variables."
         )
 
-    combinations = product(*(dimension.values for dimension in dimensions))
     conditions: list[ConfigCondition] = []
     seen_hashes: dict[str, tuple[int, tuple[tuple[str, Any], ...]]] = {}
-    for combination in combinations:
-        condition_raw = deepcopy(raw)
-        values: list[tuple[str, Any]] = []
-        for dimension, value in zip(dimensions, combination, strict=True):
-            _set_path(condition_raw, dimension.path, value)
-            values.append((dimension.dotted_path, value))
-        source_values = tuple(values)
-        _normalize_inactive_condition_fields(condition_raw, values)
-        index = len(conditions) + 1
-        try:
-            resolved = AppConfig.model_validate(condition_raw)
-        except ValidationError as exc:
-            details = ", ".join(f"{path}={_display_value(value)}" for path, value in values)
-            raise ConfigError(f"Invalid generated condition {index} ({details}): {exc}") from exc
-        if require_split_group_col:
-            _require_split_group_col(resolved)
-        digest = _config_sha256(resolved)
-        duplicate = seen_hashes.get(digest)
-        if duplicate is not None:
-            duplicate_index, duplicate_source_values = duplicate
-            if _differs_only_by_inactive_fields(
-                duplicate_source_values,
-                source_values,
-                resolved,
-            ):
-                continue
-            raise ConfigError(
-                f"Generated condition {index} duplicates condition {duplicate_index}; "
-                "remove repeated or inactive condition values"
+    for name, scenario_raw in scenarios:
+        for combination in product(*(dimension.values for dimension in dimensions)):
+            condition_raw = deepcopy(scenario_raw)
+            values: list[tuple[str, Any]] = (
+                [] if name is None else [("study.condition", name)]
             )
-        seen_hashes[digest] = (index, source_values)
-        label = "; ".join(f"{path}={_display_value(value)}" for path, value in values)
-        conditions.append(
-            ConfigCondition(
-                index=index,
-                condition_id=f"cond_{digest[:12]}",
-                label=label,
-                values=tuple(values),
-                config=resolved,
+            for dimension, value in zip(dimensions, combination, strict=True):
+                _set_path(condition_raw, dimension.path, value)
+                values.append((dimension.dotted_path, value))
+            source_values = tuple(values)
+            _normalize_inactive_condition_fields(condition_raw, values)
+            index = len(conditions) + 1
+            try:
+                resolved = AppConfig.model_validate(condition_raw)
+            except ValidationError as exc:
+                details = ", ".join(f"{path}={_display_value(value)}" for path, value in values)
+                raise ConfigError(
+                    f"Invalid generated condition {index} ({details}): {exc}"
+                ) from exc
+            if require_split_group_col:
+                _require_split_group_col(resolved)
+            digest = _config_sha256(resolved)
+            duplicate = seen_hashes.get(digest)
+            if duplicate is not None:
+                duplicate_index, duplicate_source_values = duplicate
+                if _differs_only_by_inactive_fields(
+                    duplicate_source_values,
+                    source_values,
+                    resolved,
+                ):
+                    continue
+                raise ConfigError(
+                    f"Generated condition {index} duplicates condition {duplicate_index}; "
+                    "remove repeated or inactive condition values"
+                )
+            seen_hashes[digest] = (index, source_values)
+            label = "; ".join(f"{path}={_display_value(value)}" for path, value in values)
+            conditions.append(
+                ConfigCondition(
+                    index=index,
+                    condition_id=f"cond_{digest[:12]}",
+                    label=label,
+                    values=tuple(values),
+                    config=resolved,
+                )
             )
+    if scenarios[0][0] is not None:
+        dimensions = (
+            ConditionDimension(("study", "condition"), tuple(name for name, _ in scenarios)),
+            *dimensions,
         )
     return ConfigConditionSet(dimensions=dimensions, conditions=tuple(conditions))

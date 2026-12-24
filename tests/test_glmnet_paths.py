@@ -2,11 +2,14 @@ from __future__ import annotations
 
 from threading import Lock
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import pytest
+from sklearn.exceptions import NotFittedError
 
 import phenoradar.cv as cv
+import phenoradar.glmnet as glmnet
 from phenoradar.config import AppConfig
 from phenoradar.config.schema import CoefficientConstraint
 from phenoradar.glmnet import GlmnetLogisticRegression
@@ -157,6 +160,68 @@ def test_consumed_training_matrix_preserves_the_native_path() -> None:
         assert left.intercept_ == right.intercept_
         assert left.n_iter_ == right.n_iter_
         assert not hasattr(right, "kkt_residual_")
+
+
+@pytest.mark.parametrize("width", [1, 63, 64, 65, 129])
+def test_dense_variation_matches_full_scan(width: int) -> None:
+    x = np.tile(np.arange(width, dtype=float), (5, 1))
+    assert not glmnet._dense_has_variation(x)
+    for index in (0, width - 1):
+        varied = x.copy()
+        varied[0, index] = np.nextafter(varied[0, index], np.inf)
+        assert glmnet._dense_has_variation(varied) == bool(np.any(np.ptp(varied, axis=0) > 0))
+
+
+def test_dense_variation_keeps_late_features_and_respects_zero_weights() -> None:
+    y = np.tile([0, 1], 40)
+    x = np.zeros((len(y), 80))
+    x[0, 0] = 1
+    weights = np.ones(len(y))
+    weights[0] = 0
+    constant, = glmnet.fit_glmnet_path(x, y, [0.01], sample_weight=weights)
+    assert constant.native_path_length_ == 0
+    x[:, -1] = y
+    for sample_weight in (weights, None):
+        model, = glmnet.fit_glmnet_path(x, y, [0.01], sample_weight=sample_weight)
+        assert model.coef_[-1] > 0
+    x[0, -1] = np.nan
+    with pytest.raises(ValueError, match="NaN"):
+        glmnet.fit_glmnet_path(x, y, [0.01])
+
+
+@pytest.mark.parametrize("order", ["C", "F"])
+def test_dense_path_validates_once_with_exact_probabilities(order: str) -> None:
+    fold = _folds()[1]
+    models = glmnet.fit_glmnet_path(fold.x_train, fold.y_train, [0.01, 0.1, 0.01, 0.03])
+    x = fold.x_valid.copy(order=order)
+    expected = [m.predict_proba(x)[:, 1] for m in models]
+    with patch.object(glmnet, "check_array", wraps=glmnet.check_array) as checks:
+        actual = glmnet.predict_glmnet_path(models, x)
+    assert checks.call_count == 1
+    np.testing.assert_array_equal(actual, expected)
+
+
+def test_dense_path_validates_all_columns_and_each_model() -> None:
+    fold = _folds()[1]
+    models = glmnet.fit_glmnet_path(fold.x_train, fold.y_train, [1.0, 2.0])
+    x = fold.x_valid
+    with pytest.raises(NotFittedError):
+        glmnet.predict_glmnet_path([models[0], GlmnetLogisticRegression()], x)
+    models[1].n_features_in_ += 1
+    with pytest.raises(ValueError, match="Expected"):
+        glmnet.predict_glmnet_path(models, x)
+    x[0, -1] = np.nan
+    with pytest.raises(ValueError, match="NaN"):
+        glmnet.predict_glmnet_path(models[:1], x)
+
+
+def test_inner_cv_validates_once_per_fold_and_alpha(monkeypatch: pytest.MonkeyPatch) -> None:
+    folds = _folds()
+    monkeypatch.setattr(cv, "_build_inner_cv_preprocessed_folds", lambda **_kwargs: folds)
+    with patch.object(glmnet, "check_array", wraps=glmnet.check_array) as checks:
+        result = _select(_config(n_jobs=1), [])
+    assert checks.call_count == 6
+    assert len(result.trial_rows) == 18
 
 
 def test_wide_path_prediction_only_uses_exact_nonzero_columns() -> None:

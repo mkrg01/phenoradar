@@ -123,7 +123,7 @@ def test_predict_all_tpm_species_without_metadata_or_training(
         assert figure.with_suffix(".pdf").read_bytes().startswith(b"%PDF-")
         assert not figure.with_suffix(".svg").exists()
     actual = pl.read_csv(run / "inference/tables/prediction_inference.tsv", separator="\t")
-    assert actual["species"].to_list() == expected["species"].to_list()
+    assert actual["sample_id"].to_list() == expected["species"].to_list()
     np.testing.assert_allclose(actual["prob"], expected["prob"], atol=1e-8)
     resolved = yaml.safe_load((run / "resolved_config.yml").read_text())
     assert resolved["dataset"]["orthogroup_tpm"]["path"] == str(tpm)
@@ -337,7 +337,7 @@ def test_predict_cli_overrides_config_and_selects_metadata_species(
     assert result.exit_code == 0, result.output
     run = next((tmp_path / "runs").glob("*_predict_*"))
     prediction = pl.read_csv(run / "inference/tables/prediction_inference.tsv", separator="\t")
-    assert prediction["species"].to_list() == ["novel"]
+    assert prediction["sample_id"].to_list() == ["novel"]
     resolved = yaml.safe_load((run / "resolved_config.yml").read_text())
     assert resolved["dataset"]["orthogroup_tpm"]["path"] == str(tpm)
     assert resolved["dataset"]["metadata"]["path"] == str(metadata)
@@ -381,7 +381,7 @@ def test_predict_accepts_custom_columns_with_explicit_null_metadata(
     assert result.exit_code == 0, result.output
     run = next((tmp_path / "runs").glob("*_predict_*"))
     prediction = pl.read_csv(run / "inference/tables/prediction_inference.tsv", separator="\t")
-    assert prediction["species"].to_list() == ["novel"]
+    assert prediction["sample_id"].to_list() == ["novel"]
 
 
 @pytest.mark.parametrize(

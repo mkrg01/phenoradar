@@ -20,7 +20,7 @@ from phenoradar.config.schema import CoefficientGroup, FigureFormat
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
-    from phenoradar.orthogroup_enrichment import EnrichmentTest
+    from phenoradar.orthogroup_enrichment import EnrichmentTest, MapManSummaryRow
 
 _MAX_DISPLAY_TERMS = 12
 _FIGURE_WIDTH = 180 / 25.4
@@ -267,30 +267,18 @@ def plot_fold_summary(
 
 def plot_enrichment_summary(
     destination: Path,
-    cv_results: dict[CoefficientGroup, dict[str, list[EnrichmentTest]]],
-    final_results: dict[CoefficientGroup, list[EnrichmentTest]],
-    final_counts: dict[CoefficientGroup, dict[str, int]],
-    terms: dict[str, str], fdr: float, formats: list[FigureFormat],
+    rows: list[MapManSummaryRow],
+    fdr: float,
+    formats: list[FigureFormat],
 ) -> None:
     """Show the union of significant bins in CV or the final model, with exact OG counts."""
     with rc_context(_FIGURE_STYLE):
-        rows = []
-        for group, results in cv_results.items():
-            final = {test.term_id: test for test in final_results[group]}
-            significant = {term: sum(test.adjusted_p_value < fdr for test in tests)
-                           for term, tests in results.items()}
-            shown = {term for term, n in significant.items() if n} | {
-                term for term, test in final.items() if test.adjusted_p_value < fdr
-            }
-            for term in sorted(shown, key=lambda t: (-significant.get(t, 0),
-                    final[t].adjusted_p_value if t in final else 1., t)):
-                rows.append((group, term, final.get(term), significant.get(term, 0),
-                             len(results.get(term, [])), final_counts[group].get(term, 0)))
         if not rows:
             _empty_plot(destination, "No MapMan bins passed the FDR threshold.", formats)
             return
-        labels, centers, height = _term_rows([row[1] for row in rows], terms)
-        fig = _figure(max(2.6, height + 1.2 + .25 * len({row[0] for row in rows})))
+        terms = {row.bin_id: row.name for row in rows}
+        labels, centers, height = _term_rows([row.bin_id for row in rows], terms)
+        fig = _figure(max(2.6, height + 1.2 + .25 * len({row.coefficient_group for row in rows})))
         left, right = fig.subplots(1, 2, sharey=True, gridspec_kw={"width_ratios": [1.15, 1]})
         # Add a small heading band at each coefficient-group boundary.
         offset = 0.0
@@ -298,12 +286,13 @@ def plot_enrichment_summary(
         ticks, tick_labels, tick_colors = [], [], []
         group_colors = coefficient_group_colors()
         for index, (row, label) in enumerate(zip(rows, labels, strict=True)):
-            if row[0] != previous:
+            group = row.coefficient_group
+            if group != previous:
                 ticks.append(centers[index] + offset)
-                tick_labels.append(f"{row[0].capitalize()} coefficients")
-                tick_colors.append(group_colors[row[0]])
+                tick_labels.append(f"{group.capitalize()} coefficients")
+                tick_colors.append(group_colors[group])
                 offset += .25
-                previous = row[0]
+                previous = group
             centers[index] += offset
             ticks.append(centers[index])
             tick_labels.append(label)
@@ -314,11 +303,12 @@ def plot_enrichment_summary(
             if label.get_text().endswith(" coefficients"):
                 label.set_fontweight("bold")
         left.set_ylim(height + offset, 0)
-        maximum = max((row[2].fold_enrichment for row in rows if row[2] is not None), default=1.)
-        minimum = min((row[2].fold_enrichment for row in rows
-                       if row[2] is not None and row[2].fold_enrichment > 0), default=1.)
+        enrichments = [row.final_fold_enrichment for row in rows
+                       if row.final_fold_enrichment is not None]
+        maximum = max(enrichments, default=1.)
+        minimum = min((value for value in enrichments if value > 0), default=1.)
         floor = min(.5, minimum / 2)
-        if any(row[2] is not None and row[2].fold_enrichment == 0 for row in rows):
+        if 0 in enrichments:
             left.set_xscale("symlog", linthresh=floor)
             left.set_xlim(0, max(2., maximum * 3))
         else:
@@ -328,21 +318,24 @@ def plot_enrichment_summary(
         left.xaxis.set_minor_locator(NullLocator())
         left.axvline(1, color=figure_colors().threshold, ls="--", lw=.65)
         for y, row in zip(centers, rows, strict=True):
-            group, _, test, significant_count, tested, count = row
-            color = group_colors[group]
-            if test is not None:
-                left.scatter(test.fold_enrichment, y, s=35, edgecolors=color,
-                             facecolors=color if test.adjusted_p_value < fdr else "white",
+            color = group_colors[row.coefficient_group]
+            count = row.final_selected_ogs
+            enrichment = row.final_fold_enrichment
+            p_value = row.final_adjusted_p_value
+            if enrichment is not None and p_value is not None:
+                left.scatter(enrichment, y, s=35, edgecolors=color,
+                             facecolors=color if p_value < fdr else "white",
                              linewidths=1.1, zorder=3)
-                left.annotate(f"{count} OG{'s' if count != 1 else ''}", (test.fold_enrichment, y),
+                left.annotate(f"{count} OG{'s' if count != 1 else ''}", (enrichment, y),
                               xytext=(5, 0), textcoords="offset points", va="center", fontsize=7)
             else:
                 left.text(.02, y, f"NA ({count} OG{'s' if count != 1 else ''})",
                           transform=left.get_yaxis_transform(), va="center", fontsize=7)
-            if tested:
-                percent = significant_count / tested * 100
+            percent = row.significant_cv_folds_pct
+            if percent is not None:
                 right.barh(y, percent, height=.14, color=color)
-                right.text(percent + 2, y, f"{significant_count}/{tested}", va="center", fontsize=7)
+                right.text(percent + 2, y, f"{row.n_folds_significant}/{row.n_folds_tested}",
+                           va="center", fontsize=7)
             else:
                 right.text(2, y, "NA", va="center", fontsize=7)
         left.set(title="Final model", xlabel="Fold enrichment")

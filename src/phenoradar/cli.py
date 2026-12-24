@@ -53,6 +53,7 @@ from phenoradar.cv import (
     run_outer_cv,
 )
 from phenoradar.cv_display import fold_group_labels
+from phenoradar.example_data import EXAMPLE_DIRECTORY, write_example_data
 from phenoradar.expression_input_cache import (
     ExpressionCacheError,
     ExpressionSource,
@@ -112,12 +113,7 @@ from phenoradar.study import (
     write_condition_manifest,
     write_config_differences,
 )
-from phenoradar.testdata import (
-    BUNDLED_C4_TINY_SOURCE,
-    TestDataError,
-    fetch_c4_tiny_test_data,
-    resolve_c4_tiny_base_url,
-)
+from phenoradar.table_io import write_predictions, write_tsv
 from phenoradar.timing import TimingRecorder, run_timing_summary
 from phenoradar.tree_prediction import (
     TreePredictionError,
@@ -764,7 +760,6 @@ def _run_single(
             raise typer.BadParameter(str(exc)) from exc
 
     if resolved.feature_mode in {"amino_acid", "combined"}:
-        from phenoradar.amino_acid import AlignmentError
         from phenoradar.amino_acid_run import run_amino_acid
 
         try:
@@ -773,9 +768,7 @@ def _run_single(
                 resolved, destination, split_override=split_artifacts_override,
                 study_context=study_context, progress=_log,
             )
-        except (
-            AlignmentError, CVError, FigureError, OrthoDBDownloadError, SplitError, OSError,
-        ) as exc:
+        except (OSError, ValueError, pl.exceptions.PolarsError) as exc:
             raise typer.BadParameter(str(exc)) from exc
         typer.echo(f"Wrote {resolved.feature_mode} run artifacts at {result}")
         return result
@@ -970,6 +963,9 @@ def _run_single(
                     )
             except (ValueError, OSError, pl.exceptions.PolarsError) as exc:
                 raise typer.BadParameter(str(exc)) from exc
+        # Closing the run cache releases dense arrays. Its validated Parquet
+        # snapshot remains readable by the expression diagnostics.
+        figure_expression_builder = expression_cache.prepared_builder
     table_dirs = _run_table_dirs(run_dir)
     split_tables_dir = table_dirs["split"]
     cv_tables_dir = table_dirs["cv"]
@@ -988,12 +984,8 @@ def _run_single(
     split_artifacts.fold_diagnostics.write_csv(
         split_tables_dir / "fold_diagnostics.tsv", separator="\t"
     )
-    cv_artifacts.metrics_cv.write_csv(
-        cv_tables_dir / "metrics_cv.tsv", separator="\t", float_precision=8, null_value="NA"
-    )
-    cv_artifacts.loss_by_split_cv.write_csv(
-        cv_tables_dir / "loss_by_split_cv.tsv", separator="\t", float_precision=8, null_value="NA"
-    )
+    write_tsv(cv_artifacts.metrics_cv, cv_tables_dir / "metrics_cv.tsv")
+    write_tsv(cv_artifacts.loss_by_split_cv, cv_tables_dir / "loss_by_split_cv.tsv")
     cv_artifacts.thresholds.write_csv(
         model_tables_dir / "thresholds.tsv", separator="\t", float_precision=8, null_value="NA"
     )
@@ -1003,24 +995,12 @@ def _run_single(
         float_precision=8,
         null_value="NA",
     )
-    cv_artifacts.feature_importance.write_csv(
-        cv_tables_dir / "feature_importance.tsv", separator="\t", float_precision=8, null_value="NA"
+    write_tsv(cv_artifacts.feature_importance, cv_tables_dir / "feature_importance.tsv")
+    write_tsv(
+        cv_artifacts.feature_importance_by_fold, cv_tables_dir / "feature_importance_by_fold.tsv",
     )
-    cv_artifacts.feature_importance_by_fold.write_csv(
-        cv_tables_dir / "feature_importance_by_fold.tsv",
-        separator="\t",
-        float_precision=8,
-        null_value="NA",
-    )
-    cv_artifacts.coefficients.write_csv(
-        cv_tables_dir / "coefficients.tsv", separator="\t", float_precision=8, null_value="NA"
-    )
-    cv_artifacts.coefficients_by_fold.write_csv(
-        cv_tables_dir / "coefficients_by_fold.tsv",
-        separator="\t",
-        float_precision=8,
-        null_value="NA",
-    )
+    write_tsv(cv_artifacts.coefficients, cv_tables_dir / "coefficients.tsv")
+    write_tsv(cv_artifacts.coefficients_by_fold, cv_tables_dir / "coefficients_by_fold.tsv")
     cv_artifacts.feature_stability_by_feature.write_csv(
         cv_tables_dir / "feature_stability_by_feature.tsv",
         separator="\t",
@@ -1039,9 +1019,7 @@ def _run_single(
         float_precision=12,
         null_value="NA",
     )
-    cv_artifacts.oof_predictions.write_csv(
-        cv_tables_dir / "prediction_cv.tsv", separator="\t", float_precision=8, null_value="NA"
-    )
+    write_predictions(cv_artifacts.oof_predictions, cv_tables_dir / "prediction_cv.tsv")
     write_abstention_artifacts(cv_artifacts.oof_predictions, cv_tables_dir)
     cv_species_evidence = getattr(cv_artifacts, "cv_species_evidence", None)
     cv_species_feature_evidence = getattr(
@@ -1056,31 +1034,14 @@ def _run_single(
         and isinstance(cv_species_reference_expression, pl.DataFrame)
         and cv_species_feature_evidence.height > 0
     ):
-        cv_species_evidence.write_csv(
-            cv_tables_dir / "cv_species_evidence.tsv",
-            separator="\t",
-            float_precision=8,
-            null_value="NA",
-        )
-        cv_species_feature_evidence.write_csv(
-            cv_tables_dir / "cv_species_feature_evidence.tsv",
-            separator="\t",
-            float_precision=8,
-            null_value="NA",
-        )
-        cv_species_reference_expression.write_csv(
+        write_tsv(cv_species_evidence, cv_tables_dir / "cv_species_evidence.tsv")
+        write_tsv(cv_species_feature_evidence, cv_tables_dir / "cv_species_feature_evidence.tsv")
+        write_tsv(
+            cv_species_reference_expression,
             cv_tables_dir / "cv_species_reference_expression.tsv",
-            separator="\t",
-            float_precision=8,
-            null_value="NA",
         )
     if cv_artifacts.ensemble_model_probs is not None:
-        cv_artifacts.ensemble_model_probs.write_csv(
-            cv_tables_dir / "ensemble_model_probs.tsv",
-            separator="\t",
-            float_precision=8,
-            null_value="NA",
-        )
+        write_tsv(cv_artifacts.ensemble_model_probs, cv_tables_dir / "ensemble_model_probs.tsv")
     if cv_artifacts.model_selection_trials is not None:
         cv_artifacts.model_selection_trials.write_csv(
             cv_tables_dir / "model_selection_trials.tsv",
@@ -1104,29 +1065,22 @@ def _run_single(
             final_refit_artifacts.pred_external_test, external_test_tables_dir
         )
         write_abstention_artifacts(final_refit_artifacts.pred_inference, inference_tables_dir)
-        final_refit_artifacts.pred_external_test.write_csv(
+        write_predictions(
+            final_refit_artifacts.pred_external_test,
             external_test_tables_dir / "prediction_external_test.tsv",
-            separator="\t",
-            float_precision=8,
-            null_value="NA",
         )
-        external_test_metrics(final_refit_artifacts.pred_external_test).write_csv(
+        write_tsv(
+            external_test_metrics(final_refit_artifacts.pred_external_test),
             external_test_tables_dir / "metrics_external_test.tsv",
-            separator="\t", float_precision=8, null_value="NA",
         )
-        final_refit_artifacts.pred_inference.write_csv(
-            inference_tables_dir / "prediction_inference.tsv",
-            separator="\t",
-            float_precision=8,
-            null_value="NA",
+        write_predictions(
+            final_refit_artifacts.pred_inference, inference_tables_dir / "prediction_inference.tsv",
         )
         inference_predictions_by_fold = getattr(cv_artifacts, "inference_predictions_by_fold", None)
         if isinstance(inference_predictions_by_fold, pl.DataFrame):
-            inference_predictions_by_fold.write_csv(
+            write_tsv(
+                inference_predictions_by_fold.rename({"species": "sample_id"}),
                 inference_tables_dir / "prediction_inference_by_fold.tsv",
-                separator="\t",
-                float_precision=8,
-                null_value="NA",
             )
         if phylogenetic_artifacts is None:
             try:
@@ -1170,14 +1124,10 @@ def _run_single(
                 ]
             for evidence_table, name in evidence_tables:
                 if not evidence_table.is_empty():
-                    evidence_table.write_csv(
-                        tables_dir / name, separator="\t", float_precision=8, null_value="NA",
-                    )
-        final_refit_artifacts.loss_by_split_final_refit.write_csv(
+                    write_tsv(evidence_table, tables_dir / name)
+        write_tsv(
+            final_refit_artifacts.loss_by_split_final_refit,
             external_test_tables_dir / "loss_by_split_final_refit.tsv",
-            separator="\t",
-            float_precision=8,
-            null_value="NA",
         )
         final_refit_table_specs = (
             ("feature_importance", "final_refit_feature_importance.tsv"),
@@ -1193,12 +1143,7 @@ def _run_single(
         for attribute_name, table_name in final_refit_table_specs:
             table = getattr(final_refit_artifacts, attribute_name, None)
             if isinstance(table, pl.DataFrame):
-                table.write_csv(
-                    model_tables_dir / table_name,
-                    separator="\t",
-                    float_precision=8,
-                    null_value="NA",
-                )
+                write_tsv(table, model_tables_dir / table_name)
         if final_refit_artifacts.model_selection_selected is not None:
             selected_tables.append(final_refit_artifacts.model_selection_selected)
         _log("Export model bundle.")
@@ -1460,18 +1405,15 @@ def _run_single(
             None if final_refit_artifacts is None else final_refit_artifacts.pred_external_test
         ),
     )
-    classification_summary.write_csv(
-        summary_tables_dir / "classification_summary.tsv",
-        separator="\t",
-        float_precision=8,
-        null_value="NA",
-    )
+    write_tsv(classification_summary, summary_tables_dir / "classification_summary.tsv")
 
+    render = not (study_context and study_context.get("skip_condition_figures", False))
     group_summary_warnings: list[str] = []
     group_summary_warnings.extend(
         _write_group_summary_artifacts(
             run_dir=run_dir,
             stage="cv",
+            render=render,
             predictions=cv_artifacts.oof_predictions,
             source_table_name="prediction_cv.tsv",
             config=resolved,
@@ -1484,6 +1426,7 @@ def _run_single(
                 _write_group_summary_artifacts(
                     run_dir=run_dir,
                     stage="external_test",
+                    render=render,
                     predictions=final_refit_artifacts.pred_external_test,
                     source_table_name="prediction_external_test.tsv",
                     config=resolved,
@@ -1495,6 +1438,7 @@ def _run_single(
                 _write_group_summary_artifacts(
                     run_dir=run_dir,
                     stage="inference",
+                    render=render,
                     predictions=final_refit_artifacts.pred_inference,
                     source_table_name="prediction_inference.tsv",
                     config=resolved,
@@ -1510,9 +1454,7 @@ def _run_single(
 
     figure_generation_started = timing_recorder.start()
     with (
-        use_figure_settings(
-            resolved.report.figures, group_col=resolved.dataset.metadata.split_group_col,
-        ),
+        use_figure_settings(resolved.report.figures),
         FigureWorkers(_artifact_parallel_workers(resolved)) as figure_workers,
     ):
         figure_warnings: list[str] = []
@@ -1574,11 +1516,12 @@ def _run_single(
                 )
             except OrthogroupAnnotationError as exc:
                 raise typer.BadParameter(str(exc)) from exc
-        _log("Generate run figures.")
+        _log("Generate run figures." if render else "Write figure data without condition plots.")
         with timing_recorder.measure(scope="figures", stage="run_figures"):
             try:
                 figure_warnings = write_run_figures(
                     run_dir=run_dir,
+                    render=render,
                     metrics_cv=cv_artifacts.metrics_cv,
                     oof_predictions=cv_artifacts.oof_predictions,
                     cv_group_labels=fold_group_labels(split_artifacts.fold_validation_groups) or {},
@@ -1663,6 +1606,8 @@ def _run_single(
                 expression_orthogroups(
                     cv_artifacts.feature_importance, resolved.report.figures.top_features),
                 annotations=orthogroup_annotations,
+                expression_builder=figure_expression_builder,
+                render=render,
             ))
         if atlas_enabled:
             from phenoradar.cell_type_enrichment import expression_candidates
@@ -1671,7 +1616,7 @@ def _run_single(
             with timing_recorder.measure(scope="figures", stage="cell_type_expression"):
                 try:
                     figure_warnings.extend(write_cell_type_expression_figures(
-                        run_dir, resolved, expression_importance=(
+                        run_dir, resolved, render=render, expression_importance=(
                             cv_artifacts.feature_importance
                             if final_refit_artifacts is None
                             else final_refit_feature_importance
@@ -1685,7 +1630,7 @@ def _run_single(
                     raise typer.BadParameter(str(exc)) from exc
         with timing_recorder.measure(scope="figures", stage="cv_species_evidence"):
             if (
-                isinstance(cv_species_evidence, pl.DataFrame)
+                render and isinstance(cv_species_evidence, pl.DataFrame)
                 and isinstance(cv_species_feature_evidence, pl.DataFrame)
                 and isinstance(cv_species_reference_expression, pl.DataFrame)
                 and cv_species_feature_evidence.height > 0
@@ -1716,7 +1661,8 @@ def _run_single(
                 (candidate_evidence_artifacts, "candidate"),
                 (external_species_evidence, "external_test"),
             ]:
-                if evidence_artifacts is None or evidence_artifacts.candidates.is_empty():
+                if (not render or evidence_artifacts is None
+                        or evidence_artifacts.candidates.is_empty()):
                     continue
                 try:
                     _, candidate_figure_warnings = write_candidate_evidence_figures(
@@ -1742,6 +1688,7 @@ def _run_single(
             if tree_path is not None:
                 try:
                     tree_warnings = write_run_tree_prediction_artifacts(
+                        render=render,
                         preserve_missing=resolved.preprocess.expression.missing_expression.method
                         == "neutral",
                         zero_as_missing=resolved.preprocess.expression.missing_expression.zero_as_missing,
@@ -1773,6 +1720,12 @@ def _run_single(
                         top_feature_expression=getattr(
                             cv_artifacts, "top_feature_expression", None
                         ),
+                        external_expression=getattr(
+                            final_refit_artifacts, "top_feature_expression_external", None
+                        ),
+                        inference_expression=getattr(
+                            final_refit_artifacts, "top_feature_expression_inference", None
+                        ),
                         feature_limit=resolved.report.figures.top_features,
                         orthogroup_annotations=orthogroup_annotations,
                         parallel_workers=_artifact_parallel_workers(resolved),
@@ -1788,7 +1741,8 @@ def _run_single(
         scope="run",
         stage="figure_generation",
     )
-    _log(f"Run figures generated (figure_warnings={len(figure_warnings)}).")
+    if render:
+        _log(f"Run figures generated (figure_warnings={len(figure_warnings)}).")
 
     if resolved.report.go_enrichment.enabled:
         from phenoradar.go_enrichment import write_go_enrichment
@@ -1899,6 +1853,9 @@ def _run_single(
         metadata_path=metadata_path,
         start_time=start_time,
     )
+    if not render:
+        typer.echo(f"Wrote condition tables at {run_dir} (condition plots skipped).")
+        return run_dir
     full_run_suffix = ""
     if final_refit_artifacts is not None:
         full_run_suffix = (
@@ -1975,6 +1932,7 @@ def _run_condition_study(
     verbose: bool,
     quiet: bool,
     resume_dir: Path | None,
+    skip_condition_figures: bool = False,
 ) -> Path:
     log_verbosity = _resolve_log_verbosity(verbose=verbose, quiet=quiet)
     session_start = datetime.now(UTC)
@@ -1994,6 +1952,12 @@ def _run_condition_study(
             study_metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             raise typer.BadParameter(f"Failed to read study metadata: {metadata_path}") from exc
+        stored_skip = bool(study_metadata.get("skip_condition_figures", False))
+        if skip_condition_figures and not stored_skip:
+            raise typer.BadParameter(
+                "Cannot change --skip-condition-figures when resuming an existing study"
+            )
+        skip_condition_figures = stored_skip
         study_metadata["status"] = "running"
         study_metadata["resume_time"] = session_start.isoformat()
     else:
@@ -2008,6 +1972,7 @@ def _run_condition_study(
         study_metadata = {
             "command": "run",
             "mode": "multi_condition",
+            "skip_condition_figures": skip_condition_figures,
             "status": "running",
             "start_time": session_start.isoformat(),
             "source_config": str(config_paths[0].resolve()),
@@ -2085,6 +2050,7 @@ def _run_condition_study(
                         "condition_index": condition.index,
                         "condition_id": condition.condition_id,
                         "condition_label": condition.label,
+                        "skip_condition_figures": skip_condition_figures,
                     },
                 )
                 metadata = json.loads(
@@ -2107,10 +2073,7 @@ def _run_condition_study(
             write_condition_manifest(study_dir, manifest_rows)
 
     try:
-        with use_figure_settings(
-            condition_set.conditions[0].config.report.figures,
-            group_col=condition_set.conditions[0].config.dataset.metadata.split_group_col,
-        ):
+        with use_figure_settings(condition_set.conditions[0].config.report.figures):
             report_artifacts = generate_study_report(study_dir, manifest_rows)
     except Exception as exc:
         study_metadata["status"] = "report_failed"
@@ -2153,6 +2116,14 @@ def run(
     verbose: VerboseArg = False,
     quiet: QuietArg = False,
     resume: ResumeStudyArg = None,
+    skip_condition_figures: Annotated[
+        bool,
+        typer.Option(
+            "--skip-condition-figures",
+            help="Skip per-condition model and prediction plots in expression studies. "
+                 "Keep the tables and study comparison plots.",
+        ),
+    ] = False,
 ) -> None:
     """Run training/evaluation pipeline."""
     config_paths = _normalize_config_paths(config)
@@ -2177,6 +2148,13 @@ def run(
     except ConfigError as exc:
         raise typer.BadParameter(str(exc)) from exc
 
+    if skip_condition_figures and (
+        not contains_conditions or len(condition_set.conditions) < 2
+        or any(item.config.feature_mode != "expression" for item in condition_set.conditions)
+    ):
+        raise typer.BadParameter(
+            "--skip-condition-figures requires a multi-condition expression study"
+        )
     if not contains_conditions:
         if resume is not None:
             raise typer.BadParameter("--resume requires a config with multiple conditions")
@@ -2208,14 +2186,41 @@ def run(
         verbose=verbose,
         quiet=quiet,
         resume_dir=resume,
+        skip_condition_figures=skip_condition_figures,
     )
+
+
+@app.command("plot-cv")
+def plot_cv(
+    condition_dir: Annotated[Path, typer.Argument(exists=True, file_okay=False)],
+    output: Annotated[Path, typer.Option("--out-dir", help="New output directory.")],
+    species_evidence: Annotated[
+        bool, typer.Option("--species-evidence", help="Also plot saved per-species evidence."),
+    ] = False,
+) -> None:
+    """Draw core CV and OG expression plots from saved tables without refitting."""
+    from phenoradar.saved_cv_figures import render_saved_cv
+
+    try:
+        config = load_and_resolve_config([condition_dir / "resolved_config.yml"])
+        if config.feature_mode != "expression":
+            raise typer.BadParameter("plot-cv requires an expression run")
+        warnings = render_saved_cv(
+            condition_dir, output, config, species_evidence=species_evidence,
+            workers=_artifact_parallel_workers(config),
+        )
+    except (ConfigError, FigureError, OSError, pl.exceptions.PolarsError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    for message in warnings:
+        typer.echo(message, err=True)
+    typer.echo(f"Wrote CV figures at {output / 'cv/figures'}.")
 
 
 @app.command("go-enrichment")
 def go_enrichment_command(
     run_dir: Annotated[Path, typer.Argument(exists=True, file_okay=False, resolve_path=True)],
 ) -> None:
-    """Run signed GO enrichment on an existing expression run without retraining."""
+    """Run GO enrichment on a completed expression or amino-acid run."""
     from phenoradar.go_enrichment import write_go_enrichment
 
     try:
@@ -2237,7 +2242,7 @@ def kegg_enrichment_command(
         ),
     ] = None,
 ) -> None:
-    """Run signed KEGG module and pathway enrichment on an existing expression run."""
+    """Test KEGG modules and pathways in a completed expression or amino-acid run."""
     from phenoradar.kegg_enrichment import write_kegg_enrichment
 
     try:
@@ -2262,7 +2267,7 @@ def mapman_enrichment_command(
     ] = None,
     bin_depth: Annotated[int | None, typer.Option(min=1, help="MapMan hierarchy depth.")] = None,
 ) -> None:
-    """Test MapMan bins for signed OG coefficients in a completed expression run."""
+    """Test MapMan bins in a completed expression or amino-acid run."""
     from phenoradar.mapman_enrichment import write_mapman_enrichment
 
     try:
@@ -2328,52 +2333,35 @@ def dataset(
             "--out",
             file_okay=False,
             dir_okay=True,
-            help="Output directory for compact C4 test data.",
+            help="Output directory for the synthetic expression example.",
         ),
-    ] = Path("testdata/c4_tiny"),
-    base_url: Annotated[
-        str | None,
-        typer.Option(
-            "--base-url",
-            help=(
-                "Optional base URL containing c4_tiny dataset files. "
-                "By default the dataset bundled with PhenoRadar is copied; "
-                "an external source can also be set via PHENORADAR_TESTDATA_BASE_URL."
-            ),
-        ),
-    ] = None,
+    ] = EXAMPLE_DIRECTORY,
     force: Annotated[
         bool,
         typer.Option(
             "--force",
-            help="Overwrite existing files when checksum differs from expected values.",
+            help="Overwrite example files with different contents.",
         ),
     ] = False,
     verbose: VerboseArg = False,
     quiet: QuietArg = False,
 ) -> None:
-    """Install compact bundled test data, optionally from a custom base URL."""
+    """Generate synthetic expression data and a runnable configuration."""
     start_time = datetime.now(UTC)
     log_verbosity = _resolve_log_verbosity(verbose=verbose, quiet=quiet)
     _progress_log(
         "dataset",
-        "Install compact test data files.",
+        "Generate synthetic expression example.",
         start_time=start_time,
         log_verbosity=log_verbosity,
     )
     try:
-        resolved_base_url = resolve_c4_tiny_base_url(base_url)
-        written_paths = fetch_c4_tiny_test_data(
-            out,
-            base_url=resolved_base_url,
-            overwrite=force,
-        )
-    except TestDataError as exc:
+        written_paths = write_example_data(out, overwrite=force)
+    except (OSError, ValueError) as exc:
         raise typer.BadParameter(str(exc)) from exc
 
     file_names = ", ".join(path.name for path in written_paths)
-    resolved_source = resolved_base_url or BUNDLED_C4_TINY_SOURCE
-    typer.echo(f"Installed test data into {out} from {resolved_source} ({file_names}).")
+    typer.echo(f"Wrote synthetic example to {out} ({file_names}).")
     _progress_log(
         "dataset",
         "Completed.",
@@ -2458,7 +2446,6 @@ def predict(
     except (OSError, ValueError):
         bundle_manifest = {}
     if bundle_manifest.get("feature_mode") in {"amino_acid", "combined"}:
-        from phenoradar.amino_acid import AlignmentError
         from phenoradar.amino_acid_run import predict_amino_acid
 
         combined = bundle_manifest.get("feature_mode") == "combined"
@@ -2513,8 +2500,9 @@ def predict(
                 group_display_name=sequence_inputs.report.figures.group_display_name,
                 group_short_display_name=sequence_inputs.report.figures.group_short_display_name,
                 prediction_dataset=sequence_inputs.dataset,
+                prediction_report=sequence_inputs.report,
             )
-        except (AlignmentError, CVError, OSError, ValueError) as exc:
+        except (OSError, ValueError, pl.exceptions.PolarsError) as exc:
             raise typer.BadParameter(str(exc)) from exc
         for warning in sequence_warnings:
             _warning_log("predict", warning, start_time=start_time)
@@ -2586,12 +2574,7 @@ def predict(
     run_dir = _build_run_dir("predict")
     inference_tables_dir = _stage_tables_dir(run_dir, "inference")
     write_resolved_config(resolved, run_dir / "resolved_config.yml")
-    pred_predict.write_csv(
-        inference_tables_dir / "prediction_inference.tsv",
-        separator="\t",
-        float_precision=8,
-        null_value="NA",
-    )
+    write_predictions(pred_predict, inference_tables_dir / "prediction_inference.tsv")
     write_abstention_artifacts(pred_predict, inference_tables_dir)
     try:
         with timing_recorder.measure(scope="predict", stage="phylogenetic_imputation"):
@@ -2613,8 +2596,7 @@ def predict(
             (evidence.reference_expression, "candidate_reference_expression.tsv"),
             (evidence.model_predictions, "candidate_model_probabilities.tsv"),
         ]:
-            table.write_csv(inference_tables_dir / name, separator="\t",
-                            float_precision=8, null_value="NA")
+            write_tsv(table, inference_tables_dir / name)
     if pred_predict.height > 0:
         predict_warnings.extend(
             _write_group_summary_artifacts(
@@ -2664,7 +2646,7 @@ def predict(
                 for entry, model in zip(bundle_preprocess_entries(bundle), bundle.models,
                                         strict=True)
             ])
-            with use_figure_settings(resolved.report.figures, group_col=contrast_group_col):
+            with use_figure_settings(resolved.report.figures):
                 tree_warnings = write_predict_tree_prediction_artifacts(
                     run_dir=run_dir,
                     tree_path=Path(tree_path),

@@ -148,7 +148,7 @@ def test_disabled_or_no_unknowns_do_not_require_tree_or_nwkit(tmp_path: Path) ->
     assert not (tmp_path / "inference").exists()
 
 
-@pytest.mark.parametrize("missing", ["tree", "lengths", "nwkit"])
+@pytest.mark.parametrize("missing", ["tree", "file", "lengths", "nwkit"])
 def test_default_skips_unavailable_imputation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing: str
 ) -> None:
@@ -158,7 +158,8 @@ def test_default_skips_unavailable_imputation(
     tree = tmp_path / "tree.nwk"
     if missing != "tree":
         pytest.importorskip("ete4")
-        tree.write_text("((a,b,u),(c,d,v,w));" if missing == "lengths" else "(a:1,u:1);")
+        if missing != "file":
+            tree.write_text("((a,b,u),(c,d,v,w));" if missing == "lengths" else "(a:1,u:1);")
     if missing == "nwkit":
         monkeypatch.setattr(module.shutil, "which", lambda name: None)
         monkeypatch.setattr(module.sys, "executable", str(tmp_path / "python"))
@@ -170,7 +171,10 @@ def test_default_skips_unavailable_imputation(
         config, predictions=predictions(), bundled_traits=references(), run_dir=tmp_path
     )
 
-    expected = {"tree": "dataset.tree_path", "lengths": "branch lengths", "nwkit": "nwkit"}
+    expected = {
+        "tree": "dataset.tree_path", "file": "Cannot read imputation tree",
+        "lengths": "branch lengths", "nwkit": "nwkit",
+    }
     assert expected[missing] in artifacts.warnings[0]
     assert not (tmp_path / "inference").exists()
 

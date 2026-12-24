@@ -1,166 +1,78 @@
-# Data format
+# Input formats
 
-Prepare inputs in the separate `phenoradar_prep` repository. PhenoRadar reads
-prepared metadata and expression TSVs for training, evaluation, and prediction.
-Sequence inputs are described in [amino-acid and combined modes](amino-acid.md#inputs).
+Use the same sample IDs in the metadata, expression tables, alignments, and
+tree. [`phenoradar_prep`](https://github.com/mkrg01/phenoradar_prep) can prepare
+these files. For protein FASTA files and sequence-level TPMs, see the
+[alignment formats](amino-acid.md#inputs).
 
 ## Metadata TSV
 
-Set `dataset.metadata.path` to a table with one row per species:
+Use one row per sample with a unique ID. A trait value of `0` or `1` gives a
+known state. An empty trait field identifies a sample to predict.
 
 ```tsv
-species	C4	contrast_pair_id	family
-sp1	1	pair1	Poaceae
-sp2	0	pair1	Poaceae
-sp3	1		Cyperaceae
-sp4			Poaceae
+species	trait	block	family
+sample1	0	block1	family1
+sample2	1	block1	family1
+sample3	0	block2	family2
+sample4	1	block2	family2
+sample5	0		family3
+sample6			family3
 ```
-
-| Column (default) | Required for `run` | Meaning |
-| --- | --- | --- |
-| `species` | Yes | Non-empty, unique species ID |
-| `C4` | Yes | Binary trait: `0`, `1`, empty, or null |
-| `contrast_pair_id` | When selected for grouping or within-contrast-group scoring | Pair of sister clades with uniform but opposite focal-trait states |
-| `phylogenetic_block_id` | When selected for grouping or within-contrast-group scoring | Largest rooted clade containing one selected contrast pair and no other selected pair |
-| `family` | No | Readable annotation for grouped summaries and plots |
-
-`dataset.metadata.split_group_col` must be specified and name an existing column.
-`dataset.metadata.contrast_group_col` controls within-contrast-group features and may be `null` when
-contrast groups are unused. These groups can contain several samples of each
-trait state. A contrast pair identifies two clades, not necessarily two samples.
-
-Pool assignment follows these rules, in order:
-
-| Species | Pool |
-| --- | --- |
-| Flagged by `dataset.metadata.exclude_col` | Removed from all pools |
-| Missing trait | `discovery_inference`; predicted in `full_run` |
-| Labeled, missing group in a contrast-pair split | `external_test` |
-| Labeled, in a single-label group with `require_both_trait_states_per_group: true` | `external_test` |
-| Other eligible labeled species | Training and CV |
-
-For splits on other columns, such as `family`, labeled species must have a group
-unless excluded. Missing contrast pairs do not prevent training in these splits.
-The optional exclusion column accepts `yes/no`, `true/false`, `1/0`, empty, or
-null; empty/null means false.
-
-Every training fold must contain both labels. `group_balanced` sampling also
-requires both labels in every training group. With `all_samples`, validation
-groups may contain a single label. To reserve single-label families for external
-testing:
-
-```yaml
-dataset:
-  metadata:
-    split_group_col: family
-split:
-  require_both_trait_states_per_group: true
-```
-
-These reserved species enter neither CV nor final-refit training. Eligibility
-uses labeled, non-excluded species only. Unknown-trait species remain inference
-targets, including those with missing groups.
-
-`dataset.metadata.summary_group_col` defaults to `family` and uses its values as display labels.
-If the column is absent, grouped summaries are skipped with a warning.
-
-### Metadata for prediction
-
-For expression `predict`, metadata is optional. Without it, all distinct species
-in the TPM file become targets; empty species IDs are errors. With metadata,
-only `species` is required: it selects targets and can supply annotations.
-Trait and contrast-pair columns are unnecessary, including for prediction trees.
-Sequence bundles have [additional target restrictions](amino-acid.md#prediction).
-
-## Expression TSV
-
-Set `dataset.orthogroup_tpm.path` to a long-format TSV, either uncompressed (`.tsv`) or
-gzip-compressed (`.tsv.gz`). Compression is detected automatically; no separate
-option or manual extraction is needed. Training, combined mode, and prediction
-accept both formats, including prediction via `--tpm-path`.
-
-```yaml
-dataset:
-  orthogroup_tpm:
-    path: data/tpm.tsv.gz
-
-```
-
-The decompressed table has this format:
-
-```tsv
-species	orthogroup	tpm
-sp1	OG1	1.0
-sp1	OG2	0.5
-sp2	OG1	2.0
-sp2	OG2	0.3
-```
-
-| Column (default) | Meaning |
-| --- | --- |
-| `species` | Species ID matching metadata |
-| `orthogroup` | Non-empty feature ID |
-| `tpm` | Present, numeric, finite, non-negative expression value |
-
-All non-excluded metadata species must occur in expression data. Consumed rows
-are validated after command-specific species/feature selection; invalid values
-are reported with source-line examples and never treated as zero. Duplicate
-`(species, orthogroup)` rows are validated individually, then summed.
-
-An absent coordinate is zero by default. To keep absent coordinates missing,
-use `preprocess.expression.absent_feature_fill: nan` with
-[neutral logistic regression](configuration.md#missing-expression-and-abstention).
-Explicit blank/`NA` TPM values remain invalid. Neutral mode can also treat
-numeric zeros as unknown with `zero_as_missing: true`, after duplicate summation.
-
-Default zero filling cannot distinguish an unmeasured coordinate from a measured
-zero. Validate measurement coverage upstream when this distinction matters.
-
-## Orthogroup annotations
-
-Set the exact [OrthoDB release](https://data.orthodb.org/v12/download/odb_data_dump/)
-used to create the input orthogroup IDs. Feature figures and tree heatmaps use
-the resulting annotations as labels.
-
-```yaml
-dataset:
-  orthodb_release: v12.2
-```
-
-PhenoRadar downloads the release's `OGs.tab.gz` on first use and reuses it from
-`$XDG_CACHE_HOME/phenoradar/orthodb/` (default `~/.cache/phenoradar/orthodb/`).
-Keep the release matched to your input because orthogroup IDs can change between
-releases.
-
-For offline use, place the official gzip archive for the exact release in that
-cache, for example `~/.cache/phenoradar/orthodb/odb12v2_OGs.tab.gz` for `v12.2`.
-
-## Tree Newick
-
-Set `dataset.tree_path` to enable tree prediction annotation TSVs and Toytree SVGs.
-Tip labels must match species IDs. Annotation TSVs retain predicted species
-missing from the tree; figures include only matching tips.
-
-For optional unknown-trait imputation, include both targets and known-trait
-references and follow the [rooting and branch-length rules](phylogenetic-imputation.md#trees-and-reference-traits).
-
-## Custom column names
-
-Map different headers in the config:
 
 ```yaml
 dataset:
   metadata:
     path: data/metadata.tsv
-    sample_id_col: taxon_id
-    trait_state_col: phenotype
-    split_group_col: contrast_id
-    contrast_group_col: contrast_id
-    exclude_col: final_exclude
+    trait_state_col: trait
+    split_group_col: block
+    contrast_group_col: block
   orthogroup_tpm:
-    path: data/expression.tsv
-    sample_id_col: taxon_id
-    orthogroup_col: og_id
-    value_col: abundance
-
+    path: data/tpm.tsv.gz
 ```
+
+Leave-one-group-out validation holds out `block1` and `block2` in turn.
+Because the split and contrast columns are both `block`, the labeled sample
+with an empty block (`sample5`) goes to the separate test set. The unlabeled
+`sample6` is an inference target. If the group columns differ, labeled
+samples need a split group. Set `split.require_both_trait_states_per_group: true` to reserve
+single-state groups for the test set. To remove samples from all stages,
+specify a metadata column in `exclude_col` and flag them with `1`, `true`, or
+`yes`.
+
+For a saved-model `predict` run, the metadata can contain just sample IDs.
+
+## Expression TSV
+
+Supply a TSV or gzip-compressed TSV with one TPM value per sample and
+orthogroup (OG). The first few rows might look like this.
+
+```tsv
+species	orthogroup	tpm
+sample1	OG1	12.0
+sample1	OG2	0.5
+sample2	OG1	2.0
+sample2	OG2	3.2
+```
+
+TPM values must be finite and nonnegative. Every sample being trained on,
+evaluated, or predicted needs expression data. PhenoRadar sums duplicate
+sample–OG rows. Pairs absent from the table default to zero. If absence
+indicates an unavailable measurement, see
+[missing expression](configuration.md#missing-expression).
+
+The [expression template](../config_expression.yml) shows how to map
+different column names with `sample_id_col`, `orthogroup_col`, and
+`value_col`.
+
+## Tree and OrthoDB annotations
+
+A Newick tree is optional. Its tip labels must match the sample IDs used in
+tree-based reports. [Phylogenetic imputation](phylogenetic-imputation.md)
+requires a rooted tree containing the targets and known-trait references.
+
+For OG names in results, set `dataset.orthodb_release` to the release used
+for assignment, such as `v12.2`. PhenoRadar downloads the corresponding
+annotations. Use `null` to leave OGs unannotated. For offline runs, place
+the archive in `~/.cache/phenoradar/orthodb/` or in `phenoradar/orthodb/`
+under `XDG_CACHE_HOME`. The archive for `v12.2` is `odb12v2_OGs.tab.gz`.

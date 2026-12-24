@@ -185,7 +185,7 @@ def test_long_feature_labels_and_colorbar_fit_on_page(
 def test_metric_row_labels_are_outside_data_panels(tmp_path: Path, rendered: list[Figure]) -> None:
     metrics = pl.DataFrame([
         {"aggregate_scope": scope, "fold_id": fold, "metric": metric, "metric_value": 1.0}
-        for scope, fold in [("NA", "1"), ("NA", "2"), ("macro", "NA"), ("micro", "NA")]
+        for scope, fold in [("fold", "1"), ("fold", "2"), ("macro", None), ("pooled", None)]
         for metric in [
             "mcc", "balanced_accuracy", "roc_auc", "average_precision", "brier", "log_loss"
         ]
@@ -296,17 +296,37 @@ def test_positive_candidate_labels_stay_near_right_of_points(
     assert path.exists() and path.with_suffix(".pdf").exists()
 
 
-def test_candidate_plot_crowded_and_empty(tmp_path: Path, rendered: list[Figure]) -> None:
-    rows = [{"species": f"Genus_species{i}", "phylo_prob": 0.03, "prob": 0.95,
-             "decision_status": "abstained" if i == 0 else "accepted"} for i in range(80)]
-    artifacts = PhylogeneticImputationArtifacts(comparison=pl.DataFrame(rows))
+@pytest.mark.parametrize(("source", "n"), [("amino_acid", 26), ("expression", 80)])
+def test_candidate_plot_labels_every_point_in_crowded_groups(
+    tmp_path: Path, rendered: list[Figure], source: str, n: int,
+) -> None:
+    rows = [{
+        "species": f"Genus_species{i}",
+        "phylo_prob": 0.03 if n == 80 else (i % 7) / 100,
+        "prob": 0.95 if n == 80 else 1 - i / 1000,
+        "decision_status": "abstained" if i == 0 else "accepted",
+    } for i in range(n)]
+    artifacts = PhylogeneticImputationArtifacts(comparison=pl.DataFrame(rows), model_source=source)
     path = tmp_path / "candidates.svg"
     _candidate_scatter(artifacts, path)
     fig = rendered[-1]
-    assert sum(len(points.get_offsets()) for points in fig.axes[0].collections) == 80
-    assert len(fig.axes[0].artists) <= 40
-    assert any("of 80 candidates" in text.get_text() for text in fig.texts)
+    canvas = FigureCanvasAgg(fig)
+    canvas.draw()
+    ax = fig.axes[0]
+    assert sum(len(points.get_offsets()) for points in ax.collections) == n
+    labels = [artist for artist in ax.artists if isinstance(artist, AnnotationBbox)]
+    assert len(labels) == n
+    assert {label.offsetbox.get_children()[0].get_children()[0].get_text() for label in labels} == {
+        f"Genus species{i}" for i in range(n)
+    }
+    boxes = [label.get_window_extent(canvas.get_renderer()) for label in labels]
+    assert all(fig.bbox.contains(b.x0, b.y0) and fig.bbox.contains(b.x1, b.y1) for b in boxes)
+    assert all(not a.overlaps(b) for a, b in combinations(boxes, 2))
+    assert not fig.texts
     assert [text.get_text() for text in fig.legends[0].get_texts()] == ["Accepted", "Abstained"]
+
+
+def test_empty_candidate_plot_is_omitted(tmp_path: Path) -> None:
     _candidate_scatter(PhylogeneticImputationArtifacts(comparison=pl.DataFrame([
         {"species": "other", "phylo_prob": 0.9, "prob": 0.8},
     ])), tmp_path / "empty.svg")
@@ -628,7 +648,9 @@ def test_twenty_feature_and_model_selection_panels_fit_five_columns(
          "metric_value_std": .03, "params_json": '{"lambda":' + str(10 ** (candidate - 5)) + '}'}
         for fold in range(20) for candidate in range(3)
     ])
-    with use_figure_settings(FiguresConfig(), group_col="phylogenetic_block_id"):
+    with use_figure_settings(FiguresConfig(
+        group_display_name="Phylogenetic block", group_short_display_name="Block",
+    )):
         figures._model_selection_curve(
             summary, None, tmp_path / "selection.pdf", max_sample_sets_per_fold=1,
             fold_groups={str(i): str(i + 1) for i in range(20)},
@@ -643,17 +665,20 @@ def test_twenty_feature_and_model_selection_panels_fit_five_columns(
     assert fig.axes[-1].get_xticklabels()
 
 
-def test_group_display_names_follow_split_column_and_overrides() -> None:
-    with use_figure_settings(FiguresConfig(), group_col="contrast_pair_id_all"):
-        assert split_group_label() == "Sister-clade pair"
-        assert split_group_label(held_out=True) == "Held-out pair"
-    with use_figure_settings(FiguresConfig(), group_col="phylogenetic_block_id"):
+def test_group_display_names_follow_config() -> None:
+    with use_figure_settings(FiguresConfig()):
+        assert split_group_label() == "Group"
+        assert split_group_label(held_out=True) == "Held-out group"
+    with use_figure_settings(FiguresConfig(
+        group_display_name="Phylogenetic block", group_short_display_name="Block",
+    )):
         assert split_group_label() == "Phylogenetic block"
         assert split_group_label(short=True) == "Block"
-    with use_figure_settings(
-        FiguresConfig(group_display_name="Study site", group_short_display_name="Site"),
-        group_col="phylogenetic_block_id",
-    ):
+        assert split_group_label(held_out=True) == "Held-out block"
+    with use_figure_settings(FiguresConfig(group_display_name="Study site")):
         assert split_group_label() == "Study site"
-        assert split_group_label(held_out=True) == "Held-out site"
+        assert split_group_label(short=True) == "Study site"
+    with use_figure_settings(FiguresConfig(group_short_display_name="Pair")):
+        assert split_group_label() == "Group"
+        assert split_group_label(held_out=True) == "Held-out pair"
     assert split_group_label() == "Group"

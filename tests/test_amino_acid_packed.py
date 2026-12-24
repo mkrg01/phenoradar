@@ -10,7 +10,12 @@ from test_combined import combined_config
 
 from phenoradar import glmnet
 from phenoradar.amino_acid import AlignmentStore
-from phenoradar.amino_acid_packed import PackedColumns, native, packed_arithmetic
+from phenoradar.amino_acid_packed import (
+    PackedAAMatrix,
+    PackedColumns,
+    native,
+    packed_arithmetic,
+)
 from phenoradar.amino_acid_prediction import DeferredAAValidation
 from phenoradar.amino_acid_run import run_amino_acid
 from phenoradar.amino_acid_sparse import fit_sparse_encoded
@@ -134,8 +139,8 @@ def test_packed_amino_acid_run_preserves_cv_refit_and_reports(
         "cv/tables/model_selection_selected.tsv",
         "cv/tables/prediction_cv.tsv",
         "cv/tables/amino_acid_site_effects.tsv",
-        "external_test/tables/pred_external_test.tsv",
-        "inference/tables/pred_inference.tsv",
+        "external_test/tables/prediction_external_test.tsv",
+        "inference/tables/prediction_inference.tsv",
     ]:
         assert (Path(packed) / path).read_bytes() == (Path(csc) / path).read_bytes(), path
     if mode == "combined":
@@ -159,3 +164,59 @@ def test_default_amino_acid_matrix_falls_back_to_csc(tmp_path, monkeypatch, rank
     run = run_amino_acid(config, tmp_path / "run")
     resolved = yaml.safe_load((run / "resolved_config.yml").read_text())
     assert resolved["runtime"]["amino_acid_matrix"] == "csc"
+
+
+@pytest.mark.parametrize("height", [257, 4096])
+def test_indexed_fallback_preserves_exact_gradients_and_csc(height):
+    if not hasattr(native, "index_fallback"):
+        pytest.skip("No indexed fallback kernel")
+    rng = np.random.default_rng(31)
+    values = rng.choice([0., -1., np.nextafter(1., 0.), 1., 0.3, -0.5], size=(height, 64))
+    values[:, 0] = 1.
+    values[:, 1] = 0.
+    values[::17, 2:] = rng.normal(size=values[::17, 2:].shape)
+    original = sparse.csc_matrix(values)
+    baseline = PackedColumns.from_csc(original)
+    block = baseline.compact()
+    assert block.nbytes < baseline.nbytes * 0.6
+    residual = rng.standard_normal(height)
+    actual, expected = np.empty(64), np.empty(64)
+    for fused in (False, True):
+        baseline.gradient(residual, expected, fused=fused)
+        block.gradient(residual, actual, fused=fused)
+        assert actual.tobytes() == expected.tobytes()
+        native.scan_packed_columns(fused, *block._buffers(), residual, actual, True)
+        assert actual.tobytes() == expected.tobytes()
+        block = pickle.loads(pickle.dumps(block))
+    matrix = PackedAAMatrix(height, [block], fused=False)
+    restored = matrix.to_csc()
+    for name in ("data", "indices", "indptr"):
+        assert getattr(restored, name).tobytes() == getattr(original, name).tobytes()
+    np.testing.assert_array_equal(matrix[:, np.array([0, 2, 63])].toarray(), values[:, [0, 2, 63]])
+    keep = np.arange(height) % 3 != 0
+    np.testing.assert_array_equal(matrix.select_rows(keep).to_csc().toarray(), values[keep])
+
+
+def test_indexed_fallback_skips_unprofitable_or_oversized_blocks():
+    if not hasattr(native, "index_fallback"):
+        pytest.skip("No indexed fallback kernel")
+    rng = np.random.default_rng(17)
+    for dense in (rng.normal(size=(67, 128)), rng.integers(1, 8, size=(4097, 5)).astype(float)):
+        block = PackedColumns.from_csc(sparse.csc_matrix(dense))
+        assert block.compact() is block
+
+
+@pytest.mark.parametrize("entry", [257, 0xfffff000])
+def test_indexed_fallback_checks_row_and_dictionary_bounds(entry):
+    if not hasattr(native, "index_fallback"):
+        pytest.skip("No indexed fallback kernel")
+    values = np.tile(np.arange(257.)[:, None] % 5, (1, 64))
+    block = PackedColumns.from_csc(sparse.csc_matrix(values)).compact()
+    block.fallback.indices[0] = entry
+    residual, out = np.ones(257), np.empty(64)
+    with pytest.raises(ValueError, match="shape/index"):
+        block.gradient(residual, out, fused=False)
+    with pytest.raises(ValueError, match="shape/index"):
+        native.scan_packed_columns(False, *block._buffers(), residual, out, True)
+    with pytest.raises(ValueError, match="shape/index"):
+        PackedAAMatrix(257, [block], fused=False).to_csc()

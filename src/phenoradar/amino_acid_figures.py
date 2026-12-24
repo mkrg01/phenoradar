@@ -29,6 +29,7 @@ from phenoradar.metrics import (
     FIXED_PROBABILITY_THRESHOLD_NAME,
     FIXED_PROBABILITY_THRESHOLD_VALUE,
 )
+from phenoradar.table_io import read_predictions
 from phenoradar.tree_prediction import write_run_tree_prediction_artifacts
 
 if TYPE_CHECKING:
@@ -191,8 +192,7 @@ def write_amino_acid_figures(
         if expression is not None
         else None
     )
-    oof = _read(cv, "prediction_cv")
-    assert oof is not None
+    oof = read_predictions(cv / "prediction_cv.tsv").rename({"true_label": "label"})
     oof = with_cv_groups(
         oof, metadata_path=Path(config.dataset.metadata.path),
         sample_id_col=config.dataset.metadata.sample_id_col,
@@ -221,10 +221,14 @@ def write_amino_acid_figures(
         config.dataset.resolve_annotation_path(),
         feature_names=sorted(ogs),
     )
-    metrics = _read(cv, "metrics_cv")
-    assert metrics is not None
-    external = _read(run_dir / "external_test/tables", "pred_external_test")
-    inference = _read(run_dir / "inference/tables", "pred_inference")
+    metrics = pl.read_csv(
+        cv / "metrics_cv.tsv", separator="\t", null_values="NA",
+        schema_overrides={"fold_id": pl.String, "metric_value": pl.Float64},
+    )
+    external_path = run_dir / "external_test/tables/prediction_external_test.tsv"
+    inference_path = run_dir / "inference/tables/prediction_inference.tsv"
+    external = read_predictions(external_path) if external_path.is_file() else None
+    inference = read_predictions(inference_path) if inference_path.is_file() else None
     warnings = figures.write_run_figures(
         run_dir=run_dir,
         metrics_cv=metrics,
@@ -259,8 +263,8 @@ def write_amino_acid_figures(
         )
     for stage, predictions, source in [
         ("cv", oof, "prediction_cv.tsv"),
-        ("external_test", external, "pred_external_test.tsv"),
-        ("inference", inference, "pred_inference.tsv"),
+        ("external_test", external, external_path.name),
+        ("inference", inference, inference_path.name),
     ]:
         if predictions is not None and predictions.height:
             warnings.extend(

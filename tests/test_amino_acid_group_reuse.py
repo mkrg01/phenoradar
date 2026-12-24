@@ -79,8 +79,8 @@ def test_shared_training_and_group_coverage_preserve_public_results(tmp_path: Pa
     for relative in ["cv/tables/model_selection_trials.tsv", "cv/tables/prediction_cv.tsv",
                      "model/tables/model_selection_trials.tsv",
                      "model/tables/amino_acid_site_scores.tsv",
-                     "external_test/tables/pred_external_test.tsv",
-                     "inference/tables/pred_inference.tsv"]:
+                     "external_test/tables/prediction_external_test.tsv",
+                     "inference/tables/prediction_inference.tsv"]:
         left = pl.read_csv(baseline / relative, separator="\t", infer_schema_length=None)
         right = pl.read_csv(optimized / relative, separator="\t", schema_overrides=left.schema,
                             infer_schema_length=None)

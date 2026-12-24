@@ -350,7 +350,6 @@ def fixture_config(tmp_path: Path, aggregation: str, *, full: bool = True) -> Pa
         },
         "sampling": {
                 "strategy": "all_samples",
-                "sampled_set_count": 1,
                 "max_samples_per_trait_state_per_group": None,
             },
         "model_selection": {
@@ -413,8 +412,8 @@ def test_nested_cv_refit_bundle_and_coordinates(
     predicted = predict_amino_acid(
         destination / "model_bundle", tmp_path / "predict", metadata_path=subset
     )
-    after = pl.read_csv(predicted / "predict/tables/pred_predict.tsv", separator="\t")
-    before = pl.read_csv(destination / "inference/tables/pred_inference.tsv", separator="\t")
+    after = pl.read_csv(predicted / "inference/tables/prediction_inference.tsv", separator="\t")
+    before = pl.read_csv(destination / "inference/tables/prediction_inference.tsv", separator="\t")
     np.testing.assert_array_equal(after["prob"].to_numpy(), before["prob"].to_numpy())
     name = "amino_acid_site_scores.tsv"
     for stage in ["cv", "model"]:
@@ -425,7 +424,7 @@ def test_nested_cv_refit_bundle_and_coordinates(
         assert not any("effect_range" in column for column in scores.columns)
         assert not (destination / stage / "tables/amino_acid_site_effect_range.tsv").exists()
     fitted_scores = pl.read_csv(destination / "model/tables" / name, separator="\t")
-    predicted_scores = pl.read_csv(predicted / "predict/tables" / name, separator="\t")
+    predicted_scores = pl.read_csv(predicted / "inference/tables" / name, separator="\t")
     # Model interpretation must not depend on the requested prediction species.
     assert fitted_scores.equals(predicted_scores)
     state_path = destination / "model_bundle/model_state.joblib"
@@ -456,12 +455,12 @@ def test_representative_bundle_and_coordinates_keep_pre_rank_gene_choices(tmp_pa
         destination / "model_bundle", tmp_path / "prediction", metadata_path=subset
     )
     coordinates = pl.read_csv(
-        predicted / "predict/tables/selected_site_sequence_map.tsv", separator="\t"
+        predicted / "inference/tables/selected_site_sequence_map.tsv", separator="\t"
     )
     assert coordinates["sequence_id"].to_list() == ["unknown_gene"]
     assert coordinates["alignment_pos_1based"].to_list() == [3]
-    before = pl.read_csv(destination / "inference/tables/pred_inference.tsv", separator="\t")
-    after = pl.read_csv(predicted / "predict/tables/pred_predict.tsv", separator="\t")
+    before = pl.read_csv(destination / "inference/tables/prediction_inference.tsv", separator="\t")
+    after = pl.read_csv(predicted / "inference/tables/prediction_inference.tsv", separator="\t")
     np.testing.assert_array_equal(after["prob"].to_numpy(), before["prob"].to_numpy())
 
 
@@ -487,7 +486,7 @@ def test_cli_run_and_predict_need_no_tpm(tmp_path: Path, monkeypatch) -> None:
     assert result.exit_code == 0, result.output + repr(result.exception)
     for extension in ("svg", "pdf"):
         assert len(list((tmp_path / "runs").glob(
-            f"*_predict_*/predict/figures/probability_distribution.{extension}",
+            f"*_predict_*/inference/figures/probability_distribution.{extension}",
         ))) == 1
     metadata = json.loads((runs[0] / "run_metadata.json").read_text())
     assert metadata["feature_mode"] == "amino_acid"
@@ -645,14 +644,14 @@ def test_weighted_bundle_override_and_checksums(tmp_path: Path, monkeypatch) -> 
         metadata_path=subset,
         sequence_tpm_path=override,
     )
-    probability = pl.read_csv(predicted / "predict/tables/pred_predict.tsv", separator="\t")[
-        "prob"
-    ][0]
-    original = pl.read_csv(destination / "inference/tables/pred_inference.tsv", separator="\t")[
-        "prob"
-    ][0]
+    probability = pl.read_csv(
+        predicted / "inference/tables/prediction_inference.tsv", separator="\t",
+    )["prob"][0]
+    original = pl.read_csv(
+        destination / "inference/tables/prediction_inference.tsv", separator="\t",
+    )["prob"][0]
     external = pl.read_csv(
-        destination / "external_test/tables/pred_external_test.tsv", separator="\t"
+        destination / "external_test/tables/prediction_external_test.tsv", separator="\t"
     )["prob"][0]
     assert probability > original
     assert probability == pytest.approx(external)
@@ -689,8 +688,12 @@ def test_tpm_cache_is_automatic_without_a_config_key(tmp_path: Path, monkeypatch
     second_input = pl.read_csv(second / "model/tables/sequence_tpm_input.tsv", separator="\t")
     assert first_input.filter(pl.col("scope") == "training_pool")["cache_hit"].to_list() == [False]
     assert second_input["cache_hit"].all()
-    first_oof = pl.read_csv(first / "cv/tables/prediction_cv.tsv", separator="\t").sort("species")
-    second_oof = pl.read_csv(second / "cv/tables/prediction_cv.tsv", separator="\t").sort("species")
+    first_oof = pl.read_csv(
+        first / "cv/tables/prediction_cv.tsv", separator="\t",
+    ).sort("sample_id")
+    second_oof = pl.read_csv(
+        second / "cv/tables/prediction_cv.tsv", separator="\t",
+    ).sort("sample_id")
     np.testing.assert_array_equal(first_oof["prob"].to_numpy(), second_oof["prob"].to_numpy())
 
 
@@ -1060,3 +1063,34 @@ def test_vectorized_centering_matches_per_site_reference_and_matrix_only(
         )
         assert actual_reps == reps
         np.testing.assert_array_equal(fitted.matrix(store, targets), actual)
+
+
+def test_amino_acid_training_subset_preserves_held_out_runs(tmp_path: Path) -> None:
+    config = load_and_resolve_config([fixture_config(tmp_path, "aa_frequency", full=False)])
+    metadata = Path(config.dataset.metadata.path)
+    frame = pl.read_csv(metadata, separator="\t").with_columns(
+        pl.col("contrast_pair_id").alias("pair_membership")
+    )
+    duplicates = frame.filter(pl.col("C4").is_not_null() & pl.col("contrast_pair_id").is_not_null())
+    duplicates = duplicates.with_columns(
+        (pl.lit("copy_") + pl.col("species")).alias("species"),
+        pl.lit(None, dtype=pl.String).alias("pair_membership"),
+    )
+    pl.concat([frame, duplicates]).write_csv(metadata, separator="\t")
+    fasta = Path(config.dataset.amino_acid.alignment_dir or "") / "OG1.faa"
+    with fasta.open("a") as handle:
+        for i in range(8):
+            sequence = "-X" + ("AA" if i % 2 == 0 else "VV") + "*--"
+            handle.write(f">copy_s{i}_gene\n{sequence}\n")
+    config.sampling.training_subset_col = "pair_membership"
+    config.sampling.strategy = "group_balanced"
+    config.sampling.max_samples_per_trait_state_per_group = 1
+    config.runtime.n_jobs = 4
+    result = run_amino_acid(config, tmp_path / "subset")
+    predictions = pl.read_csv(result / "cv/tables/prediction_cv.tsv", separator="\t")
+    assert predictions.height == 16
+    assert {f"copy_s{i}" for i in range(8)} <= set(predictions["sample_id"])
+    audit = pl.read_csv(result / "cv/tables/training_group_subsets.tsv", separator="\t")
+    selected = audit.filter(pl.col("selected"))
+    assert (selected["n_sampled_species"] == 2).all()
+    assert all("copy_" not in members for members in selected["sampled_species_json"])

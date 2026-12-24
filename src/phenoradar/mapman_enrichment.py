@@ -1,4 +1,4 @@
-"""Enrichment of signed expression features by MapMan functional bins."""
+"""Enrichment of selected orthogroups by MapMan functional bins."""
 from __future__ import annotations
 
 import csv
@@ -9,7 +9,12 @@ from pathlib import Path
 
 from phenoradar.config.schema import AppConfig
 from phenoradar.figure_runtime import use_figure_settings
-from phenoradar.orthogroup_enrichment import read_enrichment_scopes, write_enrichment_report
+from phenoradar.orthogroup_enrichment import (
+    EnrichmentScopes,
+    read_enrichment_scopes,
+    selection_metadata,
+    write_enrichment_report,
+)
 from phenoradar.provenance import file_identity
 
 _BIN = re.compile(r"[1-9][0-9]*(?:\.[0-9]+)*\Z")
@@ -31,6 +36,7 @@ def write_mapman_enrichment(
     config: AppConfig,
     *,
     annotation_dir: Path | None = None,
+    scopes: EnrichmentScopes | None = None,
     progress: Callable[[str], None] | None = None,
 ) -> Path:
     """Analyze one depth of the MapMan hierarchy at a time."""
@@ -42,7 +48,7 @@ def write_mapman_enrichment(
             )
         annotation_dir = Path(settings.annotation_dir)
     annotation_dir = annotation_dir.resolve()
-    scopes = read_enrichment_scopes(run_dir, config)
+    scopes = scopes or read_enrichment_scopes(run_dir, config)
     assignments = annotation_dir / "og_mapman.tsv"
     bins = annotation_dir / "bins.tsv"
     provenance = annotation_dir / "provenance.json"
@@ -123,7 +129,7 @@ def write_mapman_enrichment(
         "annotation_method": source.get("method", "PLAZA MapMan bin transfer with DIAMOND"),
         "bin_depth": settings.bin_depth,
         "background": "retained model-input OGs with a MapMan assignment at the selected depth",
-        "foreground": "nonzero saved mean coefficients, grouped by sign when requested",
+        **selection_metadata(config),
         "coefficient_groups": settings.coefficient_groups,
         "test": "one-sided hypergeometric over-representation",
         "adjustment": "Benjamini-Hochberg across eligible bins per scope and coefficient group",

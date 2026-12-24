@@ -28,7 +28,7 @@ def test_annotated_config_round_trips_all_fields_and_quoted_values() -> None:
                 "tree_path": "data/first line\nsecond line.nwk",
                 "orthogroup_tpm": {"sample_id_col": "null"},
             },
-            "sampling": {"training_group_count": 5, "group_subsample_repeat_index": 3},
+            "sampling": {"training_group_count": 5, "subsample_repeat_index": 3},
         }
     )
 
@@ -45,7 +45,7 @@ def test_annotated_config_round_trips_all_fields_and_quoted_values() -> None:
         "inner_cv_strategy: null  # choices: logo, group_kfold, stratified_group_kfold, null"
     ) in rendered
     assert "tree_path:" in rendered and "# type: string or null" in rendered
-    assert "group_subsample_repeat_index: 3" in rendered
+    assert "subsample_repeat_index: 3" in rendered
 
 
 @pytest.mark.parametrize(
@@ -101,16 +101,19 @@ def test_enrichment_coefficient_groups_config(section: str, tmp_path: Path) -> N
             load_and_resolve_config([path])
 
 
-def test_amino_acid_cell_type_coefficient_groups_default_to_all() -> None:
+@pytest.mark.parametrize("section", [
+    "cell_type_expression", "go_enrichment", "kegg_enrichment", "mapman_enrichment",
+])
+def test_amino_acid_coefficient_groups_default_to_all(section: str) -> None:
     raw = {
         "feature_mode": "amino_acid",
         "dataset": {"amino_acid": {"alignment_dir": "alignments"}},
         "preprocess": {"amino_acid": {"aggregation": "best_covered"}},
     }
-    assert AppConfig.model_validate(raw).report.cell_type_expression.coefficient_groups == ["all"]
-    raw["report"] = {"cell_type_expression": {"coefficient_groups": ["positive", "negative"]}}
+    assert getattr(AppConfig.model_validate(raw).report, section).coefficient_groups == ["all"]
+    raw["report"] = {section: {"coefficient_groups": ["positive", "negative"]}}
     config = AppConfig.model_validate(raw)
-    assert config.report.cell_type_expression.coefficient_groups == ["positive", "negative"]
+    assert getattr(config.report, section).coefficient_groups == ["positive", "negative"]
     assert AppConfig.model_validate(config.model_dump(mode="python")) == config
 
 
@@ -154,6 +157,8 @@ def test_checked_in_expression_config_contains_only_its_user_fields() -> None:
     assert payload["feature_mode"] == "expression"
     assert list(payload)[:2] == ["feature_mode", "runtime"]
     config = load_and_resolve_config([path], require_split_group_col=True)
+    assert config.report.figures.group_display_name == "Phylogenetic block"
+    assert config.report.figures.group_short_display_name == "Block"
     assert payload == yaml.safe_load(serialize_resolved_config(config, include_internal=False))
     assert "amino_acid" not in payload["preprocess"]
     assert "amino_acid" not in payload["dataset"]
@@ -167,11 +172,15 @@ def test_checked_in_amino_acid_config_contains_only_its_user_fields() -> None:
     assert list(payload)[:2] == ["feature_mode", "runtime"]
     assert config.preprocess.amino_acid.aggregation == "tpm_weighted_frequency"
     assert config.dataset.metadata.contrast_group_col == config.dataset.metadata.split_group_col
-    assert not config.report.phylogenetic_imputation.enabled
+    assert config.report.phylogenetic_imputation.enabled
+    assert config.report.figures.group_display_name == "Phylogenetic block"
+    assert config.report.figures.group_short_display_name == "Block"
     assert payload == yaml.safe_load(serialize_resolved_config(config, include_internal=False))
     assert "expression" not in payload["preprocess"]
-    assert "phylogenetic_imputation" not in payload["report"]
-    assert "go_enrichment" not in payload["report"]
+    assert payload["report"]["phylogenetic_imputation"]["branch_length_mode"] == "input"
+    for name in ("go_enrichment", "kegg_enrichment", "mapman_enrichment"):
+        assert payload["report"][name]["coefficient_groups"] == ["all"]
+        assert not payload["report"][name]["enabled"]
 
 
 @pytest.mark.parametrize("mode", ["expression", "amino_acid", "combined"])
@@ -199,8 +208,8 @@ def test_one_user_config_groups_preprocessing_by_modality(mode: str) -> None:
     assert "Required for group K-fold strategies; null for logo." in rendered
     assert "Optional display names, e.g." in rendered
     go_release_note = "GO releases at https://github.com/geneontology/go-ontology/releases/"
-    assert (go_release_note in rendered) == (mode == "expression")
-    assert ("phenoradar_prep Mercator annotation directory" in rendered) == (mode == "expression")
+    assert (go_release_note in rendered) == (mode != "combined")
+    assert ("phenoradar_prep Mercator annotation directory" in rendered) == (mode != "combined")
     sequence_note = "Required for tpm_weighted_frequency aggregation."
     assert (sequence_note in rendered) == (mode != "expression")
     assert "formats: [pdf]  # choices: svg, pdf" in rendered
@@ -210,7 +219,7 @@ def test_one_user_config_groups_preprocessing_by_modality(mode: str) -> None:
     for modality in modalities:
         assert getattr(restored.preprocess, modality) == getattr(config.preprocess, modality)
     assert ("structure" in payload["report"]) == (mode != "expression")
-    assert ("phylogenetic_imputation" in payload["report"]) == (mode == "expression")
+    assert ("phylogenetic_imputation" in payload["report"]) == (mode != "combined")
     assert yaml.safe_load(serialize_resolved_config(config)) == config.model_dump(mode="python")
 
 
@@ -346,14 +355,12 @@ def test_empty_config_file_resolves_to_defaults(tmp_path: Path) -> None:
     assert resolved.split.require_both_trait_states_per_group is False
     assert resolved.sampling.strategy == "all_samples"
     assert resolved.sampling.max_samples_per_trait_state_per_group is None
-    assert resolved.sampling.sampled_set_count == 1
     assert resolved.sampling.training_group_count is None
-    assert resolved.sampling.group_subsample_repeats == 1
-    assert resolved.sampling.group_subsample_repeat_index == 1
+    assert resolved.sampling.subsample_repeats == 1
+    assert resolved.sampling.subsample_repeat_index == 1
     assert resolved.model.weighting == "none"
     assert resolved.model_selection.selection_metric == "log_loss"
     assert resolved.model_selection.selection_rule == "best"
-    assert resolved.model_selection.candidate_source_policy == "per_sample_set"
     assert resolved.preprocess.expression.absent_feature_fill == 0
     assert resolved.preprocess.expression.expression_transform.method == "log1p"
     assert resolved.preprocess.expression.sparse_feature_filter.enabled is True
@@ -379,14 +386,12 @@ def test_allow_empty_config_paths_resolves_to_defaults() -> None:
     assert resolved.split.require_both_trait_states_per_group is False
     assert resolved.sampling.strategy == "all_samples"
     assert resolved.sampling.max_samples_per_trait_state_per_group is None
-    assert resolved.sampling.sampled_set_count == 1
     assert resolved.sampling.training_group_count is None
-    assert resolved.sampling.group_subsample_repeats == 1
-    assert resolved.sampling.group_subsample_repeat_index == 1
+    assert resolved.sampling.subsample_repeats == 1
+    assert resolved.sampling.subsample_repeat_index == 1
     assert resolved.model.weighting == "none"
     assert resolved.model_selection.selection_metric == "log_loss"
     assert resolved.model_selection.selection_rule == "best"
-    assert resolved.model_selection.candidate_source_policy == "per_sample_set"
     assert resolved.preprocess.expression.absent_feature_fill == 0
     assert resolved.preprocess.expression.expression_transform.method == "log1p"
     assert resolved.preprocess.expression.sparse_feature_filter.enabled is True
@@ -493,17 +498,16 @@ split:
 
 
 @pytest.mark.parametrize(
-    ("overrides", "expected_cap", "expected_count"),
+    ("overrides", "expected_cap"),
     [
-        ("", 1, 10),
-        ("  max_samples_per_trait_state_per_group: null\n  sampled_set_count: 3\n", None, 3),
+        ("", 1),
+        ("  max_samples_per_trait_state_per_group: null\n", None),
     ],
 )
 def test_group_balanced_sampling_defaults_and_overrides(
     tmp_path: Path,
     overrides: str,
     expected_cap: int | None,
-    expected_count: int,
 ) -> None:
     config_path = _write(
         tmp_path / "sampling.yml",
@@ -513,7 +517,6 @@ def test_group_balanced_sampling_defaults_and_overrides(
     sampling = load_and_resolve_config([config_path]).sampling
 
     assert sampling.max_samples_per_trait_state_per_group == expected_cap
-    assert sampling.sampled_set_count == expected_count
 
 
 def test_all_samples_rejects_group_balancing_fields(tmp_path: Path) -> None:
@@ -680,7 +683,7 @@ split:
         load_and_resolve_config([cfg])
 
 
-def test_all_samples_requires_sampled_set_count_one(tmp_path: Path) -> None:
+def test_removed_sampled_set_count_is_rejected(tmp_path: Path) -> None:
     cfg = _write(
         tmp_path / "invalid.yml",
         """

@@ -20,6 +20,7 @@ from phenoradar.cli import app
 from phenoradar.config import AppConfig, ConfigConditionSet, ConfigError, PredictConfig
 from phenoradar.config.schema import (
     DatasetConfig,
+    FiguresConfig,
     GOEnrichmentConfig,
     KEGGEnrichmentConfig,
     MapManEnrichmentConfig,
@@ -43,14 +44,6 @@ def _write(path: Path, text: str) -> Path:
 
 def _plain_output(text: str) -> str:
     return _ANSI_ESCAPE_RE.sub("", text)
-
-
-def _c4_tiny_source_uri() -> str:
-    return (
-        (Path(__file__).resolve().parents[2] / "src" / "phenoradar" / "data" / "c4_tiny")
-        .resolve()
-        .as_uri()
-    )
 
 
 def _write_split_fixture(tmp_path: Path) -> tuple[Path, Path]:
@@ -101,7 +94,7 @@ def _stub_resolved_config(
             go_enrichment=GOEnrichmentConfig(),
             kegg_enrichment=KEGGEnrichmentConfig(),
             mapman_enrichment=MapManEnrichmentConfig(),
-            figures=SimpleNamespace(top_features=top_features, formats=["pdf"]),
+            figures=FiguresConfig(top_features=top_features, formats=["pdf"]),
             phylogenetic_imputation=SimpleNamespace(enabled=False),
         ),
         model_selection=SimpleNamespace(),
@@ -293,14 +286,13 @@ def _stub_cv_artifacts(
             }
         ),
         warnings=[],
-        metrics_cv=pl.DataFrame(
-            {
-                "aggregate_scope": ["macro"],
-                "fold_id": ["NA"],
-                "metric": ["mcc"],
-                "metric_value": [0.5],
-            }
-        ),
+        metrics_cv=pl.DataFrame([
+            {"aggregate_scope": scope, "fold_id": None, "metric": metric,
+             "metric_value": 0.5, "n_valid_folds": 1}
+            for scope in ("pooled", "macro")
+            for metric in ("roc_auc", "average_precision", "balanced_accuracy",
+                           "mcc", "brier", "log_loss")
+        ]),
         loss_by_split_cv=pl.DataFrame(
             {
                 "fold_id": ["0", "0"],
@@ -505,7 +497,7 @@ model:
     assert list(payload)[:2] == ["feature_mode", "runtime"]
     assert "search_seed" not in payload["model_selection"]
     assert payload["model"]["weighting"] == "split_group_trait_state_equal"
-    assert "group_subsample_repeat_index" not in payload["sampling"]
+    assert "subsample_repeat_index" not in payload["sampling"]
     assert "max_pivot_cells" not in payload["preprocess"]
 
 
@@ -527,8 +519,8 @@ def test_config_without_config_writes_default_yaml(
     assert "seed" not in payload["runtime"]
     assert list(payload)[:2] == ["feature_mode", "runtime"]
     assert payload["runtime"]["execution_stage"] == "cv_only"
-    assert payload["dataset"]["metadata"]["path"] == "testdata/c4_tiny/species_metadata.tsv"
-    assert payload["dataset"]["orthogroup_tpm"]["path"] == "testdata/c4_tiny/tpm.tsv"
+    assert payload["dataset"]["metadata"]["path"] == "species_metadata.tsv"
+    assert payload["dataset"]["orthogroup_tpm"]["path"] == "tpm.tsv"
     assert payload["dataset"]["tree_path"] is None
     assert "orthogroup_annotation_path" not in payload["dataset"]
     assert payload["preprocess"]["expression"]["absent_feature_fill"] == 0
@@ -541,7 +533,7 @@ def test_config_without_config_writes_default_yaml(
     assert payload == AppConfig().model_dump(
         mode="python",
         exclude={
-            "sampling": {"group_subsample_repeat_index"},
+            "sampling": {"subsample_repeat_index"},
             "dataset": {"amino_acid"},
             "preprocess": {"amino_acid"},
             "report": {"structure"},
@@ -918,7 +910,9 @@ report:
     assert "Positive prevalence" in pr_curve_svg
     assert "PR AUC=" not in pr_curve_svg
 
-    metrics = pl.read_csv(run_dirs[0] / "cv" / "tables" / "metrics_cv.tsv", separator="\t")
+    metrics = pl.read_csv(
+        run_dirs[0] / "cv" / "tables" / "metrics_cv.tsv", separator="\t", null_values="NA",
+    )
     assert {"aggregate_scope", "fold_id", "metric", "metric_value"}.issubset(metrics.columns)
     timing = pl.read_csv(
         run_dirs[0] / "runtime" / "tables" / "timing.tsv",
@@ -1016,13 +1010,13 @@ report:
         separator="\t", null_values="NA",
     )
     assert {
-        "species",
+        "sample_id",
         "true_label",
         "prob",
         "pred_label_fixed_threshold",
     }.issubset(pred_external.columns)
     assert {
-        "species",
+        "sample_id",
         "true_label",
         "prob",
         "pred_label_fixed_threshold",
@@ -1053,16 +1047,19 @@ report:
         "brier",
         "log_loss",
     }.issubset(classification_summary.columns)
-    cv_metrics = pl.read_csv(run_dirs[0] / "cv" / "tables" / "metrics_cv.tsv", separator="\t")
+    cv_metrics = pl.read_csv(
+        run_dirs[0] / "cv" / "tables" / "metrics_cv.tsv", separator="\t", null_values="NA",
+    )
     test_metrics = pl.read_csv(
-        run_dirs[0] / "external_test" / "tables" / "metrics_external_test.tsv", separator="\t",
+        run_dirs[0] / "external_test" / "tables" / "metrics_external_test.tsv",
+        separator="\t", null_values="NA",
     )
     assert set(cv_metrics["metric"]) == set(test_metrics["metric"]) == {
         "mcc", "balanced_accuracy", "roc_auc", "average_precision", "brier", "log_loss",
     }
     cv_loss = cv_metrics.filter(pl.col("metric") == "log_loss")
     assert cv_loss.filter(pl.col("aggregate_scope") == "macro")["metric_value"][0] == (
-        pytest.approx(cv_loss.filter(pl.col("aggregate_scope") == "NA")["metric_value"].mean())
+        pytest.approx(cv_loss.filter(pl.col("aggregate_scope") == "fold")["metric_value"].mean())
     )
     assert test_metrics.filter(pl.col("metric") == "log_loss")["metric_value"].is_finite().all()
     assert classification_summary.filter((pl.col("mcc") < -1.0) | (pl.col("mcc") > 1.0)).height == 0
@@ -1530,7 +1527,7 @@ dataset:
         separator="\t",
     )
     assert {
-        "species",
+        "sample_id",
         "true_label",
         "prob",
         "pred_label_fixed_threshold",
@@ -1656,7 +1653,7 @@ def test_run_fails_when_config_resolution_raises(
     assert "config failure" in result.output
 
 
-def test_generated_config_can_increase_group_subsample_repeats_and_run_study(
+def test_generated_config_can_increase_subsample_repeats_and_run_study(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1665,7 +1662,7 @@ def test_generated_config_can_increase_group_subsample_repeats_and_run_study(
     result = runner.invoke(app, ["config", "--out", str(config)])
     assert result.exit_code == 0, result.output
     payload = yaml.safe_load(config.read_text(encoding="utf-8"))
-    payload["sampling"].update(training_group_count=5, group_subsample_repeats=3)
+    payload["sampling"].update(training_group_count=5, subsample_repeats=3)
     config.write_text(yaml.safe_dump(payload), encoding="utf-8")
     captured_indices: list[int] = []
 
@@ -1673,7 +1670,7 @@ def test_generated_config_can_increase_group_subsample_repeats_and_run_study(
         condition_set = kwargs["condition_set"]
         assert isinstance(condition_set, ConfigConditionSet)
         captured_indices.extend(
-            condition.config.sampling.group_subsample_repeat_index
+            condition.config.sampling.subsample_repeat_index
             for condition in condition_set.conditions
         )
         return tmp_path / "study"
@@ -1735,7 +1732,6 @@ preprocess:
 sampling:
   strategy: all_samples
   max_samples_per_trait_state_per_group: null
-  sampled_set_count: 1
 """.lstrip(),
     )
     split_artifacts = _stub_split_artifacts()
@@ -2337,57 +2333,37 @@ dataset:
     assert predict_result.exit_code == 0, predict_result.output
 
 
-def test_dataset_copies_bundled_compact_dataset_by_default(tmp_path: Path) -> None:
+def test_dataset_writes_the_example_by_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     runner = CliRunner()
-    out_dir = tmp_path / "c4_dataset"
-
-    result = runner.invoke(
-        app,
-        [
-            "dataset",
-            "--out",
-            str(out_dir),
-        ],
-    )
+    monkeypatch.chdir(tmp_path)
+    out_dir = tmp_path / "demo"
+    result = runner.invoke(app, ["dataset"])
 
     assert result.exit_code == 0, result.output
-    assert "bundled package data" in result.output
-    assert (out_dir / "species_metadata.tsv").exists()
-    assert (out_dir / "species_trait.tsv").exists()
-    assert (out_dir / "ncbi_tree.nwk").exists()
-    assert (out_dir / "tpm.tsv").exists()
+    assert "Wrote synthetic example" in result.output
+    assert {path.name for path in out_dir.iterdir()} == {
+        "config.yml", "species_metadata.tsv", "tpm.tsv",
+    }
 
 
-def test_dataset_requires_force_for_checksum_mismatch(tmp_path: Path) -> None:
+def test_dataset_requires_force_for_edited_inputs(tmp_path: Path) -> None:
     runner = CliRunner()
-    out_dir = tmp_path / "c4_dataset"
+    out_dir = tmp_path / "example"
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "species_metadata.tsv").write_text("broken\n", encoding="utf-8")
-
-    result = runner.invoke(
-        app,
-        [
-            "dataset",
-            "--base-url",
-            _c4_tiny_source_uri(),
-            "--out",
-            str(out_dir),
-        ],
-    )
+    metadata = out_dir / "species_metadata.tsv"
+    metadata.write_text("edited\n", encoding="utf-8")
+    args = ["dataset", "--out", str(out_dir)]
+    result = runner.invoke(app, args)
     output = _plain_output(result.output)
     assert result.exit_code != 0
-    assert "checksum" in output
-    assert "use --force" in output
+    assert "use --force" in output.lower()
+    assert metadata.read_text(encoding="utf-8") == "edited\n"
+    assert not (out_dir / "tpm.tsv").exists()
 
-    force_result = runner.invoke(
-        app,
-        [
-            "dataset",
-            "--base-url",
-            _c4_tiny_source_uri(),
-            "--out",
-            str(out_dir),
-            "--force",
-        ],
-    )
+    force_result = runner.invoke(app, [*args, "--force"])
     assert force_result.exit_code == 0, force_result.output
+    assert metadata.read_text(encoding="utf-8").startswith("species\ttrait\tblock\tfamily\n")
+    rerun_result = runner.invoke(app, args)
+    assert rerun_result.exit_code == 0, rerun_result.output

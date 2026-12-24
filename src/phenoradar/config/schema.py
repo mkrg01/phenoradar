@@ -31,7 +31,6 @@ WeightingMode = Literal["none", "split_group_trait_state_equal"]
 CoefficientConstraint = Literal["none", "nonnegative", "nonpositive"]
 CoefficientGroup = Literal["positive", "negative", "all"]
 SearchStrategy = Literal["grid", "random"]
-CandidateSourcePolicy = Literal["per_sample_set", "reuse_first_sample_set"]
 SelectionMetricName = Literal["mcc", "balanced_accuracy", "log_loss"]
 SelectionRule = Literal["best", "one_se"]
 ExpressionTransformMethod = Literal["none", "log1p"]
@@ -164,13 +163,17 @@ class MetadataColumns(StrictModel):
     trait_state_col: str = Field(default="C4", min_length=1)
     split_group_col: str = Field(
         default="contrast_pair_id", min_length=1,
-        description="Required for runs; CV, sampling and model weighting.",
+        description="Required grouping column for cross-validation, sampling and weighting.",
     )
     contrast_group_col: str | None = Field(
-        default="contrast_pair_id", description="Within-group trait-state contrasts."
+        default="contrast_pair_id",
+        description=(
+            "Groups for within_contrast_group ranking and predict tree labels; null if unused."
+        )
     )
     summary_group_col: str = Field(
-        default="family", min_length=1, description="Grouping for summary figures."
+        default="family", min_length=1,
+        description="Groups for probability plots and prediction summary tables."
     )
     exclude_col: str | None = None
 
@@ -185,13 +188,13 @@ class MetadataColumns(StrictModel):
 
 
 class MetadataConfig(MetadataColumns):
-    path: str = "testdata/c4_tiny/species_metadata.tsv"
+    path: str = "species_metadata.tsv"
 
 
 class OrthogroupTPMConfig(StrictModel):
     """Long-form expression input and its column names."""
 
-    path: str = "testdata/c4_tiny/tpm.tsv"
+    path: str = "tpm.tsv"
     sample_id_col: str = Field(default="species", min_length=1)
     orthogroup_col: str = Field(default="orthogroup", min_length=1)
     value_col: str = Field(default="tpm", min_length=1)
@@ -328,7 +331,9 @@ class ExpressionTransformConfig(StrictModel):
     method: ExpressionTransformMethod = "log1p"
     pseudocount: ExpressionPseudocount = Field(
         default=1.0,
-        description="Scale q for log(1 + TPM/q); auto uses median training 1e6 / OG count.",
+        description=(
+            "Scale q for log(1 + TPM/q); auto uses the training median of 1e6 / recorded OG count."
+        ),
     )
 
     @model_validator(mode="after")
@@ -350,7 +355,7 @@ class MissingExpressionConfig(StrictModel):
 
     method: Literal["none", "neutral"] = Field(
         default="none",
-        description="Neutral requires logistic_elasticnet, log1p, standard scaling and nan fill.",
+        description="Neutral requires log1p, standard scaling and nan fill.",
     )
     zero_as_missing: bool = Field(
         default=False, description="True treats explicit TPM=0 as unknown in neutral mode."
@@ -363,7 +368,7 @@ class AbstentionConfig(StrictModel):
     enabled: bool = False
     threshold: float = Field(
         default=0.8, gt=0.0, le=1.0, allow_inf_nan=False,
-        description="Minimum information coverage.",
+        description="Minimum fraction of absolute coefficient weight on observed features.",
     )
 
     @field_validator("threshold", mode="before")
@@ -416,33 +421,35 @@ class SamplingConfig(StrictModel):
     max_samples_per_trait_state_per_group: PositiveInt | None = Field(
         default=None, description="Per-state cap for group_balanced; null for all_samples."
     )
-    sampled_set_count: PositiveInt = 1
+    training_subset_col: str | None = Field(
+        default=None, min_length=1,
+        description="Restrict training to rows with a nonmissing value in this metadata column.",
+    )
     training_group_count: PositiveInt | None = Field(
         default=None, description="Number of training groups per scope; null keeps all."
     )
-    group_subsample_repeats: PositiveInt = 1
-    group_subsample_repeat_index: PositiveInt = 1
+    subsample_repeats: PositiveInt = Field(
+        default=1, description="Independent repeats of training group and sample selection."
+    )
+    subsample_repeat_index: PositiveInt = 1
 
     @model_validator(mode="before")
     @classmethod
     def apply_group_balanced_defaults(cls, value: Any) -> Any:
         if isinstance(value, Mapping) and value.get("strategy") == "group_balanced":
-            return {"max_samples_per_trait_state_per_group": 1, "sampled_set_count": 10, **value}
+            return {"max_samples_per_trait_state_per_group": 1, **value}
         return value
 
     @model_validator(mode="after")
     def validate_sampling_compatibility(self) -> SamplingConfig:
-        if self.strategy == "all_samples":
-            if self.max_samples_per_trait_state_per_group is not None:
-                raise ValueError(
-                    "sampling.max_samples_per_trait_state_per_group must be null "
-                    "when sampling.strategy=all_samples"
-                )
-            if self.sampled_set_count != 1:
-                raise ValueError(
-                    "sampling.sampled_set_count must be 1 "
-                    "when sampling.strategy=all_samples"
-                )
+        if (
+            self.strategy == "all_samples"
+            and self.max_samples_per_trait_state_per_group is not None
+        ):
+            raise ValueError(
+                "sampling.max_samples_per_trait_state_per_group must be null "
+                "when sampling.strategy=all_samples"
+            )
         return self
 
 
@@ -453,7 +460,6 @@ class ModelSelectionConfig(StrictModel):
     selected_candidate_percent: PositiveFloat | None = Field(
         default=None, description="Alternative to selected_candidate_count (percent, up to 100)."
     )
-    candidate_source_policy: CandidateSourcePolicy = "per_sample_set"
     search_strategy: SearchStrategy = "grid"
     trial_count: PositiveInt | None = Field(
         default=None, description="Required for random search."
@@ -646,14 +652,16 @@ class FiguresConfig(StrictModel):
     )
 
     trait_state_labels: dict[int, str] | None = Field(
-        default=None, description='Optional display names, e.g. {0: "C₃", 1: "C₄"}.'
+        default=None,
+        description='Optional display names, e.g. {0: "C₃", 1: "C₄"}. Null uses numeric states.',
     )
     group_display_name: str | None = Field(
         default=None,
-        description="Null derives the display name from dataset.metadata.split_group_col.",
+        description="Group display name; null uses Group.",
     )
     group_short_display_name: str | None = Field(
-        default=None, description="Optional short display name for panel titles and tree columns."
+        default=None,
+        description="Short group display name; null uses the full display name."
     )
     tree_axis: TreeAxis = Field(
         default="default", description="age requires a dated tree in Ma."
@@ -710,7 +718,10 @@ class PhylogeneticImputationConfig(StrictModel):
     """Optional interpretation of unknown-species predictions using observed traits."""
 
     enabled: bool = True
-    branch_length_mode: Literal["input", "unit"] = "input"
+    branch_length_mode: Literal["input", "unit"] = Field(
+        default="input",
+        description="Input uses supplied lengths; unit sets every branch length to 1."
+    )
     model: Literal["ER", "ARD"] = "ER"
     root_prior: Literal["equal", "empirical"] = "equal"
 
@@ -729,7 +740,7 @@ _DEFAULT_GO_ASPECTS: tuple[GOAspect, ...] = ("BP", "MF", "CC")
 
 
 class GOEnrichmentConfig(CoefficientGroupConfig):
-    """Optional over-representation analysis of signed expression coefficients."""
+    """Optional GO over-representation analysis of selected orthogroups."""
 
     enabled: bool = False
     ontology_release: Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")] = Field(
@@ -856,33 +867,33 @@ class AppConfig(StrictModel):
                 "model.coefficient_constraint requires "
                 "feature_mode=expression"
             )
+        if self.feature_mode == "amino_acid":
+            for name in (
+                "cell_type_expression", "go_enrichment", "kegg_enrichment", "mapman_enrichment",
+            ):
+                settings = getattr(self.report, name)
+                if "coefficient_groups" not in settings.model_fields_set:
+                    setattr(self.report, name, settings.model_copy(
+                        update={"coefficient_groups": ["all"]},
+                    ))
         cell_type_expression = self.report.cell_type_expression
-        if self.feature_mode == "amino_acid" and (
-            "coefficient_groups" not in cell_type_expression.model_fields_set
-        ):
-            cell_type_expression = cell_type_expression.model_copy(
-                update={"coefficient_groups": ["all"]},
-            )
-            self.report.cell_type_expression = cell_type_expression
         if cell_type_expression.enabled and cell_type_expression.atlas is None:
             raise ValueError(
                 "report.cell_type_expression.enabled requires report.cell_type_expression.atlas"
             )
         if self.report.go_enrichment.enabled:
-            if self.feature_mode != "expression":
-                raise ValueError("report.go_enrichment requires a signed linear expression model")
+            if self.feature_mode == "combined":
+                raise ValueError("report.go_enrichment does not support combined mode")
             if self.dataset.orthodb_release is None:
                 raise ValueError("report.go_enrichment requires dataset.orthodb_release")
         if self.report.kegg_enrichment.enabled:
-            if self.feature_mode != "expression":
-                raise ValueError("report.kegg_enrichment requires a signed linear expression model")
+            if self.feature_mode == "combined":
+                raise ValueError("report.kegg_enrichment does not support combined mode")
             if not self.report.kegg_enrichment.annotation_dir:
                 raise ValueError("report.kegg_enrichment requires an annotation_dir")
         if self.report.mapman_enrichment.enabled:
-            if self.feature_mode != "expression":
-                raise ValueError(
-                    "report.mapman_enrichment requires a signed linear expression model"
-                )
+            if self.feature_mode == "combined":
+                raise ValueError("report.mapman_enrichment does not support combined mode")
             if not self.report.mapman_enrichment.annotation_dir:
                 raise ValueError("report.mapman_enrichment requires an annotation_dir")
         if self.report.structure.enabled and self.feature_mode == "expression":
@@ -897,7 +908,7 @@ class AppConfig(StrictModel):
             )
         if self.feature_mode in {"amino_acid", "combined"}:
             imputation = self.report.phylogenetic_imputation
-            if "enabled" not in imputation.model_fields_set:
+            if self.feature_mode == "combined" and "enabled" not in imputation.model_fields_set:
                 self.report.phylogenetic_imputation = imputation.model_copy(
                     update={"enabled": False}
                 )

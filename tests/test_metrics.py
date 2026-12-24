@@ -98,5 +98,5 @@ def test_external_test_uses_shared_metric_definitions() -> None:
     scores = external_test_metrics(frame)
     expected = binary_probability_metrics(labels, probabilities, threshold=0.5)
     assert dict(scores.select("metric", "metric_value").iter_rows()) == pytest.approx(expected)
-    assert set(scores["aggregate_scope"]) == {"micro"}
+    assert set(scores["aggregate_scope"]) == {"pooled"}
     assert scores["n_valid_folds"].null_count() == len(expected)

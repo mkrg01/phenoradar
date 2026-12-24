@@ -11,10 +11,10 @@ dataset:
     path: c4_dataset/metadata/species_metadata.tsv
     sample_id_col: species
     trait_state_col: C4
-    split_group_col: phylogenetic_block_id  # CV, sampling and weighting.
-    contrast_group_col: phylogenetic_block_id  # Use phylogenetic_block_id_all for multi-tree outputs.
-    summary_group_col: family  # Grouping for summary figures.
-    exclude_col: null  # type: string or null
+    split_group_col: phylogenetic_block_id  # Groups for cross-validation, sampling and weighting.
+    contrast_group_col: phylogenetic_block_id  # Groups for within_contrast_group site ranking; null if unused.
+    summary_group_col: family  # Groups for probability plots and prediction summary tables.
+    exclude_col: null  # Optional metadata column flagging samples to exclude.
   amino_acid:
     alignment_dir: c4_dataset/orthogroups/alignments  # One aligned protein FASTA per OG.
     sequence_tpm_path: c4_dataset/expression/sequence_tpm.tsv.gz  # Required for TPM weighting.
@@ -32,11 +32,11 @@ split:
   outer_cv_n_splits: null  # Required for group K-fold strategies; null for logo.
 
 sampling:
+  training_subset_col: null  # Only train on runs with a value in this column; null uses all.
   strategy: all_samples  # choices: all_samples, group_balanced
   max_samples_per_trait_state_per_group: null  # Per-state cap for group_balanced; null for all_samples.
-  sampled_set_count: 1
   training_group_count: null  # Number of training groups per scope; null keeps all.
-  group_subsample_repeats: 1
+  subsample_repeats: 1  # Independent training group and sample subsets.
 
 preprocess:
   amino_acid:
@@ -50,12 +50,11 @@ preprocess:
       min_contrast_groups: 2  # Used only by within_contrast_group.
 
 model:
-  weighting: split_group_trait_state_equal  # choices: none, split_group_trait_state_equal
+  weighting: split_group_trait_state_equal  # choices: none, split_group_trait_state_equal; Equal total weight per group and trait state.
 
 model_selection:
   selected_candidate_count: 1  # type: integer or null
   selected_candidate_percent: null  # Alternative to selected_candidate_count (percent, up to 100).
-  candidate_source_policy: per_sample_set  # choices: per_sample_set, reuse_first_sample_set
   search_strategy: grid  # choices: grid, random
   trial_count: null  # Required for random search.
   search_space:
@@ -72,20 +71,22 @@ model_selection:
   inner_cv_strategy: stratified_group_kfold  # choices: logo, group_kfold, stratified_group_kfold, null
   inner_cv_n_splits: 5  # Required for group K-fold strategies; null for logo or no inner CV.
   selection_metric: log_loss  # choices: mcc, balanced_accuracy, log_loss
-  selection_rule: best  # choices: best, one_se; one_se prefers simpler models within best-score SE
+  selection_rule: best  # choices: best, one_se; one_se prefers simpler models within one SE of the best score.
 
 abstention:
   enabled: false  # choices: true, false
-  threshold: 0.8  # Minimum observed coefficient fraction.
+  threshold: 0.8  # Minimum fraction of absolute coefficient weight supported by observed features.
 
 report:
   figures:
     top_features: 20  # 1 to 100
     formats: [pdf]  # choices: [pdf], [svg], [pdf, svg]
-    trait_state_labels: null  # Optional display names, e.g. {0: "C₃", 1: "C₄"}.
-    group_display_name: null  # Auto: Phylogenetic block or Sister-clade pair from dataset.metadata.split_group_col.
-    group_short_display_name: null  # Optional short display name for panel titles and tree columns.
-    tree_axis: default  # choices: default, age; age requires a dated tree in Ma.
+    trait_state_labels:  # Display names for states 0 and 1; null uses the trait name and numeric states.
+      0: "C₃"
+      1: "C₄"
+    group_display_name: "Phylogenetic block"  # null uses Group.
+    group_short_display_name: "Block"  # null uses the full display name.
+    tree_axis: age  # choices: default, age; age requires a dated tree in Ma.
     colors:  # RGB hex codes; keep the quotes around #RRGGBB values.
       trait_0: "#293449"
       trait_1: "#00865F"
@@ -93,13 +94,35 @@ report:
       base: "#666666"
       false_negative: "#AE4980"
       false_positive: "#BE5A27"
+  phylogenetic_imputation:
+    enabled: true  # choices: true, false. Compare unknown targets after prediction.
+    branch_length_mode: input  # choices: input, unit. Use unit for trees without branch lengths.
+    model: ER  # choices: ER, ARD
+    root_prior: equal  # choices: equal, empirical
   structure:
     enabled: false  # choices: true, false
     top_orthogroups: 20
+  go_enrichment:
+    enabled: false  # choices: true, false
+    coefficient_groups: [all]  # choices: positive, negative, all
+    ontology_release: "2026-12-14"  # GO releases at https://github.com/geneontology/go-ontology/releases/
+    aspects: [BP, MF, CC]  # choices: BP, MF, CC; biological process, molecular function, cellular component.
+    fdr: 0.05  # BH-adjusted p-value cutoff per scope and coefficient group.
+  kegg_enrichment:
+    enabled: false  # choices: true, false
+    coefficient_groups: [all]  # choices: positive, negative, all
+    annotation_dir: null  # phenoradar_prep KEGG output: og_kos.tsv, ko_modules.tsv, ko_pathways.tsv.
+    fdr: 0.05  # BH-adjusted p-value cutoff per collection, scope and coefficient group.
+  mapman_enrichment:
+    enabled: false  # choices: true, false
+    coefficient_groups: [all]  # choices: positive, negative, all
+    annotation_dir: null  # phenoradar_prep Mercator annotation directory containing og_mapman.tsv.
+    bin_depth: 2  # MapMan hierarchy depth to test.
+    fdr: 0.05  # BH-adjusted p-value cutoff per scope and coefficient group.
   cell_type_expression:
     enabled: false  # choices: true, false
     coefficient_groups: [positive, negative]  # choices: positive, negative, all
-    atlas: null  # To enable, replace null with the mapping below.
+    atlas: null  # Required when cell_type_expression is enabled; use the mapping below.
     # atlas:
     #   h5ad_path: path/to/atlas.h5ad
     #   gene_to_orthogroup_path: path/to/gene_to_orthogroup.tsv
