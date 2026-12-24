@@ -397,6 +397,8 @@ def export_model_bundle(
             config.dataset.metadata.path, sample_id_col=config.dataset.metadata.sample_id_col,
             trait_state_col=config.dataset.metadata.trait_state_col,
             exclude_col=config.dataset.metadata.exclude_col,
+            group_filter=(config.dataset.metadata.split_group_col, config.split.training_group_ids)
+            if config.split.training_group_ids is not None else None,
         )
     except (ValueError, OSError, pl.exceptions.PolarsError) as exc:
         raise BundleError(f"Failed to snapshot observed traits: {exc}") from exc

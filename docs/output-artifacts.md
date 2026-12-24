@@ -31,6 +31,11 @@ defined score equal weight. Log loss and Brier score are defined for
 single-state folds. The other metrics require both states. Check
 `n_valid_folds` before comparing macro scores.
 
+For `fixed_holdout`, all validation groups share one fold. Use the pooled
+rows in `cv/tables/metrics_cv.tsv` for the entire holdout and
+`cv/tables/metrics_by_validation_group.tsv` for each group. The `group_id`
+column in `cv/tables/prediction_cv.tsv` identifies the group of each sample.
+
 To replot the curves, use `cv/tables/roc_curve_macro.tsv` and
 `cv/tables/pr_curve_macro.tsv` and retain `point_index` within each curve.
 Draw PR steps after each point for descending-recall fold curves and before

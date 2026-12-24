@@ -20,6 +20,33 @@ trait proportions similar across folds.
 `summary_group_col` groups plotted results, for example by `family`. See the
 [metadata example](data-format.md#metadata-tsv) for the reserved test set.
 
+### Hold out specific groups
+
+Use `fixed_holdout` to train on one list of groups and evaluate another in a
+single outer fold. For example, to predict blocks 1–5 from blocks 6–20:
+
+```yaml
+dataset:
+  metadata:
+    split_group_col: phylogenetic_block_id
+split:
+  outer_cv_strategy: fixed_holdout
+  training_group_ids: [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+  validation_group_ids: [1, 2, 3, 4, 5]
+```
+
+Both lists use metadata IDs. Quote IDs with leading zeros. Leave
+`outer_cv_n_splits` and `sampling.training_group_count` null. The lists must
+be nonempty and disjoint, with no repeated IDs. Each group needs labeled
+samples after exclusions. Unlisted groups, missing IDs and unlabeled samples
+are excluded. Training subset filters and balanced sampling apply only to
+the training groups. Set `require_both_trait_states_per_group: true` to
+reject a split if any listed group has just one observed state.
+
+Use `cv_only` to evaluate the holdout. Model selection uses inner folds of
+the training groups. A `full_run` also exports a model refitted on the same
+training groups. Validation labels are never included in the refit.
+
 ## Tune regularization
 
 Larger values of `lambda` shrink coefficients more strongly. The settings

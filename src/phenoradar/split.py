@@ -39,9 +39,10 @@ class SplitArtifacts:
     expression_rows_excluded: int
 
 
-def _load_tsv(path: Path) -> pl.DataFrame:
+def _load_tsv(path: Path, *, group_col: str | None = None) -> pl.DataFrame:
     try:
-        return pl.read_csv(path, separator="\t")
+        overrides = {group_col: pl.String} if group_col else None
+        return pl.read_csv(path, separator="\t", schema_overrides=overrides)
     except FileNotFoundError as exc:
         raise SplitError(f"Input file not found: {path}") from exc
 
@@ -82,9 +83,35 @@ def _hold_out_single_label_groups(metadata: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def _fixed_holdout_pool(config: AppConfig, rows: pl.DataFrame) -> pl.DataFrame:
+    """Keep just the requested labeled samples. Never reroute missing IDs to external test."""
+    ids = [*(config.split.training_group_ids or []), *(config.split.validation_group_ids or [])]
+    eligible = (
+        ~pl.col("__exclude") & pl.col("__label").is_not_null()
+        & pl.col("__group").is_in(ids).fill_null(False)
+    )
+    selected = rows.filter(eligible)
+    missing = sorted(set(ids) - set(selected["__group"]))
+    if missing:
+        raise SplitError("fixed_holdout IDs without labeled samples: " + ", ".join(missing))
+    if config.split.require_both_trait_states_per_group:
+        counts = selected.group_by("__group").agg(pl.col("__label").n_unique())
+        invalid = sorted(counts.filter(pl.col("__label") < 2)["__group"].to_list())
+        if invalid:
+            raise SplitError("fixed_holdout IDs without both labels: " + ", ".join(invalid))
+    return rows.with_columns(
+        pl.when(eligible).then(pl.lit(_POOL_TRAINING_VALIDATION))
+        .otherwise(pl.lit(_POOL_EXCLUDED)).alias("__pool")
+    )
+
+
 def _normalize_metadata(config: AppConfig) -> pl.DataFrame:
+    fixed = config.split.outer_cv_strategy == "fixed_holdout"
     try:
-        metadata = _load_tsv(Path(config.dataset.metadata.path))
+        metadata = _load_tsv(
+            Path(config.dataset.metadata.path),
+            group_col=config.dataset.metadata.split_group_col if fixed else None,
+        )
     except ValueError as exc:
         raise SplitError(str(exc)) from exc
     sample_id_col = config.dataset.metadata.sample_id_col
@@ -195,6 +222,9 @@ def _normalize_metadata(config: AppConfig) -> pl.DataFrame:
         .fill_null(False)
         .alias("__exclude"),
     )
+
+    if fixed:
+        return _fixed_holdout_pool(config, normalized)
 
     # A missing contrast pair denotes an unpaired species. Other missing split
     # groups remain input errors, even when a contrast column is available.
@@ -327,6 +357,10 @@ def _preflight_training_pool(config: AppConfig, training_df: pl.DataFrame) -> No
         raise SplitError("Training and validation pool must contain both labels before CV")
 
     if config.sampling.strategy == "group_balanced":
+        if config.split.outer_cv_strategy == "fixed_holdout":
+            training_df = training_df.filter(
+                pl.col("__group").is_in(config.split.training_group_ids or [])
+            )
         invalid_groups = (
             training_df.group_by("__group")
             .agg(pl.col("__label").n_unique().alias("n_labels"))
@@ -364,6 +398,11 @@ def _build_fold_indices(
 
     split_iter: Any
     strategy = config.split.outer_cv_strategy
+    if strategy == "fixed_holdout":
+        train = set(config.split.training_group_ids or [])
+        valid = set(config.split.validation_group_ids or [])
+        return [([i for i, g in enumerate(groups) if g in train],
+                 [i for i, g in enumerate(groups) if g in valid])]
     if strategy == "logo":
         split_iter = LeaveOneGroupOut().split(indices, labels, groups)
     elif strategy == "group_kfold":
@@ -590,6 +629,13 @@ def _build_fold_diagnostics(
     if not rows:
         raise SplitError("Fold diagnostics are empty")
     return pl.DataFrame(rows).sort(pl.col("fold_id").cast(pl.Int64))
+
+
+def refit_pool(config: AppConfig, manifest: pl.DataFrame) -> pl.DataFrame:
+    """Fixed validation groups are never available to the final model."""
+    if config.split.outer_cv_strategy == "fixed_holdout":
+        return manifest.filter(pl.col("pool") == "train")
+    return manifest.filter(pl.col("pool").is_in(["train", "validation"]))
 
 
 def build_split_artifacts(config: AppConfig) -> SplitArtifacts:

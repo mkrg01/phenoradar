@@ -6,7 +6,7 @@ from pathlib import Path
 import polars as pl
 import polars.selectors as cs
 
-from phenoradar.metrics import FIXED_PROBABILITY_THRESHOLD_VALUE
+from phenoradar.metrics import FIXED_PROBABILITY_THRESHOLD_VALUE, binary_probability_metrics
 
 
 def write_tsv(frame: pl.DataFrame, path: Path) -> None:
@@ -30,6 +30,36 @@ def write_predictions(frame: pl.DataFrame, path: Path) -> None:
         )
     core = ["sample_id", "true_label", "prob", "pred_label_fixed_threshold"]
     write_tsv(frame.select(*core, pl.exclude(core)), path)
+
+
+def write_cv_predictions(
+    frame: pl.DataFrame, directory: Path, *, holdout_manifest: pl.DataFrame | None = None,
+) -> None:
+    """Report each validation group separately without turning it into another fit."""
+    if holdout_manifest is not None:
+        groups = holdout_manifest.filter(pl.col("pool") == "validation").select(
+            "species", "group_id"
+        )
+        frame = frame.drop("group_id", strict=False).join(
+            groups, on="species", how="left", validate="1:1"
+        )
+        if frame.height != groups.height or frame["group_id"].null_count():
+            raise ValueError("Fixed holdout predictions do not match validation samples")
+        rows = []
+        for subset in frame.partition_by("group_id"):
+            labels = subset["label"].to_numpy()
+            scores = binary_probability_metrics(
+                labels, subset["prob"].to_numpy(), threshold=FIXED_PROBABILITY_THRESHOLD_VALUE
+            )
+            positives = int(labels.sum())
+            for metric, value in scores.items():
+                rows.append({
+                    "group_id": subset["group_id"][0], "metric": metric, "metric_value": value,
+                    "n_pos": positives, "n_neg": len(labels) - positives,
+                })
+        write_tsv(pl.DataFrame(rows).sort(["group_id", "metric"]),
+                  directory / "metrics_by_validation_group.tsv")
+    write_predictions(frame, directory / "prediction_cv.tsv")
 
 
 def read_predictions(path: Path) -> pl.DataFrame:

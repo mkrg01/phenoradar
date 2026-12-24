@@ -13,6 +13,7 @@ def read_observed_traits(
     sample_id_col: str,
     trait_state_col: str,
     exclude_col: str | None = None,
+    group_filter: tuple[str, list[str]] | None = None,
 ) -> pl.DataFrame:
     """Read known traits without requiring expression or contrast-pair membership."""
     if metadata_path is None:
@@ -22,6 +23,9 @@ def read_observed_traits(
         raise ValueError(f"Metadata is missing species column: {sample_id_col}")
     if trait_state_col not in frame.columns:
         return pl.DataFrame(schema=TRAIT_SCHEMA)
+    if group_filter is not None:
+        column, groups = group_filter
+        frame = frame.filter(pl.col(column).str.strip_chars().is_in(groups))
     if exclude_col is not None:
         if exclude_col not in frame.columns:
             raise ValueError(f"Metadata is missing exclusion column: {exclude_col}")

@@ -10,6 +10,7 @@ from typing import Annotated, Any, ClassVar, Literal
 
 from pydantic import (
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     PositiveFloat,
@@ -25,7 +26,8 @@ from phenoradar.orthodb import ORTHODB_RELEASE_PATTERN, fetch_orthodb_annotation
 ExecutionStage = Literal["cv_only", "full_run"]
 FigureFormat = Literal["svg", "pdf"]
 TreeAxis = Literal["default", "age"]
-OuterCvStrategy = Literal["logo", "group_kfold", "stratified_group_kfold"]
+InnerCvStrategy = Literal["logo", "group_kfold", "stratified_group_kfold"]
+OuterCvStrategy = InnerCvStrategy | Literal["fixed_holdout"]
 SamplingStrategy = Literal["all_samples", "group_balanced"]
 WeightingMode = Literal["none", "split_group_trait_state_equal"]
 CoefficientConstraint = Literal["none", "nonnegative", "nonpositive"]
@@ -232,19 +234,50 @@ class DatasetConfig(OrthogroupAnnotationConfig):
     tree_path: str | None = None
 
 
+def _group_id(value: Any) -> str:
+    if isinstance(value, bool) or not isinstance(value, (str, int)) or not str(value).strip():
+        raise ValueError("Group IDs must be nonempty strings or integers")
+    return str(value).strip()
+
+
+GroupId = Annotated[str, BeforeValidator(_group_id)]
+
+
 class SplitConfig(StrictModel):
     """Data split and CV controls."""
 
     require_both_trait_states_per_group: bool = Field(
-        default=False, description="True reserves single-state groups for external testing."
+        default=False, description=(
+            "True reserves single-state groups for external testing. "
+            "For fixed_holdout it rejects single-state groups."
+        )
     )
     outer_cv_strategy: OuterCvStrategy = "logo"
     outer_cv_n_splits: PositiveInt | None = Field(
-        default=None, description="Required for group K-fold strategies; null for logo."
+        default=None, description="Required for group K-fold only; null for logo or fixed_holdout."
+    )
+    training_group_ids: list[GroupId] | None = Field(
+        default=None, description="Training IDs from split_group_col for fixed_holdout only."
+    )
+    validation_group_ids: list[GroupId] | None = Field(
+        default=None, description="IDs held out together for fixed_holdout only."
     )
 
     @model_validator(mode="after")
-    def validate_group_kfold_args(self) -> SplitConfig:
+    def validate_split_strategy(self) -> SplitConfig:
+        train, valid = self.training_group_ids, self.validation_group_ids
+        if self.outer_cv_strategy == "fixed_holdout":
+            if not train or not valid:
+                raise ValueError(
+                    "fixed_holdout requires nonempty training_group_ids and validation_group_ids"
+                )
+            if len(set(train)) != len(train) or len(set(valid)) != len(valid):
+                raise ValueError("fixed_holdout group IDs must be unique within each list")
+            overlap = set(train).intersection(valid)
+            if overlap:
+                raise ValueError("fixed_holdout group IDs overlap: " + ", ".join(sorted(overlap)))
+        elif train is not None or valid is not None:
+            raise ValueError("training_group_ids and validation_group_ids require fixed_holdout")
         split_count_strategies = {"group_kfold", "stratified_group_kfold"}
         if self.outer_cv_strategy in split_count_strategies:
             if self.outer_cv_n_splits is None:
@@ -465,7 +498,7 @@ class ModelSelectionConfig(StrictModel):
         default=None, description="Required for random search."
     )
     search_space: dict[str, SearchSpaceValue] = Field(default_factory=dict)
-    inner_cv_strategy: OuterCvStrategy | None = None
+    inner_cv_strategy: InnerCvStrategy | None = None
     inner_cv_n_splits: PositiveInt | None = Field(
         default=None,
         description="Required for group K-fold strategies; null for logo or no inner CV.",
@@ -970,6 +1003,13 @@ class AppConfig(StrictModel):
             or self.model_selection.selected_candidate_percent is not None
         )
         training_group_count = self.sampling.training_group_count
+        if self.split.training_group_ids is not None:
+            if training_group_count not in (None, len(self.split.training_group_ids)):
+                raise ValueError(
+                    "fixed_holdout requires training_group_count to be null or match "
+                    "the number of training_group_ids"
+                )
+            training_group_count = len(self.split.training_group_ids)
         if selection_active and training_group_count is not None:
             inner_strategy = self.model_selection.inner_cv_strategy
             required_groups = (
@@ -978,6 +1018,11 @@ class AppConfig(StrictModel):
                 else self.model_selection.inner_cv_n_splits
             )
             if required_groups is not None and training_group_count < required_groups:
+                if self.split.training_group_ids is not None:
+                    raise ValueError(
+                        f"split.training_group_ids needs at least {required_groups} groups "
+                        "for the configured inner CV"
+                    )
                 raise ValueError(
                     "sampling.training_group_count must be at least the number of "
                     "groups required by model-selection inner CV; "

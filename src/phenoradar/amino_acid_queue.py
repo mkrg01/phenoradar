@@ -34,6 +34,7 @@ from phenoradar.cv import (
 )
 from phenoradar.model_selection import Candidate, generate_candidates
 from phenoradar.resource_budget import memory_budget
+from phenoradar.split import refit_pool
 
 Selection = tuple[list[SelectedCandidate], list[dict[str, Any]], list[str]]
 
@@ -262,7 +263,7 @@ def grid_scopes(config: AppConfig, store: AlignmentStore, expression: Expression
         ).sort("species"), f"outer_fold_{fold}", root / fold, i * 1_000_000)
                  for i, fold in enumerate(folds)]
         if config.runtime.execution_stage == "full_run":
-            rows = manifest.filter(pl.col("pool").is_in(["train", "validation"]))
+            rows = refit_pool(config, manifest)
             plans.append(_plan(config, rows.unique(subset="species").sort("species"),
                                "final_refit", root / "final", len(folds) * 1_000_000))
         _prepare_group_presence(config, store, plans, manifest, progress)

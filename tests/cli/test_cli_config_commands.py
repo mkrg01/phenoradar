@@ -26,6 +26,7 @@ from phenoradar.config.schema import (
     MapManEnrichmentConfig,
     MetadataConfig,
     OrthogroupTPMConfig,
+    SplitConfig,
 )
 from phenoradar.cv import CVError, RunExpressionCache
 from phenoradar.expression_input_cache import ExpressionCacheError
@@ -88,7 +89,7 @@ def _stub_resolved_config(
 ) -> SimpleNamespace:
     return SimpleNamespace(
         runtime=SimpleNamespace(execution_stage=execution_stage, n_jobs=1),
-        split=SimpleNamespace(),
+        split=SplitConfig(),
         report=SimpleNamespace(
             cell_type_expression=SimpleNamespace(enabled=False),
             go_enrichment=GOEnrichmentConfig(),

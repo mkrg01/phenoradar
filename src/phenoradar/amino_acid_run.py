@@ -104,8 +104,8 @@ from phenoradar.provenance import (
     sha256_file,
     split_fingerprint,
 )
-from phenoradar.split import SplitArtifacts, build_split_artifacts
-from phenoradar.table_io import write_predictions, write_tsv
+from phenoradar.split import SplitArtifacts, build_split_artifacts, refit_pool
+from phenoradar.table_io import write_cv_predictions, write_predictions, write_tsv
 from phenoradar.trait_reference import validate_observed_traits
 
 _SEQUENCE_TPM_CACHE_DIR = Path("runs/.phenoradar_cache/sequence_tpm")
@@ -900,7 +900,11 @@ def run_amino_acid(
             if progress:
                 progress(f"Outer CV fold {fold} completed.")
         predictions = pl.concat(oof).sort("species")
-        write_predictions(predictions, tables / "prediction_cv.tsv")
+        write_cv_predictions(
+            predictions, tables,
+            holdout_manifest=manifest
+            if config.split.outer_cv_strategy == "fixed_holdout" else None,
+        )
         pooled = _metrics(predictions["label"].to_numpy(), predictions["prob"].to_numpy())
         macro = {
             key: float(np.mean([v[key] for v in fold_values if np.isfinite(v[key])]))
@@ -942,7 +946,7 @@ def run_amino_acid(
             if progress:
                 progress("Fit final sequence ensemble and predict external/inference species.")
             train = (
-                manifest.filter(pl.col("pool").is_in(["train", "validation"]))
+                refit_pool(config, manifest)
                 .unique(subset="species")
                 .sort("species")
             )
@@ -965,16 +969,16 @@ def run_amino_acid(
                     outer_predictors,
                 )
 
-                # The split retains every non-excluded reference, including external species.
+                reference = train if config.split.outer_cv_strategy == "fixed_holdout" else manifest
                 observed_traits = validate_observed_traits(
-                    manifest.select("species", "label").unique()
+                    reference.select("species", "label").unique()
                 )
                 outer = outer_predictors(coordinate_members)
                 needed.update(site.orthogroup for group in outer.values()
                               for member in group for site in member.transform.sites)
             target_species = (
                 sorted(set(all_species) - set(training_species))
-                if weighted
+                if weighted and config.split.outer_cv_strategy != "fixed_holdout"
                 else (
                     manifest.filter(pl.col("pool").is_in(["external_test", "discovery_inference"]))[
                         "species"
@@ -1068,7 +1072,7 @@ def run_amino_acid(
                 )
             _write(
                 model_dir / "selected_site_sequence_map.tsv",
-                _coordinate_rows(store, final, training_species),
+                _coordinate_rows(store, final, train["species"].to_list()),
             )
         from phenoradar.amino_acid_figures import write_amino_acid_figures
 
