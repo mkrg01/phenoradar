@@ -13,6 +13,13 @@ own preprocessing. The selected model is then fit on the outer training set
 with preprocessing fitted again. Each eligible sample contributes one
 out-of-fold prediction to the pooled evaluation.
 
+In expression mode with grid search and a fixed training group count, outer
+folds with identical sampled rows, labels and group assignments can share
+model selection and fitting within one condition. Each fold still scores its
+own validation samples. In `runtime/tables/timing.tsv`, `training_reuse`
+identifies reused training sets and `validation_preprocessing` records the
+time to transform the held-out samples separately.
+
 A full run repeats selection and fitting on the eligible labeled pool with
 the same sampling settings. The resulting model scores the reserved test
 set and the unlabeled samples after fitting. The base random seed for
@@ -29,7 +36,9 @@ TPM tables with abundances rescaled to sum to one million per sample.
 The prevalence filter counts nonzero TPMs. With `split_group_equal`, it
 averages the fractions calculated in each training group. For a trait-specific
 fraction, only groups containing that state enter its average.
-`any_trait` keeps an OG when either state passes.
+`any_trait` keeps an OG when either state passes. Before `log1p`, PhenoRadar
+can skip OGs whose positive TPM counts already rule them out. It applies
+the original nonzero threshold to the transformed values of the remaining OGs.
 
 Optional feature ranking follows prevalence filtering. The within-group method
 uses signed contrasts averaged across comparable groups with stabilized

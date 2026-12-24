@@ -210,6 +210,7 @@ class SourceSelectionResult:
     selected_candidate_count_requested: int | None
     selected_candidate_count_effective: int
     trial_rows: list[dict[str, Any]]
+    training_mask: np.ndarray | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -2764,8 +2765,9 @@ def _sparse_feature_indices(
     *,
     train_rows: np.ndarray | None = None,
     split_groups_train: np.ndarray | None = None,
+    positive_bound: bool = False,
 ) -> np.ndarray:
-    """Screen transformed columns with bounded temporary masks and train-only counts."""
+    """Screen transformed values or bound their prevalence using positive raw TPM."""
     filter_config = config.preprocess.expression.sparse_feature_filter
     n_samples, n_features = x_train_expr.shape
     if train_rows is not None:
@@ -2821,7 +2823,10 @@ def _sparse_feature_indices(
             if train_rows is None
             else x_train_expr[train_rows, start:stop]
         )
-        nonzero = values > _NONZERO_TOLERANCE
+        if positive_bound and (np.min(values) < 0 or not np.isfinite(np.max(values))):
+            # The full transform must still validate every input column.
+            return np.arange(n_features, dtype=int)
+        nonzero = values > (0.0 if positive_bound else _NONZERO_TOLERANCE)
         del values
         if groups_by_trait:
             keep[start:stop] = np.logical_or.reduce([
@@ -3802,6 +3807,8 @@ def _inner_positive_screen(
     labels: np.ndarray,
     groups: np.ndarray,
     splits: list[tuple[np.ndarray, np.ndarray, str]],
+    *,
+    training_mask: np.ndarray | None = None,
 ) -> np.ndarray | None:
     """Bound inner-fold prevalence before the fold-specific log transform.
 
@@ -3819,7 +3826,7 @@ def _inner_positive_screen(
         or expr.ranked_feature_filter.method != "none"
         or expr.missing_expression.method != "none"
         or n == 0 or width == 0 or raw.dtype != np.float64
-        or len(splits) * width > _INNER_SPARSE_CACHE_MAX_BYTES
+        or (len(splits) + 1) * width > _INNER_SPARSE_CACHE_MAX_BYTES
     ):
         return None
     _, group_ids = np.unique(groups, return_inverse=True)
@@ -3830,6 +3837,10 @@ def _inner_positive_screen(
         if not np.array_equal(np.flatnonzero(np.isin(group_ids, ids)), train):
             return None
         training.append(ids)
+    if training_mask is not None:
+        # A separate bound for the refit on all sampled rows. Never use this
+        # mask to filter an inner fold: it includes the inner validation groups.
+        training.append(np.unique(group_ids))
     parts = []
     for label in np.unique(labels):
         rows = np.flatnonzero(labels == label)
@@ -3841,7 +3852,7 @@ def _inner_positive_screen(
         active = [np.flatnonzero(np.isin(ids, train_ids)) for train_ids in training]
         parts.append((by_group, sizes, active))
 
-    keep = np.zeros((len(splits), width), dtype=bool)
+    keep = np.zeros((len(training), width), dtype=bool)
     block = max(1, _SPARSE_FILTER_BLOCK_CELLS // n)
     for start in range(0, width, block):
         end = min(width, start + block)
@@ -3857,7 +3868,9 @@ def _inner_positive_screen(
                     # Keep borderline cases for the exact rational comparison.
                     margin = (idx.size + 2) * np.finfo(float).eps
                     keep[i, start:end] |= fractions[idx].mean(axis=0) >= minimum - margin
-    return keep
+    if training_mask is not None:
+        training_mask[:] = keep[-1]
+    return keep[:len(splits)]
 
 
 def _build_inner_cv_preprocessed_folds(
@@ -3870,6 +3883,7 @@ def _build_inner_cv_preprocessed_folds(
     feature_names: list[str],
     warnings: list[str] | None = None,
     og_counts_source: np.ndarray | None = None,
+    training_mask: np.ndarray | None = None,
 ) -> list[InnerCvPreprocessedFold]:
     def _build() -> list[InnerCvPreprocessedFold]:
         preprocessed_folds: list[InnerCvPreprocessedFold] = []
@@ -3885,7 +3899,9 @@ def _build_inner_cv_preprocessed_folds(
             else _build_inner_sparse_count_cache(config, shared_expression, y_source, splits)
         )
         screens = (
-            _inner_positive_screen(config, x_source_raw, y_source, groups_source, splits)
+            _inner_positive_screen(
+                config, x_source_raw, y_source, groups_source, splits, training_mask=training_mask,
+            )
             if auto else None
         )
         for fold_index, (train_idx, valid_idx, inner_fold_id) in enumerate(splits):
@@ -4188,8 +4204,16 @@ def _prepare_source_selection(
         )
 
     inner_preprocess_started = None if timing_recorder is None else timing_recorder.start()
+    # A failed or unsupported screen leaves the full transform in place.
+    training_mask = None
+    if (
+        config.preprocess.expression.expression_transform.pseudocount == "auto"
+        and x_source_raw.shape[1] <= _INNER_SPARSE_CACHE_MAX_BYTES
+    ):
+        training_mask = np.ones(x_source_raw.shape[1], dtype=bool)
     preprocessed_folds = _build_inner_cv_preprocessed_folds(
         config=config,
+        training_mask=training_mask,
         x_source_raw=x_source_raw,
         y_source=y_source,
         groups_source=groups_source,
@@ -4264,6 +4288,7 @@ def _prepare_source_selection(
         selected_candidate_count_requested=requested_count,
         selected_candidate_count_effective=effective_count,
         trial_rows=trial_rows,
+        training_mask=training_mask,
     )
 
 
@@ -4724,6 +4749,34 @@ def _counts_with_n_features_before(
     )
 
 
+def _training_log_columns(
+    config: AppConfig, raw: np.ndarray, labels: np.ndarray | None,
+    split_groups: np.ndarray | None, training_mask: np.ndarray | None = None,
+) -> np.ndarray | None:
+    """Discard only columns guaranteed to fail after the training-specific log1p."""
+    expr = config.preprocess.expression
+    transform = expr.expression_transform
+    settings = expr.sparse_feature_filter
+    if (
+        config.feature_mode != "expression" or transform.method != "log1p"
+        or transform.pseudocount == "auto" or transform.pseudocount < 1.0
+        or expr.missing_expression.method != "none" or raw.dtype != np.float64
+        or expr.ranked_feature_filter.method != "none"
+        or not settings.enabled or not settings.min_nonzero_fraction
+        or raw.size == 0
+    ):
+        return None
+    # For q >= 1, dividing finite TPM by q cannot overflow. A positive raw
+    # value may still log-transform below tolerance, so repeat the exact filter.
+    if training_mask is not None:
+        columns = np.flatnonzero(training_mask)
+    else:
+        columns = _sparse_feature_indices(
+            config, raw, labels, split_groups_train=split_groups, positive_bound=True,
+        )
+    return columns if 0 < columns.size < raw.shape[1] / 2 else None
+
+
 def _preprocess_train_only_with_counts(
     config: AppConfig,
     x_train_raw: np.ndarray,
@@ -4735,7 +4788,16 @@ def _preprocess_train_only_with_counts(
     ranked_feature_score_rows: list[dict[str, Any]] | None = None,
     *,
     split_groups_train: np.ndarray | None = None,
+    training_mask: np.ndarray | None = None,
 ) -> tuple[np.ndarray, list[str], FeatureScaler, FeatureFilterCounts]:
+    columns = _training_log_columns(
+        config, x_train_raw, y_train, split_groups_train, training_mask,
+    )
+    if columns is not None:
+        if n_features_before_override is None:
+            n_features_before_override = x_train_raw.shape[1]
+        x_train_raw = np.take(x_train_raw, columns, axis=1)
+        feature_names = [feature_names[i] for i in columns]
     x_train_expr = _apply_expression_transform_for_config(config, x_train_raw)
     selected, counts = _select_feature_indices_with_counts(
         config,
@@ -4922,6 +4984,156 @@ def _annotate_prediction_abstention(
     return annotated
 
 
+@dataclass(frozen=True)
+class _OuterTrainingFit:
+    """Fitted state independent of the validation set and its fold ID."""
+
+    selected_features: list[str]
+    scaler: FeatureScaler
+    filter_counts: FeatureFilterCounts
+    ranked_feature_score_rows: list[dict[str, Any]]
+    warnings: list[str]
+    models: list[FittedEstimator]
+    diagnostics: list[EstimatorFitDiagnostic]
+    train_model_probs: list[np.ndarray]
+
+
+class _SharedTraining:
+    """Only training-derived results. Never retain a validation prediction or raw matrix."""
+
+    def __init__(self) -> None:
+        self.lock = Lock()
+        self.selection: tuple[int, SourceSelectionResult, list[str]] | None = None
+        self.fit: _OuterTrainingFit | None = None
+
+
+class _OuterTrainingCache:
+    """One config, raw matrix, feature order and OG-count mapping per run_outer_cv call."""
+
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._entries: dict[tuple[object, ...], _SharedTraining] = {}
+
+    def entry(
+        self, species: list[str], labels: np.ndarray, groups: np.ndarray,
+        contrasts: np.ndarray | None,
+    ) -> _SharedTraining:
+        # Preserve order and multiplicity, not just group membership. Labels and
+        # contrast assignments are properties of this fold's training manifest.
+        key = (
+            tuple(species), tuple(labels.tolist()), tuple(groups.tolist()),
+            None if contrasts is None else tuple(contrasts.tolist()),
+        )
+        with self._lock:
+            if key not in self._entries:
+                self._entries[key] = _SharedTraining()
+            return self._entries[key]
+
+
+def _outer_training_cache(config: AppConfig) -> _OuterTrainingCache | None:
+    # Random candidate generation may depend on the outer fold ID. With all
+    # groups selected, ordinary held-out folds have distinct training rows.
+    if (
+        config.feature_mode == "expression"
+        and config.sampling.training_group_count is not None
+        and config.model_selection.search_strategy == "grid"
+    ):
+        return _OuterTrainingCache()
+    return None
+
+
+def _train_outer_sample_set(
+    *,
+    config: AppConfig,
+    fold_id: str,
+    sample_set_id: int,
+    sampled_idx: np.ndarray,
+    source_result: SourceSelectionResult,
+    x_train_raw: np.ndarray,
+    y_train: np.ndarray,
+    groups_train: np.ndarray,
+    contrast_groups_train: np.ndarray | None,
+    feature_names: list[str],
+    timing_recorder: TimingRecorder | None = None,
+) -> _OuterTrainingFit:
+    x_sampled_raw = _sampled_matrix(x_train_raw, sampled_idx)
+    y_sampled = y_train[sampled_idx]
+    groups_sampled = groups_train[sampled_idx]
+    contrast_groups_sampled = (
+        None if contrast_groups_train is None else contrast_groups_train[sampled_idx]
+    )
+    warnings: list[str] = []
+    if np.unique(y_sampled).size < 2:
+        raise CVError(f"Fold {fold_id} sampled training set became single-class")
+    preprocess_started = None if timing_recorder is None else timing_recorder.start()
+    ranked_feature_score_rows: list[dict[str, Any]] = []
+    try:
+        x_sampled, selected_features, scaler, filter_counts = _preprocess_train_only_with_counts(
+            config,
+            x_sampled_raw,
+            feature_names,
+            y_train=y_sampled,
+            groups_train=contrast_groups_sampled,
+            warnings=warnings,
+            ranked_feature_score_rows=ranked_feature_score_rows,
+            split_groups_train=groups_sampled,
+            training_mask=source_result.training_mask,
+        )
+    except CVError as exc:
+        raise CVError(
+            f"Fold {fold_id} sample_set_id={sample_set_id} preprocessing failed: {exc}"
+        ) from exc
+    if timing_recorder is not None and preprocess_started is not None:
+        timing_recorder.record_since(
+            preprocess_started,
+            scope="outer_fold",
+            stage="preprocessing",
+            fold_id=fold_id,
+            sample_set_id=sample_set_id,
+        )
+    sample_weight = _fit_sample_weights(config, y_sampled, groups_sampled)
+
+    models: list[FittedEstimator] = []
+    diagnostics: list[EstimatorFitDiagnostic] = []
+    train_model_probs: list[np.ndarray] = []
+    for selected in source_result.selected_candidates:
+        estimator = _build_estimator(config, model_params=selected.candidate.params)
+        fit_started = None if timing_recorder is None else timing_recorder.start()
+        fit_diagnostic = _fit_selected_estimator(
+            estimator, x_sampled, y_sampled, sample_weight, source_result
+        )
+        if timing_recorder is not None and fit_started is not None:
+            timing_recorder.record_since(
+                fit_started,
+                scope="outer_fold",
+                stage="model_fit",
+                fold_id=fold_id,
+                sample_set_id=sample_set_id,
+                candidate_index=selected.candidate.candidate_index,
+            )
+        models.append(estimator)
+        diagnostics.append(fit_diagnostic)
+        train_model_probs.append(_predict_positive_probability(estimator, x_sampled))
+    return _OuterTrainingFit(
+        selected_features=selected_features, scaler=scaler, filter_counts=filter_counts,
+        ranked_feature_score_rows=ranked_feature_score_rows, warnings=warnings,
+        models=models, diagnostics=diagnostics, train_model_probs=train_model_probs,
+    )
+
+
+def _transform_outer_validation(
+    config: AppConfig, raw: np.ndarray, selected_indices: np.ndarray,
+) -> np.ndarray:
+    transform = config.preprocess.expression.expression_transform
+    if transform.method == "log1p":
+        if transform.pseudocount == "auto" or transform.pseudocount < 1.0:
+            # An overflow in any column triggers the full matrix's log-space fallback.
+            return _apply_expression_transform_for_config(config, raw)[:, selected_indices]
+        if np.any(raw < 0):
+            raise CVError("TPM values must be non-negative before log1p transform")
+    return _apply_expression_transform_for_config(config, raw[:, selected_indices])
+
+
 def _fit_outer_sample_set(
     *,
     config: AppConfig,
@@ -4940,48 +5152,39 @@ def _fit_outer_sample_set(
     x_inference_matrix: np.ndarray,
     feature_names: list[str],
     timing_recorder: TimingRecorder | None = None,
+    shared: _SharedTraining | None = None,
 ) -> OuterSampleSetFitResult:
-    x_sampled_raw = _sampled_matrix(x_train_raw, sampled_idx)
-    y_sampled = y_train[sampled_idx]
-    groups_sampled = groups_train[sampled_idx]
-    contrast_groups_sampled = (
-        None if contrast_groups_train is None else contrast_groups_train[sampled_idx]
-    )
-    warnings: list[str] = []
-    if np.unique(y_sampled).size < 2:
-        raise CVError(f"Fold {fold_id} sampled training set became single-class")
-    preprocess_started = None if timing_recorder is None else timing_recorder.start()
-    ranked_feature_score_rows: list[dict[str, Any]] = []
-    try:
-        x_sampled, x_valid, selected_features, filter_counts, scaler = _preprocess_fold_with_counts(
-            config,
-            x_sampled_raw,
-            x_valid_raw,
-            feature_names,
-            y_train=y_sampled,
-            groups_train=contrast_groups_sampled,
-            warnings=warnings,
-            ranked_feature_score_rows=ranked_feature_score_rows,
-            split_groups_train=groups_sampled,
+    def train() -> _OuterTrainingFit:
+        return _train_outer_sample_set(
+            config=config, fold_id=fold_id, sample_set_id=sample_set_id, sampled_idx=sampled_idx,
+            source_result=source_result, x_train_raw=x_train_raw, y_train=y_train,
+            groups_train=groups_train, contrast_groups_train=contrast_groups_train,
+            feature_names=feature_names, timing_recorder=timing_recorder,
         )
-    except CVError as exc:
-        raise CVError(
-            f"Fold {fold_id} sample_set_id={sample_set_id} preprocessing failed: {exc}"
-        ) from exc
-    if timing_recorder is not None and preprocess_started is not None:
-        timing_recorder.record_since(
-            preprocess_started,
-            scope="outer_fold",
-            stage="preprocessing",
-            fold_id=fold_id,
-            sample_set_id=sample_set_id,
-        )
-    sample_weight = _fit_sample_weights(config, y_sampled, groups_sampled)
 
+    if shared is None:
+        fitted = train()
+    else:
+        with shared.lock:
+            if shared.fit is None:
+                shared.fit = train()
+            fitted = shared.fit
+
+    selected_features, scaler = fitted.selected_features, fitted.scaler
+    valid_started = None if timing_recorder is None else timing_recorder.start()
     selected_feature_index = {feature: idx for idx, feature in enumerate(feature_names)}
     selected_indices = np.array(
         [selected_feature_index[feature] for feature in selected_features], dtype=int
     )
+    x_valid = apply_feature_scaling(
+        _transform_outer_validation(config, x_valid_raw, selected_indices),
+        scaler, config.preprocess.expression.feature_scaling.method,
+    )
+    if timing_recorder is not None and valid_started is not None:
+        timing_recorder.record_since(
+            valid_started, scope="outer_fold", stage="validation_preprocessing",
+            fold_id=fold_id, sample_set_id=sample_set_id,
+        )
     if x_inference_matrix.shape[0] == 0:
         x_inference = np.empty((0, len(selected_features)), dtype=float)
     else:
@@ -5001,30 +5204,15 @@ def _fit_outer_sample_set(
             )
 
     model_probs: list[np.ndarray] = []
-    train_model_probs: list[np.ndarray] = []
     inference_model_probs: list[np.ndarray] = []
-    fold_models: list[FittedEstimator] = []
     interpretation_entries: list[ModelFeatureEntry] = []
     ensemble_model_prob_rows: list[dict[str, float | int | str]] = []
     model_sparsity_rows: list[dict[str, Any]] = []
     convergence_rows: list[dict[str, Any]] = []
     for selected_offset, selected in enumerate(source_result.selected_candidates):
         model_index = base_model_index + selected_offset
-        estimator = _build_estimator(config, model_params=selected.candidate.params)
-        fit_started = None if timing_recorder is None else timing_recorder.start()
-        fit_diagnostic = _fit_selected_estimator(
-            estimator, x_sampled, y_sampled, sample_weight, source_result
-        )
-        if timing_recorder is not None and fit_started is not None:
-            timing_recorder.record_since(
-                fit_started,
-                scope="outer_fold",
-                stage="model_fit",
-                fold_id=fold_id,
-                sample_set_id=sample_set_id,
-                candidate_index=selected.candidate.candidate_index,
-            )
-        fold_models.append(estimator)
+        estimator = fitted.models[selected_offset]
+        fit_diagnostic = fitted.diagnostics[selected_offset]
         convergence_rows.append(
             _convergence_diagnostic_row(
                 fit_diagnostic,
@@ -5056,7 +5244,6 @@ def _fit_outer_sample_set(
             )
         )
         prediction_started = None if timing_recorder is None else timing_recorder.start()
-        train_model_probs.append(_predict_positive_probability(estimator, x_sampled))
         if x_inference.shape[0] == 0:
             inference_model_probs.append(np.empty(0, dtype=float))
         else:
@@ -5102,23 +5289,23 @@ def _fit_outer_sample_set(
 
     return OuterSampleSetFitResult(
         model_probs=model_probs,
-        train_model_probs=train_model_probs,
+        train_model_probs=fitted.train_model_probs,
         inference_model_probs=inference_model_probs,
-        fold_models=fold_models,
+        fold_models=fitted.models,
         interpretation_entries=interpretation_entries,
         ensemble_model_prob_rows=ensemble_model_prob_rows,
         model_sparsity_rows=model_sparsity_rows,
         selected_features=selected_features,
         scaler=scaler,
-        filter_counts=filter_counts,
+        filter_counts=fitted.filter_counts,
         ranked_feature_score_rows=_with_ranked_feature_score_context(
-            ranked_feature_score_rows,
+            fitted.ranked_feature_score_rows,
             scope="outer_fold",
             fold_id=fold_id,
             sample_set_id=sample_set_id,
         ),
         model_count=len(source_result.selected_candidates),
-        warnings=warnings,
+        warnings=fitted.warnings,
         convergence_rows=convergence_rows,
     )
 
@@ -5153,7 +5340,7 @@ def _fit_final_refit_sample_set(
     if target_feature_names is None:
         target_feature_names = feature_names
 
-    x_sampled_raw = resolved_x_train_raw[sampled_idx, :]
+    x_sampled_raw = _sampled_matrix(resolved_x_train_raw, sampled_idx)
     y_sampled = y_train[sampled_idx]
     groups_sampled = groups_train[sampled_idx]
     contrast_groups_sampled = (
@@ -5174,6 +5361,7 @@ def _fit_final_refit_sample_set(
         n_features_before_override=n_features_before_override,
         ranked_feature_score_rows=ranked_feature_score_rows,
         split_groups_train=groups_sampled,
+        training_mask=source_result.training_mask,
     )
     x_target_scaled: np.ndarray | None = None
     if target_count > 0 and resolved_x_target_raw is not None:
@@ -6002,6 +6190,7 @@ def _run_outer_fold(
     timing_recorder: TimingRecorder | None = None,
     defer_inference: bool = False,
     retain_external_predictors: bool = False,
+    training_cache: _OuterTrainingCache | None = None,
 ) -> OuterFoldResult:
     warnings: list[str] = []
 
@@ -6092,6 +6281,15 @@ def _run_outer_fold(
             og_counts_train = og_counts_train[rows]
         sampled_sets = [np.arange(rows.size)]
 
+    shared = None
+    if (
+        training_cache is not None and len(sampled_sets) == 1
+        and np.array_equal(sampled_sets[0], np.arange(len(train_species)))
+    ):
+        shared = training_cache.entry(
+            train_species, y_train, groups_train, contrast_groups_train,
+        )
+
     matrix_slice_started = None if timing_recorder is None else timing_recorder.start()
     x_train_raw, x_valid_raw = _slice_outer_cv_matrix(
         outer_matrix_cache,
@@ -6129,7 +6327,7 @@ def _run_outer_fold(
             ),
         )
 
-    def _prepare_source(source_sample_set_id: int) -> tuple[int, SourceSelectionResult, list[str]]:
+    def _select_source(source_sample_set_id: int) -> tuple[int, SourceSelectionResult, list[str]]:
         local_warnings: list[str] = []
         selection_started = None if timing_recorder is None else timing_recorder.start()
         source_result = _prepare_source_selection(
@@ -6156,6 +6354,20 @@ def _run_outer_fold(
                 sample_set_id=source_sample_set_id,
             )
         return source_sample_set_id, source_result, local_warnings
+
+    def _prepare_source(source_sample_set_id: int) -> tuple[int, SourceSelectionResult, list[str]]:
+        if shared is None:
+            return _select_source(source_sample_set_id)
+        started = None if timing_recorder is None else timing_recorder.start()
+        with shared.lock:
+            if shared.selection is None:
+                shared.selection = _select_source(source_sample_set_id)
+            elif timing_recorder is not None and started is not None:
+                timing_recorder.record_since(
+                    started, scope="outer_fold", stage="training_reuse",
+                    fold_id=fold_id, sample_set_id=source_sample_set_id,
+                )
+            return shared.selection
 
     source_results: dict[int, SourceSelectionResult] = {}
     if source_workers == 1:
@@ -6315,6 +6527,7 @@ def _run_outer_fold(
             sample_config,
             _fit_outer_sample_set,
             config=sample_config,
+            shared=shared,
             fold_id=fold_id,
             sample_set_id=sample_set_id,
             sampled_idx=sampled_idx,
@@ -6930,10 +7143,13 @@ def run_outer_cv(
         )
         max_fold_ensemble_size = max(max_fold_ensemble_size, fold_result.fold_model_count)
 
+    training_cache = _outer_training_cache(fold_config)
+
     def _execute_fold(fold_id: str) -> OuterFoldResult:
         fold_started = recorder.start()
         fold_result = _run_outer_fold(
             config=fold_config,
+            training_cache=training_cache,
             split_manifest=split_manifest,
             outer_matrix_cache=outer_matrix_cache,
             fold_id=fold_id,
