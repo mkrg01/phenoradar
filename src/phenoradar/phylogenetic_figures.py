@@ -17,9 +17,10 @@ from matplotlib.font_manager import FontProperties
 from matplotlib.lines import Line2D
 from matplotlib.offsetbox import AnnotationBbox
 from matplotlib.patches import Patch
-from matplotlib.path import Path as MplPath
 from matplotlib.ticker import FuncFormatter, NullLocator
-from matplotlib.transforms import Bbox
+from scipy.optimize import linear_sum_assignment
+from scipy.spatial.distance import cdist
+from sklearn.isotonic import isotonic_regression
 
 from phenoradar.colors import (
     binary_trait_colors,
@@ -138,14 +139,12 @@ def _candidate_scatter(
     if not rows:
         return
     xy = np.array([(row["phylo_prob"], row["prob"]) for row in rows], dtype=float)
-    fig, ax = plt.subplots(figsize=(5.65, 5.2), dpi=180)
-    fig.subplots_adjust(left=0.11, right=0.90, bottom=0.12, top=0.965)
+    fig, ax = plt.subplots(dpi=180)
     ax.set(xlim=(-padding, 0.5 + padding), ylim=(0.5 - padding, 1 + padding),
            xlabel=probability_axis_label("phylogeny"),
            ylabel=probability_axis_label(artifacts.model_source))
     ax.xaxis.label.set_fontsize(9)
     ax.yaxis.label.set_fontsize(9)
-    ax.set_aspect("equal", adjustable="box")
     ax.set_xticks(np.linspace(0, 0.5, 6))
     ax.set_yticks(np.linspace(0.5, 1, 6))
     ax.xaxis.set_major_formatter(FuncFormatter(lambda value, _: f"{value:g}"))
@@ -155,92 +154,73 @@ def _candidate_scatter(
     ax.tick_params(length=3, width=0.65, pad=3, labelsize=8)
     abstained = np.array([row.get("decision_status") == "abstained" for row in rows])
     if (~abstained).any():
-        ax.scatter(xy[~abstained, 0], xy[~abstained, 1], s=11,
-                   color=figure_colors().foreground, linewidths=0,
+        ax.scatter(xy[~abstained, 0], xy[~abstained, 1], s=9,
+                   color=figure_colors().foreground, edgecolors="white", linewidths=.35,
                    zorder=3, label="Accepted", clip_on=False)
     if abstained.any():
         ax.scatter(xy[abstained, 0], xy[abstained, 1], s=12,
                    color=figure_colors().foreground, marker="x",
                    linewidths=0.65, zorder=3, label="Abstained", clip_on=False)
-        fig.legend(loc="lower left", bbox_to_anchor=(0.10, 0.005), ncol=2, frameon=False)
 
-    # Cap the number of annotations on very crowded datasets. All quadrant points remain visible.
-    # Prioritize the largest positive probability differences, then place rightmost labels first.
-    labels = [_species_label(row["species"], names or {}) for row in rows[:40]]
-    canvas = cast(Any, FigureCanvasAgg(fig))
-    canvas.draw()
-    renderer = canvas.get_renderer()
-    scale = fig.dpi / 72
-    points = ax.transData.transform(xy)
+    # Measure the actual names in points, keeping their size fixed on crowded plots.
+    labels = [_species_label(row["species"], names or {}) for row in rows]
+    renderer = cast(Any, FigureCanvasAgg(fig)).get_renderer()
     for label in labels:
         label.set_figure(fig)
-    sizes = [(label.get_bbox(renderer).width, label.get_bbox(renderer).height) for label in labels]
-    # Reserve enough right margin for the names without changing the plotted probability range.
-    required_width = max(points[i, 0] + width + 20 * scale for i, (width, _) in enumerate(sizes))
-    if required_width > fig.bbox.width:
-        left, right = ax.bbox.x0, ax.bbox.x1
-        fig.set_size_inches(required_width / fig.dpi, fig.get_figheight())
-        fig.subplots_adjust(left=left / required_width, right=right / required_width)
-        canvas.draw()
-        points = ax.transData.transform(xy)
-    bounds = Bbox.from_extents(ax.bbox.x0 + 2.5 * scale, ax.bbox.y0 + 2.5 * scale,
-                              fig.bbox.x1 - 8 * scale, ax.bbox.y1 - 2.5 * scale)
-    placed: list[tuple[Bbox, np.ndarray[Any, Any], int]] = []
-    order = sorted(range(len(labels)), key=lambda j: (-points[j, 0], -points[j, 1]))
-    for i in order:
-        px, py = points[i]
-        width, height = sizes[i]
-        options = []
-        for dx in (5, 8, 12, 17, 24, 32, 45, 60, 80):
-            for dy in (0, 3, -3, 6, -6, 9, -9, 12, -12, 16, -16, 21, -21, 27, -27,
-                       34, -34, 42, -42, 52, -52):
-                box = Bbox.from_bounds(px + dx * scale, py + dy * scale - height / 2,
-                                       width, height)
-                if not (bounds.contains(box.x0, box.y0) and bounds.contains(box.x1, box.y1)):
-                    continue
-                point_margin = box.padded(3.6 * scale)
-                # Vectorized checks also account for unlabelled points in large datasets.
-                if np.any((points[:, 0] >= point_margin.x0)
-                          & (points[:, 0] <= point_margin.x1)
-                          & (points[:, 1] >= point_margin.y0)
-                          & (points[:, 1] <= point_margin.y1)):
-                    continue
-                expanded = box.padded(1.8 * scale)
-                if any(expanded.overlaps(other) for other, _, _ in placed):
-                    continue
-                anchor = np.array([box.x0, np.clip(py, box.y0, box.y1)])
-                line = MplPath([points[i], anchor])
-                if any(line.intersects_bbox(other, filled=False)
-                       or MplPath([points[j], endpoint]).intersects_bbox(expanded, filled=False)
-                       for other, endpoint, j in placed):
-                    continue
-                # Penalize leaders passing through nearby points, including unlabelled ones.
-                delta = anchor - points[i]
-                fraction = np.clip((points - points[i]) @ delta / (delta @ delta), 0, 1)
-                distances = np.linalg.norm(points - points[i] - fraction[:, None] * delta, axis=1)
-                crossings = np.count_nonzero(distances < 2.7 * scale) - 1
-                penalty = np.linalg.norm(delta) / scale + 0.75 * abs(dy) + 20 * crossings
-                options.append((penalty, box, anchor))
-        if not options:
-            continue
-        _, box, anchor = min(options, key=lambda item: item[0])
-        placed.append((box, anchor, i))
-        position = tuple(ax.transData.inverted().transform([box.x0, (box.y0 + box.y1) / 2]))
-        annotation = AnnotationBbox(labels[i], position, xybox=position, box_alignment=(0, 0.5),
-                                    frameon=False, pad=0, annotation_clip=False, zorder=4)
-        ax.add_artist(annotation)
-        delta = anchor - points[i]
-        distance = np.linalg.norm(delta)
-        if distance > 5 * scale:
-            end = anchor - delta / distance * 1.6 * scale
-            start, finish = ax.transData.inverted().transform([points[i], end])
-            ax.plot([start[0], finish[0]], [start[1], finish[1]], color=figure_colors().threshold,
-                    linewidth=0.55, zorder=2, solid_capstyle="round")
-    if len(placed) < len(rows):
-        fig.text(0.98, 0.015, f"Labels shown: {len(placed)} of {len(rows)} candidates",
-                 ha="right", va="bottom", fontsize=7)
-    # Retain the measured label positions and explicit right margin during export.
+    boxes = [label.get_bbox(renderer) for label in labels]
+    pitch = max(box.height for box in boxes) * 72 / fig.dpi + 3
+    widths = np.array([box.width for box in boxes]) * 72 / fig.dpi
+    # Grow vertically once the labels would fill three quarters of the panel.
+    height = max(316.0, len(labels) * pitch / .75)
+    width = min(height, 380.0)
+    points = (xy + [padding, padding - .5]) * [width, height] / (.5 + 2 * padding)
+    order = np.argsort(points[:, 1], kind="stable")
+    px, py = points[order].T
+
+    # Subtracting the row offsets turns minimum label spacing into a monotonic fit.
+    offsets = np.arange(len(labels)) * pitch
+    levels = isotonic_regression(
+        py - offsets, y_min=pitch * .7, y_max=height - offsets[-1] + pitch * 1.6,
+    ) + offsets
+    # Nearby points share a label column. Separate vertically disjoint groups
+    # when a single column would stretch lines across the entire plot.
+    cuts = []
+    if np.ptp(px) > width / 4:
+        gaps = np.minimum(py, levels)[1:] - np.maximum(py, levels)[:-1]
+        cuts = (np.flatnonzero(gaps > pitch) + 1).tolist()
+    anchors = np.empty_like(points)
+    line_gap = np.array([2.0, 0.0])
+    for group in np.split(np.arange(len(labels)), cuts):
+        gap = np.clip(np.max(np.abs(py[group] - levels[group])) * .6, 6, 36)
+        slots = np.column_stack((np.full(len(group), px[group].max() + gap), levels[group]))
+        # Minimum total leader length avoids crossings without moving the data points.
+        indices = order[group]
+        if np.ptp(px[group]) > 0:
+            _, assignment = linear_sum_assignment(cdist(points[indices], slots - line_gap))
+            slots = slots[assignment]
+        anchors[indices] = slots
+
+    left, bottom = 43, 36 + 15 * int(abstained.any())
+    page_width = left + max(width, float(np.max(anchors[:, 0] + widths))) + 11
+    page_height = bottom + max(height, levels[-1] + pitch / 2) + 8
+    fig.set_size_inches(page_width / 72, page_height / 72)
+    ax.set_position((left / page_width, bottom / page_height,
+                     width / page_width, height / page_height))
+    if abstained.any():
+        fig.legend(loc="lower left", bbox_to_anchor=(left / page_width, 0),
+                   ncol=2, frameon=False)
+    for label, point, anchor in zip(labels, points, anchors, strict=True):
+        position = tuple(anchor / [width, height])
+        ax.add_artist(AnnotationBbox(label, position, xycoords="axes fraction",
+                                    box_alignment=(0, .5), frameon=False, pad=0,
+                                    annotation_clip=False, zorder=4))
+        if np.linalg.norm(anchor - point) > 6.1:
+            start, end = np.array([point, anchor - line_gap]) / [width, height]
+            ax.plot([start[0], end[0]], [start[1], end[1]], transform=ax.transAxes,
+                    color=figure_colors().threshold, linewidth=.5, zorder=2,
+                    solid_capstyle="round", clip_on=False)
     _save_figure(fig, path, layout=False)
+
 
 def _tree_coordinates(tree: Any) -> tuple[list[Any], dict[Any, float], dict[Any, float]]:
     tips = list(tree.leaves())

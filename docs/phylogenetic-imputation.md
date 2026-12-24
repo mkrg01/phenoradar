@@ -117,8 +117,8 @@ phylogenetic probabilities unavailable. Fit-dependent files may be absent.
 The labelled quadrant is drawn when comparable positive-quadrant predictions exist.
 It shows all points in that quadrant, distinguishing abstained predictions when present.
 Scientific names use metadata where available; conventional SRA run suffixes are
-removed from fallback labels. Up to 40 names are prioritized by positive probability
-difference, with the number shown indicated if space limits annotation.
+removed from fallback labels. Every point is labelled. The figure grows to fit
+all names, with leader lines connecting displaced labels to their original points.
 Both figures respect the configured figure formats.
 
 Comparison tables retain abstained species. Positive candidates require an

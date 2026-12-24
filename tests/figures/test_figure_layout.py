@@ -296,17 +296,37 @@ def test_positive_candidate_labels_stay_near_right_of_points(
     assert path.exists() and path.with_suffix(".pdf").exists()
 
 
-def test_candidate_plot_crowded_and_empty(tmp_path: Path, rendered: list[Figure]) -> None:
-    rows = [{"species": f"Genus_species{i}", "phylo_prob": 0.03, "prob": 0.95,
-             "decision_status": "abstained" if i == 0 else "accepted"} for i in range(80)]
-    artifacts = PhylogeneticImputationArtifacts(comparison=pl.DataFrame(rows))
+@pytest.mark.parametrize(("source", "n"), [("amino_acid", 26), ("expression", 80)])
+def test_candidate_plot_labels_every_point_in_crowded_groups(
+    tmp_path: Path, rendered: list[Figure], source: str, n: int,
+) -> None:
+    rows = [{
+        "species": f"Genus_species{i}",
+        "phylo_prob": 0.03 if n == 80 else (i % 7) / 100,
+        "prob": 0.95 if n == 80 else 1 - i / 1000,
+        "decision_status": "abstained" if i == 0 else "accepted",
+    } for i in range(n)]
+    artifacts = PhylogeneticImputationArtifacts(comparison=pl.DataFrame(rows), model_source=source)
     path = tmp_path / "candidates.svg"
     _candidate_scatter(artifacts, path)
     fig = rendered[-1]
-    assert sum(len(points.get_offsets()) for points in fig.axes[0].collections) == 80
-    assert len(fig.axes[0].artists) <= 40
-    assert any("of 80 candidates" in text.get_text() for text in fig.texts)
+    canvas = FigureCanvasAgg(fig)
+    canvas.draw()
+    ax = fig.axes[0]
+    assert sum(len(points.get_offsets()) for points in ax.collections) == n
+    labels = [artist for artist in ax.artists if isinstance(artist, AnnotationBbox)]
+    assert len(labels) == n
+    assert {label.offsetbox.get_children()[0].get_children()[0].get_text() for label in labels} == {
+        f"Genus species{i}" for i in range(n)
+    }
+    boxes = [label.get_window_extent(canvas.get_renderer()) for label in labels]
+    assert all(fig.bbox.contains(b.x0, b.y0) and fig.bbox.contains(b.x1, b.y1) for b in boxes)
+    assert all(not a.overlaps(b) for a, b in combinations(boxes, 2))
+    assert not fig.texts
     assert [text.get_text() for text in fig.legends[0].get_texts()] == ["Accepted", "Abstained"]
+
+
+def test_empty_candidate_plot_is_omitted(tmp_path: Path) -> None:
     _candidate_scatter(PhylogeneticImputationArtifacts(comparison=pl.DataFrame([
         {"species": "other", "phylo_prob": 0.9, "prob": 0.8},
     ])), tmp_path / "empty.svg")
