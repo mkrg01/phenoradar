@@ -1018,28 +1018,43 @@ def fit_feature_scaling(
     config: AppConfig,
     x_train: np.ndarray,
     x_target: np.ndarray,
+    *,
+    consume_training_matrix: bool = False,
 ) -> tuple[np.ndarray, np.ndarray, FeatureScaler]:
+    """Allow in-place standardization only for a disposable training matrix."""
     settings = config.preprocess.expression.feature_scaling
     method = _validate_feature_scaling_method(settings.method)
     x_train_values = np.asarray(x_train, dtype=float)
     x_target_values = np.asarray(x_target, dtype=float)
-    scaler: FeatureScaler = None
-    x_train_scaled = x_train_values
+    standardizer = None
     if method == "standard":
-        scaler = (
+        standardizer = (
             NeutralStandardScaler()
             if config.preprocess.expression.missing_expression.method == "neutral"
             else StandardScaler()
         )
-        x_train_scaled = np.asarray(scaler.fit_transform(x_train_values), dtype=float)
+        standardizer.fit(x_train_values)
+    scaler: FeatureScaler = standardizer
     if settings.clip_to_training_range:
+        # Learn bounds in the original units before overwriting any training values.
         minimum = np.fmin.reduce(x_train_values, axis=0, initial=np.inf)
         maximum = np.fmax.reduce(x_train_values, axis=0, initial=-np.inf)
         # A feature with no observed training values has no learned bounds.
         unobserved = minimum > maximum
         minimum[unobserved] = -np.inf
         maximum[unobserved] = np.inf
-        scaler = TrainingRangeScaler(minimum, maximum, scaler)
+        scaler = TrainingRangeScaler(minimum, maximum, standardizer)
+    x_train_scaled = x_train_values
+    if standardizer is not None:
+        reuse = (
+            consume_training_matrix
+            and not isinstance(standardizer, NeutralStandardScaler)
+            and x_train_values.flags.writeable
+            and not np.may_share_memory(x_train_values, x_target_values)
+        )
+        x_train_scaled = np.asarray(
+            standardizer.transform(x_train_values, copy=not reuse), dtype=float
+        )
     if x_target_values.shape[0] == 0:
         x_target_scaled = np.empty((0, x_train_values.shape[1]), dtype=float)
     else:
@@ -3103,7 +3118,9 @@ def _preprocess_transformed_fold_with_counts(
     x_valid_selected = _feature_values(x_valid_expr, selected, valid_rows)
 
     x_train_scaled, x_valid_scaled, scaler = fit_feature_scaling(
-        config, x_train_selected, x_valid_selected
+        config, x_train_selected, x_valid_selected,
+        # Indexed folds gathered independent training and validation buffers.
+        consume_training_matrix=train_rows is not None,
     )
     return x_train_scaled, x_valid_scaled, selected_features, counts, scaler
 

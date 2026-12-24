@@ -15,6 +15,54 @@ from phenoradar.config import AppConfig
 from phenoradar.glmnet import GlmnetLogisticRegression
 
 
+@pytest.mark.parametrize("clip", [True, False])
+@pytest.mark.parametrize("order", ["C", "F"])
+def test_private_scaling_reuses_storage_and_keeps_unscaled_bounds(
+    clip: bool, order: str,
+) -> None:
+    config = AppConfig.model_validate({"runtime": {"n_jobs": 1}})
+    config.preprocess.expression.feature_scaling.clip_to_training_range = clip
+    raw = np.array([[2., 4.], [9., 4.], [7., 4.]], order=order)
+    target = np.array([[12., 3.], [0., 5.]])
+    work = raw.copy(order="K")
+    expected = cv.StandardScaler().fit(raw)
+    result, valid, scaler = cv.fit_feature_scaling(
+        config, work, target, consume_training_matrix=True,
+    )
+    assert np.shares_memory(work, result) and result.strides == raw.strides
+    np.testing.assert_array_equal(result, expected.transform(raw))
+    bounds = raw.min(axis=0), raw.max(axis=0)
+    np.testing.assert_array_equal(
+        valid, expected.transform(np.clip(target, *bounds) if clip else target)
+    )
+    np.testing.assert_array_equal(target, [[12., 3.], [0., 5.]])
+    if clip:
+        assert isinstance(scaler, cv.TrainingRangeScaler)
+        np.testing.assert_array_equal(scaler.minimum, bounds[0])
+        np.testing.assert_array_equal(scaler.maximum, bounds[1])
+
+
+@pytest.mark.parametrize("case", ["default", "readonly", "overlap", "neutral"])
+def test_scaling_preserves_shared_or_protected_inputs(case: str) -> None:
+    config = AppConfig.model_validate({"runtime": {"n_jobs": 1}})
+    train = np.array([[5., 8.], [1., 2.], [4., 3.]])
+    if case == "readonly":
+        train.flags.writeable = False
+    if case == "neutral":
+        config.preprocess.expression.missing_expression.method = "neutral"
+        train[0, 0] = np.nan
+    original = train.copy()
+    target = train[:1] if case == "overlap" else np.empty((0, 2))
+    result, valid, _ = cv.fit_feature_scaling(
+        config, train, target, consume_training_matrix=case != "default",
+    )
+    assert not np.shares_memory(train, result)
+    np.testing.assert_array_equal(train, original)
+    np.testing.assert_array_equal(valid, result[:len(target)])
+    if case == "neutral":
+        assert result[0, 0] == 0.
+
+
 def test_training_gather_keeps_order_and_only_uses_local_prevalence() -> None:
     config = AppConfig.model_validate({
         "runtime": {"n_jobs": 1},
