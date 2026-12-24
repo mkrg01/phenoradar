@@ -2,12 +2,11 @@
 
 [![PyPI](https://img.shields.io/pypi/v/phenoradar.svg)](https://pypi.org/project/phenoradar/) [![CI](https://github.com/mkrg01/phenoradar/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mkrg01/phenoradar/actions/workflows/ci.yml)
 
-PhenoRadar uses RNA-seq data to identify molecular patterns associated with
-a trait. It learns from species with known trait states and uses those
-patterns to predict which other species may have the trait.
+PhenoRadar learns molecular signatures of a trait from RNA-seq data and uses
+them to predict which other species may share it.
 The companion pipeline
-[`phenoradar_prep`](https://github.com/mkrg01/phenoradar_prep) prepares
-RNA-seq datasets for comparison across species.
+[`phenoradar_prep`](https://github.com/mkrg01/phenoradar_prep) prepares the
+input datasets for cross-species comparisons.
 
 ## Example
 
