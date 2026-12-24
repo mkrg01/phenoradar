@@ -101,16 +101,19 @@ def test_enrichment_coefficient_groups_config(section: str, tmp_path: Path) -> N
             load_and_resolve_config([path])
 
 
-def test_amino_acid_cell_type_coefficient_groups_default_to_all() -> None:
+@pytest.mark.parametrize("section", [
+    "cell_type_expression", "go_enrichment", "kegg_enrichment", "mapman_enrichment",
+])
+def test_amino_acid_coefficient_groups_default_to_all(section: str) -> None:
     raw = {
         "feature_mode": "amino_acid",
         "dataset": {"amino_acid": {"alignment_dir": "alignments"}},
         "preprocess": {"amino_acid": {"aggregation": "best_covered"}},
     }
-    assert AppConfig.model_validate(raw).report.cell_type_expression.coefficient_groups == ["all"]
-    raw["report"] = {"cell_type_expression": {"coefficient_groups": ["positive", "negative"]}}
+    assert getattr(AppConfig.model_validate(raw).report, section).coefficient_groups == ["all"]
+    raw["report"] = {section: {"coefficient_groups": ["positive", "negative"]}}
     config = AppConfig.model_validate(raw)
-    assert config.report.cell_type_expression.coefficient_groups == ["positive", "negative"]
+    assert getattr(config.report, section).coefficient_groups == ["positive", "negative"]
     assert AppConfig.model_validate(config.model_dump(mode="python")) == config
 
 
@@ -175,7 +178,9 @@ def test_checked_in_amino_acid_config_contains_only_its_user_fields() -> None:
     assert payload == yaml.safe_load(serialize_resolved_config(config, include_internal=False))
     assert "expression" not in payload["preprocess"]
     assert payload["report"]["phylogenetic_imputation"]["branch_length_mode"] == "input"
-    assert "go_enrichment" not in payload["report"]
+    for name in ("go_enrichment", "kegg_enrichment", "mapman_enrichment"):
+        assert payload["report"][name]["coefficient_groups"] == ["all"]
+        assert not payload["report"][name]["enabled"]
 
 
 @pytest.mark.parametrize("mode", ["expression", "amino_acid", "combined"])
@@ -203,8 +208,8 @@ def test_one_user_config_groups_preprocessing_by_modality(mode: str) -> None:
     assert "Required for group K-fold strategies; null for logo." in rendered
     assert "Optional display names, e.g." in rendered
     go_release_note = "GO releases at https://github.com/geneontology/go-ontology/releases/"
-    assert (go_release_note in rendered) == (mode == "expression")
-    assert ("phenoradar_prep Mercator annotation directory" in rendered) == (mode == "expression")
+    assert (go_release_note in rendered) == (mode != "combined")
+    assert ("phenoradar_prep Mercator annotation directory" in rendered) == (mode != "combined")
     sequence_note = "Required for tpm_weighted_frequency aggregation."
     assert (sequence_note in rendered) == (mode != "expression")
     assert "formats: [pdf]  # choices: svg, pdf" in rendered

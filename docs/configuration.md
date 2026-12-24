@@ -510,14 +510,16 @@ or `[positive, negative, all]` to run all three analyses. The background stays
 the same across groups. Multiple-testing correction is applied separately to
 each group within each analysis scope and collection.
 
-For amino-acid cell-type enrichment, the default is `[all]`. An OG belongs to
-a sign group when a retained residue state has a coefficient of that sign in
-any final model member. An OG may belong to both groups. In `all` it is counted once.
+In amino-acid mode, these reports default to `[all]`. A positive or negative
+group includes OGs with a residue coefficient of that sign in any member of
+the current fold or final refit. An OG may belong to both groups. In `all`
+it is counted once. The sign describes the fitted residue state and does
+not imply a direction of expression change for the OG.
 
 ### GO enrichment
 
 Set `report.go_enrichment.enabled: true` to include a GO report in future
-signed linear expression runs. Set `dataset.orthodb_release` to the exact
+expression or amino-acid runs. Set `dataset.orthodb_release` to the exact
 release used for the input OGs. The default `ontology_release: "2026-12-14"`
 pins the GO ontology snapshot, and `fdr: 0.05` sets the BH-adjusted p-value
 cutoff. Set `aspects` to any combination of `BP` (biological process), `MF`
@@ -531,7 +533,7 @@ Both are reused from `${XDG_CACHE_HOME:-~/.cache}/phenoradar/`.
 
 ### KEGG enrichment
 
-Set `report.kegg_enrichment.enabled: true` for signed linear expression runs.
+Set `report.kegg_enrichment.enabled: true` for expression or amino-acid runs.
 Point `annotation_dir` to the dataset's phenoradar_prep KEGG output containing
 `og_kos.tsv`, `ko_modules.tsv`, and `ko_pathways.tsv`. Set `fdr` to the desired
 BH-adjusted p-value cutoff (default `0.05`). Optional `module_names.tsv` and

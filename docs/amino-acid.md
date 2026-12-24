@@ -255,6 +255,27 @@ Coordinates are one-based: alignment positions refer to the original MSA;
 sequence positions count non-gap characters, including `X` and `*`. Gap coordinates
 are empty.
 
+### Functional enrichment
+
+Enable `report.go_enrichment`, `report.kegg_enrichment` or
+`report.mapman_enrichment` with `enabled: true`. Set the OrthoDB release
+for GO and the respective annotation directories for KEGG and MapMan.
+See [configuration](configuration.md#enrichment-coefficient-groups) and
+[output tables](output-artifacts.md#go-enrichment).
+
+Each outer fold and the final refit (in `full_run`) use their own retained
+OGs as background, restricted to eligible annotations. Each OG with any
+nonzero residue coefficient counts once in the default `all` group, even
+across multiple sites and model members. Positive and negative groups
+may overlap. The hypergeometric test gives each OG equal weight. OGs with
+more retained sites have more opportunities to be selected.
+
+For a completed run, keep `report_models.parquet`, `report_orthogroups.tsv`,
+`feature_dictionary.parquet` and `model_nonzero_coefficients.parquet` in
+`cv/tables/` and, for a full run, `model/tables/`. Use the
+[standalone commands](cli-reference.md#go-enrichment) to rerun the reports
+without alignments or refitting.
+
 ### Phylogenetic comparison
 
 With `dataset.tree_path` and `report.phylogenetic_imputation.enabled: true`,

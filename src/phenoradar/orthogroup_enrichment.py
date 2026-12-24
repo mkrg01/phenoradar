@@ -49,13 +49,13 @@ class MapManSummaryRow:
 @dataclass(frozen=True, slots=True)
 class EnrichmentScope:
     background: set[str]
-    coefficients: dict[str, float]
+    positive: set[str]
+    negative: set[str]
 
     def selected(self, group: CoefficientGroup) -> set[str]:
         if group == "all":
-            return {og for og, value in self.coefficients.items() if value != 0}
-        direction = 1 if group == "positive" else -1
-        return {og for og, value in self.coefficients.items() if value * direction > 0}
+            return self.positive | self.negative
+        return self.positive if group == "positive" else self.negative
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,9 +74,13 @@ def read_enrichment_scopes(
     run_dir: Path,
     config: AppConfig,
 ) -> EnrichmentScopes:
-    if config.feature_mode != "expression":
-        raise ValueError("Enrichment requires a signed linear expression model.")
     full_run = config.runtime.execution_stage == "full_run"
+    if config.feature_mode == "amino_acid":
+        from phenoradar.amino_acid_enrichment import amino_acid_scopes
+
+        return amino_acid_scopes(run_dir, full_run=full_run)
+    if config.feature_mode != "expression":
+        raise ValueError("Enrichment requires an expression or amino-acid run.")
     backgrounds: dict[str | None, set[str]] = defaultdict(set)
     coefficients: dict[str | None, dict[str, float]] = defaultdict(dict)
     with (run_dir / _RETAINED).open(encoding="utf-8", newline="") as handle:
@@ -111,7 +115,11 @@ def read_enrichment_scopes(
         if not values.keys() >= background:
             label = f"fold {fold_id}" if fold_id is not None else "final refit"
             raise ValueError(f"Missing signed coefficients for model-input OGs in {label}.")
-        scope = EnrichmentScope(background, values)
+        scope = EnrichmentScope(
+            background,
+            {og for og, value in values.items() if value > 0},
+            {og for og, value in values.items() if value < 0},
+        )
         if fold_id is None:
             final = scope
         else:
@@ -119,6 +127,20 @@ def read_enrichment_scopes(
     if not scopes or (full_run and final is None):
         raise ValueError("Enrichment requires the retained-OG and signed-coefficient tables.")
     return EnrichmentScopes(scopes, final)
+
+
+def selection_metadata(config: AppConfig) -> dict[str, str]:
+    if config.feature_mode == "amino_acid":
+        return {
+            "feature_mode": "amino_acid",
+            "retention": "OGs with any retained residue feature in any member of this scope",
+            "foreground": "OGs with any nonzero residue coefficient in this scope. "
+            "Signs can overlap. The all group counts each OG once.",
+        }
+    return {
+        "feature_mode": "expression",
+        "foreground": "nonzero saved mean coefficients, grouped by sign when requested",
+    }
 
 
 def test_overrepresentation(

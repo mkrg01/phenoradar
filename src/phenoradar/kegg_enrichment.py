@@ -1,4 +1,4 @@
-"""Enrichment of signed expression-model features using prepared KEGG annotations."""
+"""Enrichment of selected orthogroups using prepared KEGG annotations."""
 
 from __future__ import annotations
 
@@ -11,7 +11,12 @@ from pathlib import Path
 
 from phenoradar.config.schema import AppConfig
 from phenoradar.figure_runtime import use_figure_settings
-from phenoradar.orthogroup_enrichment import read_enrichment_scopes, write_enrichment_report
+from phenoradar.orthogroup_enrichment import (
+    EnrichmentScopes,
+    read_enrichment_scopes,
+    selection_metadata,
+    write_enrichment_report,
+)
 from phenoradar.provenance import file_identity
 
 _COLLECTIONS = ("module", "pathway")
@@ -60,6 +65,7 @@ def write_kegg_enrichment(
     config: AppConfig,
     *,
     annotation_dir: Path | None = None,
+    scopes: EnrichmentScopes | None = None,
     progress: Callable[[str], None] | None = None,
 ) -> Path:
     """Analyze both KEGG collections from a phenoradar_prep annotation directory."""
@@ -69,7 +75,7 @@ def write_kegg_enrichment(
             raise ValueError("Set report.kegg_enrichment.annotation_dir or pass --annotation-dir.")
         annotation_dir = Path(settings.annotation_dir)
     annotation_dir = annotation_dir.resolve()
-    scopes = read_enrichment_scopes(run_dir, config)
+    scopes = scopes or read_enrichment_scopes(run_dir, config)
     assignment_path = annotation_dir / "og_kos.tsv"
     if progress is not None:
         progress(f"Read accepted OG-to-KO assignments from {assignment_path}.")
@@ -131,7 +137,7 @@ def write_kegg_enrichment(
         "reference": reference,
         "orthodb_release": config.dataset.orthodb_release,
         "background": "retained model-input OGs with at least one accepted KO assignment",
-        "foreground": "nonzero saved mean coefficients, grouped by sign when requested",
+        **selection_metadata(config),
         "coefficient_groups": settings.coefficient_groups,
         "term_eligibility": "present in some but not all annotated background OGs",
         "test": "one-sided hypergeometric over-representation",

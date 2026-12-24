@@ -102,6 +102,23 @@ report:
   structure:
     enabled: false  # choices: true, false
     top_orthogroups: 20
+  go_enrichment:
+    enabled: false  # choices: true, false
+    coefficient_groups: [all]  # choices: positive, negative, all
+    ontology_release: "2026-12-14"  # GO releases at https://github.com/geneontology/go-ontology/releases/
+    aspects: [BP, MF, CC]  # choices: BP, MF, CC; biological process, molecular function, cellular component.
+    fdr: 0.05  # BH-adjusted p-value cutoff per scope and coefficient group.
+  kegg_enrichment:
+    enabled: false  # choices: true, false
+    coefficient_groups: [all]  # choices: positive, negative, all
+    annotation_dir: null  # phenoradar_prep KEGG output: og_kos.tsv, ko_modules.tsv, ko_pathways.tsv.
+    fdr: 0.05  # BH-adjusted p-value cutoff per collection, scope and coefficient group.
+  mapman_enrichment:
+    enabled: false  # choices: true, false
+    coefficient_groups: [all]  # choices: positive, negative, all
+    annotation_dir: null  # phenoradar_prep Mercator annotation directory containing og_mapman.tsv.
+    bin_depth: 2  # MapMan hierarchy depth to test.
+    fdr: 0.05  # BH-adjusted p-value cutoff per scope and coefficient group.
   cell_type_expression:
     enabled: false  # choices: true, false
     coefficient_groups: [positive, negative]  # choices: positive, negative, all

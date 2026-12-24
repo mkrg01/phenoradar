@@ -740,7 +740,7 @@ _DEFAULT_GO_ASPECTS: tuple[GOAspect, ...] = ("BP", "MF", "CC")
 
 
 class GOEnrichmentConfig(CoefficientGroupConfig):
-    """Optional over-representation analysis of signed expression coefficients."""
+    """Optional GO over-representation analysis of selected orthogroups."""
 
     enabled: bool = False
     ontology_release: Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")] = Field(
@@ -867,33 +867,33 @@ class AppConfig(StrictModel):
                 "model.coefficient_constraint requires "
                 "feature_mode=expression"
             )
+        if self.feature_mode == "amino_acid":
+            for name in (
+                "cell_type_expression", "go_enrichment", "kegg_enrichment", "mapman_enrichment",
+            ):
+                settings = getattr(self.report, name)
+                if "coefficient_groups" not in settings.model_fields_set:
+                    setattr(self.report, name, settings.model_copy(
+                        update={"coefficient_groups": ["all"]},
+                    ))
         cell_type_expression = self.report.cell_type_expression
-        if self.feature_mode == "amino_acid" and (
-            "coefficient_groups" not in cell_type_expression.model_fields_set
-        ):
-            cell_type_expression = cell_type_expression.model_copy(
-                update={"coefficient_groups": ["all"]},
-            )
-            self.report.cell_type_expression = cell_type_expression
         if cell_type_expression.enabled and cell_type_expression.atlas is None:
             raise ValueError(
                 "report.cell_type_expression.enabled requires report.cell_type_expression.atlas"
             )
         if self.report.go_enrichment.enabled:
-            if self.feature_mode != "expression":
-                raise ValueError("report.go_enrichment requires a signed linear expression model")
+            if self.feature_mode == "combined":
+                raise ValueError("report.go_enrichment does not support combined mode")
             if self.dataset.orthodb_release is None:
                 raise ValueError("report.go_enrichment requires dataset.orthodb_release")
         if self.report.kegg_enrichment.enabled:
-            if self.feature_mode != "expression":
-                raise ValueError("report.kegg_enrichment requires a signed linear expression model")
+            if self.feature_mode == "combined":
+                raise ValueError("report.kegg_enrichment does not support combined mode")
             if not self.report.kegg_enrichment.annotation_dir:
                 raise ValueError("report.kegg_enrichment requires an annotation_dir")
         if self.report.mapman_enrichment.enabled:
-            if self.feature_mode != "expression":
-                raise ValueError(
-                    "report.mapman_enrichment requires a signed linear expression model"
-                )
+            if self.feature_mode == "combined":
+                raise ValueError("report.mapman_enrichment does not support combined mode")
             if not self.report.mapman_enrichment.annotation_dir:
                 raise ValueError("report.mapman_enrichment requires an annotation_dir")
         if self.report.structure.enabled and self.feature_mode == "expression":

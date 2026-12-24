@@ -1,4 +1,4 @@
-"""GO over-representation of selected expression-model orthogroups."""
+"""GO over-representation of selected model-input orthogroups."""
 
 from __future__ import annotations
 
@@ -15,7 +15,12 @@ from phenoradar.go_ontology import (
     read_ontology,
 )
 from phenoradar.orthodb import fetch_orthodb_og_xrefs
-from phenoradar.orthogroup_enrichment import read_enrichment_scopes, write_enrichment_report
+from phenoradar.orthogroup_enrichment import (
+    EnrichmentScopes,
+    read_enrichment_scopes,
+    selection_metadata,
+    write_enrichment_report,
+)
 from phenoradar.provenance import sha256_file
 
 _ASPECT_NAMESPACES = {
@@ -29,10 +34,11 @@ def write_go_enrichment(
     run_dir: Path,
     config: AppConfig,
     *,
+    scopes: EnrichmentScopes | None = None,
     progress: Callable[[str], None] | None = None,
 ) -> Path:
     """Create a standalone report from the same saved tables used for model interpretation."""
-    scopes = read_enrichment_scopes(run_dir, config)
+    scopes = scopes or read_enrichment_scopes(run_dir, config)
     release = config.dataset.orthodb_release
     if release is None:
         raise ValueError("GO enrichment requires dataset.orthodb_release in the run config.")
@@ -86,7 +92,7 @@ def write_go_enrichment(
         "go_parent_relations": ["is_a", "part_of"],
         "unresolved_go_ids": sorted(unresolved),
         "background": "retained model-input OGs with at least one resolved non-root GO term",
-        "foreground": "nonzero saved mean coefficients, grouped by sign when requested",
+        **selection_metadata(config),
         "coefficient_groups": settings.coefficient_groups,
         "term_eligibility": "in a selected aspect and present in some annotated background OGs "
         "but absent from others",

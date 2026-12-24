@@ -232,10 +232,11 @@ from a member has zero importance/coefficient in that member's summary.
 The `go_enrichment/` report uses the retained model-input OGs in each scope,
 including OGs with zero coefficients. Both the background and selected sets
 are restricted to OGs with a resolved GO annotation. Each OG is counted once
-per term after propagation through `is_a` and `part_of`. The sign of the saved
-mean coefficient defines the positive and negative sets; `all` contains their
-union. One-sided hypergeometric p-values are BH-adjusted separately for each
-scope and configured coefficient group.
+per term after propagation through `is_a` and `part_of`. The sign groups use
+the mean OG coefficient in expression mode and the individual residue
+coefficients in [amino-acid mode](amino-acid.md#functional-enrichment).
+The `all` group contains their union. One-sided hypergeometric p-values are
+BH-adjusted separately for each scope and configured coefficient group.
 
 | Path under `go_enrichment/` | Content |
 | --- | --- |

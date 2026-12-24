@@ -2152,7 +2152,7 @@ def run(
 def go_enrichment_command(
     run_dir: Annotated[Path, typer.Argument(exists=True, file_okay=False, resolve_path=True)],
 ) -> None:
-    """Run signed GO enrichment on an existing expression run without retraining."""
+    """Run GO enrichment on a completed expression or amino-acid run."""
     from phenoradar.go_enrichment import write_go_enrichment
 
     try:
@@ -2174,7 +2174,7 @@ def kegg_enrichment_command(
         ),
     ] = None,
 ) -> None:
-    """Run signed KEGG module and pathway enrichment on an existing expression run."""
+    """Test KEGG modules and pathways in a completed expression or amino-acid run."""
     from phenoradar.kegg_enrichment import write_kegg_enrichment
 
     try:
@@ -2199,7 +2199,7 @@ def mapman_enrichment_command(
     ] = None,
     bin_depth: Annotated[int | None, typer.Option(min=1, help="MapMan hierarchy depth.")] = None,
 ) -> None:
-    """Test MapMan bins for signed OG coefficients in a completed expression run."""
+    """Test MapMan bins in a completed expression or amino-acid run."""
     from phenoradar.mapman_enrichment import write_mapman_enrichment
 
     try:

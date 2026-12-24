@@ -174,8 +174,8 @@ def test_mapman_summary_tsv_uses_tested_folds_and_final_counts(tmp_path: Path) -
     first = {"A", "B", "C", "D"}
     second = {"E", "F", "G", "H"}
     other = {f"OG{i}" for i in range(24)}
-    scope_first = EnrichmentScope(first | other, dict.fromkeys(first, 1.0))
-    scope_second = EnrichmentScope(first | second | other, dict.fromkeys(second, 1.0))
+    scope_first = EnrichmentScope(first | other, positive=first, negative=set())
+    scope_second = EnrichmentScope(first | second | other, positive=second, negative=set())
     bins = {og: {"3.10"} for og in first} | {og: {"4.20"} for og in second}
     bins.update({og: set() for og in other})
     output = tmp_path / "mapman_enrichment"

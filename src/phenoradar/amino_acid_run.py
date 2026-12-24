@@ -1100,6 +1100,13 @@ def run_amino_acid(
                 )
             except EvidenceError as error:
                 warnings.append(f"Skipped amino-acid evidence: {error}")
+            if any(settings.enabled for settings in (
+                config.report.go_enrichment, config.report.kegg_enrichment,
+                config.report.mapman_enrichment,
+            )):
+                from phenoradar.amino_acid_enrichment import write_amino_acid_enrichments
+
+                warnings.extend(write_amino_acid_enrichments(run_dir, config, progress))
         _write(
             model_dir / "thresholds.tsv",
             [

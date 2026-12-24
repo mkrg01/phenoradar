@@ -78,7 +78,7 @@ Run and study results are created under `runs/`; file details belong in
 
 ## `go-enrichment`
 
-Analyze the signed coefficients of a completed expression run without refitting.
+Analyze selected OGs from a completed expression or amino-acid run without refitting.
 
 ```bash
 phenoradar go-enrichment runs/<run_id>
@@ -91,8 +91,7 @@ figures go under `model/figures/go_enrichment/` in a full run.
 
 ## `kegg-enrichment`
 
-Test KEGG modules and pathways for signed OG coefficients in a completed
-expression run.
+Test KEGG modules and pathways in a completed expression or amino-acid run.
 
 ```bash
 phenoradar kegg-enrichment runs/<run_id> --annotation-dir /path/to/prep/kegg
@@ -105,7 +104,7 @@ and final-refit figures go under `model/figures/kegg_enrichment/` in a full run.
 
 ## `mapman-enrichment`
 
-Test MapMan bins for signed OG coefficients in a completed expression run.
+Test MapMan bins in a completed expression or amino-acid run.
 
 ```bash
 phenoradar mapman-enrichment runs/<run_id> --annotation-dir /path/to/prep/mapman
