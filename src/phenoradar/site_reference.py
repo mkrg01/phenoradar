@@ -119,9 +119,10 @@ def _run_inputs(run: Path) -> tuple[dict[str, Any], list[str], list[str]]:
         separator="\t",
         schema_overrides={"fold_id": pl.String},
     )
-    training = sorted(
-        manifest.filter(pl.col("pool").is_in(["train", "validation"]))["species"].unique().to_list()
-    )
+    pools = ["train", "validation"]
+    if config.get("split", {}).get("outer_cv_strategy") == "fixed_holdout":
+        pools = ["train"]
+    training = sorted(manifest.filter(pl.col("pool").is_in(pools))["species"].unique().to_list())
     species = sorted(manifest["species"].unique().to_list())
     if not training:
         raise SiteAnnotationError("Split manifest has no training species.")

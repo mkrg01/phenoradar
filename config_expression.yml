@@ -23,9 +23,11 @@ dataset:
   orthodb_release: v12.2  # Match the OrthoDB release used to assign the input OG IDs.
 
 split:
-  require_both_trait_states_per_group: false  # choices: true, false; true reserves single-state groups for external testing.
-  outer_cv_strategy: logo  # choices: logo, group_kfold, stratified_group_kfold
-  outer_cv_n_splits: null  # Required for group K-fold strategies; null for logo.
+  require_both_trait_states_per_group: false  # choices: true, false; true reserves single-state groups for external testing or rejects them in fixed_holdout.
+  outer_cv_strategy: logo  # choices: logo, group_kfold, stratified_group_kfold, fixed_holdout
+  outer_cv_n_splits: null  # Required for group K-fold only. Leave null for logo or fixed_holdout.
+  training_group_ids: null  # fixed_holdout only. List of split group IDs, e.g. [3, 4, 5].
+  validation_group_ids: null  # fixed_holdout only. Hold out these IDs together, e.g. [1, 2].
 
 sampling:
   training_subset_col: null  # Only train on runs with a value in this column; null uses all.

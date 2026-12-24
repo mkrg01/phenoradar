@@ -260,16 +260,22 @@ def fit_glmnet_path(
     weights = weights / weights.max()
     weights /= weights.sum()
     n, p = x.shape
-    factors = np.ones(p) if penalty_factor is None else np.asarray(penalty_factor, dtype=float)
-    if factors.shape != (p,) or not np.isfinite(factors).all() or np.any(factors <= 0):
-        raise GlmnetError(
-            "penalty_factor must have one finite, strictly positive value per feature"
-        )
-    # The native core rescales factors to sum to p. Compensate lambda so the
-    # public objective remains loss + lambda * sum(factor_j * penalty(beta_j)).
-    factor_mean = float(np.mean(factors))
-    if not np.isfinite(factor_mean) or factor_mean <= 0:
-        raise GlmnetError("penalty_factor mean must be finite and positive")
+    # Keep the default penalty scalar until a native fit needs a writable copy.
+    # The oversized solver only materializes the factors of its working columns.
+    if penalty_factor is None:
+        factors = np.broadcast_to(1.0, (p,))
+        factor_mean = 1.0
+    else:
+        factors = np.asarray(penalty_factor, dtype=float)
+        if factors.shape != (p,) or not np.isfinite(factors).all() or np.any(factors <= 0):
+            raise GlmnetError(
+                "penalty_factor must have one finite, strictly positive value per feature"
+            )
+        # The native core rescales factors to sum to p. Compensate lambda so the
+        # public objective remains loss + lambda * sum(factor_j * penalty(beta_j)).
+        factor_mean = float(np.mean(factors))
+        if not np.isfinite(factor_mean) or factor_mean <= 0:
+            raise GlmnetError("penalty_factor mean must be finite and positive")
     path = np.unique(requested)[::-1].copy()
     if isinstance(x, PackedAAMatrix):
         expanded_bytes = x.nnz * 12 + (p + 1) * 4

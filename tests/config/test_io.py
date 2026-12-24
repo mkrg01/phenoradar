@@ -205,7 +205,10 @@ def test_one_user_config_groups_preprocessing_by_modality(mode: str) -> None:
     assert "tree_axis: default  # choices: default, age" in rendered
     assert "age requires a dated tree in Ma." in rendered
     assert "Match the OrthoDB release used to assign the input OG IDs." in rendered
-    assert "Required for group K-fold strategies; null for logo." in rendered
+    assert "Required for group K-fold only; null for logo or fixed_holdout." in rendered
+    assert "choices: logo, group_kfold, stratified_group_kfold, fixed_holdout" in rendered
+    assert "training_group_ids: null" in rendered
+    assert "validation_group_ids: null" in rendered
     assert "Optional display names, e.g." in rendered
     go_release_note = "GO releases at https://github.com/geneontology/go-ontology/releases/"
     assert (go_release_note in rendered) == (mode != "combined")

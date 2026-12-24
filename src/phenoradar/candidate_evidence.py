@@ -29,6 +29,7 @@ from phenoradar.cv import (
 from phenoradar.interpret import LINEAR_SCORE_SCHEMA, _linear_coefficients, _mean_linear_intercept
 from phenoradar.local_evidence import iter_top_contributions
 from phenoradar.missing_expression import mark_expression_observations
+from phenoradar.split import refit_pool
 
 
 class CandidateEvidenceError(ValueError):
@@ -185,10 +186,10 @@ def _external_error_targets(predictions: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def _known_species(split_manifest: pl.DataFrame) -> pl.DataFrame:
+def _known_species(config: AppConfig, split_manifest: pl.DataFrame) -> pl.DataFrame:
     _require_columns(split_manifest, {"species", "pool", "label"}, "split_manifest.tsv")
     known = (
-        split_manifest.filter(pl.col("pool").is_in(["train", "validation"]))
+        refit_pool(config, split_manifest)
         .select(
             pl.col("species").cast(pl.String, strict=False).str.strip_chars().alias("species"),
             pl.col("label").cast(pl.Int64, strict=False).alias("label"),
@@ -435,7 +436,7 @@ def build_candidate_evidence_artifacts(
         try:
             reference = _reference_expression(
                 config, expression_builder or ExpressionMatrixBuilder(config),
-                _known_species(split_manifest),
+                _known_species(config, split_manifest),
                 active_features,
             )
         except CVError as exc:
@@ -446,7 +447,7 @@ def build_candidate_evidence_artifacts(
         )
 
     candidate_species = [str(value) for value in targets.get_column("species").to_list()]
-    known = _known_species(split_manifest)
+    known = _known_species(config, split_manifest)
     known_species = [str(value) for value in known.get_column("species").to_list()]
     transform_features = [str(value) for value in final_refit.transform_feature_names]
     if not transform_features:

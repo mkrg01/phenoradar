@@ -113,7 +113,7 @@ from phenoradar.study import (
     write_condition_manifest,
     write_config_differences,
 )
-from phenoradar.table_io import write_predictions, write_tsv
+from phenoradar.table_io import write_cv_predictions, write_predictions, write_tsv
 from phenoradar.timing import TimingRecorder, run_timing_summary
 from phenoradar.tree_prediction import (
     TreePredictionError,
@@ -1019,7 +1019,11 @@ def _run_single(
         float_precision=12,
         null_value="NA",
     )
-    write_predictions(cv_artifacts.oof_predictions, cv_tables_dir / "prediction_cv.tsv")
+    write_cv_predictions(
+        cv_artifacts.oof_predictions, cv_tables_dir,
+        holdout_manifest=split_artifacts.split_manifest
+        if resolved.split.outer_cv_strategy == "fixed_holdout" else None,
+    )
     write_abstention_artifacts(cv_artifacts.oof_predictions, cv_tables_dir)
     cv_species_evidence = getattr(cv_artifacts, "cv_species_evidence", None)
     cv_species_feature_evidence = getattr(

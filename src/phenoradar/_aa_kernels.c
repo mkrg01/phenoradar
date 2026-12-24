@@ -352,6 +352,7 @@ fail:
 }
 
 #include "_aa_packed.h"
+#include "_aa_short.h"
 #include "_aa_statistics.h"
 
 static PyMethodDef methods[] = {{"decode", decode, METH_VARARGS, NULL},
@@ -364,6 +365,9 @@ static PyMethodDef methods[] = {{"decode", decode, METH_VARARGS, NULL},
     {"pack_mask_columns", pack_mask_columns, METH_VARARGS, NULL},
     {"pack_dense_columns", pack_dense_columns, METH_VARARGS, NULL},
     {"dense_fallback_columns", dense_fallback_columns, METH_VARARGS, NULL},
+    {"pack_short_columns", pack_short_columns, METH_VARARGS, NULL},
+    {"scan_short_columns", scan_short_columns, METH_VARARGS, NULL},
+    {"gather_short_columns", gather_short_columns, METH_VARARGS, NULL},
     {"index_fallback", index_fallback, METH_VARARGS, NULL},
     {"scan_packed_columns", scan_packed_columns, METH_VARARGS, NULL},
     {"prepare_packed_scan", prepare_packed_scan, METH_VARARGS, NULL},
