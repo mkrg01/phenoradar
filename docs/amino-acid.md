@@ -586,7 +586,7 @@ independent comparison of observed traits. Available metadata groups are retaine
 otherwise it summarizes all predicted species. TSV columns distinguish observed
 `trait` from `predicted_class` and record the prediction threshold.
 Unknown-trait inference does not produce confusion-based evaluation plots.
-Standalone AA/combined prediction writes the same displays under `predict/`.
+Standalone amino-acid and combined predictions write these displays under `inference/`.
 
 `cv/figures/amino_acid_composition_by_group_trait.pdf` (table: `amino_acid_group_trait_composition.tsv`)
 summarizes the same PSS-ranked

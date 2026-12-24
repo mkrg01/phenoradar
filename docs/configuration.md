@@ -440,7 +440,7 @@ reach either endpoint when deciding whether to expand the range.
 | `report.figures.group_display_name` | `null` (Group) | Display name of the CV split group |
 | `report.figures.group_short_display_name` | `null` | Short display name; defaults to the full display name |
 | `report.figures.colors` | Standard PhenoRadar palette | Figure colors as quoted six-digit RGB hex codes |
-| `report.phylogenetic_imputation` | Enabled for expression inference | [Dated-tree trait inference and comparison](phylogenetic-imputation.md) |
+| `report.phylogenetic_imputation` | Enabled for expression and amino-acid inference | [Dated-tree trait inference and comparison](phylogenetic-imputation.md) |
 
 Select output formats for figures from `run` (including studies) and `predict`:
 
@@ -491,7 +491,9 @@ Candidate-evidence PDF rendering uses up to `runtime.n_jobs` workers, bounded by
 the number of PDFs and 80% of the available memory budget at an estimated 1.5 GiB
 per worker. When the budget is tight, rendering runs in the main process.
 
-`report.phylogenetic_imputation` defaults to `enabled: true` for expression inference.
+`report.phylogenetic_imputation` defaults to `enabled: true` for expression and
+amino-acid inference. Amino-acid runs skip the comparison if `dataset.tree_path`
+is null.
 The other defaults are `branch_length_mode: input`, `model: ER`, and
 `root_prior: equal`. The example `config_expression.yml` uses the input lengths of the
 dated all-sample tree. See the
@@ -611,7 +613,7 @@ metadata are optional. CLI input paths and `--n-jobs` override config values.
 | `dataset.metadata.summary_group_col` | `family`; summaries require metadata with this column |
 | `report.figures.top_features` | Saved training value if `report.figures` is omitted. If supplied, defaults to 20. |
 | `report.figures.formats` | `[pdf]` |
-| `report.phylogenetic_imputation` | Enabled for expression inference, with the same options as training |
+| `report.phylogenetic_imputation` | Enabled for expression and amino-acid inference, with the same options as training |
 
 For example:
 
