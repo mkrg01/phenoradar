@@ -1,19 +1,14 @@
 # Map selected sites onto protein structures
 
-After an amino-acid or combined run, map selected alignment columns to
-full-length proteins and, where available, to protein structures. The report
-is useful when you need residue numbers for discussing a model-selected site.
+Use this report after an amino-acid or combined run to find full-length
+residue numbers for selected alignment columns and locate them on available
+protein structures.
 
 ## Annotate a run
 
-Install `phenoradar[structure]` and MAFFT. Install PyMOL for the rendered
-figures and sessions. To include annotation during a run, set
-`report.structure.enabled: true`. Set `top_orthogroups` to limit the number
-of OGs. The automatic report uses final-model sites in a full run and
-outer-CV sites in a CV-only run. Results go to `site_annotations/` within the run.
-
-To annotate existing results, first freeze a reference catalog and then map
-the sites. Use the same OrthoDB release as the run.
+Install `phenoradar[structure]` and put MAFFT on `PATH`. PyMOL is required
+to render structures. For an existing run, prepare the reference catalog
+using the run's OrthoDB release, then map the selected sites.
 
 ```bash
 phenoradar prepare-site-references \
@@ -23,9 +18,10 @@ phenoradar annotate-sites \
   --run-dir runs/RUN_ID --catalog references.json --out site_annotations
 ```
 
-For a CV-only run, pass `--scope cv` to both commands. Pass `--orthogroup` to
-limit the OGs, or `--no-render` to save mapping tables and scenes without
-PyMOL. A separate annotation requires a new output directory.
+For a CV-only run, pass `--scope cv` to both commands. To generate the report
+during model fitting, set `report.structure.enabled: true`. It goes to
+`site_annotations/` in the run directory. Use `--no-render` with
+`annotate-sites` to save the mappings without PyMOL.
 
 ## Find structures for particular sites
 

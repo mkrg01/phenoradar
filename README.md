@@ -2,41 +2,40 @@
 
 [![PyPI](https://img.shields.io/pypi/v/phenoradar.svg)](https://pypi.org/project/phenoradar/) [![CI](https://github.com/mkrg01/phenoradar/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mkrg01/phenoradar/actions/workflows/ci.yml)
 
-PhenoRadar uses gene expression or amino-acid alignments to predict binary
-traits in species where those traits are unknown. It evaluates performance on
-held-out groups, such as phylogenetic blocks, and identifies the orthogroups
-or residues that contribute to each prediction.
+PhenoRadar predicts binary traits from gene expression, amino-acid alignments,
+or both. It learns from species with known trait states and scores species
+whose trait states are unknown. Cross-validation can hold out entire clades
+to measure how well predictions transfer, and the fitted models identify
+orthogroups or residues that contribute to the predictions.
 
-## Expression analysis example
+## Example
 
-This example uses synthetic expression profiles for 48 samples in six
-cross-validation blocks. With Python 3.12 or later, run the following commands
-in an empty directory.
+With Python 3.12 or later, run the example in an empty directory. It generates
+synthetic expression data, evaluates the model on held-out blocks, and predicts
+trait states for unlabeled samples.
 
 ```bash
-pip install phenoradar
+python -m pip install phenoradar
 phenoradar dataset
 cd demo
-phenoradar run -c config.yml
+phenoradar run -c config.yml --execution-stage full_run
 ```
 
-Open `cv/figures/performance_metrics.pdf` in the new directory under `runs/`
-to see performance on the held-out blocks. The
-[refitting guide](docs/quickstart.md#refit-and-predict) shows how to predict
-trait states for unclassified samples.
+The last command prints the run directory. Open
+`cv/figures/performance_metrics.pdf` for the cross-validation results and
+`inference/tables/prediction_inference.tsv` for the unlabeled samples. The
+`prob` column gives the predicted probability of state 1.
 
-## Analysis with your own data
+## Documentation
 
-Start with the [training and prediction guide](docs/quickstart.md) using
-[PhenoRadar Prep](https://github.com/mkrg01/phenoradar_prep) outputs or
-[your own input tables](docs/data-format.md).
-The [configuration guide](docs/configuration.md) covers analysis choices, and
-the [output guide](docs/output-artifacts.md) explains how to interpret the results.
+Use data prepared with [`phenoradar_prep`](https://github.com/mkrg01/phenoradar_prep)
+or assemble the [input tables](docs/data-format.md) directly.
 
-- [Methods](docs/pipeline-details.md)
+- [Training and prediction](docs/quickstart.md)
 - [Amino-acid alignments and combined models](docs/amino-acid.md)
-- [Functional and cell-type reports](docs/functional-reports.md)
+- [Configuration](docs/configuration.md)
+- [Results](docs/output-artifacts.md)
+- [Methods](docs/pipeline-details.md)
 - [Prediction from phylogeny](docs/phylogenetic-imputation.md)
-- [Mapping selected sites onto protein structures](docs/site-structure-annotation.md)
 
 [Release notes](https://github.com/mkrg01/phenoradar/releases) · [License](LICENSE)

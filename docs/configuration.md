@@ -1,30 +1,30 @@
 # Configure an analysis
 
-Start with [`config_expression.yml`](../config_expression.yml) or
-[`config_amino_acid.yml`](../config_amino_acid.yml). The templates show the
-settings and their choices. `phenoradar config -c your.yml --out resolved.yml`
-fills in defaults and validates a single configuration. The templates describe
-the C₄ analyses and include settings beyond the built-in defaults.
+The [expression](../config_expression.yml) and
+[amino-acid](../config_amino_acid.yml) templates use C₄ photosynthesis as an
+example. For another trait, change `dataset.metadata.trait_state_col` and
+the [figure labels](#figure-labels-and-formats). To check a configuration and
+see the defaults applied to omitted settings, run
+`phenoradar config -c config.yml --out resolved.yml`.
 
 ## Choose groups for evaluation
 
-Set `dataset.metadata.split_group_col` to the unit you want to hold out.
-Use phylogenetic blocks to ask how well the model predicts a block absent from
-training. The default `split.outer_cv_strategy: logo` holds out one group at
-a time. For many groups, `group_kfold` and `stratified_group_kfold` hold out
-several groups per fold. Set `outer_cv_n_splits` for either K-fold strategy.
-Stratification aims for similar class proportions across folds.
+Set `dataset.metadata.split_group_col` to the groups you want to predict
+without training on any of their members. The default `logo` strategy holds
+out one group per fold. With many groups, `group_kfold` and
+`stratified_group_kfold` can hold out several groups together. Set
+`outer_cv_n_splits` for either strategy. Stratification tries to keep the
+trait proportions similar across folds.
 
-Set `contrast_group_col` separately if you use within-group feature ranking.
-Set `summary_group_col` to a column such as `family` to group the prediction
-plots. Neither column sets the validation folds. See
-[how metadata determines the test set](data-format.md#metadata-tsv).
+`contrast_group_col` identifies groups used for paired feature ranking.
+`summary_group_col` groups plotted results, for example by `family`. See the
+[metadata example](data-format.md#metadata-tsv) for the reserved test set.
 
 ## Tune regularization
 
-Use a short list of `lambda` values to see how model sparsity and validation
-performance change. Larger values give stronger regularization. This example
-selects a single L₁-penalized model in each training partition.
+Larger values of `lambda` shrink coefficients more strongly. The settings
+below use inner cross-validation to select one L₁-penalized model per training
+partition.
 
 ```yaml
 model_selection:
@@ -36,26 +36,23 @@ model_selection:
     alpha: [1]
 ```
 
-The default selection criterion is mean inner-fold log loss. The `one_se` rule
-prefers stronger regularization within one standard error of the best score.
-Use `model_selection_curve.pdf` to check the selected value against the search
-range. For a fixed model, supply one value per parameter and leave candidate
-selection off.
+The default score is mean inner-fold log loss. The `one_se` rule prefers
+stronger regularization within one standard error of the best score.
+For a fixed model, supply one value per parameter and turn off candidate
+selection.
 
-Expression models can filter OGs by the fraction of training samples with
-nonzero TPM. The expression template averages these fractions across groups and keeps
-OGs meeting the cutoff in either trait state. Optional
-`preprocess.expression.ranked_feature_filter` can limit the retained OGs
-further. For paired contrasts, set `method: within_contrast_group` and a
-positive `max_features`. See [fitting and preprocessing](pipeline-details.md).
+The expression template also filters OGs by how often TPM is nonzero. It
+averages prevalence across training groups and keeps OGs that meet the cutoff
+in either trait state. See [expression preprocessing](pipeline-details.md#expression-preprocessing)
+for the calculation and optional feature ranking.
 
 ## Compare training conditions
 
-A list where a setting normally takes one value creates a study on a shared
-outer split. To vary the number of training groups and repeat the subsampling,
-set `training_group_count` and `subsample_repeats` together. This example also
-compares using all members of each training block with using one sample per
-state from each contrasting pair.
+The configurations in a study share the same validation samples. Here,
+`training_group_count` varies the number of groups used for training. Within
+those groups, the two conditions use either all samples or one sample per
+trait state from the contrasting pairs. Each sampled group count is repeated
+three times.
 
 ```yaml
 sampling:
@@ -74,12 +71,10 @@ study:
         max_samples_per_trait_state_per_group: 1
 ```
 
-The subset column must have a value for each sample eligible for that
-condition's training set. Validation membership stays fixed. Balanced sampling
-requires both labels in each selected group. `null` uses all available training
-groups. The group limit also applies to the final refit. Allow enough training
-groups for inner CV if you tune the model. For fivefold inner CV this means at
-least five training groups in each outer fold.
+The subset column marks eligible training samples with a nonempty value.
+Balanced sampling requires both states in each sampled group. A group count
+of `null` uses all available groups. Allow enough training groups for inner
+cross-validation if you tune the model.
 
 Run `phenoradar run -c study.yml`. To resume an interrupted study, re-run with
 the same configuration and `--resume runs/STUDY_ID`.
@@ -88,9 +83,9 @@ used the same validation samples and how many training samples they used.
 
 ## Missing expression
 
-Use neutral handling when absent expression coordinates represent unknown
-values. Neutral scaling gives missing inputs zero contribution. By default,
-a recorded TPM of zero still counts as observed.
+Use neutral handling when a missing sample–OG pair represents an unavailable
+measurement. Missing inputs then make zero contribution to the model.
+A recorded TPM of zero counts as an observation by default.
 
 ```yaml
 preprocess:
@@ -107,11 +102,10 @@ abstention:
   threshold: 0.8
 ```
 
-Abstention withholds calls below the minimum information coverage. Omit the
-`abstention` block if you only want neutral handling. Set `zero_as_missing` to
-`true` under `missing_expression` only when recorded zeros also represent
-unavailable measurements. Apply the policy when training so the exported
-bundle can use it at prediction time.
+The optional abstention rule withholds a call when information coverage is
+below the threshold. If recorded zeros also represent missing measurements,
+set `missing_expression.zero_as_missing: true`. The model bundle stores
+these choices for prediction.
 
 ## Figure labels and formats
 

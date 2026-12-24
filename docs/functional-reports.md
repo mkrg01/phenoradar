@@ -2,9 +2,9 @@
 
 ## Functional enrichment
 
-GO, KEGG, and MapMan reports test whether the OGs selected by expression or
-amino-acid models are over-represented in functional categories. You can run
-them on completed fits.
+Use these reports to test whether orthogroups selected by a fitted model
+are overrepresented in GO, KEGG, or MapMan categories. Set
+`dataset.orthodb_release` to the release used for OG assignment.
 
 ```bash
 phenoradar go-enrichment runs/RUN_ID
@@ -12,17 +12,16 @@ phenoradar kegg-enrichment runs/RUN_ID --annotation-dir data/kegg
 phenoradar mapman-enrichment runs/RUN_ID --annotation-dir data/mapman
 ```
 
-Use the exact `dataset.orthodb_release` used to assign your OGs. The GO report
-downloads annotations and the ontology release set in
-`report.go_enrichment.ontology_release`. Pick a date from the
-[GO ontology releases](https://github.com/geneontology/go-ontology/releases/).
-Use the same PhenoRadar Prep analysis for KEGG and MapMan inputs. The KEGG
-directory contains `og_kos.tsv`, `ko_modules.tsv`, and `ko_pathways.tsv`. The
-MapMan directory contains the Mercator assignments, bin names, and provenance.
+GO annotations and the ontology are downloaded during the report. Set the
+[ontology release](https://github.com/geneontology/go-ontology/releases/)
+in `report.go_enrichment.ontology_release`. For KEGG and MapMan, supply the
+annotation directories from the same
+[`phenoradar_prep`](https://github.com/mkrg01/phenoradar_prep) analysis that
+prepared the PhenoRadar inputs.
 
-To produce a report during training, enable it under `report` in the run YAML.
-For example, this tests the positive and negative coefficient groups separately
-at depth 2 of the MapMan hierarchy.
+To generate a report as part of a run, enable it in the YAML. This example
+tests positive and negative coefficient groups at depth 2 of the MapMan
+hierarchy.
 
 ```yaml
 report:
@@ -53,8 +52,8 @@ combined enrichment figure.
 
 ## Cell-type expression
 
-Install the atlas reader and add a count atlas and gene-to-OG mapping
-to the run.
+Supply an AnnData file with cell-type counts and a gene-to-OG mapping.
+The atlas reader is available as an optional dependency.
 
 ```bash
 pip install 'phenoradar[atlas]'

@@ -2,10 +2,10 @@
 
 ## Training, validation, and refitting
 
-PhenoRadar separates eligible labeled samples, reserved labeled test samples,
-and unclassified samples before training. Each outer fold holds out whole
-groups. Training groups and their members can be subsampled while the held-out
-population stays fixed.
+Each outer fold holds out whole groups of labeled samples. For example, if
+the groups are phylogenetic blocks, the fold tests predictions on a block
+whose members were absent from training. A study can vary the training
+groups or their members while keeping the same validation samples.
 
 When model selection is enabled, grouped inner cross-validation compares
 candidate settings within each outer training set. Each inner fit learns its
@@ -13,11 +13,9 @@ own preprocessing. The selected model is then fit on the outer training set
 with preprocessing fitted again. Each eligible sample contributes one
 out-of-fold prediction to the pooled evaluation.
 
-A full run repeats selection and fitting on the eligible labeled pool and
-exports the resulting bundle. The same sampling settings apply to this refit.
-The final model scores the reserved test set and unclassified samples. Their
-expression or alignments can be used for prediction after fitting. Their trait
-states play no part in model selection or training. The base random seed for
+A full run repeats selection and fitting on the eligible labeled pool with
+the same sampling settings. The resulting model scores the reserved test
+set and the unlabeled samples after fitting. The base random seed for
 splitting, sampling, and fitting is 42.
 
 ## Expression preprocessing
@@ -82,7 +80,5 @@ of each coefficient by the sum of absolute feature coefficients in that
 model. CV summaries average within folds and then across folds, counting an
 omitted feature as zero in the corresponding model.
 
-Keep the run's `resolved_config.yml`, `run_metadata.json`, and split and training
-membership tables with the input data. These record the effective settings,
-input identity, and populations used to fit and evaluate the models.
-[Output paths](output-artifacts.md) distinguish CV and final-model estimates.
+The [run records](output-artifacts.md#run-records) give the settings, input
+hashes, and samples used in training and evaluation.

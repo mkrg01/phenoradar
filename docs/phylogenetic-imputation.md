@@ -1,14 +1,14 @@
 # Compare predictions with phylogeny
 
-For expression and amino-acid models, `full_run` and `predict` can estimate the
-trait from known labels and a tree using `nwkit asr`. The two probabilities
-help identify unclassified samples with strong model support and low support
-from the tree.
+Compare expression- or sequence-based predictions with an estimate from the
+tree and known trait states. A sample with a high model probability and a
+low tree-based probability is a candidate for follow-up. The report is
+available in expression and amino-acid runs during `full_run` or `predict`.
 
 ## Set up the comparison
 
-Install the optional tree reader and make a compatible `nwkit` executable
-available. This revision of nwkit is used in integration tests.
+Install the optional tree reader and make `nwkit` available on `PATH`. The
+command below installs the revision used in integration tests.
 
 ```bash
 pip install 'phenoradar[phylogeny]'
@@ -28,11 +28,9 @@ report:
     branch_length_mode: input
 ```
 
-Use `input` with a dated tree that has valid lengths on all non-root branches.
-Use `unit` for a taxonomy tree when you want one unit per branch.
-The probabilities are conditional on the supplied tree and branch treatment.
-Set `enabled: false` to skip this analysis. If the tree or an executable
-is missing, check the warnings in `run_metadata.json`.
+The `input` mode uses the supplied branch lengths, for example from a
+time-calibrated tree. The `unit` mode gives every branch the same length.
+Check `run_metadata.json` if the report is missing.
 
 Observed labels come from the metadata. Reserved labeled test samples can
 serve as phylogenetic references. Expression and amino-acid bundles save
@@ -41,13 +39,12 @@ prediction metadata must agree with the bundle for shared samples.
 
 ## Read the comparison
 
-Look under `inference/tables/`. `phylogenetic_comparison.tsv` gives the
-model probability (`prob`), phylogenetic probability (`phylo_prob`),
-and their signed difference for each unknown target. Targets without an
-estimate retain `NA` and a status. The fitted ASR inputs and tool version are
-saved under `inference/phylogenetic_imputation/`.
+In `inference/tables/phylogenetic_comparison.tsv`, compare `prob` (the fitted
+model) and `phylo_prob` (the estimate from the tree). A missing estimate is
+recorded as `NA` alongside its status. The inputs to `nwkit asr` and its
+version are in `inference/phylogenetic_imputation/`.
 
-`phylogenetic_positive_candidates.tsv` lists accepted positive model
-calls with a phylogenetic probability below 0.5. Start with
-`model_vs_phylogenetic_probability.pdf` for all comparable targets and
-`phylogenetic_positive_candidates.pdf` for the labeled positive quadrant.
+`phylogenetic_positive_candidates.tsv` lists model calls of state 1 that pass
+any abstention rule and have a tree-based probability below 0.5.
+`model_vs_phylogenetic_probability.pdf` shows all comparable targets.
+`phylogenetic_positive_candidates.pdf` labels those candidates.

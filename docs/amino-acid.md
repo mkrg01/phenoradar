@@ -1,33 +1,36 @@
 # Amino-acid and combined models
 
-Use [`config_amino_acid.yml`](../config_amino_acid.yml) to predict a binary trait
-from aligned orthogroup proteins. The template uses gene TPMs to weight residue
-frequencies. Set the metadata, alignment, and TPM paths, then run
-`phenoradar run -c config_amino_acid.yml`. The optional OG-level expression
-table supplies additional plots.
+Start with [`config_amino_acid.yml`](../config_amino_acid.yml) and set the
+metadata, alignment, and gene TPM paths. The template weights residue
+frequencies by gene TPM. The optional OG-level expression table is used for
+additional plots in an amino-acid run.
+
+```bash
+phenoradar run -c config_amino_acid.yml
+```
 
 ## Inputs
 
-Put one aligned protein FASTA per OG directly in `dataset.amino_acid.alignment_dir`.
-Use `.faa`, `.fa`, or `.fasta`, with optional gzip compression. The filename
-stem is the OG ID. Records within an alignment must have unique IDs and equal
-lengths.
+In `dataset.amino_acid.alignment_dir`, put one aligned protein FASTA per
+orthogroup (OG), named for the OG. For example, `OG1.faa.gz` contains the
+alignment for `OG1`. The supported extensions are `.faa`, `.fa`, and
+`.fasta`, optionally gzipped. Every record in an alignment needs a unique
+ID and the same aligned length.
 
-The first token of each header is the sequence ID. Use the exact sample ID or
-append an underscore and a gene suffix, for example `sample1_gene4`. A sequence
-ID must identify a single sample in the [metadata](data-format.md#metadata-tsv).
-Canonical amino acids contribute to the features. Gaps and unknown residues
-retain their positions in the alignment.
+The first word of the FASTA header identifies the sequence. Use the sample
+ID alone or append an underscore and a gene suffix, as in `sample1_gene4`.
+Every sequence ID must map to one sample in the
+[metadata](data-format.md#metadata-tsv). Gaps and unknown residues retain
+their alignment positions.
 
-### Representing a sample at a site
-
-Choose `preprocess.amino_acid.aggregation` according to the input and question.
+### Combining gene copies within a sample
 
 - `tpm_weighted_frequency` weights each canonical residue by the gene's TPM.
-  This is the template default. Set `dataset.amino_acid.sequence_tpm_path` to
-  a TSV or TSV.GZ with `species`, `sequence_id`, and `tpm`. Each alignment record
-  needs one finite, nonnegative TPM matched by its full sequence ID. A site
-  with no positive-TPM canonical residue is missing for that sample.
+  For this template default, set `dataset.amino_acid.sequence_tpm_path` to
+  a TSV or TSV.GZ with `species`, `sequence_id`, and `tpm`. Give each
+  alignment record one finite, nonnegative TPM, keyed by its full sequence
+  ID. A site needs a canonical residue from a gene with positive TPM to
+  count as observed.
 - `aa_frequency` gives equal weight to genes with a canonical residue at the site.
 - `best_covered` uses the gene with the most canonical residues over the
   quality-filtered columns. These scoring columns are learned on the training
@@ -114,17 +117,16 @@ To interpret selected OGs or compare unclassified predictions, see the
 
 ## Prediction
 
-Export a bundle with `--execution-stage full_run`. Apply the bundle using the
-frozen training alignments.
+Export a bundle with `--execution-stage full_run`. Keep the original
+alignments and use them to score a subset of the original samples.
 
 ```bash
 phenoradar predict --model-bundle runs/RUN_ID/model_bundle \
   --alignment-dir data/alignments --metadata-path data/targets.tsv
 ```
 
-Targets must be samples from the original bundle. If you omit the metadata
-table, all original samples are scored. Keep the alignment files for the OGs
-used by the model. New sequences or changed alignments require a new fit.
+Without `--metadata-path`, the command scores all original samples.
+New sequences or changed alignments require a new fit.
 
 For a combined bundle, also supply `--tpm-path` for OG expression.
 A weighted bundle already contains the sequence TPMs needed for prediction.

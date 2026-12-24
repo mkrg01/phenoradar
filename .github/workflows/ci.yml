@@ -81,5 +81,6 @@ jobs:
           PY
           "${RUNNER_TEMP}/phenoradar-wheel-smoke/bin/phenoradar" dataset
           cd demo
-          "${RUNNER_TEMP}/phenoradar-wheel-smoke/bin/phenoradar" run -c config.yml
-          test -s runs/*_run_*/cv/figures/species_probability_by_fold_and_trait.svg
+          "${RUNNER_TEMP}/phenoradar-wheel-smoke/bin/phenoradar" run -c config.yml --execution-stage full_run
+          test -s runs/*_run_*/cv/figures/performance_metrics.pdf
+          test -s runs/*_run_*/inference/tables/prediction_inference.tsv
