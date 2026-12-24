@@ -787,59 +787,81 @@ def _training_group_sensitivity_figure(
 ) -> tuple[Path, ...]:
     names = sensitivity["condition_name"].unique(maintain_order=True).to_list()
     colors = [figure_colors().base, "#0072B2", "#D55E00", "#9467BD", "#00865F"]
-    markers = ["o", "s", "^", "D", "v"]
-    settings = sensitivity.select(
-        "effective_training_groups_mean", "training_group_count_label"
-    ).unique().sort("effective_training_groups_mean")
-    x_ticks = settings["effective_training_groups_mean"].to_numpy()
-    x_labels = [
-        f"{count:g}" if label == "All available" else label
-        for count, label in settings.iter_rows()
+    markers = ["o", "^", "x", "s", "*", "D", "v", "P", "<", ">"]
+    line_styles = ["-", "--", "-.", ":"]
+    styles = [
+        (colors[i % len(colors)], markers[i % len(markers)], line_styles[i % len(line_styles)])
+        for i in range(len(names))
     ]
+    sizes = np.unique(sensitivity["effective_training_groups_mean"].to_numpy())
+    tick_indices = np.linspace(0, len(sizes) - 1, min(len(sizes), 5)).round().astype(int)
+    x_ticks = sizes[tick_indices]
+    x_labels = [f"{count:g}" for count in x_ticks]
     group_name = split_group_label(short=True).lower()
     x_label = f"Number of training {group_name}s"
+    legend = [
+        Line2D([], [], label=name, color=color, marker=marker, linestyle=line_style,
+               markersize=4, linewidth=1.2)
+        for name, (color, marker, line_style) in zip(names, styles, strict=True)
+    ]
+
     paths: list[Path] = []
     for aggregation in sensitivity["aggregation"].unique(maintain_order=True):
-        fig, axes = plt.subplots(2, 3, figsize=(10.5, 6.6), squeeze=False)
-        for axis, metric in zip(axes.flat, _METRIC_ORDER, strict=True):
-            for i, name in enumerate(names):
-                rows = sensitivity.filter(
-                    (pl.col("aggregation") == aggregation) & (pl.col("metric") == metric)
-                    & (pl.col("condition_name") == name)
-                ).sort("effective_training_groups_mean")
-                x = rows["effective_training_groups_mean"].to_numpy()
-                points = rows["point_estimate_mean"].to_numpy()
-                minimum = rows["point_estimate_min"].to_numpy()
-                maximum = rows["point_estimate_max"].to_numpy()
-                finite = np.isfinite(points)
-                color, marker = colors[i % len(colors)], markers[i % len(markers)]
-                if np.any(finite):
-                    axis.errorbar(
-                        x[finite], points[finite],
-                        yerr=np.vstack((points[finite] - minimum[finite],
-                                        maximum[finite] - points[finite])).clip(min=0),
-                        marker=marker, markersize=4, linewidth=1.2, capsize=2,
-                        color=color, label=name,
+        metrics = sensitivity.filter(pl.col("aggregation") == aggregation)
+        for spread in ("points", "iqr"):
+            fig, axes = plt.subplots(
+                2, 3, figsize=(9.2, 5.25), sharex=True, squeeze=False, layout="constrained"
+            )
+            for axis, metric in zip(axes.flat, _METRIC_ORDER, strict=True):
+                metric_rows = metrics.filter(pl.col("metric") == metric)
+                for name, (color, marker, line_style) in zip(names, styles, strict=True):
+                    rows = metric_rows.filter(pl.col("condition_name") == name).sort(
+                        "effective_training_groups_mean"
                     )
-                    for position, raw in zip(x, rows["point_estimates_json"], strict=True):
-                        replicates = json.loads(raw)
-                        axis.scatter([position] * len(replicates), replicates, s=12,
-                                     color=color, alpha=0.4)
-            axis.set_xticks(x_ticks, labels=x_labels)
-            axis.set_xlabel(x_label)
-            axis.set_ylabel(_METRIC_LABELS[metric])
-            if metric in {"roc_auc", "average_precision", "balanced_accuracy"}:
-                axis.set_ylim(0, 1.03)
-            elif metric == "mcc":
-                axis.set_ylim(-1.03, 1.03)
-            axis.grid(alpha=0.25)
-        if len(names) > 1:
-            handles, labels = axes[0, 0].get_legend_handles_labels()
-            fig.legend(handles, labels, loc="upper center", ncol=min(len(names), 4), frameon=False)
-        fig.tight_layout(rect=(0, 0, 1, 0.94 if len(names) > 1 else 1))
-        paths.extend(_save_figure_formats(
-            fig, output_dir / f"training_group_sensitivity_{aggregation}"
-        ))
+                    x = rows["effective_training_groups_mean"].to_numpy()
+                    median = np.asarray(rows["point_estimate_median"].to_list(), dtype=float)
+                    if not np.isfinite(median).any():
+                        continue
+                    if spread == "points":
+                        by_size = [json.loads(raw) for raw in rows["point_estimates_json"]]
+                        axis.scatter(
+                            np.repeat(x, [len(values) for values in by_size]),
+                            [value for values in by_size for value in values],
+                            marker=marker, color=color, alpha=0.45,
+                            s=11 if marker == "x" else 8,
+                            linewidths=0.7 if marker == "x" else 0,
+                            clip_on=False, zorder=2,
+                        )
+                    else:
+                        lower = np.asarray(rows["point_estimate_q1"].to_list(), dtype=float)
+                        upper = np.asarray(rows["point_estimate_q3"].to_list(), dtype=float)
+                        axis.fill_between(x, lower, upper, color=color, alpha=0.18, linewidth=0)
+                    axis.plot(
+                        x, median, color=color, marker=marker, linestyle=line_style,
+                        markersize=3.5, linewidth=1.15, clip_on=False, zorder=3,
+                    )
+                axis.set_xticks(x_ticks, labels=x_labels)
+                axis.set_ylabel(_METRIC_LABELS[metric])
+                if metric in {"roc_auc", "average_precision", "balanced_accuracy"}:
+                    axis.set_ylim(0, 1)
+                elif metric == "mcc":
+                    axis.set_ylim(-1, 1)
+                else:
+                    maximum = metric_rows["point_estimate_max"].max()
+                    if isinstance(maximum, (int, float)):
+                        axis.set_ylim(0, 1.07 * maximum if maximum > 0 else 0.01)
+                axis.spines[["top", "right"]].set_visible(False)
+                axis.set_axisbelow(True)
+                axis.grid(axis="y", alpha=0.25)
+            fig.supxlabel(x_label)
+            if len(legend) > 1:
+                fig.legend(
+                    handles=legend, loc="outside upper center", ncol=min(len(legend), 4),
+                    frameon=False,
+                )
+            paths.extend(_save_figure_formats(
+                fig, output_dir / f"training_group_sensitivity_{aggregation}_{spread}"
+            ))
 
     samples = sensitivity.filter(
         (pl.col("aggregation") == "pooled") & (pl.col("metric") == "mcc")
@@ -847,7 +869,7 @@ def _training_group_sensitivity_figure(
     )
     if samples.height:
         fig, axis = plt.subplots(figsize=(5.6, 3.5))
-        for i, name in enumerate(names):
+        for name, (color, marker, line_style) in zip(names, styles, strict=True):
             rows = samples.filter(pl.col("condition_name") == name).sort(
                 "effective_training_groups_mean"
             )
@@ -859,7 +881,7 @@ def _training_group_sensitivity_figure(
                 x, median,
                 yerr=np.vstack((median - rows["training_runs_min"].to_numpy(),
                                 rows["training_runs_max"].to_numpy() - median)),
-                color=colors[i % len(colors)], marker=markers[i % len(markers)],
+                color=color, marker=marker, linestyle=line_style,
                 linewidth=1.2, markersize=4, capsize=2, label=name,
             )
         axis.set_xticks(x_ticks, labels=x_labels)

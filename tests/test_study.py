@@ -501,11 +501,11 @@ def test_generate_study_report_aggregates_training_subsample_repeats(
     assert full["training_group_count_label"] == "All available"
     assert full["effective_training_groups_mean"] == 4.0
     assert (tmp_path / "tables" / "training_group_sensitivity.tsv").exists()
-    assert (tmp_path / "figures" / "training_group_sensitivity_pooled.svg").exists()
-    sensitivity_svg = (
-        tmp_path / "figures" / "training_group_sensitivity_pooled.svg"
-    ).read_text(encoding="utf-8")
-    assert "Number of training groups" in sensitivity_svg
+    for variation in ("points", "iqr"):
+        sensitivity_svg = (
+            tmp_path / "figures" / f"training_group_sensitivity_pooled_{variation}.svg"
+        ).read_text(encoding="utf-8")
+        assert "Number of training groups" in sensitivity_svg
     assert "ROC AUC" in sensitivity_svg
     assert "Training-group count sensitivity" not in sensitivity_svg
     assert "Maximum training groups" not in sensitivity_svg

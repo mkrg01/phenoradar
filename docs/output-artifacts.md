@@ -587,7 +587,8 @@ config, shared split, and full run artifacts under `conditions/`.
 | `tables/pairwise_comparisons.tsv` | Every unordered condition pair; positive `improvement_a_over_b` favors A, including losses |
 | `tables/training_group_sensitivity.tsv` | Group-count study summaries across subset repeats |
 | `figures/condition_metrics.pdf` | Metrics in configured condition order |
-| `figures/training_group_sensitivity_{pooled,macro}.pdf` | Mean and range across independent subsampling repeats, with individual repeat values |
+| `figures/training_group_sensitivity_{pooled,macro}_points.pdf` | Medians and individual subsampling repeats |
+| `figures/training_group_sensitivity_{pooled,macro}_iqr.pdf` | Medians and interquartile ranges across subsampling repeats |
 | `figures/training_sample_counts.pdf` | Median and range of sampled training-run counts across folds and repeats |
 
 Sensitivity plots use effective mean training groups per fold.
