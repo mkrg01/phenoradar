@@ -460,13 +460,19 @@ runtime:
     original_transform = cv_mod._apply_expression_transform_for_config
     original_fit_outer_sample_set = cv_mod._fit_outer_sample_set
     original_predict_inference_plan = cv_mod._predict_outer_inference_plan
+    original_deferred = cv_mod._run_deferred_outer_inference
     inference_transform_shapes: list[tuple[int, int]] = []
     shared_inference_matrices: list[np.ndarray] = []
 
     def _tracked_transform(config_arg: object, matrix: np.ndarray) -> np.ndarray:
-        if matrix.shape[0] == 1:
-            inference_transform_shapes.append(matrix.shape)
+        inference_transform_shapes.append(matrix.shape)
         return original_transform(config_arg, matrix)  # type: ignore[arg-type]
+
+    def _tracked_deferred(*args: object, **kwargs: object) -> object:
+        # A single misclassified validation row has the same shape as inference.
+        with monkeypatch.context() as inference:
+            inference.setattr(cv_mod, "_apply_expression_transform_for_config", _tracked_transform)
+            return original_deferred(*args, **kwargs)  # type: ignore[arg-type]
 
     def _tracked_fit_outer_sample_set(*args: object, **kwargs: object) -> object:
         inference_matrix = kwargs["x_inference_matrix"]
@@ -481,7 +487,7 @@ runtime:
         shared_inference_matrices.append(inference_matrix)
         return original_predict_inference_plan(*args)  # type: ignore[arg-type]
 
-    monkeypatch.setattr(cv_mod, "_apply_expression_transform_for_config", _tracked_transform)
+    monkeypatch.setattr(cv_mod, "_run_deferred_outer_inference", _tracked_deferred)
     monkeypatch.setattr(cv_mod, "_fit_outer_sample_set", _tracked_fit_outer_sample_set)
     monkeypatch.setattr(cv_mod, "_predict_outer_inference_plan", _tracked_predict_inference_plan)
 

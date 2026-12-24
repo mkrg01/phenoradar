@@ -36,7 +36,10 @@ def test_identical_training_rows_share_fits_but_not_validation(
     config = AppConfig.model_validate(settings)
     config.preprocess.expression.expression_transform.pseudocount = "auto"
     manifest = build_split_artifacts(config).split_manifest
-    with patch.object(cv, "_outer_training_cache", return_value=None):
+    with (
+        patch.object(cv, "_outer_training_cache", return_value=None),
+        patch.object(cv, "InnerPathCache", return_value=None),
+    ):
         expected = cv.run_outer_cv(config, manifest)
     with (
         patch.object(cv, "_prepare_source_selection", wraps=cv._prepare_source_selection) as select,
@@ -46,6 +49,9 @@ def test_identical_training_rows_share_fits_but_not_validation(
     # Three held-out groups leave the preferred training subset unchanged.
     assert select.call_count == fit.call_count == 4
     assert actual.timing.filter(pl.col("stage") == "training_reuse").height == 2
+    # Four distinct outer sets give twelve inner paths but just six training pairs.
+    assert actual.timing.filter(pl.col("stage") == "inner_training_reuse").height == 6
+    assert actual.model_selection_trials.height == 6 * 3 * 2
     assert actual.timing.filter(pl.col("stage") == "validation_preprocessing").height == 6
     assert actual.oof_predictions["species"].n_unique() == 48
     for field in fields(expected):

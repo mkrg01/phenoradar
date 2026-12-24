@@ -13,12 +13,15 @@ own preprocessing. The selected model is then fit on the outer training set
 with preprocessing fitted again. Each eligible sample contributes one
 out-of-fold prediction to the pooled evaluation.
 
-In expression mode with grid search and a fixed training group count, outer
-folds with identical sampled rows, labels and group assignments can share
-model selection and fitting within one condition. Each fold still scores its
-own validation samples. In `runtime/tables/timing.tsv`, `training_reuse`
-identifies reused training sets and `validation_preprocessing` records the
-time to transform the held-out samples separately.
+Expression grid searches can reuse fitted models within a single condition.
+With a fixed training group count, outer folds can share selection and fitting
+when their sampled rows, labels and groups match. Inner folds can share a
+glmnet path when the ordered training rows, features, transformed values,
+labels, weights and solver settings match. Each fold scores its own held-out
+samples. In `runtime/tables/timing.tsv`, `training_reuse` and
+`inner_training_reuse` identify outer and inner reuse. The latter is included
+in `candidate_score`. The `validation_preprocessing` stage measures the time
+to transform the outer validation samples.
 
 A full run repeats selection and fitting on the eligible labeled pool with
 the same sampling settings. The resulting model scores the reserved test
@@ -39,6 +42,8 @@ fraction, only groups containing that state enter its average.
 `any_trait` keeps an OG when either state passes. Before `log1p`, PhenoRadar
 can skip OGs whose positive TPM counts already rule them out. It applies
 the original nonzero threshold to the transformed values of the remaining OGs.
+With automatic pseudocounts, folds can share a mask of positive TPM values.
+Each fold uses only its training rows to decide which OGs pass.
 
 Optional feature ranking follows prevalence filtering. The within-group method
 uses signed contrasts averaged across comparable groups with stabilized

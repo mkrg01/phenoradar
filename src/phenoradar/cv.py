@@ -31,6 +31,12 @@ from phenoradar import MODEL_NAME, RANDOM_SEED
 from phenoradar.abstention import annotate_abstention
 from phenoradar.amino_acid_prediction import DeferredAAValidation
 from phenoradar.config import AppConfig, PredictConfig
+from phenoradar.expression_cv_cache import (
+    ExpressionRows,
+    InnerPathCache,
+    positive_mask,
+    training_key,
+)
 from phenoradar.expression_input_cache import (
     ExpressionCacheError,
     ExpressionSource,
@@ -94,6 +100,7 @@ class TrainingRangeScaler:
 
 type FeatureScaler = StandardScaler | TrainingRangeScaler | None
 type FittedEstimator = GlmnetLogisticRegression
+type _TrainingMatrix = np.ndarray | ExpressionRows
 
 try:
     from threadpoolctl import (  # type: ignore[import-untyped]
@@ -225,6 +232,7 @@ class InnerCvPreprocessedFold:
     sample_weight: np.ndarray | None
     n_expression_features: int | None = None
     fitted_pseudocount: float | None = None
+    training_key: bytes | None = None
 
 
 @dataclass(frozen=True)
@@ -1156,7 +1164,7 @@ def _build_cv_species_evidence(
     valid_group_ids: list[str],
     y_train: np.ndarray,
     y_valid: np.ndarray,
-    x_train_raw: np.ndarray,
+    x_train_raw: _TrainingMatrix,
     x_valid_raw: np.ndarray,
     reference_indices: np.ndarray,
     mean_prob: np.ndarray,
@@ -1223,28 +1231,33 @@ def _build_cv_species_evidence(
             + ", ".join(missing_features[:10])
         )
 
-    x_valid_transformed = _apply_expression_transform_for_config(config, x_valid_raw)
-    x_error_transformed = x_valid_transformed[error_indices, :]
     model_feature_index = {feature: idx for idx, feature in enumerate(model_features)}
+    model_columns = np.asarray([feature_index[name] for name in model_features], dtype=int)
+    subset = np.ix_(error_indices, model_columns)
+    transform = config.preprocess.expression.expression_transform
+    if transform.pseudocount == "auto" or transform.pseudocount < 1.0:
+        # The log-space fallback is triggered by overflow anywhere in the matrix.
+        x_error_transformed = _apply_expression_transform_for_config(config, x_valid_raw)[subset]
+    else:
+        if transform.method == "log1p" and np.any(x_valid_raw < 0):
+            raise CVError("TPM values must be non-negative before log1p transform")
+        x_error_transformed = _apply_expression_transform_for_config(config, x_valid_raw[subset])
     contribution_cube = np.zeros(
         (len(model_entries), error_indices.size, len(model_features)), dtype=float
     )
     for model_idx, (entry, coefficient) in enumerate(
         zip(model_entries, coefficients, strict=True)
     ):
-        selected_indices = np.array(
-            [feature_index[feature] for feature in entry.feature_names], dtype=int
+        union_indices = np.array(
+            [model_feature_index[feature] for feature in entry.feature_names], dtype=int
         )
-        selected = x_error_transformed[:, selected_indices]
+        selected = x_error_transformed[:, union_indices]
         scaled = apply_feature_scaling(
             selected,
             entry.scaler,
             config.preprocess.expression.feature_scaling.method,
         )
         model_contributions = scaled * coefficient[np.newaxis, :]
-        union_indices = np.array(
-            [model_feature_index[feature] for feature in entry.feature_names], dtype=int
-        )
         contribution_cube[model_idx][:, union_indices] = model_contributions
 
     contribution_mean = np.mean(contribution_cube, axis=0)
@@ -1264,19 +1277,20 @@ def _build_cv_species_evidence(
     feature_rows: list[dict[str, Any]] = []
     selected_by_species: dict[int, list[int]] = {}
     for error_idx, valid_idx in enumerate(error_indices.tolist()):
-        order = sorted(
-            range(len(model_features)),
-            key=lambda feature_idx: (
-                -float(contribution_mean_abs[error_idx, feature_idx]),
-                model_features[feature_idx],
-            ),
-        )
-        nonzero_order = [
-            feature_idx
-            for feature_idx in order
-            if float(contribution_mean_abs[error_idx, feature_idx])
-            > _LOCAL_EVIDENCE_NONZERO_TOLERANCE
-        ][:top_features]
+        magnitude = contribution_mean_abs[error_idx]
+        if np.isfinite(magnitude).all():
+            # model_features is lexical, so a stable sort preserves the tie break.
+            nonzero = np.flatnonzero(magnitude > _LOCAL_EVIDENCE_NONZERO_TOLERANCE)
+            order = np.argsort(-magnitude[nonzero], kind="stable")
+            nonzero_order = nonzero[order[:top_features]].tolist()
+        else:
+            # Keep Python's original ordering for non-finite contributions.
+            ranked = sorted(
+                range(len(model_features)), key=lambda i: (-float(magnitude[i]), model_features[i])
+            )
+            nonzero_order = [
+                i for i in ranked if magnitude[i] > _LOCAL_EVIDENCE_NONZERO_TOLERANCE
+            ][:top_features]
         species = valid_species[valid_idx]
         if not nonzero_order:
             warnings.append(
@@ -1348,13 +1362,17 @@ def _build_cv_species_evidence(
         for index in indices
     })
     raw_columns = np.asarray([feature_index[feature] for feature in plotted], dtype=int)
-    reference_transformed = _apply_expression_transform_for_config(
-        config, x_train_raw[np.ix_(resolved_reference_indices, raw_columns)],
-    )
+    error_columns = [model_feature_index[feature] for feature in plotted]
+    if isinstance(x_train_raw, ExpressionRows):
+        raw_rows = x_train_raw.rows[resolved_reference_indices]
+        reference_raw = x_train_raw.matrix[np.ix_(raw_rows, raw_columns)]
+    else:
+        reference_raw = x_train_raw[np.ix_(resolved_reference_indices, raw_columns)]
+    reference_transformed = _apply_expression_transform_for_config(config, reference_raw)
     model_inputs = _evidence_model_inputs(
         model_entries,
         plotted,
-        np.vstack([x_error_transformed[:, raw_columns], reference_transformed]),
+        np.vstack([x_error_transformed[:, error_columns], reference_transformed]),
         config.preprocess.expression.feature_scaling.method,
     )
     error_by_species = {
@@ -1365,31 +1383,39 @@ def _build_cv_species_evidence(
             model_inputs[row["feature"]], error_by_species[row["species"]],
         )
 
-    reference_rows: list[dict[str, Any]] = []
-    for valid_idx, selected_features in selected_by_species.items():
-        target_species = valid_species[valid_idx]
-        for row_idx, reference_idx in enumerate(
-            resolved_reference_indices, start=error_indices.size,
-        ):
-            for selected_feature_idx in selected_features:
-                feature = model_features[selected_feature_idx]
-                raw_value = float(x_train_raw[reference_idx, feature_index[feature]])
-                model_input, inputs_by_member = _evidence_input_row(model_inputs[feature], row_idx)
-                reference_rows.append(
-                    {
-                        "fold_id": fold_id,
-                        "target_species": target_species,
-                        "species": train_species[reference_idx],
-                        "label": int(y_train[reference_idx]),
-                        "feature": feature,
-                        "tpm": raw_value,
-                        "log2_tpm_plus1": float(np.log2(raw_value + 1.0)),
-                        "model_input": model_input,
-                        "model_inputs_by_member": inputs_by_member,
-                    }
-                )
-
-    reference_frame = pl.DataFrame(reference_rows, schema=_CV_SPECIES_REFERENCE_EXPRESSION_SCHEMA)
+    # Compute each training species/feature once, then expand the displayed
+    # target-to-feature links. A model ensemble may have different feature sets.
+    references = []
+    species_column = pl.Series("species", [train_species[i] for i in resolved_reference_indices])
+    label_column = pl.Series("label", y_train[resolved_reference_indices], dtype=pl.Int8)
+    for feature, raw in zip(plotted, reference_raw.T, strict=True):
+        members = model_inputs[feature]
+        inputs: dict[str, Any] = {
+            "species": species_column, "label": label_column, "feature": feature,
+            "tpm": raw, "log2_tpm_plus1": np.log2(raw + 1.0),
+        }
+        if len(members) == 1:
+            inputs["model_input"] = next(iter(members.values()))[error_indices.size:]
+            inputs["model_inputs_by_member"] = None
+        else:
+            inputs["model_input"] = None
+            inputs["model_inputs_by_member"] = [
+                _evidence_input_row(members, error_indices.size + i)[1]
+                for i in range(resolved_reference_indices.size)
+            ]
+        references.append(pl.DataFrame(
+            inputs,
+            schema_overrides={"model_input": pl.Float64, "model_inputs_by_member": pl.String},
+        ))
+    links = pl.DataFrame({
+        "target_species": [row["species"] for row in feature_rows],
+        "feature": [row["feature"] for row in feature_rows],
+    })
+    reference_frame = (
+        links.join(pl.concat(references), on="feature", how="inner")
+        .with_columns(pl.lit(fold_id).alias("fold_id"))
+        .select(list(_CV_SPECIES_REFERENCE_EXPRESSION_SCHEMA))
+    )
     if config.preprocess.expression.missing_expression.method == "neutral":
         reference_frame = mark_expression_observations(
             reference_frame,
@@ -3801,9 +3827,20 @@ def _inner_cv_splits(
     return rows
 
 
+def _supports_positive_screen(config: AppConfig) -> bool:
+    expr = config.preprocess.expression
+    settings = expr.sparse_feature_filter
+    return (
+        settings.enabled and settings.scope == "any_trait"
+        and settings.weighting == "split_group_equal" and bool(settings.min_nonzero_fraction)
+        and expr.ranked_feature_filter.method == "none"
+        and expr.missing_expression.method == "none"
+    )
+
+
 def _inner_positive_screen(
     config: AppConfig,
-    raw: np.ndarray,
+    raw: _TrainingMatrix,
     labels: np.ndarray,
     groups: np.ndarray,
     splits: list[tuple[np.ndarray, np.ndarray, str]],
@@ -3816,15 +3853,10 @@ def _inner_positive_screen(
     once per group and trait. Use only complete training groups in each bound.
     The original sparse filter still makes the exact decision after log1p.
     """
-    expr = config.preprocess.expression
-    settings = expr.sparse_feature_filter
-    minimum = settings.min_nonzero_fraction
+    minimum = config.preprocess.expression.sparse_feature_filter.min_nonzero_fraction
     n, width = raw.shape
     if (
-        not settings.enabled or not minimum or settings.scope != "any_trait"
-        or settings.weighting != "split_group_equal" or len(splits) < 3
-        or expr.ranked_feature_filter.method != "none"
-        or expr.missing_expression.method != "none"
+        not _supports_positive_screen(config) or minimum is None or len(splits) < 3
         or n == 0 or width == 0 or raw.dtype != np.float64
         or (len(splits) + 1) * width > _INNER_SPARSE_CACHE_MAX_BYTES
     ):
@@ -3856,10 +3888,13 @@ def _inner_positive_screen(
     block = max(1, _SPARSE_FILTER_BLOCK_CELLS // n)
     for start in range(0, width, block):
         end = min(width, start + block)
-        values = raw[:, start:end]
-        if not np.min(values) >= 0 or not np.isfinite(np.max(values)):
-            return None
-        positive = values > 0
+        if isinstance(raw, ExpressionRows) and raw.positive is not None:
+            positive = raw.positive[raw.rows, start:end]
+        else:
+            values = _training_values(raw)[:, start:end]
+            if not np.min(values) >= 0 or not np.isfinite(np.max(values)):
+                return None
+            positive = values > 0
         for by_group, sizes, active in parts:
             counts = np.stack([np.count_nonzero(positive[r], axis=0) for r in by_group])
             fractions = counts / sizes[:, None]
@@ -3876,7 +3911,7 @@ def _inner_positive_screen(
 def _build_inner_cv_preprocessed_folds(
     *,
     config: AppConfig,
-    x_source_raw: np.ndarray,
+    x_source_raw: _TrainingMatrix,
     y_source: np.ndarray,
     groups_source: np.ndarray,
     contrast_groups_source: np.ndarray | None,
@@ -3891,7 +3926,9 @@ def _build_inner_cv_preprocessed_folds(
         if auto and (og_counts_source is None or og_counts_source.shape != y_source.shape):
             raise CVError("Automatic expression pseudocount requires OG counts for inner CV")
         shared_expression = (
-            None if auto else _apply_expression_transform_for_config(config, x_source_raw)
+            None if auto else _apply_expression_transform_for_config(
+                config, _training_values(x_source_raw),
+            )
         )
         splits = _inner_cv_splits(config, y_source, groups_source)
         sparse_counts = (
@@ -3904,6 +3941,11 @@ def _build_inner_cv_preprocessed_folds(
             )
             if auto else None
         )
+        if (
+            isinstance(x_source_raw, ExpressionRows) and x_source_raw.positive is not None
+            and screens is not None
+        ):
+            x_source_raw.prepare_columns(screens, training_mask)
         for fold_index, (train_idx, valid_idx, inner_fold_id) in enumerate(splits):
             fitted_pseudocount = (
                 None if og_counts_source is None or not auto
@@ -3917,10 +3959,12 @@ def _build_inner_cv_preprocessed_folds(
                 columns = np.flatnonzero(screens[fold_index])
                 names = [feature_names[j] for j in columns]
                 x_source_expr = _apply_expression_transform_for_config(
-                    fold_config, np.take(x_source_raw, columns, axis=1),
+                    fold_config, _training_values(x_source_raw, columns),
                 )
             else:
-                x_source_expr = _apply_expression_transform_for_config(fold_config, x_source_raw)
+                x_source_expr = _apply_expression_transform_for_config(
+                    fold_config, _training_values(x_source_raw),
+                )
             y_train = y_source[train_idx]
             y_valid = y_source[valid_idx]
             groups_train = groups_source[train_idx]
@@ -3956,6 +4000,12 @@ def _build_inner_cv_preprocessed_folds(
                     y_valid=y_valid,
                     sample_weight=sample_weight,
                     fitted_pseudocount=fitted_pseudocount,
+                    training_key=(
+                        training_key(
+                            x_source_raw.rows[train_idx], _selected, x_train, y_train,
+                            sample_weight, fitted_pseudocount,
+                        ) if isinstance(x_source_raw, ExpressionRows) else None
+                    ),
                 )
             )
         return preprocessed_folds
@@ -3983,6 +4033,7 @@ def _score_glmnet_paths(
     preprocessed_folds: list[InnerCvPreprocessedFold],
     progress_callback: Callable[[str, str | None], None] | None,
     timing_recorder: TimingRecorder | None,
+    inner_cache: InnerPathCache | None = None,
     consume_training_matrix: bool = False,
     max_path_workers: int | None = None,
     additional_validations: Sequence[InnerCvPreprocessedFold] = (),
@@ -4018,7 +4069,7 @@ def _score_glmnet_paths(
     def score_path(
         fold: InnerCvPreprocessedFold, path: list[Candidate]
     ) -> list[tuple[int, float, list[dict[str, Any]]]]:
-        # Each task has its own native call; no fitted state crosses folds or paths.
+        # Validation probabilities and scores always belong to the current split.
         started = None if timing_recorder is None else timing_recorder.start()
         params, ratio = _glmnet_candidate_params(config, path[0].params)
         penalty_options: dict[str, Any] = {}
@@ -4031,13 +4082,16 @@ def _score_glmnet_paths(
                 np.ones(fold.n_expression_features),
                 np.full(fold.x_train.shape[1] - fold.n_expression_features, ratio),
             ))
-        try:
-            models = _with_native_thread_limit(
+
+        lambdas = [float(candidate.params.get("lambda", DEFAULT_LAMBDA)) for candidate in path]
+
+        def fit() -> list[GlmnetLogisticRegression]:
+            return _with_native_thread_limit(
                 estimator_n_jobs,
                 fit_glmnet_path,
                 fold.x_train,
                 fold.y_train,
-                [float(candidate.params.get("lambda", DEFAULT_LAMBDA)) for candidate in path],
+                lambdas,
                 alpha=float(params.get("alpha", DEFAULT_ALPHA)),
                 thresh=float(params.get("thresh", DEFAULT_THRESH)),
                 maxit=int(params.get("maxit", DEFAULT_MAXIT)),
@@ -4049,6 +4103,26 @@ def _score_glmnet_paths(
                             and fold.x_train.flags.f_contiguous),
                 **penalty_options,
             )
+
+        try:
+            if inner_cache is None or fold.training_key is None:
+                models = fit()
+            else:
+                key = (
+                    fold.training_key, tuple(lambdas), float(params.get("alpha", DEFAULT_ALPHA)),
+                    float(params.get("thresh", DEFAULT_THRESH)),
+                    int(params.get("maxit", DEFAULT_MAXIT)),
+                    config.model.coefficient_constraint, estimator_n_jobs,
+                )
+                models, reused = inner_cache.get_or_fit(
+                    key, fold.x_train.shape[1], len(path), fit,
+                )
+                if reused and timing_recorder is not None and started is not None:
+                    scope, fold_id = _selection_timing_location(training_scope_id)
+                    timing_recorder.record_since(
+                        started, scope=scope, stage="inner_training_reuse", fold_id=fold_id,
+                        sample_set_id=source_sample_set_id,
+                    )
         except GlmnetError as exc:
             raise CVError(f"Inner fold {fold.inner_fold_id}: {exc}") from exc
         trials: list[list[dict[str, Any]]] = [[] for _ in path]
@@ -4134,10 +4208,20 @@ def _score_glmnet_paths(
     return scored_rows
 
 
-def _sampled_matrix(matrix: np.ndarray, indices: np.ndarray) -> np.ndarray:
+def _training_values(
+    raw: _TrainingMatrix, columns: np.ndarray | None = None,
+) -> np.ndarray:
+    if isinstance(raw, ExpressionRows):
+        return raw.full() if columns is None else raw.columns(columns)
+    return raw if columns is None else np.take(raw, columns, axis=1)
+
+
+def _sampled_matrix(matrix: _TrainingMatrix, indices: np.ndarray) -> _TrainingMatrix:
     """Reuse raw rows when sampling already happened before the matrix gather."""
     if indices.size == matrix.shape[0] and np.array_equal(indices, np.arange(indices.size)):
         return matrix
+    if isinstance(matrix, ExpressionRows):
+        return ExpressionRows(matrix.matrix, matrix.rows[indices], matrix.positive, matrix.paths)
     return matrix[indices, :]
 
 
@@ -4147,7 +4231,7 @@ def _prepare_source_selection(
     training_scope_id: str,
     source_sample_set_id: int,
     sampled_idx: np.ndarray,
-    x_train_raw: np.ndarray,
+    x_train_raw: _TrainingMatrix,
     y_train: np.ndarray,
     groups_train: np.ndarray,
     feature_names: list[str],
@@ -4240,6 +4324,7 @@ def _prepare_source_selection(
         source_sample_set_id=source_sample_set_id,
         candidates=candidates,
         preprocessed_folds=preprocessed_folds,
+        inner_cache=x_source_raw.paths if isinstance(x_source_raw, ExpressionRows) else None,
         progress_callback=progress_callback,
         timing_recorder=timing_recorder,
     )
@@ -4490,7 +4575,9 @@ def _slice_outer_cv_matrix(
     fold_id: str,
     train_species: list[str],
     valid_species: list[str],
-) -> tuple[np.ndarray, np.ndarray]:
+    positive: np.ndarray | None = None,
+    inner_cache: InnerPathCache | None = None,
+) -> tuple[_TrainingMatrix, np.ndarray]:
     try:
         train_row_idx = np.array(
             [cache.species_to_index[species] for species in train_species],
@@ -4506,7 +4593,11 @@ def _slice_outer_cv_matrix(
             f"fold_id={fold_id}, species={exc.args[0]}"
         ) from exc
 
-    return cache.matrix[train_row_idx, :], cache.matrix[valid_row_idx, :]
+    train = (
+        cache.matrix[train_row_idx, :] if inner_cache is None
+        else ExpressionRows(cache.matrix, train_row_idx, positive, inner_cache)
+    )
+    return train, cache.matrix[valid_row_idx, :]
 
 
 def _top_expression_features(feature_importance: pl.DataFrame, feature_limit: int) -> list[str]:
@@ -4750,7 +4841,7 @@ def _counts_with_n_features_before(
 
 
 def _training_log_columns(
-    config: AppConfig, raw: np.ndarray, labels: np.ndarray | None,
+    config: AppConfig, raw: _TrainingMatrix, labels: np.ndarray | None,
     split_groups: np.ndarray | None, training_mask: np.ndarray | None = None,
 ) -> np.ndarray | None:
     """Discard only columns guaranteed to fail after the training-specific log1p."""
@@ -4763,7 +4854,7 @@ def _training_log_columns(
         or expr.missing_expression.method != "none" or raw.dtype != np.float64
         or expr.ranked_feature_filter.method != "none"
         or not settings.enabled or not settings.min_nonzero_fraction
-        or raw.size == 0
+        or 0 in raw.shape
     ):
         return None
     # For q >= 1, dividing finite TPM by q cannot overflow. A positive raw
@@ -4772,14 +4863,15 @@ def _training_log_columns(
         columns = np.flatnonzero(training_mask)
     else:
         columns = _sparse_feature_indices(
-            config, raw, labels, split_groups_train=split_groups, positive_bound=True,
+            config, _training_values(raw), labels,
+            split_groups_train=split_groups, positive_bound=True,
         )
     return columns if 0 < columns.size < raw.shape[1] / 2 else None
 
 
 def _preprocess_train_only_with_counts(
     config: AppConfig,
-    x_train_raw: np.ndarray,
+    x_train_raw: _TrainingMatrix,
     feature_names: list[str],
     y_train: np.ndarray | None = None,
     groups_train: np.ndarray | None = None,
@@ -4796,9 +4888,10 @@ def _preprocess_train_only_with_counts(
     if columns is not None:
         if n_features_before_override is None:
             n_features_before_override = x_train_raw.shape[1]
-        x_train_raw = np.take(x_train_raw, columns, axis=1)
         feature_names = [feature_names[i] for i in columns]
-    x_train_expr = _apply_expression_transform_for_config(config, x_train_raw)
+    x_train_expr = _apply_expression_transform_for_config(
+        config, _training_values(x_train_raw, columns),
+    )
     selected, counts = _select_feature_indices_with_counts(
         config,
         x_train_expr,
@@ -5049,7 +5142,7 @@ def _train_outer_sample_set(
     sample_set_id: int,
     sampled_idx: np.ndarray,
     source_result: SourceSelectionResult,
-    x_train_raw: np.ndarray,
+    x_train_raw: _TrainingMatrix,
     y_train: np.ndarray,
     groups_train: np.ndarray,
     contrast_groups_train: np.ndarray | None,
@@ -5143,7 +5236,7 @@ def _fit_outer_sample_set(
     source_result: SourceSelectionResult,
     selection_source_sample_set_id: int,
     base_model_index: int,
-    x_train_raw: np.ndarray,
+    x_train_raw: _TrainingMatrix,
     y_train: np.ndarray,
     groups_train: np.ndarray,
     contrast_groups_train: np.ndarray | None,
@@ -6191,6 +6284,8 @@ def _run_outer_fold(
     defer_inference: bool = False,
     retain_external_predictors: bool = False,
     training_cache: _OuterTrainingCache | None = None,
+    positive: np.ndarray | None = None,
+    inner_cache: InnerPathCache | None = None,
 ) -> OuterFoldResult:
     warnings: list[str] = []
 
@@ -6293,6 +6388,8 @@ def _run_outer_fold(
     matrix_slice_started = None if timing_recorder is None else timing_recorder.start()
     x_train_raw, x_valid_raw = _slice_outer_cv_matrix(
         outer_matrix_cache,
+        positive=positive,
+        inner_cache=inner_cache,
         fold_id=fold_id,
         train_species=train_species,
         valid_species=valid_species,
@@ -7144,12 +7241,28 @@ def run_outer_cv(
         max_fold_ensemble_size = max(max_fold_ensemble_size, fold_result.fold_model_count)
 
     training_cache = _outer_training_cache(fold_config)
+    inner_cache = None
+    positive = None
+    if (
+        selection_active and config.feature_mode == "expression"
+        and config.model_selection.search_strategy == "grid"
+    ):
+        inner_cache = InnerPathCache()
+        if (
+            config.preprocess.expression.expression_transform.pseudocount == "auto"
+            and _supports_positive_screen(config)
+        ):
+            mask_started = recorder.start()
+            positive = positive_mask(outer_matrix_cache.matrix)
+            recorder.record_since(mask_started, scope="outer_cv", stage="positive_mask")
 
     def _execute_fold(fold_id: str) -> OuterFoldResult:
         fold_started = recorder.start()
         fold_result = _run_outer_fold(
             config=fold_config,
             training_cache=training_cache,
+            positive=positive,
+            inner_cache=inner_cache,
             split_manifest=split_manifest,
             outer_matrix_cache=outer_matrix_cache,
             fold_id=fold_id,
