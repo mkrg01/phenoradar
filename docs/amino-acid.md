@@ -132,3 +132,19 @@ For a combined bundle, also supply `--tpm-path` for OG expression.
 A weighted bundle already contains the sequence TPMs needed for prediction.
 Use `--sequence-tpm-path` if you need to supply updated weights for the
 same records. Results are written to `inference/tables/prediction_inference.tsv`.
+
+## High system CPU time on Linux
+
+If a large parallel run is unusually slow and `time` reports high system CPU
+time (`sys`), try disabling NumPy's [transparent huge page requests][thp]
+for that command.
+
+```bash
+time env NUMPY_MADVISE_HUGEPAGE=0 phenoradar run -c config_amino_acid.yml
+```
+
+Repeat with `time phenoradar run -c config_amino_acid.yml` on the same node
+with the same inputs and worker count. Compare elapsed time and `sys`.
+Keep the default unless the override reduces elapsed time.
+
+[thp]: https://numpy.org/doc/stable/reference/global_state.html#madvise-hugepage-on-linux
