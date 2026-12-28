@@ -1,0 +1,11 @@
+orthogroup	cell_type	cpm
+up	cell_1	9
+up	cell_2	1
+down	cell_1	2
+down	cell_2	8
+flat	cell_1	4
+flat	cell_2	4
+OG1	cell_1	9
+OG1	cell_2	1
+OG2	cell_1	2
+OG2	cell_2	8

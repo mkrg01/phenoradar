@@ -1,171 +1,238 @@
-# Configure an analysis
+# Training and model selection
 
-The [expression](../config_expression.yml) and
-[amino-acid](../config_amino_acid.yml) templates use C₄ photosynthesis as an
-example. For another trait, change `dataset.metadata.trait_state_col` and
-the [figure labels](#figure-labels-and-formats). To check a configuration and
-see the defaults applied to omitted settings, run
-`phenoradar config -c config.yml --out resolved.yml`.
+Generate a complete commented template with the [quickstart](quickstart.md).
+The examples here are settings to edit within a training YAML. The current
+templates are [expression](../examples/run_expression.yml) and
+[amino acid](../examples/run_amino_acid.yml).
 
-## Choose groups for evaluation
+## Stages
 
-Set `dataset.metadata.split_group_col` to the groups you want to predict
-without training on any of their members. The default `logo` strategy holds
-out one group per fold. With many groups, `group_kfold` and
-`stratified_group_kfold` can hold out several groups together. Set
-`outer_cv_n_splits` for either strategy. Stratification tries to keep the
-trait proportions similar across folds.
+Set `runtime.execution_stage` to select a stage. The default is `full_run`
+with two threads.
+Use `--execution-stage` on `run` or `validate` to override the YAML once.
 
-`contrast_group_col` identifies groups used for paired feature ranking.
-`summary_group_col` groups plotted results, for example by `family`. See the
-[metadata example](data-format.md#metadata-tsv) for the reserved test set.
+| Stage | Result |
+| --- | --- |
+| `cv_only` | Outer evaluation, nested selection for grids, optional learning curves |
+| `final_fit` | Fresh selection and one saved model per condition, optional target predictions |
+| `full_run` | Both steps in order, with independent selection |
+| `predict` | Score a target configuration using `--model` |
 
-### Hold out specific groups
+`fit` selects `final_fit` and `predict` selects `predict`. Use a separate
+[target template](prediction.md) with `--model` for new samples.
 
-Use `fixed_holdout` to train on one list of groups and evaluate another in a
-single outer fold. For example, to predict blocks 1–5 from blocks 6–20:
+With automatic splits, the final fit uses all labeled groups.
+With `fixed_holdout` or `plan`, it uses the union of the listed training
+groups. Validation-only groups remain held out. The condition's training
+subset still applies. Set `final_fit.predict: false` to skip target scoring.
+Use `cv_only` for studies with explicit training sizes.
+
+## Defaults by mode
+
+| Setting | Expression | Amino acid |
+|---|---|---|
+| Input representation | `log(1 + TPM/q)`, automatic q | `tpm_weighted_frequency` |
+| Filter | `min_nonzero_fraction: 0.8` | `min_sample_fraction: 0.8` and `min_residue_states: 2` |
+| Feature weighting | `cross` | `site_cross` |
+| Scaling with these weights | L2 norm of each sample | Common training RMS norm |
+| Training input reuse | `log_cache_mib: 256` | `input_cache_mib: 6144` |
+| `model_selection.cache_mib` | 512 | 1536 |
+
+Both templates select a single Weighted Elastic Net model per fit.
+`conditions` is a list of separately reported models. Candidates within
+one condition compete for selection. To compare weighted and unweighted
+models, copy a condition, change its name and set `feature_weighting: none`.
+This leaves the sample loss weights unchanged. In amino-acid mode it also
+removes the common RMS scaling. See [Methods](methods.md).
+
+## Select groups
+
+Set `dataset.metadata.split_group_col` to the column that defines the
+blocks, for example `phylogenetic_block_id`. A group stays together in
+every split. To change the training rows inside each group, set
+`training_subset_col` on the condition. The [study examples](#learning-curves)
+use the following columns.
+
+| Condition | `training_subset_col` | Training rows within each block |
+|---|---|---|
+| Block all | Omit | All eligible samples |
+| Pair all | `pair` | Samples with a pair ID |
+| Pair one | `representative` | Samples marked as representatives upstream |
+
+Use the corresponding column names in your metadata. Pair IDs determine
+membership only. They do not replace the block ID for splitting or loss
+weights. Every condition scores the same labeled outer validation rows.
+
+Use `fixed_holdout` for explicit training and validation IDs, or
+`split: {strategy: plan, path: plan.tsv}` for multiple partitions.
+See `examples/plan.tsv` for the required columns and disjoint group lists.
+Automatic splits use all labeled groups.
+
+- `logo` holds out one group at a time, in lexical ID order.
+- `group_kfold` puts the largest remaining group in the smallest fold.
+- `stratified_group_kfold` balances the fractions of each label across
+  folds, with seeded tie ordering. Both k-fold strategies need `n_splits`.
+
+For example, replace the entire `split` mapping to hold out two blocks.
 
 ```yaml
-dataset:
-  metadata:
-    split_group_col: phylogenetic_block_id
 split:
-  outer_cv_strategy: fixed_holdout
-  training_group_ids: [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
-  validation_group_ids: [1, 2, 3, 4, 5]
+  strategy: fixed_holdout
+  training_group_ids: ["01", "02", "03"]
+  validation_group_ids: ["04", "05"]
 ```
 
-Both lists use metadata IDs. Quote IDs with leading zeros. Leave
-`outer_cv_n_splits` and `sampling.training_group_count` null. The lists must
-be nonempty and disjoint, with no repeated IDs. Each group needs labeled
-samples after exclusions. Unlisted groups, missing IDs and unlabeled samples
-are excluded. Training subset filters and balanced sampling apply only to
-the training groups. Set `require_both_trait_states_per_group: true` to
-reject a split if any listed group has just one observed state.
+Use the exact metadata IDs, including leading zeros. A fixed holdout fixes
+the **outer** partition. A grid still requires inner selection.
 
-Use `cv_only` to evaluate the holdout. Model selection uses inner folds of
-the training groups. A `full_run` also exports a model refitted on the same
-training groups. Validation labels are never included in the refit.
+## Conditions and penalties
 
-## Tune regularization
+For the default search in expression mode use the following condition.
+Set `feature_weighting: site_cross` for amino-acid mode.
 
-Larger values of `lambda` shrink coefficients more strongly. The settings
-below use inner cross-validation to select one L₁-penalized model per training
-partition.
+```yaml
+conditions:
+  - name: Weighted Elastic Net
+    regularization: elastic_net
+    alpha: [0, 0.1, 0.5, 0.9, 1]
+    feature_weighting: cross
+    lambda_scale: absolute
+    lambda: {min: 0.01, max: 1, intervals_per_decade: 3}
+```
+
+Choose `regularization` per condition. See `examples/sparse.yml` to compare
+all three penalties with the same folds and preprocessing.
+
+| Value | Mixing fraction | Solver |
+| --- | --- | --- |
+| `ridge` (if omitted) | α = 0 | Gram or feature-space Newton |
+| `lasso` | α = 1 | Working-set proximal Newton |
+| `elastic_net` | Supply `alpha` in [0, 1] | The same endpoint solvers at 0 and 1, dual Newton with proximal fallback otherwise |
+
+Only `elastic_net` takes `alpha`. For example, `alpha: [0, 0.5, 1]` compares
+three penalties in one search. With `alpha: 0`, results report `ridge`.
+With `alpha: 1`, they report `lasso`. The condition name stays unchanged.
+
+Use positive `lambda` values. Absolute λ works for every penalty. Grids
+including Ridge require `lambda_scale: absolute` and
+`coefficient_constraint: none`. Ridge has no finite all-zero threshold
+in general. When every α is positive, slopes can be restricted to
+`nonnegative` or `nonpositive`, and `lambda_scale: ratio` is available.
+A ratio in (0, 1] multiplies the training λ_max
+for that α and sign constraint. Every inner fold, outer refit and final
+fit computes its own maximum. A zero maximum requires an absolute grid.
+With ratios, selection, the one-SE rule and fallback use the ratio.
+Read `lambda_value` and `lambda_scale` in `selection.tsv`. The expression
+`lambda` column there is blank for ratios. Inner and fitted model tables
+give the actual λ.
+
+## Lambda search
+
+The training templates use the following grid in each condition.
+
+```yaml
+lambda_scale: absolute
+lambda:
+  min: 0.01
+  max: 1
+  intervals_per_decade: 3
+```
+
+For `m = intervals_per_decade`, adjacent values differ by a factor of
+10^(1/m). Both endpoints are included. Set 0 < min < max and choose
+bounds for which m × log₁₀(max/min) is an integer. For example, from
+1 to 0.01, m = 2, 3, 5 or 10 gives 5, 7, 11 or 21 initial values per α.
+A list specifies the initial values directly. A positive scalar fixes λ.
+
+Control expansion for all conditions at the top level.
 
 ```yaml
 model_selection:
-  selected_candidate_count: 1
-  inner_cv_strategy: logo
-  inner_cv_n_splits: null
-  search_space:
-    lambda: [0.0001, 0.001, 0.01, 0.1]
-    alpha: [1]
+  lambda_search: auto        # auto or fixed
+  max_lambda_extensions: 5   # positive integer, per alpha
+  cache_mib: 512             # default 512 for expression, 1536 for amino acids
 ```
 
-The default score is mean inner-fold log loss. The `one_se` rule prefers
-stronger regularization within one standard error of the best score.
-For a fixed model, supply one value per parameter and turn off candidate
-selection.
+- `fixed` evaluates exactly the given grid or list.
+- `auto` includes 1 for ratio grids with multiple λ values. For each α and training set, compare
+  mean inner-fold scores. If the unique best λ is the lower endpoint,
+  extend down by one decade. For an absolute grid with a unique upper
+  optimum, extend up by one decade. Each extension adds m log-spaced
+  values. Repeat until the best is interior, tied, at ratio 1 or at a limit.
+  This heuristic can miss a better minimum beyond the evaluated range.
+  For explicit lists, extensions use three equal log intervals per decade.
+  This changes the previous 1–2–5 spacing. To replay specific candidates,
+  use a list and `fixed`.
 
-The expression template also filters OGs by how often TPM is nonzero. It
-averages prevalence across training groups and keeps OGs that meet the cutoff
-in either trait state. See [expression preprocessing](pipeline-details.md#expression-preprocessing)
-for the calculation and optional feature ranking.
+In `selection.tsv`, `lambda_extension` is 0 for the initial candidates,
+negative for lower decades and positive for upper decades.
+`lambda_search_status` records the stop reason per α. A warning and
+`lower_limit`, `upper_limit` or `numeric_limit` flag an unresolved edge.
+Review these before interpreting the selected model.
 
-## Compare training conditions
+## Grouped model selection
 
-The configurations in a study share the same validation samples. Here,
-`training_group_count` varies the number of groups used for training. Within
-those groups, the two conditions use either all samples or one sample per
-trait state from the contrasting pairs. Each sampled group count is repeated
-three times.
+With a grid, `run` performs inner CV separately within each outer training
+set. Only eligible samples enter inner training and validation. Each inner
+training set gets its own preprocessing and OG or site weights. A single
+training group cannot support inner CV. When too few groups are available, specify
+`model_selection.insufficient_groups_lambda` for a λ grid and
+`insufficient_groups_alpha` for an α grid in advance, or omit them to stop.
+These settings never mask fit errors.
 
-```yaml
-sampling:
-  training_group_count: [5, 10, 15, null]
-  subsample_repeats: 3
+By default, inner leave-one-group-out CV minimizes mean fold log loss.
+Alternatively maximize balanced accuracy or MCC. `best` breaks exact ties
+in YAML order. `one_se` picks the largest λ within one standard error of
+the best mean, using the sample SD of fold scores divided by the square
+root of the number scored. Equal λ values use the first qualifying α in
+YAML order. The rule needs at least two scored folds.
 
-study:
-  conditions:
-    - name: Whole blocks
-      sampling:
-        strategy: all_samples
-    - name: One sample per state
-      sampling:
-        training_subset_col: contrast_pair_id
-        strategy: group_balanced
-        max_samples_per_trait_state_per_group: 1
-```
+Reusing a λ selected on all groups for a fixed-penalty study gives a
+descriptive comparison. For independent outer evaluation, use nested
+selection in `run`.
 
-The subset column marks eligible training samples with a nonempty value.
-Balanced sampling requires both states in each sampled group. A group count
-of `null` uses all available groups. Allow enough training groups for inner
-cross-validation if you tune the model.
+## Learning curves
 
-Run `phenoradar run -c study.yml`. To resume an interrupted study, re-run with
-the same configuration and `--resume runs/STUDY_ID`.
-See the [study tables](output-artifacts.md#studies) to check which conditions
-used the same validation samples and how many training samples they used.
+For a learning curve, specify `study.training_group_counts`, `repeats`
+and `seed` as in `examples/study.yml`. Each repeat gives groups a common
+deterministic order using the seed, repeat and group ID. Within each outer
+fold, the first k available groups form the training set. Larger sizes
+include the smaller ones. Conditions share this plan. Repeats can coincide,
+especially at full training size. They are not independent replicates.
 
-For an expression study, add `--skip-condition-figures` to keep the tables and
-study comparison plots while skipping individual model and prediction plots.
-A resumed study keeps this choice. Separate enrichment and phylogenetic
-imputation reports still follow their own settings.
-
-After comparing conditions, use a new output directory to draw core CV plots
-(performance, feature importance, coefficients and OG expression) from saved
-tables without retraining. Add `--species-evidence` for per-species plots.
-This does not reproduce tree, external-test or inference plots.
+Run these examples on the same labels and groups. Each compares Block all,
+Pair all and Pair one with and without weighting for the three penalties.
 
 ```sh
-phenoradar run -c study.yml --skip-condition-figures
-phenoradar plot-cv runs/STUDY_ID/conditions/CONDITION_ID --out-dir selected
+./target/release/phenoradar run -c examples/expression_study.yml --out runs/expr-study
+./target/release/phenoradar run -c examples/amino_acid_study.yml --out runs/aa-study
 ```
 
-## Missing expression
+Use the same metadata, split, study sizes, seed and repeats. Check
+`cv/plan.tsv`, `cv/study_folds.tsv` and the validation IDs in
+`cv/prediction_cv.tsv`. Match predictions by sample and fold. Repeated
+training sets can share a fit.
 
-Use neutral handling when a missing sample–OG pair represents an unavailable
-measurement. Missing inputs then make zero contribution to the model.
-A recorded TPM of zero counts as an observation by default.
+A study requires a split. Grids trigger nested selection. Specify a
+fallback in advance for sizes too small for inner CV. For a one-block
+fit the examples use λ = 0.2 for Ridge and 0.2 × λ_max for sparse models.
+Shared training sets keep separate scores for each requested holdout.
+Replicates can have identical training groups.
 
-```yaml
-preprocess:
-  expression:
-    absent_feature_fill: nan
-    missing_expression:
-      method: neutral
-    expression_transform:
-      method: log1p
-    feature_scaling:
-      method: standard
-abstention:
-  enabled: true
-  threshold: 0.8
-```
+For amino acids, `write_feature_reports` defaults to false in a study and
+true otherwise. With it off, repeated fits can share the solve. Model
+diagnostics and predictions remain available.
 
-The optional abstention rule withholds a call when information coverage is
-below the threshold. If recorded zeros also represent missing measurements,
-set `missing_expression.zero_as_missing: true`. The model bundle stores
-these choices for prediction.
+## Compute and reporting controls
 
-## Figure labels and formats
+Use `runtime.threads` for workers and `runtime.hash_inputs: true` for full
+input hashing. The cache settings above apply to different buffers. They
+do not impose a process-wide memory limit. See [resources and solvers](implementation.md).
 
-```yaml
-report:
-  figures:
-    formats: [pdf, svg]
-    trait_state_labels:
-      0: "C₃"
-      1: "C₄"
-    group_display_name: Phylogenetic block
-    group_short_display_name: Block
-```
+- [Input fields and training subsets](input-format.md)
+- [Output compression and importance reports](outputs.md)
+- [Predictions and block removal](prediction.md)
+- [Figure settings](figures.md), [enrichment](enrichment.md),
+  [phylogeny](phylogeny.md) and [protein structures](structures.md)
 
-These names are for figures. Tables still encode the trait as 0 and 1.
-Use `tree_axis: age` for a dated tree with branch lengths in millions of years.
-The templates show the editable palette under `report.figures.colors`.
-
-For additional reports, see [functional and cell-type analysis](functional-reports.md),
-[phylogenetic imputation](phylogenetic-imputation.md), and
-[protein structure annotation](site-structure-annotation.md).
+[All guides](guide.md)

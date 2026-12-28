@@ -1,0 +1,4 @@
+fold_id	training_group_ids	validation_group_ids
+1	A B	C
+2	A	B C
+3	B C	A

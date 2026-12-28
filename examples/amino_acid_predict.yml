@@ -1,0 +1,10 @@
+runtime: {execution_stage: predict}  # apply a saved model
+# Target sequences use the original alignment columns and OG names.
+dataset:
+  metadata: {path: aa_targets/samples.tsv, sample_id_col: species}
+  amino_acid:
+    alignment_dir: aa_targets/alignments
+    aggregation: aa_frequency  # aa_frequency or tpm_weighted_frequency, match training
+    # sequence_tpm_path: sequence_tpm.tsv  # optional external table, overrides FASTA tpm= tags
+threads: 2  # positive integer
+output_compression: zstd  # zstd or none

@@ -1,0 +1,135 @@
+runtime: {execution_stage: cv_only}  # training-size studies use cv_only
+# phenoradar run -c examples/expression_study.yml --out runs/expression-study
+dataset:
+  metadata: {path: metadata.tsv, sample_id_col: species, trait_state_col: trait, split_group_col: block}
+  orthogroup_tpm: {path: tpm.tsv, sample_id_col: species, orthogroup_col: orthogroup, value_col: tpm}
+preprocess:
+  min_nonzero_fraction: 0.8
+  pseudocount: auto  # auto or a fixed positive number, e.g. 50
+  clip_to_training_range: false  # true or false
+log_cache_mib: 256  # 0 disables in-memory transform reuse
+split: {strategy: logo}  # logo, group_kfold, stratified_group_kfold, fixed_holdout or plan
+study: {training_group_counts: [1, 2], repeats: 3, seed: 42}
+model_selection:
+  cache_mib: 512  # nonnegative integer MiB for inner CV, 0 disables this cache
+  lambda_search: auto  # auto (default) or fixed, applies to grids and lists
+  max_lambda_extensions: 5  # positive integer, decades per alpha in auto mode
+  inner_cv_strategy: logo  # logo, group_kfold or stratified_group_kfold
+  selection_metric: log_loss  # log_loss, balanced_accuracy or mcc
+  selection_rule: best  # best or one_se
+  insufficient_groups_lambda: 0.2  # absolute for Ridge, ratio for sparse grids below
+  insufficient_groups_alpha: 0.5  # for Elastic Net grids with too few groups
+threads: 2
+# cv_importance: false  # true or false, true adds two outer-fold OG reports
+output_compression: zstd  # zstd or none
+
+# feature_weighting: none or cross
+# lambda_scale: absolute or ratio (0, 1] when every alpha > 0
+# lambda: log grid, list of distinct positive values or a fixed positive value.
+# Use 0 < min < max, a positive integer intervals_per_decade and whole intervals.
+conditions:
+  # Block all
+  - name: Block all simple ridge
+    feature_weighting: none
+    regularization: ridge
+    lambda: {min: 0.01, max: 1, intervals_per_decade: 3}
+  - name: Block all simple elastic_net
+    feature_weighting: none
+    regularization: elastic_net
+    alpha: [0.1, 0.5, 0.9]
+    lambda_scale: ratio
+    lambda: {min: 0.01, max: 1, intervals_per_decade: 3}
+  - name: Block all simple lasso
+    feature_weighting: none
+    regularization: lasso
+    lambda_scale: ratio
+    lambda: {min: 0.01, max: 1, intervals_per_decade: 3}
+  - name: Block all weighted ridge
+    feature_weighting: cross
+    regularization: ridge
+    lambda: {min: 0.01, max: 1, intervals_per_decade: 3}
+  - name: Block all weighted elastic_net
+    feature_weighting: cross
+    regularization: elastic_net
+    alpha: [0.1, 0.5, 0.9]
+    lambda_scale: ratio
+    lambda: {min: 0.01, max: 1, intervals_per_decade: 3}
+  - name: Block all weighted lasso
+    feature_weighting: cross
+    regularization: lasso
+    lambda_scale: ratio
+    lambda: {min: 0.01, max: 1, intervals_per_decade: 3}
+  # Pair all
+  - name: Pair all simple ridge
+    training_subset_col: pair
+    feature_weighting: none
+    regularization: ridge
+    lambda: {min: 0.01, max: 1, intervals_per_decade: 3}
+  - name: Pair all simple elastic_net
+    training_subset_col: pair
+    feature_weighting: none
+    regularization: elastic_net
+    alpha: [0.1, 0.5, 0.9]
+    lambda_scale: ratio
+    lambda: {min: 0.01, max: 1, intervals_per_decade: 3}
+  - name: Pair all simple lasso
+    training_subset_col: pair
+    feature_weighting: none
+    regularization: lasso
+    lambda_scale: ratio
+    lambda: {min: 0.01, max: 1, intervals_per_decade: 3}
+  - name: Pair all weighted ridge
+    training_subset_col: pair
+    feature_weighting: cross
+    regularization: ridge
+    lambda: {min: 0.01, max: 1, intervals_per_decade: 3}
+  - name: Pair all weighted elastic_net
+    training_subset_col: pair
+    feature_weighting: cross
+    regularization: elastic_net
+    alpha: [0.1, 0.5, 0.9]
+    lambda_scale: ratio
+    lambda: {min: 0.01, max: 1, intervals_per_decade: 3}
+  - name: Pair all weighted lasso
+    training_subset_col: pair
+    feature_weighting: cross
+    regularization: lasso
+    lambda_scale: ratio
+    lambda: {min: 0.01, max: 1, intervals_per_decade: 3}
+  # Pair one
+  - name: Pair one simple ridge
+    training_subset_col: representative
+    feature_weighting: none
+    regularization: ridge
+    lambda: {min: 0.01, max: 1, intervals_per_decade: 3}
+  - name: Pair one simple elastic_net
+    training_subset_col: representative
+    feature_weighting: none
+    regularization: elastic_net
+    alpha: [0.1, 0.5, 0.9]
+    lambda_scale: ratio
+    lambda: {min: 0.01, max: 1, intervals_per_decade: 3}
+  - name: Pair one simple lasso
+    training_subset_col: representative
+    feature_weighting: none
+    regularization: lasso
+    lambda_scale: ratio
+    lambda: {min: 0.01, max: 1, intervals_per_decade: 3}
+  - name: Pair one weighted ridge
+    training_subset_col: representative
+    feature_weighting: cross
+    regularization: ridge
+    lambda: {min: 0.01, max: 1, intervals_per_decade: 3}
+  - name: Pair one weighted elastic_net
+    training_subset_col: representative
+    feature_weighting: cross
+    regularization: elastic_net
+    alpha: [0.1, 0.5, 0.9]
+    lambda_scale: ratio
+    lambda: {min: 0.01, max: 1, intervals_per_decade: 3}
+  - name: Pair one weighted lasso
+    training_subset_col: representative
+    feature_weighting: cross
+    regularization: lasso
+    lambda_scale: ratio
+    lambda: {min: 0.01, max: 1, intervals_per_decade: 3}

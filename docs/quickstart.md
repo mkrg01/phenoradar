@@ -1,52 +1,89 @@
-# Training and prediction
+# Run a complete analysis
 
-An expression analysis needs a metadata table with trait labels and a table
-of orthogroup TPMs. Both are outputs of
-[`phenoradar_prep`](https://github.com/mkrg01/phenoradar_prep). See the
-[input formats](data-format.md) for custom tables or the
-[sequence guide](amino-acid.md) for alignments.
+Run these examples from the extracted archive or the repository root.
+Training, prediction and SVG plots run without Python, R or glmnet.
+Rendering protein structures is an optional step that requires PyMOL.
 
-## Cross-validation
+## Fit the bundled examples
 
-Save [`config_expression.yml`](../config_expression.yml) and set the input
-paths relative to the directory from which you run PhenoRadar. Set
-`dataset.metadata.split_group_col` to the column containing groups to hold
-out together, such as phylogenetic blocks. Set `runtime.n_jobs` to the number
-of CPUs available. If you have no tree, set `dataset.tree_path: null` and
-disable `report.phylogenetic_imputation.enabled`.
+With a [prebuilt download](../README.md#prebuilt-downloads), set
+`pr=./phenoradar` in the extracted directory. For a source checkout,
+build once with stable Rust, a C toolchain and, on some platforms, CMake.
 
-```bash
-phenoradar run -c config_expression.yml
+```sh
+cargo build --release --locked
+pr=./target/release/phenoradar
 ```
 
-The command prints the new directory under `runs/`. Start with
-`cv/figures/performance_metrics.pdf` to compare performance across the
-held-out groups. See [cross-validation results](output-artifacts.md#cross-validation).
+Use a fresh output directory for each analysis.
 
-## Refit and predict
-
-Leave the trait field empty for samples whose trait state is unknown. A full
-run performs cross-validation, then fits a final model on the labeled
-samples eligible for training. It scores the unlabeled samples and any
-reserved test set.
-
-```bash
-phenoradar run -c config_expression.yml --execution-stage full_run
+```sh
+"$pr" validate -c examples/run_expression.yml
+"$pr" validate -c examples/run_amino_acid.yml
+"$pr" run -c examples/run_expression.yml --out runs/expression
+"$pr" run -c examples/run_amino_acid.yml --out runs/amino_acid
 ```
 
-Predictions for unknown samples go to
-`inference/tables/prediction_inference.tsv`. The run saves the fitted
-model and its preprocessing in `model_bundle/`. To score a new expression
-table, use orthogroups from the same OrthoDB release and replace `RUN_ID`
-with the directory name of the completed run.
+Each example holds out one of three groups at a time. For each training
+set, inner cross-validation selects α and λ. The final model repeats
+selection on all labeled groups. Check the saved outputs before reusing it.
 
-```bash
-phenoradar predict --model-bundle runs/RUN_ID/model_bundle --tpm-path data/new_tpm.tsv.gz
+```sh
+"$pr" inspect runs/expression --summary --verify
+"$pr" inspect runs/amino_acid --summary --verify
+"$pr" inspect runs/expression --table cv/condition_metrics
+"$pr" inspect runs/amino_acid --table model/selection > selection.tsv
 ```
 
-By default, `predict` scores every sample in the TPM table. Supply
-`--metadata-path data/targets.tsv` to select samples or provide annotations.
-The prediction table has the same name in the new output directory.
+Use `cv/condition_metrics` to assess held-out performance. Find the row
+with `selected=true` in `model/selection` for the saved model. On these
+small examples, `lower_limit` warnings are expected. The best score for an
+α was still at the smallest λ after the last allowed extension. A completed
+run can have this warning. Check the [search limits](configuration.md#lambda-search)
+before drawing conclusions from your own data.
 
-See the [results guide](output-artifacts.md) for individual predictions and
-the [configuration guide](configuration.md) to change the analysis.
+## Score new samples
+
+Use a target YAML matching the training mode. The saved model contains
+the training transformations. Check the [coverage reports](prediction.md)
+before interpreting calls.
+
+```sh
+"$pr" validate -c examples/targets_expression.yml --model runs/expression/model/model.prm
+"$pr" predict -c examples/targets_expression.yml --model runs/expression/model/model.prm --out runs/new
+"$pr" inspect runs/new --table prediction/prediction
+```
+
+See [amino-acid prediction](prediction.md#save-and-apply-amino-acid-models)
+for the alignment requirements.
+
+## Use your own data
+
+Generate editable templates. Choose `amino_acid` in both commands for
+alignments. With no `--out`, `config` prints the YAML and analyses create
+a unique directory under `runs/`.
+
+```sh
+"$pr" config --feature-mode expression --out analysis.yml
+"$pr" config --feature-mode expression --execution-stage predict --out targets.yml
+```
+
+1. Set [input paths](input-format.md) or use `prep_run` for phenoradar_prep
+   0.9.0. Paths in YAML are relative to its directory. Command-line paths
+   are relative to the working directory.
+2. Set the trait and group columns. Keep related runs together. Choose
+   [splits, training subsets and penalties](configuration.md).
+3. Resolve the settings, validate the inputs and run the analysis.
+
+```sh
+"$pr" config -c analysis.yml --out resolved.yml
+"$pr" validate -c analysis.yml
+"$pr" run -c analysis.yml --out runs/my-study
+```
+
+`validate` reads the inputs, checks IDs, labels, training subsets and
+split feasibility, and prints group and fold sizes. It may populate the
+amino-acid cache. It fits no models. Filtering and solver convergence
+are checked during training.
+
+[Results and saved runs](outputs.md) · [All guides](guide.md)

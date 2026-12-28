@@ -1,0 +1,8 @@
+>target1 tpm=1
+AA
+>target2 tpm=1
+CK
+>target3_1 tpm=1
+AK
+>target3_2 tpm=1
+WK

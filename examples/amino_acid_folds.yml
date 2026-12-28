@@ -1,0 +1,37 @@
+dataset:
+  metadata:
+    path: aa_labeled.tsv
+    sample_id_col: species
+    trait_state_col: trait
+    split_group_col: block
+  amino_acid:
+    alignment_dir: alignments
+    aggregation: tpm_weighted_frequency  # tpm_weighted_frequency or aa_frequency
+    sequence_tpm_path: sequence_tpm.tsv  # optional external table, overrides FASTA tpm= tags
+
+# Choose one split. Quote numeric block IDs.
+split: {strategy: logo}
+# split: {strategy: group_kfold, n_splits: 2}
+# split: {strategy: stratified_group_kfold, n_splits: 2, seed: 42}
+# split: {strategy: fixed_holdout, training_group_ids: [A, B], validation_group_ids: [C]}
+# split: {strategy: plan, path: plan.tsv}
+
+# Optional learning curve. Sizes must fit every training partition.
+# study: {training_group_counts: [1, 2], repeats: 3, seed: 42}
+conditions:
+  - name: All
+  # Add a nonmissing membership column for a restricted training condition.
+  # - name: Representatives
+  #   training_subset_col: representative_pair_id
+
+preprocess:
+  site_filter:
+    min_sample_fraction: 0.8  # greater than 0 and at most 1
+    min_residue_states: 2  # integer from 2 through 20
+# profile_samples: subset.tsv  # optional TSV for input summaries only
+write_site_means: false  # true or false. Large serial audit when enabled.
+output_compression: zstd  # zstd (.tsv.zst, default) or none (.tsv)
+threads: 2  # positive integer
+cache:
+  enabled: true  # true or false
+  directory: .phenoradar-cache

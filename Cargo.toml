@@ -1,0 +1,26 @@
+[package]
+name = "phenoradar"
+version = "0.0.0"
+edition = "2024"
+description = "Predict binary traits across species from gene expression or amino-acid alignments"
+repository = "https://github.com/mkrg01/phenoradar"
+publish = false
+license = "MIT"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+csv = "1"
+faer = { version = "0.24", default-features = false, features = ["std", "linalg"] }
+flate2 = { version = "1", default-features = false, features = ["zlib-rs", "runtime_detection"] }
+mafft-rs = "=0.3.0"
+pdbtbx = { version = "0.12", default-features = false, features = ["compression"] }
+rayon = "1"
+roxmltree = "0.21"
+serde = { version = "1", features = ["derive"] }
+serde-saphyr = { version = "3", default-features = false, features = ["deserialize","serialize"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.10"
+tempfile = "3"
+ureq = { version = "3.6", default-features = false, features = ["rustls"] }
+zstd = { version = "0.13", default-features = false }

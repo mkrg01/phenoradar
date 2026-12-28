@@ -1,37 +1,72 @@
 # PhenoRadar
 
-[![PyPI](https://img.shields.io/pypi/v/phenoradar.svg)](https://pypi.org/project/phenoradar/) [![CI](https://github.com/mkrg01/phenoradar/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mkrg01/phenoradar/actions/workflows/ci.yml)
+PhenoRadar predicts a binary trait across species from orthogroup expression
+or aligned amino-acid sequences. It evaluates predictions on held-out groups,
+fits a final model and reports which features contribute to each prediction.
 
-PhenoRadar identifies trait-associated molecular signatures in RNA-seq data
-from species with known trait states and uses them to predict the trait in
-species with or without annotations.
-The companion pipeline
-[`phenoradar_prep`](https://github.com/mkrg01/phenoradar_prep) prepares the
-input datasets.
+For the previous Python release, see [v0.10.0](https://github.com/mkrg01/phenoradar/tree/v0.10.0)
+and the [migration guide](docs/migration.md).
 
-## Example
+## Prebuilt downloads
 
-With Python 3.12 or later, run the example in an empty directory. It generates
-synthetic expression data, evaluates the model on held-out blocks, and predicts
-trait states for unlabeled samples.
+Choose an archive and `SHA256SUMS` from the same [GitHub release](https://github.com/mkrg01/phenoradar/releases).
+Use the terminal in your download directory. Substitute your archive name.
 
-```bash
-python -m pip install phenoradar
-phenoradar dataset
-cd demo
-phenoradar run -c config.yml --execution-stage full_run
+| System | Archive suffix | Contents |
+|---|---|---|
+| Linux x86-64 | `linux-x86_64.tar.gz` | Portable binary and optional AVX2 companion |
+| macOS, Apple Silicon or Intel | `macos-universal.tar.gz` | One universal binary |
+
+```sh
+archive=phenoradar-v0.11.0-linux-x86_64.tar.gz
+grep -F "  $archive" SHA256SUMS | shasum -a 256 -c - && tar -xzf "$archive"
+cd "${archive%.tar.gz}"
+pr=./phenoradar
+"$pr" --version
 ```
 
-Results are saved to a new directory under `runs/`.
+On Linux you can also use `sha256sum -c -` for verification. Keep
+`phenoradar-avx2` beside `phenoradar` and start `phenoradar` on every CPU.
+The macOS binary is ad hoc signed and has no Apple notarization. macOS
+may request approval on first launch.
+
+## Build and run
+
+If building from source, use stable Rust and a C toolchain from the
+repository root. Some platforms also need CMake.
+
+```sh
+cargo build --release --locked
+pr=./target/release/phenoradar
+```
+
+With either installation, run the bundled examples in the same shell.
+They need no Python, R or glmnet. PyMOL is optional for structure rendering.
+
+```sh
+"$pr" validate -c examples/run_expression.yml
+"$pr" run -c examples/run_expression.yml --out runs/expression
+"$pr" run -c examples/run_amino_acid.yml --out runs/amino_acid
+"$pr" inspect runs/expression --summary --verify
+"$pr" inspect runs/amino_acid --table cv/condition_metrics
+```
+
+Choose a new output directory for each run. To analyze your own data, create
+a template with `"$pr" config --feature-mode expression --out analysis.yml`
+or use `--feature-mode amino_acid`. Edit the paths and trait column, then
+validate the YAML before training.
 
 ## Documentation
 
-- [Training and prediction](docs/quickstart.md)
-- [Input formats](docs/data-format.md)
-- [Amino-acid alignments and combined models](docs/amino-acid.md)
-- [Configuration](docs/configuration.md)
-- [Results](docs/output-artifacts.md)
-- [Methods](docs/pipeline-details.md)
-- [Prediction from phylogeny](docs/phylogenetic-imputation.md)
+Start with the [quickstart](docs/quickstart.md) or browse the
+[user guide](docs/guide.md).
 
-[Release notes](https://github.com/mkrg01/phenoradar/releases) · [License](LICENSE)
+- [Input formats and phenoradar_prep](docs/input-format.md)
+- [Training, fixed holdouts and model selection](docs/configuration.md)
+- [Results](docs/outputs.md) and [prediction on new samples](docs/prediction.md)
+- [Statistical methods and reporting checklist](docs/methods.md)
+- [Figures](docs/figures.md), [enrichment](docs/enrichment.md),
+  [phylogeny](docs/phylogeny.md) and [protein structures](docs/structures.md)
+
+[Companion data pipeline](https://github.com/mkrg01/phenoradar_prep) ·
+[License](LICENSE)

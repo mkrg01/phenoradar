@@ -1,0 +1,93 @@
+# Phylogenetic inference
+
+## Binary ancestral states and unknown tips
+
+Uncomment `phylogeny` in either template for `full_run`, `final_fit` or
+`predict`. The calculation runs once per tree in Rust. Omit the section
+to skip it. It never changes molecular training, selection or prediction.
+
+```yaml
+phylogeny:
+  tree_path: species.nwk
+  model: ER
+  root_prior: equal
+  branch_length_mode: input
+```
+
+Use a rooted Newick tree with unique sample IDs and nonnegative lengths,
+or choose `unit` for a length of one per edge. The root is used as supplied.
+The two-state continuous-time model fits one rate (`ER`) or separate
+gain and loss rates (`ARD`) by maximum likelihood in [1e-9, 1e3] per length
+unit. The root prior is uniform (`equal`) or the observed tip frequencies
+(`empirical`). Both states must occur on the tree. Node probabilities
+condition on the fitted rates. Check `at_rate_bound` before interpreting them.
+
+Known states from non-excluded metadata rows, including labeled holdouts
+and external tests, are references for this separate analysis. An enabled final fit saves
+`phylogenetic_references.tsv` beside `model.prm`. Keep them together for
+`predict`. Add references using `metadata.trait_state_col` in target metadata
+or `phylogeny.reference_traits` (TSV columns `leaf_name`, `state`). Use 0 or 1
+for known states and blank or NA for missing states. Shared labels must agree.
+
+To reconstruct a tree separately, optionally comparing existing predictions,
+use the following command. Omit `--run` for reconstruction alone.
+
+```sh
+./target/release/phenoradar asr --tree species.nwk --traits traits.tsv --model ER --run runs/expression --out runs/tree
+```
+
+Under `phylogeny/`, `model.tsv` gives the fitted rates and log likelihood.
+`asr.tsv` gives the tree structure and marginal probabilities at all nodes.
+`annotated_tree.nhx` contains the effective branch lengths and node probabilities.
+`phylogenetic_comparison.tsv` compares unlabeled targets only. An absent
+tip has status `missing_from_tree` and no estimate. The positive candidate
+table lists molecular probabilities ≥ 0.5 with tree probabilities < 0.5.
+The scatterplot highlights these samples. A second plot labels up to 20
+with the largest probability differences. These are follow-up candidates,
+not independent validation labels.
+
+## Draw a tree with predictions
+
+With `phylogeny` enabled, each condition gets a labeled `tree_prediction.svg`.
+Above 80 tips, `tree_prediction_overview.svg` shows the same tree as compact
+tracks without labels. Branch lengths use the units selected for ASR. Node
+pies show the marginal state probabilities. In the overview, branch colour
+encodes the child node probability.
+
+- Black circles show held-out CV predictions. Repeated validations use the
+  mean probability, recorded with the count in `phylogeny/tree_prediction.tsv`.
+  CV takes precedence over a second prediction of the same holdout.
+- Diamonds show target predictions. Whiskers span completed block-removal
+  refits. The phylogenetic probability column is reserved for unknown tips.
+- Feature columns follow **final-fit** OG importance, even beside CV points.
+  Expression colours show log₂(TPM + 1) for display only. The amino-acid
+  view uses the most important site per OG (1-based alignment columns,
+  earliest site on ties). Segment widths show residue frequencies under
+  the configured aggregation. Letters indicate a majority above 50%.
+  A dot means no majority, a gray dash means missing.
+
+To add clades after fitting, run `phenoradar plot RUN -c tree.yml --out trees`.
+Use either a workflow directory or the output of `phenoradar asr`. For example,
+`tree.yml` can contain the following settings.
+
+```yaml
+figures:
+  tree:
+    enabled: true
+    top_features: 6
+    clades:
+      - {name: example, branch_id: 12}
+      - {name: relatives, tips: [sample_a, sample_b]}
+```
+
+Use an internal `branch_id` from `phylogeny/asr.tsv` or two or more exact tip
+IDs. The latter selects all descendants of their most recent common ancestor.
+Zooming keeps the full-tree estimates and expression scale.
+
+Set `top_features` before fitting to save up to that many OGs, or 0 to omit
+them. Plotting can show fewer. Keep `tree_feature_key.tsv` with `model.prm`
+for new targets. The saved `tree_features.tsv` under `model/` or `prediction/`
+provides the display values. Older runs and amino-acid fits with feature
+reports disabled can still display predictions without these columns.
+
+[All guides](guide.md)

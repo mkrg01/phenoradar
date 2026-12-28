@@ -1,13 +1,15 @@
 repos:
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.6.9
+  - repo: local
     hooks:
-      - id: ruff-check
-      - id: ruff-format
-  - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v1.11.2
-    hooks:
-      - id: mypy
-        additional_dependencies:
-          - pydantic>=2.9.2,<3.0.0
-          - typer>=0.12.5,<1.0.0
+      - id: cargo-fmt
+        name: Check Rust formatting
+        entry: cargo fmt --check
+        language: system
+        pass_filenames: false
+        files: '\.rs$'
+      - id: cargo-clippy
+        name: Lint Rust targets
+        entry: cargo clippy --locked --all-targets -- -D warnings
+        language: system
+        pass_filenames: false
+        files: '(^Cargo\.(lock|toml)$|\.rs$)'

@@ -1,0 +1,54 @@
+#!/bin/sh
+# Run inside a freshly extracted package. The CLI must work without host tools.
+set -eu
+label=$1
+program=./phenoradar
+run_cli() { PATH=/no-external-tools "$program" "$@"; }
+test "$(run_cli --version)" = "phenoradar $label"
+for doc in README.md docs/quickstart.md docs/guide.md LICENSE THIRD_PARTY_NOTICES.txt; do
+    test -s "$doc"
+done
+if test "$(uname -s)" = Darwin; then
+    lipo "$program" -verify_arch arm64 x86_64
+    codesign --verify --strict --all-architectures "$program"
+fi
+for mode in expression amino_acid; do
+    config="examples/run_$mode.yml"
+    targets="examples/targets_$mode.yml"
+    model="runs/$mode/model/model.prm"
+    run_cli config --feature-mode "$mode" > template.yml
+    cmp template.yml "$config"
+    run_cli validate -c "$config"
+    run_cli run -c "$config" --out "runs/$mode"
+    run_cli inspect "runs/$mode" --verify --summary
+    run_cli validate -c "$targets" --model "$model"
+    run_cli predict -c "$targets" --model "$model" --out "runs/$mode-new"
+    run_cli inspect "runs/$mode-new" --verify --summary
+    run_cli plot "runs/$mode" --out "runs/$mode-plots"
+    test -n "$(find "runs/$mode-plots" -name '*.svg' -print -quit)"
+    echo "Verified $mode"
+done
+if test -f phenoradar-avx2; then
+    # Check actual dispatch using the executable hashes saved by the CLI.
+    expected=phenoradar
+    if grep -qw avx2 /proc/cpuinfo && grep -qw popcnt /proc/cpuinfo; then
+        expected=phenoradar-avx2
+    fi
+    check_binary() {
+        hash=$(sha256sum "$2")
+        grep -Fq "\"binary_sha256\": \"${hash%% *}\"" "runs/$1/run_metadata.json"
+    }
+    check_binary expression "$expected"
+    check_binary amino_acid phenoradar
+    mkdir portable
+    cp phenoradar portable/
+    program=./portable/phenoradar
+    run_cli run -c examples/run_expression.yml --out runs/portable
+    run_cli inspect runs/portable --verify --summary
+    check_binary portable phenoradar
+    for kind in portable expression; do
+        run_cli inspect "runs/$kind" --table cv/prediction_cv > "$kind.tsv"
+    done
+    cmp portable.tsv expression.tsv
+    echo "Verified Linux dispatch ($expected) and portable fallback"
+fi

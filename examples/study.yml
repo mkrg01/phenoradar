@@ -1,0 +1,65 @@
+# phenoradar run -c examples/study.yml --execution-stage cv_only --out runs/study
+dataset:
+  metadata:
+    path: metadata.tsv
+    sample_id_col: species
+    trait_state_col: trait
+    split_group_col: block
+  orthogroup_tpm:
+    path: tpm.tsv
+    sample_id_col: species
+    orthogroup_col: orthogroup
+    value_col: tpm
+
+# Use one split. For fixed_holdout see expression.yml.
+# split: {strategy: plan, path: plan.tsv}
+# split: {strategy: group_kfold, n_splits: 3}
+# split: {strategy: stratified_group_kfold, n_splits: 3, seed: 42}
+split:
+  strategy: logo
+
+# Remove study to evaluate all available training groups.
+study:
+  training_group_counts: [1, 2]  # distinct sizes available in every fold
+  repeats: 3  # positive integer
+  seed: 42  # unsigned 32-bit integer
+
+model_selection:
+  cache_mib: 512  # nonnegative integer MiB for inner CV, 0 disables this cache
+  lambda_search: fixed  # auto (default) or fixed, applies to lambda lists
+  max_lambda_extensions: 5  # positive integer, decades per alpha in auto mode
+  inner_cv_strategy: logo  # logo, group_kfold or stratified_group_kfold
+  inner_cv_n_splits: 2  # k-fold only, at least 2
+  seed: 42  # stratified_group_kfold only
+  selection_metric: log_loss  # log_loss, balanced_accuracy or mcc
+  selection_rule: best  # best or one_se
+  # insufficient_groups_alpha: 0.5  # required for an alpha grid with too few groups
+  insufficient_groups_lambda: 0.01  # positive fixed penalty, omit to fail
+
+preprocess:
+  min_nonzero_fraction: 0.8
+  pseudocount: auto  # auto or a fixed positive number, e.g. 50
+  clip_to_training_range: false  # true or false
+
+# Positive scalar for a fixed penalty or at least two distinct positive candidates.
+# feature_weighting: cross (default) or none, both use row L2
+# lambda_scale: absolute (default) or ratio (0, 1] if every alpha > 0
+conditions:
+  - name: Block all
+    lambda: [0.001, 0.01, 0.1]
+  - name: Pair all
+    training_subset_col: pair
+    lambda: [0.001, 0.01, 0.1]
+  - name: Pair one
+    training_subset_col: representative
+    lambda: [0.001, 0.01, 0.1]
+# Relative paths are resolved from the configuration file.
+cache:
+  enabled: true  # true or false
+  directory: .phenoradar-cache
+log_cache_mib: 256  # MiB shared across training sets, 0 disables in-memory TPM and log reuse
+# cv_importance: false  # true or false, true adds two outer-fold OG reports
+output_compression: zstd  # zstd (.tsv.zst, default) or none (.tsv)
+ridge_solver:
+  method: auto  # auto, cholesky, projected_cg
+threads: 2  # 1 for serial processing, 2 or more to overlap gzip and parsing
