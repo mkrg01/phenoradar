@@ -95,7 +95,10 @@ its only term belongs to another aspect. Choose any nonempty subset of BP
 BH adjustment covers all terms present in some but not all background OGs
 across the chosen aspects together per condition, including zero hits.
 `model/go_terms.tsv` gives names and aspects. `model/go_metadata.json`
-records releases and unresolved IDs for the OGs considered. The shared
+records the releases and lists skipped IDs in `unresolved_go_ids`.
+`obsolete_go_ids` shows the OBO file's `replaced_by` and `consider`
+entries for each obsolete ID. Neither field changes term assignments.
+`missing_go_ids` lists IDs absent from this release. The shared
 report uses the union of retained OGs from the requested fits. A CV-only
 report stores both GO files under `cv/`.
 

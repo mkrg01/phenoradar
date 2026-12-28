@@ -6,7 +6,7 @@ use crate::{output::Reports, workflow::Input};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     fs::{self, File},
     io::{self, BufRead, BufReader},
     path::{Path, PathBuf},
@@ -222,7 +222,7 @@ impl Source {
         let wanted: HashSet<&[u8]> = ogs.map(str::as_bytes).collect();
         let mut collection = Collection::default();
         let mut memo = HashMap::new();
-        let mut unknown = BTreeSet::new();
+        let mut unresolved = BTreeSet::new();
         let mut input = xref_reader(&x.path)?;
         let mut line = Vec::new();
         let mut matches = 0;
@@ -249,7 +249,7 @@ impl Source {
             let id = std::str::from_utf8(go)?;
             let primary = ont.aliases.get(id).map_or(id, String::as_str);
             let Some((id, term)) = ont.terms.get_key_value(primary) else {
-                unknown.insert(id.to_owned());
+                unresolved.insert(id.to_owned());
                 continue;
             };
             if ROOTS.contains(&id.as_str()) {
@@ -279,10 +279,20 @@ impl Source {
             terms.serialize((id, name, format!("{:?}", ont.terms[id].aspect)))?;
         }
         terms.flush()?;
-        if !unknown.is_empty() {
+        let mut obsolete = BTreeMap::new();
+        let mut missing = Vec::new();
+        for id in &unresolved {
+            if let Some(term) = ont.obsolete.get(id) {
+                obsolete.insert(id, term);
+            } else {
+                missing.push(id);
+            }
+        }
+        if !unresolved.is_empty() {
             crate::workflow::warning!(
-                "Warning: {} unresolved GO IDs, see go_metadata.json",
-                unknown.len()
+                "Warning: skipped {} obsolete GO IDs and {} IDs absent from the ontology, see go_metadata.json",
+                obsolete.len(),
+                missing.len()
             );
         }
         let adjustment = if grouped {
@@ -294,7 +304,8 @@ impl Source {
             "orthodb_release":self.orthodb_release,"ontology_release":self.ontology_release,
             "ontology_data_version":ont.version,"aspects":self.aspects,
             "orthodb_url":(!x.local).then_some(x.url),"ontology_url":(!o.local).then_some(o.url),
-            "go_parent_relations":["is_a","part_of"],"unresolved_go_ids":unknown,
+            "go_parent_relations":["is_a","part_of"],"unresolved_go_ids":unresolved,
+            "obsolete_go_ids":obsolete,"missing_go_ids":missing,
             "input_ogs":wanted.len(),"annotated_input_ogs":collection.rows.len(),
             "background":"retained features in OGs with a resolved non-root term in any aspect",
             "adjustment":adjustment
@@ -321,7 +332,14 @@ struct Term {
 struct Ontology {
     terms: HashMap<String, Term>,
     aliases: HashMap<String, String>,
+    obsolete: HashMap<String, Obsolete>,
     version: String,
+}
+// Keep the ontology's suggestions for auditing. They do not confer membership.
+#[derive(Default, Clone, Serialize)]
+struct Obsolete {
+    replaced_by: Vec<String>,
+    consider: Vec<String>,
 }
 #[derive(Default)]
 struct Stanza {
@@ -331,10 +349,15 @@ struct Stanza {
     parents: Vec<String>,
     aliases: Vec<String>,
     obsolete: bool,
+    suggestions: Obsolete,
 }
 impl Ontology {
     fn insert(&mut self, s: Stanza) -> Result<()> {
         if s.obsolete {
+            for alias in s.aliases {
+                self.obsolete.insert(alias, s.suggestions.clone());
+            }
+            self.obsolete.insert(s.id, s.suggestions);
             return Ok(());
         }
         let aspect = match s.namespace.as_str() {
@@ -401,6 +424,8 @@ impl Ontology {
                 "name" => s.name = value.into(),
                 "alt_id" => s.aliases.push(id(value)?),
                 "is_obsolete" => s.obsolete = value == "true",
+                "replaced_by" => s.suggestions.replaced_by.push(id(value)?),
+                "consider" => s.suggestions.consider.push(id(value)?),
                 "is_a" => s.parents.push(id(value)?),
                 "relationship" => {
                     if let Some(parent) = value.strip_prefix("part_of ") {
@@ -511,6 +536,16 @@ namespace: biological_process
 is_a: GO:0008150
 [Term]
 id: GO:7
+alt_id: GO:17
+replaced_by: GO:1 ! child
+is_obsolete: true
+[Term]
+id: GO:8
+is_obsolete: true
+consider: GO:2
+consider: GO:3
+[Term]
+id: GO:9
 is_obsolete: true
 ";
     #[test]
@@ -522,7 +557,7 @@ is_obsolete: true
             File::create(path.join("x.tsv.gz"))?,
             flate2::Compression::fast(),
         );
-        gz.write_all(b"a\tBP\tGO:11\t8\na\tBP\tGO:1\t9\nb\tMF\tGO:4\t2\nc\tBP\tGO:7\t9\nc\tBP\tGO:0008150\t3\nx\tBP\tGO:5\t3\n")?;
+        gz.write_all(b"a\tBP\tGO:11\t8\na\tBP\tGO:1\t9\nb\tMF\tGO:4\t2\nc\tBP\tGO:7\t9\nc\tBP\tGO:17\t9\nc\tBP\tGO:8\t9\nc\tBP\tGO:9\t9\nc\tBP\tGO:99\t9\nc\tBP\tGO:99\t9\nc\tBP\tGO:0008150\t3\nx\tBP\tGO:5\t3\n")?;
         gz.finish()?;
         let mut opts: Options = serde_saphyr::from_str(
             "go: {orthodb_release: v12.2, ontology_release: '2026-12-14', aspects: [BP], xrefs: x.tsv.gz, ontology: go.obo}\nmethod: hypergeometric",
@@ -553,7 +588,19 @@ is_obsolete: true
             assert_eq!(r[0], "one");
             assert!((r[14].parse::<f64>()? - 1. / 3.).abs() < 1e-12);
         }
-        assert!(fs::read_to_string(path.join("go_metadata.json"))?.contains("GO:7"));
+        let meta: serde_json::Value =
+            serde_json::from_reader(File::open(path.join("go_metadata.json"))?)?;
+        let old = &meta["obsolete_go_ids"];
+        assert_eq!(old.as_object().unwrap().len(), 4);
+        assert_eq!(old["GO:7"]["replaced_by"], serde_json::json!(["GO:1"]));
+        assert_eq!(old["GO:17"], old["GO:7"]);
+        assert_eq!(old["GO:8"]["consider"], serde_json::json!(["GO:2", "GO:3"]));
+        assert_eq!(
+            old["GO:9"],
+            serde_json::json!({"replaced_by":[],"consider":[]})
+        );
+        assert_eq!(meta["missing_go_ids"], serde_json::json!(["GO:99"]));
+        assert_eq!(meta["unresolved_go_ids"].as_array().unwrap().len(), 5);
         assert!(fs::read_to_string(path.join("enrichment_background.tsv"))?.contains("no_terms"));
         Ok(())
     }
