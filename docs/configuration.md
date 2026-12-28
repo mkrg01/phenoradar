@@ -112,6 +112,9 @@ all three penalties with the same folds and preprocessing.
 Only `elastic_net` takes `alpha`. For example, `alpha: [0, 0.5, 1]` compares
 three penalties in one search. With `alpha: 0`, results report `ridge`.
 With `alpha: 1`, they report `lasso`. The condition name stays unchanged.
+To run a prespecified penalty without model selection, use one α and one
+absolute λ, for example `alpha: 0.5` and `lambda: 0.01`. With multiple
+α values, even a single λ still requires inner CV.
 
 Use positive `lambda` values. Absolute λ works for every penalty. Grids
 including Ridge require `lambda_scale: absolute` and
@@ -194,7 +197,8 @@ selection in `run`.
 ## Learning curves
 
 For a learning curve, specify `study.training_group_counts`, `repeats`
-and `seed` as in `examples/study.yml`. Each repeat gives groups a common
+and `seed` as in the [expression](../examples/expression_study.yml) or
+[amino-acid](../examples/amino_acid_study.yml) example. Each repeat gives groups a common
 deterministic order using the seed, repeat and group ID. Within each outer
 fold, the first k available groups form the training set. Larger sizes
 include the smaller ones. Conditions share this plan. Repeats can coincide,

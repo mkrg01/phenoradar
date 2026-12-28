@@ -5,7 +5,7 @@ label=$1
 program=./phenoradar
 run_cli() { PATH=/no-external-tools "$program" "$@"; }
 test "$(run_cli --version)" = "phenoradar $label"
-for doc in README.md docs/quickstart.md docs/guide.md LICENSE THIRD_PARTY_NOTICES.txt; do
+for doc in README.md docs/quickstart.md docs/guide.md docs/images/model_selection_grid.svg LICENSE THIRD_PARTY_NOTICES.txt; do
     test -s "$doc"
 done
 if test "$(uname -s)" = Darwin; then
@@ -21,6 +21,8 @@ for mode in expression amino_acid; do
     run_cli validate -c "$config"
     run_cli run -c "$config" --out "runs/$mode"
     run_cli inspect "runs/$mode" --verify --summary
+    test -s "runs/$mode/figures/index.html"
+    test -s "runs/$mode/figures/condition_01/model/model_selection_grid.svg"
     run_cli validate -c "$targets" --model "$model"
     run_cli predict -c "$targets" --model "$model" --out "runs/$mode-new"
     run_cli inspect "runs/$mode-new" --verify --summary

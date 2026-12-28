@@ -7,6 +7,19 @@ fits a final model and reports which features contribute to each prediction.
 For the previous Python release, see [v0.10.0](https://github.com/mkrg01/phenoradar/tree/v0.10.0)
 and the [migration guide](docs/migration.md).
 
+## Example results
+
+The bundled examples select a Weighted Elastic Net model, including Ridge
+and LASSO as endpoints. The left panel shows predictions for held-out
+samples. The right panel shows amino-acid frequencies at selected sites.
+
+| Expression | Amino acid |
+| --- | --- |
+| ![Held-out probabilities by observed trait](docs/images/species_probability_by_trait.svg) | ![Residue frequencies by group and trait](docs/images/site_residue_by_group_trait.svg) |
+
+Open `figures/index.html` in a completed run to browse the editable SVGs.
+See [how to read the figures](docs/figures.md) and [use phenoradar_prep inputs](docs/input-format.md#read-a-phenoradar_prep-analysis).
+
 ## Prebuilt downloads
 
 Choose an archive and `SHA256SUMS` from the same [GitHub release](https://github.com/mkrg01/phenoradar/releases).

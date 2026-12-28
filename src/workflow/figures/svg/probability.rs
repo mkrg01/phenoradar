@@ -125,7 +125,7 @@ pub(super) fn box_points(
 
 pub(super) fn by_trait(title: &str, data: &Distribution, c: &Settings) -> Canvas {
     let count = data.iter().filter(|v| !v.is_empty()).count();
-    let width = if count == 3 { 362. } else { 284. };
+    let width = if count == 3 { 362. } else { 252. };
     let mut p = Canvas::new(title, width, 199.);
     let r = width - 8.;
     axes(&mut p, r, c);
@@ -169,7 +169,7 @@ pub(super) fn by_fold(title: &str, data: &Folds, c: &Settings) -> Canvas {
         .fold(0., f64::max);
     let rotated = longest > step - 3.;
     let bottom = B + if rotated { longest + 19. } else { 24. };
-    let mut p = Canvas::new(title, r + 9., bottom + 6.);
+    let mut p = Canvas::new(title, r + 9., bottom + 27.);
     axes(&mut p, r, c);
     let mid = (L + r) / 2.;
     for (i, (label, vs)) in data.rows.iter().enumerate() {
@@ -179,6 +179,12 @@ pub(super) fn by_fold(title: &str, data: &Folds, c: &Settings) -> Canvas {
             .into_iter()
             .enumerate()
         {
+            p.text(
+                x,
+                bottom + z as f64 * 9.,
+                &vs[z].len().to_string(),
+                "middle",
+            );
             distribution(
                 &mut p,
                 &vs[z],
@@ -211,6 +217,18 @@ pub(super) fn by_fold(title: &str, data: &Folds, c: &Settings) -> Canvas {
     p.diamond(mid + 29., 9.5, 2.6, INK);
     p.text(mid + 35., 12., "Mean", "start");
     let axis = c.held_out();
+    for z in 0..2 {
+        let yy = bottom + z as f64 * 9.;
+        p.rect(
+            L - 12.,
+            yy - 4.8,
+            6.,
+            5.,
+            [&c.colors.trait_0, &c.colors.trait_1][z],
+        );
+        p.text(L - 16., yy, "n", "end");
+    }
+    let bottom = bottom + 21.;
     p.text(
         mid,
         bottom,

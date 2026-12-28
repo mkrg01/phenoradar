@@ -7,13 +7,14 @@ use std::fmt::Write;
 
 const INK: &str = "#20262B";
 const GRID: &str = "#DDE1E4";
-fn xml(s: &str) -> String {
+pub(super) fn xml(s: &str) -> String {
     s.chars()
         .filter(|&c| c >= ' ' || matches!(c, '\t' | '\n' | '\r'))
         .collect::<String>()
         .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 struct Canvas(String);
 impl Canvas {
@@ -140,7 +141,15 @@ fn ranked(title: &str, items: &[Point], axis: &str, enrich: bool, c: &Settings) 
         .fold(0., f64::max)
         .clamp(68., 232.);
     let left = (label_width + 13.).ceil();
-    let right = left + if enrich { 207. } else { 236. };
+    let effective = items.iter().any(|r| r.effective_ogs.is_some());
+    let right = left
+        + if effective {
+            152.
+        } else if enrich {
+            207.
+        } else {
+            236.
+        };
     let mut y = if enrich { 18. } else { 5. };
     let labels: Vec<_> = items
         .iter()
@@ -154,11 +163,19 @@ fn ranked(title: &str, items: &[Point], axis: &str, enrich: bool, c: &Settings) 
     let bottom = y + 2.;
     let top = if enrich { 17. } else { 4. };
     let counts = items.iter().any(|r| r.member_ogs.is_some());
-    let adj_x = right + if counts { 78. } else { 46. };
+    let adj_x = right
+        + if effective {
+            115.
+        } else if counts {
+            78.
+        } else {
+            46.
+        };
+    let floor = items.iter().find_map(|r| r.resolution);
     let mut p = Canvas::new(
         title,
         if enrich { adj_x + 7. } else { right + 14. },
-        bottom + 27.,
+        bottom + if floor.is_some() { 40. } else { 27. },
     );
     let max = items.iter().map(|e| e.value).fold(0., f64::max);
     let (ticks, low, high, log) = if enrich {
@@ -188,6 +205,9 @@ fn ranked(title: &str, items: &[Point], axis: &str, enrich: bool, c: &Settings) 
     if enrich {
         if counts {
             p.text(right + 33., 10., "OGs", "end");
+        }
+        if effective {
+            p.text(right + 69., 10., "Eff. OGs", "end");
         }
         p.text(adj_x, 10., "Adjusted P", "end");
         p.line(x(1.), top, x(1.), bottom, "#737D89");
@@ -222,7 +242,13 @@ fn ranked(title: &str, items: &[Point], axis: &str, enrich: bool, c: &Settings) 
             if let Some(count) = e.member_ogs {
                 p.text(right + 33., mid + 2.35, &count.to_string(), "end");
             }
+            if let Some(n) = e.effective_ogs {
+                p.text(right + 69., mid + 2.35, &format!("{n:.1}"), "end");
+            }
             p.text(adj_x, mid + 2.35, &adj, "end");
+            if e.resolution.is_some() {
+                p.text(adj_x + 1., mid + 1., "*", "start");
+            }
         } else {
             p.bar(left, *mid, x(e.value) - left, &c.colors.accent);
         }
@@ -233,6 +259,14 @@ fn ranked(title: &str, items: &[Point], axis: &str, enrich: bool, c: &Settings) 
     }
     p.line(left, bottom, right, bottom, INK);
     p.text((left + right) / 2., bottom + 22., axis, "middle");
+    if let Some(limit) = floor {
+        p.text(
+            adj_x,
+            bottom + 34.,
+            &format!("* Raw P at permutation limit ({limit:.2e})"),
+            "end",
+        );
+    }
     p
 }
 
@@ -240,6 +274,7 @@ mod audit;
 mod diagnostics;
 mod enrichment;
 mod evidence;
+mod selection;
 pub(super) use evidence::individual;
 mod models;
 mod phylogeny;
@@ -289,6 +324,8 @@ pub(super) fn pages(title: &str, panel: &Panel, style: &Settings) -> Vec<String>
 
 pub(super) fn draw(title: &str, panel: &Panel, colors: &Settings) -> String {
     let mut p = match panel {
+        Panel::Learning(v) => selection::learning(title, v, colors),
+        Panel::Joint(v) => selection::grid(title, v, colors),
         Panel::Audit(v) => audit::draw(title, v, colors),
         Panel::Profiles(rows, v) => profiles::draw(title, rows, *v, colors),
         Panel::Tree(v) => tree::draw(title, v, colors),

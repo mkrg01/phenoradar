@@ -1,10 +1,9 @@
 //! Portable group panels. No reads of metadata, alignments or TPM at plot time.
-use super::{Data, Key, Names, Panel, compare, read};
+use super::{Data, Key, Names, Panel, Reports, compare};
 use anyhow::{Result, ensure};
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::Path,
     rc::Rc,
 };
 
@@ -64,7 +63,7 @@ struct Site {
 
 pub(in crate::workflow::figures) fn add(
     data: &mut Data,
-    run: &Path,
+    run: &Reports,
     names: &Names,
     top: usize,
 ) -> Result<()> {
@@ -73,7 +72,6 @@ pub(in crate::workflow::figures) fn add(
         return Ok(());
     }
     for stage in ["cv", "model"] {
-        let root = run.join(stage);
         let mut rows = BTreeMap::<String, BTreeMap<usize, Feature>>::new();
         let mut visit = |m: Measurement| -> Result<()> {
             if m.rank > top {
@@ -113,10 +111,10 @@ pub(in crate::workflow::figures) fn add(
             }
             Ok(())
         };
-        let expression = read(&root, "og_expression", &mut visit)?;
+        let expression = run.read(&format!("{stage}/og_expression"), &mut visit)?;
         if !expression {
-            read(&root, "residue_group_trait", visit)?;
-            read(&root, "alignment_importance", |s: Site| {
+            run.read(&format!("{stage}/residue_group_trait"), visit)?;
+            run.read(&format!("{stage}/alignment_importance"), |s: Site| {
                 if let Some(f) = rows.get_mut(&s.condition).and_then(|r| r.get_mut(&s.rank)) {
                     ensure!(
                         s.position_1based == f.sites.len() + 1

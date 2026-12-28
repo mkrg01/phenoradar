@@ -14,6 +14,7 @@ pub struct Performance {
     pub rows: Vec<(String, Metrics)>,
     pub pooled: Metrics,
     pub means: Metrics,
+    pub counts: [usize; 2],
 }
 
 fn displayed(m: crate::metrics::Scores) -> Metrics {
@@ -28,6 +29,8 @@ pub(super) fn insert(
     folds: &BTreeMap<String, Vec<(bool, f64)>>,
 ) -> Result<()> {
     let all: Vec<_> = folds.values().flatten().copied().collect();
+    let positives = all.iter().filter(|(label, _)| *label).count();
+    let counts = [all.len() - positives, positives];
     let full = summarize(&all)?;
     let pooled = displayed(full.scores);
     for (name, pr, line, id) in [
@@ -60,7 +63,10 @@ pub(super) fn insert(
             let comparison = [v.means, v.pooled, pooled];
             data.panels.insert(
                 panel,
-                Panel::Audit(audit::Audit::Comparison(Box::new(comparison))),
+                Panel::Audit(audit::Audit::Comparison(
+                    Box::new(comparison),
+                    [v.counts, counts],
+                )),
             );
         }
         return Ok(());
@@ -108,6 +114,7 @@ pub(super) fn insert(
             rows,
             pooled,
             means,
+            counts,
         })),
     );
     Ok(())

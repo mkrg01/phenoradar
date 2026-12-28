@@ -71,14 +71,14 @@ impl Samples {
 }
 
 pub(super) fn load(
-    dir: &Path,
+    dir: &Reports,
     study: bool,
     order: &FoldOrder,
     data: &mut Data,
     names: &Names,
 ) -> Result<()> {
     let mut targets = BTreeMap::new();
-    read(dir, "prediction/targets", |r: Target| {
+    dir.read("prediction/targets", |r: Target| {
         targets.insert(r.sample_id, (r.pool, r.true_label));
         Ok(())
     })?;
@@ -93,7 +93,7 @@ pub(super) fn load(
         }
         let mut candidates = evidence::Candidates::default();
         let mut panels = BTreeMap::<_, Samples>::new();
-        read(dir, path, |r: Prediction| {
+        dir.read(path, |r: Prediction| {
             let (pool, state) = targets
                 .get(&r.sample_id)
                 .filter(|_| !cv)
@@ -126,7 +126,7 @@ pub(super) fn load(
             }
             Ok(())
         })?;
-        candidates.finish(dir, stage, data, names)?;
+        candidates.finish(dir, stage, data, names, order)?;
         for ((condition, pool), mut s) in panels {
             let key = |kind| Key {
                 coefficient_group: None,
@@ -182,7 +182,7 @@ pub(super) fn load(
         }
     }
     let mut intervals = BTreeMap::new();
-    read(dir, "prediction/prediction_robustness", |r: Audit| {
+    dir.read("prediction/prediction_robustness", |r: Audit| {
         if r.status != "complete" {
             return Ok(());
         }
@@ -295,7 +295,7 @@ mod tests {
             .unwrap();
             let mut data = Data::default();
             load(
-                d.path(),
+                &Reports::current(d.path()),
                 false,
                 &FoldOrder::default(),
                 &mut data,

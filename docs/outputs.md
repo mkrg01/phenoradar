@@ -31,6 +31,9 @@ Paths are relative to one run. Start with the checks below after the
 - `prediction/` holds predictions and coverage when targets are scored.
   Join `targets.tsv` to identify holdout, external test and discovery
   samples. This directory is absent if no targets exist.
+- `figures/index.html` opens an offline gallery. `figures/index.tsv`
+  maps each SVG to its condition, stage and collection. Keep the directory
+  together when copying it. See [redrawing figures](figures.md).
 - `phylogeny/` holds optional tree inputs, ancestral states and comparisons.
 - `config.yml` preserves the supplied text. To repeat a training run at the
   original input locations use `resolved_config.yml` with a fresh output path.
@@ -41,7 +44,13 @@ Paths are relative to one run. Start with the checks below after the
   Review absolute paths and sample identifiers before sharing a run.
 - `run_metadata.json` records the status, software build, platform, timing,
   warnings and completed steps. Only `complete` identifies a finished run.
+  Builds from Git record the commit and add `-dirty` for local source
+  changes unless an explicit build revision was supplied.
   `artifacts.tsv` lists output keys, relative paths, sizes and checksums.
+  Use `inspect RUN --verify` for the full inventory. `plot` checks the saved
+  reports it reads, so a missing model or original alignment does not
+  prevent redrawing. Restore missing or changed reports from the same run.
+  Keep only one compression variant per table.
 
 Use `inspect RUN --summary` to check the build, progress and key files.
 While running, time since first launch includes pauses. Completed-step

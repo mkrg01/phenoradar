@@ -7,7 +7,7 @@ pub(super) use contrasts::Contrasts;
 mod evidence;
 pub(super) use evidence::Evidence;
 mod models;
-pub(super) use models::{Effects, Row, Selection};
+pub(super) use models::{Effects, Joint, Row, Selection};
 mod diagnostics;
 pub(super) use diagnostics::{Curve, Performance};
 mod predictions;
@@ -34,6 +34,8 @@ pub(super) struct Point {
     pub value: f64,
     pub adjusted: f64,
     pub member_ogs: Option<usize>,
+    pub effective_ogs: Option<f64>,
+    pub resolution: Option<f64>,
 }
 
 #[derive(Deserialize, Clone)]
@@ -46,6 +48,8 @@ pub(super) struct Comparison {
 }
 
 pub(super) enum Panel {
+    Learning(Learning),
+    Joint(models::Joint),
     Audit(audit::Audit),
     Profiles(std::rc::Rc<profiles::Profiles>, profiles::View),
     Tree(tree::View),
@@ -75,7 +79,7 @@ pub(super) struct Data {
     pub samples: BTreeMap<Key, Vec<Evidence>>,
 }
 
-use crate::output::read;
+use super::Reports;
 
 #[derive(Deserialize)]
 struct Importance {
@@ -92,11 +96,25 @@ struct Feature {
 }
 #[derive(Deserialize)]
 struct Metric {
+    condition: String,
     training_group_count: String,
+    aggregation: String,
+    balanced_accuracy: Option<f64>,
+    mcc: Option<f64>,
+    roc_auc: Option<f64>,
+    average_precision: Option<f64>,
+    brier: Option<f64>,
+    log_loss: Option<f64>,
 }
+
+#[derive(Default)]
+pub(super) struct Learning {
+    pub sizes: BTreeMap<usize, Vec<diagnostics::Metrics>>,
+}
+
 impl Data {
     pub fn load(
-        dir: &Path,
+        dir: &Reports,
         names: &Names,
         kegg: Option<&Path>,
         settings: &super::Settings,
@@ -105,8 +123,40 @@ impl Data {
         let mut data = Self::default();
         let mut study = false;
         let mut top = models::Top::default();
-        read(dir, "cv/condition_metrics", |m: Metric| {
-            study |= m.training_group_count != "all";
+        dir.read("cv/condition_metrics", |m: Metric| {
+            if m.training_group_count != "all" {
+                study = true;
+                if draw {
+                    let key = Key {
+                        stage: "cv",
+                        condition: m.condition,
+                        kind: match m.aggregation.as_str() {
+                            "macro" => "learning_curve_macro",
+                            "pooled" => "learning_curve_pooled",
+                            _ => anyhow::bail!("unknown study aggregation"),
+                        },
+                        collection: String::new(),
+                        coefficient_group: None,
+                    };
+                    if let Panel::Learning(v) = data
+                        .panels
+                        .entry(key)
+                        .or_insert_with(|| Panel::Learning(Learning::default()))
+                    {
+                        v.sizes
+                            .entry(m.training_group_count.parse()?)
+                            .or_default()
+                            .push([
+                                m.balanced_accuracy,
+                                m.mcc,
+                                m.roc_auc,
+                                m.average_precision,
+                                m.brier,
+                                m.log_loss,
+                            ]);
+                    }
+                }
+            }
             Ok(())
         })?;
         for (stage, path) in [
@@ -114,7 +164,7 @@ impl Data {
             ("model", "model/feature_importance"),
         ] {
             let cv = stage == "cv";
-            let found = read(dir, path, |r: Importance| {
+            let found = dir.read(path, |r: Importance| {
                 data.ogs.insert(r.feature.clone());
                 if !draw
                     || r.training_group_count
@@ -152,6 +202,8 @@ impl Data {
                             label: names.label(&r.feature),
                             adjusted: 0.,
                             member_ogs: None,
+                            effective_ogs: None,
+                            resolution: None,
                         });
                     }
                 }
@@ -159,38 +211,34 @@ impl Data {
             })?;
             if cv
                 && !found
-                && !read(dir, "cv/cv_contribution", |f: Feature| {
+                && !dir.read("cv/cv_contribution", |f: Feature| {
                     data.ogs.insert(f.feature);
                     Ok(())
                 })?
                 && !names.0.is_empty()
             {
-                read(dir, "cv/reference_og", |f: Feature| {
+                dir.read("cv/reference_og", |f: Feature| {
                     data.ogs.insert(f.feature);
                     Ok(())
                 })?;
             }
         }
-        if !dir.join("model").is_dir() && dir.join("prediction").is_dir() {
+        if !dir.has_stage("model") && dir.has_stage("prediction") {
             data.ogs.extend(names.0.keys().cloned());
         }
         if !draw {
             return Ok(data);
         }
         let mut comparisons = BTreeMap::<String, Vec<Comparison>>::new();
-        read(
-            dir,
-            "phylogeny/phylogenetic_comparison",
-            |row: Comparison| {
-                if row.phylo_prob.is_some() {
-                    comparisons
-                        .entry(row.condition.clone())
-                        .or_default()
-                        .push(row);
-                }
-                Ok(())
-            },
-        )?;
+        dir.read("phylogeny/phylogenetic_comparison", |row: Comparison| {
+            if row.phylo_prob.is_some() {
+                comparisons
+                    .entry(row.condition.clone())
+                    .or_default()
+                    .push(row);
+            }
+            Ok(())
+        })?;
         for (condition, rows) in comparisons {
             let key = |kind| Key {
                 coefficient_group: None,
@@ -228,13 +276,7 @@ impl Data {
             contrasts::load(dir, &top, &mut data)?;
             audit::load(dir, &order, &mut data)?;
             for stage in ["cv", "prediction"] {
-                audit::expression(
-                    &dir.join(stage),
-                    stage,
-                    names,
-                    settings.profile_top_features,
-                    &mut data,
-                )?;
+                audit::expression(dir, stage, names, settings.profile_top_features, &mut data)?;
             }
         }
         models::load(dir, study, &order, &mut data, top, settings)?;
@@ -255,10 +297,10 @@ struct FoldOrder {
     groups: bool,
 }
 impl FoldOrder {
-    fn load(dir: &Path, study: bool) -> Result<Self> {
+    fn load(dir: &Reports, study: bool) -> Result<Self> {
         let mut labels = BTreeMap::new();
         if !study {
-            read(dir, "cv/plan", |row: PlanRow| {
+            dir.read("cv/plan", |row: PlanRow| {
                 labels.insert(row.fold_id, row.validation_group_ids);
                 Ok(())
             })?;

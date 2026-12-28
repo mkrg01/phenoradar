@@ -1,9 +1,10 @@
 //! Reporting only. Join display names by exact OG ID after all fitting steps.
 mod svg;
 mod tables;
-use super::Stage;
+use super::{Stage, record::Reports};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
+use std::fmt::Write;
 use std::{
     collections::BTreeMap,
     fs,
@@ -244,12 +245,18 @@ impl Presentation {
         Ok(None)
     }
     pub(super) fn finish(&self, run: &Path, names: Names, stage: Stage) -> Result<()> {
-        let mut data = Data::load(run, &names, None, &self.figures)?;
+        let reports = Reports::current(run);
+        let mut data = Data::load(&reports, &names, None, &self.figures)?;
         if self.figures.enabled {
-            tables::profiles::add(&mut data, run, &names, self.figures.profile_top_features)?;
+            tables::profiles::add(
+                &mut data,
+                &reports,
+                &names,
+                self.figures.profile_top_features,
+            )?;
         }
         if self.figures.enabled && stage != Stage::CvOnly {
-            tables::tree::add(&mut data, run, &names, &self.figures.tree)?;
+            tables::tree::add(&mut data, &reports, &names, &self.figures.tree)?;
         }
         let dir = if stage.refit() {
             "model"
@@ -306,6 +313,26 @@ fn render(out: &Path, data: Data, style: &Settings) -> Result<()> {
         ])?;
         Some(w)
     };
+    let mut gallery = String::new();
+    let mut number = 0;
+    let mut card = |path: &Path, key: &tables::Key, label: &str| {
+        number += 1;
+        let src = svg::xml(&path.to_string_lossy().replace('\\', "/"));
+        let stage = key.stage;
+        let context = [
+            stage,
+            key.condition.as_str(),
+            key.collection.as_str(),
+            key.coefficient_group.map_or("", |g| g.name()),
+        ]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .map(svg::xml)
+        .collect::<Vec<_>>()
+        .join(" · ");
+        let label = svg::xml(label);
+        writeln!(gallery,r#"<a data-stage="{stage}" href="{src}" target="_blank" rel="noopener"><small>{number:03} · {context}</small> <strong>{label}</strong><img loading="lazy" src="{src}" alt="{label}"></a>"#).unwrap();
+    };
     let mut conditions = BTreeMap::new();
     let mut collections = BTreeMap::new();
     for (key, panel) in &data.panels {
@@ -345,6 +372,11 @@ fn render(out: &Path, data: Data, style: &Settings) -> Result<()> {
             };
             let path = dir.join(format!("{}{suffix}.svg", key.kind));
             fs::write(work.path().join(&path), svg)?;
+            card(
+                &path,
+                key,
+                &format!("{}{suffix}", key.kind).replace('_', " "),
+            );
             index.serialize((
                 &path,
                 key.stage,
@@ -359,6 +391,7 @@ fn render(out: &Path, data: Data, style: &Settings) -> Result<()> {
             for (i, s) in samples.iter().enumerate() {
                 let path = sub.join(format!("sample_{:04}.svg", i + 1));
                 fs::write(work.path().join(&path), svg::individual(s, style))?;
+                card(&path, key, &s.sample);
                 index.serialize((
                     &path,
                     key.stage,
@@ -389,51 +422,79 @@ fn render(out: &Path, data: Data, style: &Settings) -> Result<()> {
     }
     index.flush()?;
     drop(index);
+    fs::write(
+        work.path().join("index.html"),
+        include_str!("figures/index.html").replace("<!-- figures -->", &gallery),
+    )?;
     fs::rename(work.path(), out)?;
     Ok(())
 }
 
 /// Replot from stored reports. Never write into the original analysis.
 pub fn plot(run: &Path, out: &Path, config: Option<&Path>, kegg: Option<&Path>) -> Result<()> {
-    let record_file = if run.join("asr_metadata.json").try_exists()? {
-        "asr_metadata.json"
-    } else {
-        "run_metadata.json"
-    };
-    let record: serde_json::Value =
-        serde_json::from_reader(fs::File::open(run.join(record_file))?)?;
-    ensure!(record["status"] == "complete", "plot needs a completed run");
     ensure!(!out.try_exists()?, "choose a new figure directory");
+    let reports = if !run.join("run_metadata.json").try_exists()?
+        && run.join("asr_metadata.json").try_exists()?
+    {
+        let record: serde_json::Value =
+            serde_json::from_reader(fs::File::open(run.join("asr_metadata.json"))?)?;
+        ensure!(record["status"] == "complete", "plot needs a completed ASR");
+        Reports::current(run)
+    } else {
+        Reports::saved(run)?
+    };
+    #[derive(Deserialize, Default)]
+    #[serde(default)]
+    struct Saved {
+        figures: Settings,
+    }
     let mut settings = Presentation::default();
+    if let Some(path) = reports.path("resolved_config.yml")? {
+        settings.figures = serde_saphyr::from_str::<Saved>(&fs::read_to_string(path)?)?.figures;
+    }
     if let Some(p) = config {
-        settings = serde_saphyr::from_str(&fs::read_to_string(p)?)?;
-        if let Some(src) = &mut settings.orthogroup_names {
-            *src = p.parent().context("missing config directory")?.join(&*src);
-        }
-    } else if run.join("resolved_config.yml").try_exists()? {
+        // Merge color and tree keys independently. Lists and the user-defined
+        // group name map are replaced as units so they can also be cleared.
         #[derive(Deserialize, Default)]
-        #[serde(default)]
-        struct Saved {
-            figures: Settings,
+        #[serde(default, deny_unknown_fields)]
+        struct Overrides {
+            figures: BTreeMap<String, serde_json::Value>,
+            orthogroup_names: Option<PathBuf>,
         }
-        let saved: Saved =
-            serde_saphyr::from_str(&fs::read_to_string(run.join("resolved_config.yml"))?)?;
-        settings.figures = saved.figures;
+        let changes: Overrides = serde_saphyr::from_str(&fs::read_to_string(p)?)?;
+        let mut saved = serde_json::to_value(&settings.figures)?;
+        for (k, v) in changes.figures {
+            if matches!(k.as_str(), "tree" | "colors")
+                && let Some(fields) = v.as_object()
+            {
+                for (sub, x) in fields {
+                    saved[&k][sub] = x.clone();
+                }
+            } else {
+                saved[k] = v;
+            }
+        }
+        settings.figures = serde_json::from_value(saved)?;
+        if let Some(src) = changes.orthogroup_names {
+            settings.orthogroup_names =
+                Some(p.parent().context("missing config directory")?.join(src));
+        }
     }
     settings.figures.validate()?;
-    let path = settings.orthogroup_names.or_else(|| {
-        ["model", "cv", "prediction", "phylogeny"]
-            .iter()
-            .map(|s| run.join(s).join("orthogroup_names.tsv"))
-            .find(|p| p.is_file())
-    });
+    let mut path = settings.orthogroup_names;
+    for stage in ["model", "cv", "prediction", "phylogeny"] {
+        if path.is_some() {
+            break;
+        }
+        path = reports.path(&format!("{stage}/orthogroup_names"))?;
+    }
     let names = Names::load(path.as_deref())?;
     settings.figures.enabled = true;
-    let mut data = Data::load(run, &names, kegg, &settings.figures)?;
-    tables::tree::add(&mut data, run, &names, &settings.figures.tree)?;
+    let mut data = Data::load(&reports, &names, kegg, &settings.figures)?;
+    tables::tree::add(&mut data, &reports, &names, &settings.figures.tree)?;
     tables::profiles::add(
         &mut data,
-        run,
+        &reports,
         &names,
         settings.figures.profile_top_features,
     )?;

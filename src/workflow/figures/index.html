@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>PhenoRadar figures</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6f7;color:#20262b;font:14px system-ui,sans-serif}
+header{position:sticky;top:0;background:white;border-bottom:1px solid #ccd4d7;padding:14px 3vw;display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+h1{font-size:18px;font-weight:600;margin:0 auto 0 0}
+select,input{font:inherit;padding:7px 10px;max-width:100%;color:inherit;background:white;border:1px solid #bdc8cd;border-radius:5px}
+output{font-variant-numeric:tabular-nums}
+main{padding:18px 3vw;display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr))}
+a{padding:12px;background:white;color:inherit;display:grid;gap:8px;text-decoration:none;overflow-wrap:anywhere;align-content:start}
+a:hover,a:focus-visible{outline:2px solid #11678d}
+a[hidden]{display:none}
+img{width:100%;height:255px;object-fit:contain}
+small{font-size:12px;color:#495866}
+strong{font-weight:500}
+</style>
+<header>
+<h1>PhenoRadar figures</h1>
+<select aria-label="Stage"><option value="">All stages</option></select>
+<input aria-label="Search figures" type="search" placeholder="Name, ID or collection">
+<output aria-live="polite"></output>
+</header>
+<main>
+<!-- figures -->
+</main>
+<script>
+const stage=document.querySelector('select'),query=document.querySelector('input'),count=document.querySelector('output')
+const links=Array.from(document.querySelectorAll('main a'))
+for(const name of new Set(links.map(a=>a.dataset.stage))) stage.add(new Option(name,name))
+function update(){
+  const terms=query.value.toLowerCase().trim().split(/\s+/)
+  let n=0
+  for(const a of links){
+    const label=(a.textContent+' '+a.getAttribute('href')).toLowerCase()
+    a.hidden=Boolean(stage.value && a.dataset.stage!==stage.value)||!terms.every(t=>label.includes(t))
+    if(!a.hidden)n++
+  }
+  count.textContent=n+' / '+links.length
+}
+stage.addEventListener('change',update)
+query.addEventListener('input',update)
+update()
+</script>
+</html>

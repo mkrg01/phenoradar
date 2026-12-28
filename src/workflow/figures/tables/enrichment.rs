@@ -1,5 +1,5 @@
 //! Match the saved tests by ID. Display names never enter ranking or joins.
-use super::{Data, Key, Names, Panel, Point, label, read};
+use super::{Data, Key, Names, Panel, Point, Reports, label};
 use crate::enrichment::CoefficientGroup;
 use anyhow::{Result, ensure};
 use serde::Deserialize;
@@ -19,6 +19,8 @@ struct Test {
     p_adjusted: f64,
     positive_member_features: usize,
     member_ogs: Option<usize>,
+    effective_ogs: Option<f64>,
+    n_draws: Option<usize>,
     method: Option<String>,
 }
 #[derive(Deserialize)]
@@ -72,7 +74,7 @@ fn max(v: &[f64]) -> f64 {
 pub(in crate::workflow::figures) const ROWS: usize = 20;
 
 pub(in crate::workflow::figures) fn load(
-    dir: &Path,
+    dir: &Reports,
     names: &Names,
     kegg: Option<&Path>,
     data: &mut Data,
@@ -88,13 +90,13 @@ pub(in crate::workflow::figures) fn load(
     }
     let mut aspects = BTreeMap::new();
     for go in ["model/go_terms", "cv/go_terms"] {
-        read(dir, go, |r: Aspect| {
+        dir.read(go, |r: Aspect| {
             aspects.insert(r.term, r.aspect);
             Ok(())
         })?;
     }
     let mut groups = BTreeMap::<GroupKey, Group>::new();
-    read(dir, "model/enrichment", |mut r: Test| {
+    dir.read("model/enrichment", |mut r: Test| {
         if (r.collection != "cell_type" && r.positive_member_features == 0)
             || !r.enrichment_ratio.is_finite()
         {
@@ -138,7 +140,7 @@ pub(in crate::workflow::figures) fn load(
     if groups.is_empty() {
         return Ok(());
     }
-    read(dir, "model/feature_annotation", |r: Link| {
+    dir.read("model/feature_annotation", |r: Link| {
         let Some(g) = groups.get_mut(&(r.condition, r.collection, r.coefficient_group)) else {
             return Ok(());
         };
@@ -203,6 +205,12 @@ pub(in crate::workflow::figures) fn load(
                 label: label.clone(),
                 adjusted: t.p_adjusted,
                 member_ogs: t.member_ogs,
+                effective_ogs: t.effective_ogs,
+                resolution: t
+                    .n_draws
+                    .filter(|&n| n > 0)
+                    .map(|n| 1. / (1. + n as f64))
+                    .filter(|&limit| t.p_value <= limit),
             })
             .collect();
         data.panels
@@ -327,13 +335,13 @@ struct Fold {
     enrichment_ratio: f64,
 }
 fn stability(
-    dir: &Path,
+    dir: &Reports,
     finals: &BTreeMap<GroupKey, Group>,
     aspects: &BTreeMap<String, String>,
     data: &mut Data,
 ) -> Result<()> {
     let mut groups = BTreeMap::<GroupKey, Vec<Stability>>::new();
-    if !read(dir, "cv/enrichment_stability", |row: Stability| {
+    if !dir.read("cv/enrichment_stability", |row: Stability| {
         let k = (
             row.condition.clone(),
             row.collection.clone(),
@@ -380,7 +388,7 @@ fn stability(
             };
         }
     }
-    read(dir, "cv/enrichment_by_fold", |r: Fold| {
+    dir.read("cv/enrichment_by_fold", |r: Fold| {
         if let Some(rows) = groups.get_mut(&(r.condition, r.collection, r.coefficient_group))
             && let Some(row) = rows.iter_mut().find(|x| x.term == r.term)
         {

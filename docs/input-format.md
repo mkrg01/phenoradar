@@ -37,6 +37,18 @@ mode and the model's aggregation method must agree.
   TSV and FASTA readers stream plain, gzip (`.gz`) and Zstandard (`.zst`)
   inputs. Keep the run accession in every sample ID.
 
+After editing the template, validate the matched sample IDs, trait counts
+and split sizes before fitting. For example, with the YAML saved as
+`analysis.yml`, run the following commands.
+
+```sh
+./target/release/phenoradar validate -c analysis.yml
+./target/release/phenoradar run -c analysis.yml --out runs/my-study
+```
+
+For Pair one, also set `training_subset_col: representative_pair_id` in
+the condition if that is the representative column in your metadata.
+
 ## Metadata and training subsets
 
 In this tab-separated example, both runs of `Plant_alpha` belong to

@@ -140,21 +140,25 @@ pub(crate) fn reader(
     root: &Path,
     stem: &str,
 ) -> anyhow::Result<Option<csv::Reader<Box<dyn std::io::Read>>>> {
-    use std::io::Read;
-    let plain = root.join(format!("{stem}.tsv"));
-    let zst = root.join(format!("{stem}.tsv.zst"));
-    let stream: Box<dyn Read> = if plain.try_exists()? {
-        Box::new(File::open(plain)?)
-    } else if zst.try_exists()? {
-        Box::new(zstd::stream::read::Decoder::new(File::open(zst)?)?)
+    for suffix in ["tsv", "tsv.zst"] {
+        let path = root.join(format!("{stem}.{suffix}"));
+        if path.try_exists()? {
+            return Ok(Some(open_table(&path)?));
+        }
+    }
+    Ok(None)
+}
+
+pub(crate) fn open_table(path: &Path) -> anyhow::Result<csv::Reader<Box<dyn io::Read>>> {
+    let file = File::open(path)?;
+    let stream: Box<dyn io::Read> = if path.extension().is_some_and(|s| s == "zst") {
+        Box::new(zstd::stream::read::Decoder::new(file)?)
     } else {
-        return Ok(None);
+        Box::new(file)
     };
-    Ok(Some(
-        csv::ReaderBuilder::new()
-            .delimiter(b'\t')
-            .from_reader(stream),
-    ))
+    Ok(csv::ReaderBuilder::new()
+        .delimiter(b'\t')
+        .from_reader(stream))
 }
 
 #[cfg(test)]

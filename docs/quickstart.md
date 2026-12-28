@@ -35,9 +35,21 @@ selection on all labeled groups. Check the saved outputs before reusing it.
 "$pr" inspect runs/amino_acid --table model/selection > selection.tsv
 ```
 
-Use `cv/condition_metrics` to assess held-out performance. Find the row
-with `selected=true` in `model/selection` for the saved model. On these
-small examples, `lower_limit` warnings are expected. The best score for an
+## Check the results
+
+1. Open `runs/expression/figures/index.html`. Search for `confusion matrix`
+   or select `cv` for all held-out results. The expression example has ten
+   validation samples across three groups. Its scores illustrate the workflow.
+2. Read `cv/condition_metrics`. The `macro` row averages fold scores and
+   the `pooled` row scores all validation predictions together. They can
+   differ when folds vary in size. Use outer CV to assess generalization.
+3. In `model/selection`, locate `selected=true`. The diamond in the final
+   [selection grid](figures.md#model-selection-and-learning-curves) marks this
+   fit. The saved model can use different settings from the outer folds.
+4. When present, `figures/evidence.tsv` links errors and unlabeled positive
+   calls to individual plots. Search the gallery for a sample ID.
+
+On these small examples, `lower_limit` warnings are expected. The best score for an
 α was still at the smallest λ after the last allowed extension. A completed
 run can have this warning. Check the [search limits](configuration.md#lambda-search)
 before drawing conclusions from your own data.

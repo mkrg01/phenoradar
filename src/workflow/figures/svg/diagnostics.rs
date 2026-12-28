@@ -130,7 +130,7 @@ pub(super) fn curve(title: &str, v: &Curve, c: &Settings) -> Canvas {
 
 pub(super) fn performance(title: &str, v: &Performance, c: &Settings) -> Canvas {
     let n = v.rows.len();
-    let base = 22. + n as f64 * 9.;
+    let base = 22. + n as f64 * 11.;
     let end = base + 30.;
     let left = v
         .rows
@@ -149,7 +149,11 @@ pub(super) fn performance(title: &str, v: &Performance, c: &Settings) -> Canvas 
         "end",
     );
     for (i, (id, _)) in v.rows.iter().enumerate() {
-        p.text(left - 5., 24. + i as f64 * 9., c.fold(id, v.groups), "end");
+        p.text(left - 5., 24. + i as f64 * 11., c.fold(id, v.groups), "end");
+    }
+    for i in (5..n).step_by(5) {
+        let y = 16.5 + 11. * i as f64;
+        p.line(6., y, left + 455., y, GRID);
     }
     p.text(left - 5., base + 11.3, "Macro mean", "end");
     p.text(left - 5., base + 23.3, "Pooled", "end");
@@ -188,9 +192,9 @@ pub(super) fn performance(title: &str, v: &Performance, c: &Settings) -> Canvas 
             p.tick(x(tick), end, &number(tick));
         }
         for (i, (_, scores)) in v.rows.iter().enumerate() {
-            let y = 22. + i as f64 * 9.;
+            let y = 22. + i as f64 * 11.;
             if let Some(t) = scores[j] {
-                p.circle(x(t), y, 1.45, &c.colors.accent, true, 1.);
+                p.circle(x(t), y, 1.75, &c.colors.accent, true, 1.);
             } else {
                 p.text(l + 31., y + 2.3, "—", "middle");
             }

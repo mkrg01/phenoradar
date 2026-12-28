@@ -150,6 +150,10 @@ observed statistic and the background.
   each OG first. Effective OG count is 1 / Σp². Cell types use the CPM profile
   and hypergeometric terms use hit counts. Ties use the first OG ID in lexical
   order. A zero numerator gives a blank ID and both numbers zero.
+  For example, four equal contributors give `effective_ogs = 4`. A single
+  contributing OG gives 1 regardless of its site count. With 9,999 draws,
+  the smallest attainable raw P is 0.0001. Increase the draws to distinguish
+  terms at this limit.
 - `model/enrichment_background.tsv` records coverage, counts and reasons
   for skipped tests such as zero importance.
 - `model/feature_annotation.tsv` links eligible OGs to terms and profiles.

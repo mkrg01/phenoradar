@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="88.900mm" height="70.203mm" viewBox="0 0 252 199" font-family="Arial, Liberation Sans, sans-serif" font-size="7" fill="#20262B" role="img">
+<title>Weighted Elastic Net · cv · species_probability_by_trait </title>
+<rect width="252" height="199" fill="#FFFFFF"/>
+<line x1="32.00" y1="168.00" x2="244.00" y2="168.00" stroke="#DDE1E4" stroke-width="0.5"/>
+<line x1="29.50" y1="168.00" x2="32.00" y2="168.00" stroke="#20262B" stroke-width="0.5"/>
+<text x="27.00" y="170.30" text-anchor="end">0</text>
+<line x1="32.00" y1="139.20" x2="244.00" y2="139.20" stroke="#DDE1E4" stroke-width="0.5"/>
+<line x1="29.50" y1="139.20" x2="32.00" y2="139.20" stroke="#20262B" stroke-width="0.5"/>
+<text x="27.00" y="141.50" text-anchor="end">0.2</text>
+<line x1="32.00" y1="110.40" x2="244.00" y2="110.40" stroke="#DDE1E4" stroke-width="0.5"/>
+<line x1="29.50" y1="110.40" x2="32.00" y2="110.40" stroke="#20262B" stroke-width="0.5"/>
+<text x="27.00" y="112.70" text-anchor="end">0.4</text>
+<line x1="32.00" y1="81.60" x2="244.00" y2="81.60" stroke="#DDE1E4" stroke-width="0.5"/>
+<line x1="29.50" y1="81.60" x2="32.00" y2="81.60" stroke="#20262B" stroke-width="0.5"/>
+<text x="27.00" y="83.90" text-anchor="end">0.6</text>
+<line x1="32.00" y1="52.80" x2="244.00" y2="52.80" stroke="#DDE1E4" stroke-width="0.5"/>
+<line x1="29.50" y1="52.80" x2="32.00" y2="52.80" stroke="#20262B" stroke-width="0.5"/>
+<text x="27.00" y="55.10" text-anchor="end">0.8</text>
+<line x1="32.00" y1="24.00" x2="244.00" y2="24.00" stroke="#DDE1E4" stroke-width="0.5"/>
+<line x1="29.50" y1="24.00" x2="32.00" y2="24.00" stroke="#20262B" stroke-width="0.5"/>
+<text x="27.00" y="26.30" text-anchor="end">1</text>
+<g stroke-dasharray="2.5 2.5"><line x1="32.00" y1="96.00" x2="244.00" y2="96.00" stroke="#868F97" stroke-width="0.5"/>
+</g><line x1="32.00" y1="21.00" x2="32.00" y2="171.00" stroke="#20262B" stroke-width="0.5"/>
+<line x1="32.00" y1="171.00" x2="244.00" y2="171.00" stroke="#20262B" stroke-width="0.5"/>
+<g transform="rotate(-90 9 96)">
+<text x="9.00" y="96.00" text-anchor="middle">Predicted probability of trait 1</text>
+</g><g class="distribution" data-n="5">
+<line x1="85.00" y1="168.00" x2="85.00" y2="168.00" stroke="#5A626C" stroke-width="0.5"/>
+<line x1="70.42" y1="168.00" x2="99.58" y2="168.00" stroke="#5A626C" stroke-width="0.5"/>
+<line x1="85.00" y1="168.00" x2="85.00" y2="168.00" stroke="#5A626C" stroke-width="0.5"/>
+<line x1="70.42" y1="168.00" x2="99.58" y2="168.00" stroke="#5A626C" stroke-width="0.5"/>
+<rect class="iqr" x="55.850" y="168.0000" width="58.300" height="0.0000" fill="#293449" fill-opacity="0.23" stroke="#293449" stroke-width="0.55" stroke-opacity="0.72"/>
+<circle cx="66.98000" cy="168.00000" r="1.52" fill="#293449" opacity="0.74"/>
+<circle cx="75.99000" cy="168.00000" r="1.52" fill="#293449" opacity="0.74"/>
+<circle cx="85.00000" cy="167.99999" r="1.52" fill="#293449" opacity="0.74"/>
+<circle cx="94.01000" cy="167.99999" r="1.52" fill="#293449" opacity="0.74"/>
+<circle cx="103.02000" cy="167.99943" r="1.52" fill="#293449" opacity="0.74"/>
+<line class="median" x1="55.850" x2="114.150" y1="168.0000" y2="168.0000" stroke="#20262B" stroke-width="0.8"/>
+<polygon points="85.000,165.350 87.650,168.000 85.000,170.650 82.350,168.000" fill="#20262B" stroke="#FFFFFF" stroke-width="0.4"/>
+</g>
+<text x="85.00" y="15.00" text-anchor="middle">n = 5</text>
+<text x="85.00" y="183.00" text-anchor="middle">Trait 0</text>
+<g class="distribution" data-n="5">
+<line x1="191.00" y1="24.00" x2="191.00" y2="24.00" stroke="#5A626C" stroke-width="0.5"/>
+<line x1="176.43" y1="24.00" x2="205.57" y2="24.00" stroke="#5A626C" stroke-width="0.5"/>
+<line x1="191.00" y1="24.00" x2="191.00" y2="24.00" stroke="#5A626C" stroke-width="0.5"/>
+<line x1="176.43" y1="24.00" x2="205.57" y2="24.00" stroke="#5A626C" stroke-width="0.5"/>
+<rect class="iqr" x="161.850" y="24.0000" width="58.300" height="0.0000" fill="#00865F" fill-opacity="0.23" stroke="#00865F" stroke-width="0.55" stroke-opacity="0.72"/>
+<circle cx="172.98000" cy="24.01247" r="1.52" fill="#00865F" opacity="0.74"/>
+<circle cx="181.99000" cy="24.00000" r="1.52" fill="#00865F" opacity="0.74"/>
+<circle cx="191.00000" cy="24.00000" r="1.52" fill="#00865F" opacity="0.74"/>
+<circle cx="200.01000" cy="24.00000" r="1.52" fill="#00865F" opacity="0.74"/>
+<circle cx="209.02000" cy="24.00000" r="1.52" fill="#00865F" opacity="0.74"/>
+<line class="median" x1="161.850" x2="220.150" y1="24.0000" y2="24.0000" stroke="#20262B" stroke-width="0.8"/>
+<polygon points="191.000,21.352 193.650,24.002 191.000,26.652 188.350,24.002" fill="#20262B" stroke="#FFFFFF" stroke-width="0.4"/>
+</g>
+<text x="191.00" y="15.00" text-anchor="middle">n = 5</text>
+<text x="191.00" y="183.00" text-anchor="middle">Trait 1</text>
+<polygon points="125.000,189.400 127.600,192.000 125.000,194.600 122.400,192.000" fill="#20262B" stroke="#FFFFFF" stroke-width="0.4"/>
+<text x="131.00" y="194.30" text-anchor="start">Mean</text>
+</svg>

@@ -1,13 +1,12 @@
 //! Rebuild topology from stored branch IDs. A displayed clade inherits its
 //! original marginals, feature ranking and colour limits from the full tree.
 use super::super::{Clade, TreeSettings};
-use super::{Data, Key, Names, Panel, read};
+use super::{Data, Key, Names, Panel, Reports};
 use crate::workflow::phylogeny::Tip;
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, HashMap},
-    path::Path,
     rc::Rc,
 };
 
@@ -94,7 +93,7 @@ fn select(c: &Clade, nodes: &[Node], tips: &HashMap<&str, usize>) -> Result<usiz
 
 pub(in crate::workflow::figures) fn add(
     data: &mut Data,
-    dir: &Path,
+    dir: &Reports,
     names: &Names,
     settings: &TreeSettings,
 ) -> Result<()> {
@@ -102,7 +101,7 @@ pub(in crate::workflow::figures) fn add(
         return Ok(());
     }
     let mut tracks = BTreeMap::<String, HashMap<String, Tip>>::new();
-    if !read(dir, "phylogeny/tree_prediction", |r: Tip| {
+    if !dir.read("phylogeny/tree_prediction", |r: Tip| {
         ensure!(
             tracks
                 .entry(r.condition.clone())
@@ -119,7 +118,7 @@ pub(in crate::workflow::figures) fn add(
         return Ok(());
     }
     let mut nodes = vec![];
-    read(dir, "phylogeny/asr", |n: Node| {
+    dir.read("phylogeny/asr", |n: Node| {
         let i = nodes.len();
         ensure!(
             n.branch_id == i
@@ -156,7 +155,7 @@ pub(in crate::workflow::figures) fn add(
             "prediction/tree_features",
             "phylogeny/tree_features",
         ] {
-            if read(dir, file, |r: Feature| {
+            if dir.read(file, |r: Feature| {
                 if r.rank > settings.top_features || !tips.contains_key(r.sample_id.as_str()) {
                     return Ok(());
                 }

@@ -40,11 +40,11 @@ impl Layout {
             }
         }
         let step = if v.compact {
-            (610. / tips as f64).clamp(0.16, 4.)
+            (560. / tips as f64).min(4.)
         } else {
             STEP
         };
-        let span = if v.compact { 190. } else { 145. };
+        let span = if v.compact { 255. } else { 145. };
         let scale = if distance > 0. { span / distance } else { 0. };
         let mut row = 0;
         for &i in &order {
@@ -332,6 +332,7 @@ pub(super) fn draw(title: &str, v: &View, c: &Settings) -> Canvas {
     }
     if compact {
         p.text(111., 12.5, "P(1)", "start");
+        p.text(209., 12.5, &format!("{} tips", tree.tips.len()), "start");
         gradient(&mut p, 132., 7., 66., |t| state_color(t, c));
         p.text(132., 22., "0", "middle");
         p.text(165., 22., "0.5", "middle");

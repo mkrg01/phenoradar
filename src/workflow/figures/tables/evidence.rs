@@ -10,6 +10,7 @@ pub struct Term {
 pub struct Evidence {
     pub sample: String,
     pub fold: String,
+    pub group: Option<String>,
     pub state: Option<usize>,
     pub probability: f64,
     pub reference: Option<f64>,
@@ -74,6 +75,7 @@ impl Candidates {
             Evidence {
                 sample: sample.into(),
                 fold: fold.into(),
+                group: None,
                 pool: pool.into(),
                 state,
                 probability,
@@ -86,17 +88,18 @@ impl Candidates {
     }
     pub fn finish(
         mut self,
-        dir: &Path,
+        dir: &Reports,
         stage: &'static str,
         data: &mut Data,
         names: &Names,
+        order: &FoldOrder,
     ) -> Result<()> {
         if self.0.is_empty() {
             return Ok(());
         }
         let cv = stage == "cv";
         let prefix = if cv { "cv/" } else { "prediction/prediction_" };
-        if !read(dir, &format!("{prefix}reference_summary"), |r: Summary| {
+        if !dir.read(&format!("{prefix}reference_summary"), |r: Summary| {
             if let Some(s) = self.0.get_mut(&(r.condition, r.fold_id, r.sample_id)) {
                 ensure!(
                     s.reference.is_none(),
@@ -113,7 +116,7 @@ impl Candidates {
         // Collect distribution keys only for visible OGs. Never approximate a
         // training distribution from the truncated per-sample term reports.
         let mut ranges = BTreeMap::new();
-        read(dir, &format!("{prefix}reference_og"), |t: Effect| {
+        dir.read(&format!("{prefix}reference_og"), |t: Effect| {
             if t.rank > 5 {
                 return Ok(());
             }
@@ -142,7 +145,7 @@ impl Candidates {
         } else {
             "model/reference_distribution"
         };
-        read(dir, file, |r: DistributionRow| {
+        dir.read(file, |r: DistributionRow| {
             if let Some(q) = ranges.get_mut(&(r.condition, r.fold_id, r.model_id, r.feature)) {
                 *q = Some([
                     [r.q25_0, r.median_0, r.q75_0],
@@ -152,6 +155,9 @@ impl Candidates {
             Ok(())
         })?;
         for ((condition, fold, _), mut s) in self.0 {
+            if cv && order.groups {
+                s.group = order.labels.get(&fold).cloned();
+            }
             s.terms
                 .sort_by(|a, b| b.delta.total_cmp(&a.delta).then(a.row.id.cmp(&b.row.id)));
             for t in &mut s.terms {

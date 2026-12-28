@@ -6,7 +6,7 @@ use anyhow::Context;
 pub(in crate::workflow::figures) enum Audit {
     Loss(Vec<(String, f64, f64)>, bool, bool),
     Counts(Vec<(String, [usize; 3])>, bool, bool),
-    Comparison(Box<[Metrics; 3]>),
+    Comparison(Box<[Metrics; 3]>, [[usize; 2]; 2]),
     Groups(Vec<Group>),
     Expression(Vec<Expression>),
 }
@@ -64,10 +64,10 @@ struct Final {
     log_loss: f64,
 }
 
-pub(super) fn load(dir: &Path, order: &FoldOrder, data: &mut Data) -> Result<()> {
+pub(super) fn load(dir: &Reports, order: &FoldOrder, data: &mut Data) -> Result<()> {
     for stage in ["cv", "prediction"] {
         let mut grouped = BTreeMap::<_, Vec<_>>::new();
-        read(dir, &format!("{stage}/group_summary"), |g: Group| {
+        dir.read(&format!("{stage}/group_summary"), |g: Group| {
             grouped
                 .entry((g.condition.clone(), g.pool.clone()))
                 .or_default()
@@ -92,7 +92,7 @@ pub(super) fn load(dir: &Path, order: &FoldOrder, data: &mut Data) -> Result<()>
         }
     }
     let mut losses = BTreeMap::<_, Vec<_>>::new();
-    read(dir, "cv/loss_by_split_cv", |r: Loss| {
+    dir.read("cv/loss_by_split_cv", |r: Loss| {
         losses.entry(r.condition).or_default().push((
             order.label(&r.fold_id),
             r.train_log_loss,
@@ -109,11 +109,9 @@ pub(super) fn load(dir: &Path, order: &FoldOrder, data: &mut Data) -> Result<()>
     }
     for (stage, expr) in [("cv", "fits"), ("model", "fits_final")] {
         let mut counts = BTreeMap::<_, Vec<_>>::new();
-        let root = dir.join(stage);
-        let aa = crate::output::reader(&root, "amino_acid_models")?.is_some();
-        read(
-            &root,
-            if aa { "amino_acid_models" } else { expr },
+        let aa = dir.path(&format!("{stage}/amino_acid_models"))?.is_some();
+        dir.read(
+            &format!("{stage}/{}", if aa { "amino_acid_models" } else { expr }),
             |f: Fit| {
                 let id = if stage == "model" {
                     "Final fit".into()
@@ -136,7 +134,7 @@ pub(super) fn load(dir: &Path, order: &FoldOrder, data: &mut Data) -> Result<()>
         }
     }
     let mut finals = BTreeMap::<_, BTreeMap<_, _>>::new();
-    read(dir, "model/metrics_final", |f: Final| {
+    dir.read("model/metrics_final", |f: Final| {
         finals
             .entry(f.condition)
             .or_default()
@@ -181,7 +179,7 @@ struct Measurement {
 // Average repeated out-of-fold probabilities before assigning a sample to a
 // confusion cell, consistent with the single raw measurement in og_expression.
 pub(super) fn expression(
-    dir: &Path,
+    dir: &Reports,
     stage: &'static str,
     names: &Names,
     top: usize,
@@ -192,16 +190,15 @@ pub(super) fn expression(
     } else {
         "prediction_og_expression"
     };
-    if top == 0 || crate::output::reader(dir, table)?.is_none() {
+    if top == 0 || dir.path(&format!("{stage}/{table}"))?.is_none() {
         return Ok(());
     }
     let mut probs = BTreeMap::<_, (f64, usize)>::new();
-    read(
-        dir,
+    dir.read(
         if stage == "cv" {
-            "prediction_cv"
+            "cv/prediction_cv"
         } else {
-            "prediction"
+            "prediction/prediction"
         },
         |r: Prediction| {
             let (sum, n) = probs.entry((r.condition, r.sample_id)).or_default();
@@ -211,7 +208,7 @@ pub(super) fn expression(
         },
     )?;
     let mut rows = BTreeMap::<_, BTreeMap<usize, Expression>>::new();
-    read(dir, table, |r: Measurement| {
+    dir.read(&format!("{stage}/{table}"), |r: Measurement| {
         if r.rank > top {
             return Ok(());
         }

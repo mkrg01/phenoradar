@@ -13,8 +13,24 @@ pub(super) fn draw(title: &str, v: &Audit, c: &Settings) -> Canvas {
         Audit::Expression(rows) => confusion(title, rows, c),
         Audit::Loss(rows, groups, final_fit) => loss(title, rows, *groups, *final_fit, c),
         Audit::Counts(rows, aa, groups) => counts(title, rows, *aa, *groups, c),
-        Audit::Comparison(metrics) => {
-            let mut p = Canvas::new(title, 452., 128.);
+        Audit::Comparison(metrics, counts) => {
+            let note = format!(
+                "CV rows   ·   {} (n = {})   {} (n = {})       |       External test   ·   {} (n = {})   {} (n = {})",
+                c.state(0),
+                counts[0][0],
+                c.state(1),
+                counts[0][1],
+                c.state(0),
+                counts[1][0],
+                c.state(1),
+                counts[1][1]
+            );
+            let lines = wrap(&note, 430.);
+            let mut p = Canvas::new(title, 452., 132. + 9. * lines.len() as f64);
+            p.line(8., 126., 444., 126., GRID);
+            for (i, s) in lines.iter().enumerate() {
+                p.text(226., 135. + 9. * i as f64, s, "middle");
+            }
             let x = |v: f64| 97. + 157. * v;
             let colors = [INK, &c.colors.accent, &c.colors.trait_1];
             for (i, label) in ["CV macro", "CV pooled", "External test"]

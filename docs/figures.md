@@ -13,8 +13,10 @@ See [tree overlays](phylogeny.md#draw-a-tree-with-predictions) and
 ## Figure labels and colors
 
 The shared workflow writes editable SVGs in `figures/` for each condition.
-Use `figures/index.tsv` to find the stage and collection. A study with multiple
-training sizes does not pool predictions into one chart.
+Open `figures/index.html` locally, filter by stage or type a sample ID,
+collection or plot name. Click a thumbnail for the original SVG. Numbers
+follow the data rows of `figures/index.tsv`. A redraw places both indexes
+directly in the directory specified by `--out`.
 
 ```yaml
 orthogroup_names: annotations/orthodb/orthogroups.tsv
@@ -43,13 +45,34 @@ or just the ID if the name is missing. The union of CV and final rankings is
 saved in `model/orthogroup_names.tsv` (`cv/` for CV alone), even without
 enrichment. Move this file with `model.prm` for automatic lookup in predict.
 
-To redraw a completed run, omit `-c` to reuse its colors, or supply a small
-YAML containing only the settings above. For older results, use
+To redraw a completed run, omit `-c` to reuse its settings. A partial YAML
+such as `figures: {colors: {accent: "#70529B"}}` changes only the accent.
+Supplying `group_labels` or a list replaces that entire mapping or list.
+For older results, use
 `--kegg-dir annotations/kegg` to fill missing KEGG term labels.
 
 ```sh
 ./target/release/phenoradar plot runs/expression -c colors.yml --out revised_figures
 ```
+
+## Model selection and learning curves
+
+For a search over multiple α values, open `model_selection_grid.svg`.
+Each column is a tested λ or λ/λmax. White cells were never evaluated.
+In `cv/`, numbers count outer folds choosing each pair. A shaded cell
+without a number was evaluated but never selected. In `model/`, color
+shows the mean inner CV score and the diamond marks the selected pair.
+Hover over a cell in the original SVG for exact values.
+
+![Final selection on the bundled expression data](images/model_selection_grid.svg)
+
+[Training-size studies](configuration.md#learning-curves) produce
+`learning_curve_macro.svg` and `learning_curve_pooled.svg` per condition.
+Pale dots show repeats and the line joins their means at each training
+size. Each repeat uses separate scores for each size. Missing metrics
+are omitted.
+
+![Learning curves on the bundled expression study](images/learning_curve_macro.svg)
 
 ## Group profiles
 
@@ -107,6 +130,8 @@ sample has its own rank, including ties and outliers. Boxes span the middle
 50%, with a median line and whiskers to the furthest observations within
 1.5 interquartile ranges. Diamonds mark means and the dashed line marks 0.5.
 Fold panels omit the box for groups with fewer than three samples.
+The two rows below the axis give sample counts by observed trait, using
+the same colors as the dots.
 
 CV panels use held-out group IDs when each identifies one fold, otherwise
 fold IDs. Macro ROC and precision–recall curves average folds containing
@@ -142,7 +167,12 @@ percentage are calculated.
 Functional panels show up to 12 terms with positive members ordered by adjusted
 P, raw P and descending enrichment. All cell types are shown. Filled dots
 indicate adjusted P below 0.05. The vertical line marks enrichment of one.
-The OG column counts distinct background OGs in the term.
+The OG column counts distinct background OGs in the term. `Eff. OGs`
+measures how widely the observed signal is distributed. An asterisk flags
+a raw P at the permutation limit, even though the column shows adjusted P.
+See [enrichment methods](enrichment.md).
+
+![Cell-type example](images/enrichment.svg)
 
 Within each collection, the annotation matrix shows up to 20 OGs ranked
 by importance among members of the displayed terms. Cell-type panels show

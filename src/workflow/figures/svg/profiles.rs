@@ -349,7 +349,7 @@ fn distributions(title: &str, data: &Profiles, aa: bool, c: &Settings) -> Canvas
             .fold(0., f64::max);
         (high / 4.).ceil().max(1.) * 4.
     };
-    let h = if aa { 55. } else { 65. };
+    let h = if aa { 65. } else { 72. };
     let repeat = data.features.len() > 2 && !axis.rotate;
     let mut y = if repeat { 33. } else { 18. };
     let mut labels = vec![];

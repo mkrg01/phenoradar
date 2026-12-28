@@ -202,6 +202,31 @@ fn all_templates_and_saved_model_prediction() {
             assert!(!d.join("profile/model").exists());
         }
         cli(d, &["run", "-c", "run.yml", "--out", "full"], true);
+        let gallery = read(d, "full/figures/index.html");
+        let index = read(d, "full/figures/index.tsv");
+        assert_eq!(
+            gallery.matches("<a data-stage=").count(),
+            index.lines().count() - 1
+        );
+        for (stage, key) in [
+            ("cv", "Selected folds"),
+            ("model", "Mean inner CV log loss"),
+        ] {
+            let path = format!("condition_01/{stage}/model_selection_grid.svg");
+            assert!(gallery.contains(&format!("href=\"{path}\"")));
+            let grid = read(&d.join("full/figures"), &path);
+            assert!(grid.contains(key));
+            if stage == "cv" {
+                let total: usize = grid
+                    .lines()
+                    .filter_map(|s| s.split_once("Selected folds = "))
+                    .map(|(_, v)| v.split('<').next().unwrap().parse::<usize>().unwrap())
+                    .sum();
+                assert_eq!(total, 3);
+            } else {
+                assert!(grid.contains(">Selected</text>"));
+            }
+        }
         let info = cli(d, &["inspect", "full", "--summary"], true);
         assert!(info.contains(env!("CARGO_PKG_VERSION")));
         assert!(info.contains("final fit, lambda search"), "{info}");
@@ -448,6 +473,10 @@ fn study_uses_the_same_held_out_samples_across_modes_and_conditions() {
             .collect::<Vec<_>>();
         assert_eq!(keys.len(), 16);
         keys.sort();
+        for kind in ["macro", "pooled"] {
+            let file = format!("condition_01/cv/learning_curve_{kind}.svg");
+            assert!(read(&r.join("figures"), &file).contains("Training groups"));
+        }
         predictions.push(keys);
         assert!(read(&r, "cv/selection.tsv").contains("insufficient_groups"));
     }
@@ -1319,6 +1348,13 @@ fn official_labels_and_colors_are_independent_of_fitting() {
         assert_eq!(
             svg.replace("#513E80", "#7D4123"),
             read(&d.join("recolor"), chart)
+        );
+        assert_eq!(
+            cv,
+            read(
+                &d.join("recolor"),
+                "condition_01/cv/species_probability_by_trait.svg"
+            )
         );
         cli(d, &["inspect", "b", "--verify"], true);
         assert!(read(d, "b/artifacts.tsv").contains(chart));
@@ -3254,4 +3290,40 @@ fn residue_tables_only_change_the_requested_amino_acid_reports() {
         fs::write(d.join("r.yml"), source.clone() + invalid).unwrap();
         cli(d, &["config", "-c", "r.yml"], false);
     }
+}
+
+#[test]
+fn plot_rejects_missing_edited_and_shadow_tables() {
+    let tmp = tempdir().unwrap();
+    let d = tmp.path();
+    let y = fixture(d, "expression", HOLDOUT);
+    fs::write(
+        d.join("check.yml"),
+        y.replace("output_compression: none", "output_compression: zstd"),
+    )
+    .unwrap();
+    cli(d, &["run", "-c", "check.yml", "--out", "base"], true);
+    let p = d.join("base/cv/prediction_cv.tsv.zst");
+    let q = d.join("base/cv/prediction_cv.tsv");
+    let args = ["plot", "base", "--out", "plots"];
+    fs::remove_file(d.join("base/model/model.prm")).unwrap();
+    cli(d, &["plot", "base", "--out", "without-model"], true);
+    fs::create_dir_all(d.join("base/phylogeny")).unwrap();
+    fs::write(
+        d.join("base/phylogeny/phylogenetic_comparison.tsv"),
+        "extra",
+    )
+    .unwrap();
+    assert!(cli(d, &args, false).contains("unindexed artifact"));
+    fs::remove_file(d.join("base/phylogeny/phylogenetic_comparison.tsv")).unwrap();
+    fs::write(&q, "stale").unwrap();
+    assert!(cli(d, &args, false).contains("ambiguous report"));
+    fs::remove_file(q).unwrap();
+    let mut bytes = fs::read(&p).unwrap();
+    fs::remove_file(&p).unwrap();
+    assert!(cli(d, &args, false).contains("missing indexed file"));
+    bytes[0] ^= 1;
+    fs::write(p, bytes).unwrap();
+    assert!(cli(d, &args, false).contains("invalid artifact"));
+    assert!(!d.join("plots").exists());
 }

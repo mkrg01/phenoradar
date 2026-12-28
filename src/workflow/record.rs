@@ -665,39 +665,97 @@ pub fn inspect(root: &Path, verify: bool, key: Option<&str>, mut out: impl Write
     Ok(())
 }
 
-// The artifact index itself has already been verified by inspect. Only
-// touch input tables of the report, not the potentially large model bundle.
-pub(super) fn verified_inputs(root: &Path, keys: &[&str], files: &mut Vec<Input>) -> Result<()> {
-    let mut r = csv::ReaderBuilder::new()
-        .delimiter(b'\t')
-        .from_path(root.join("artifacts.tsv"))?;
-    let index = r
-        .deserialize::<Artifact>()
-        .map(|a| a.map(|a| (a.key.clone(), a)))
-        .collect::<Result<std::collections::HashMap<_, _>, _>>()?;
-    for &k in keys {
-        let paths = if k.ends_with(".yml") {
-            vec![root.join(k)]
+/// Load the trusted index once and verify only tables used by the caller.
+/// Inputs for an in-progress run (or a standalone ASR) have no run index.
+pub(super) struct Reports {
+    root: PathBuf,
+    index: Option<BTreeMap<String, Artifact>>,
+}
+
+impl Reports {
+    pub(super) fn current(root: &Path) -> Self {
+        Self {
+            root: root.to_owned(),
+            index: None,
+        }
+    }
+
+    pub(super) fn saved(root: &Path) -> Result<Self> {
+        let root = root.canonicalize()?;
+        let mut index = BTreeMap::new();
+        visit_artifacts(&root, &read_record(&root)?, false, None, |a| {
+            ensure!(
+                index.insert(a.key.clone(), a).is_none(),
+                "duplicate artifact key"
+            );
+            Ok(())
+        })?;
+        Ok(Self {
+            root,
+            index: Some(index),
+        })
+    }
+
+    pub(super) fn has_stage(&self, stage: &str) -> bool {
+        self.root.join(stage).is_dir()
+    }
+
+    pub(super) fn path(&self, key: &str) -> Result<Option<PathBuf>> {
+        let paths = if key.ends_with(".yml") {
+            vec![self.root.join(key)]
         } else {
             vec![
-                root.join(format!("{k}.tsv")),
-                root.join(format!("{k}.tsv.zst")),
+                self.root.join(format!("{key}.tsv")),
+                self.root.join(format!("{key}.tsv.zst")),
             ]
         };
-        let entry = index.get(k);
-        for p in paths {
-            if !p.try_exists()? && entry.is_none_or(|a| root.join(&a.path) != p) {
-                continue;
+        let mut found = None;
+        for path in paths {
+            if path.try_exists()? {
+                ensure!(
+                    found.is_none(),
+                    "ambiguous report {key}: keep only the indexed TSV in the run directory"
+                );
+                found = Some(path);
             }
-            let a = entry.with_context(|| format!("unindexed artifact {k}"))?;
-            ensure!(
-                root.join(&a.path) == p
-                    && p.canonicalize()?.starts_with(root)
-                    && p.is_file()
-                    && p.metadata()?.len() == a.bytes
-                    && digest(&p)? == a.sha256,
-                "invalid artifact {k}"
-            );
+        }
+        if let Some(index) = &self.index {
+            match (index.get(key), &found) {
+                (Some(a), Some(p)) => ensure!(
+                    self.root.join(&a.path) == *p
+                        && p.canonicalize()?.starts_with(&self.root)
+                        && p.is_file()
+                        && p.metadata()?.len() == a.bytes
+                        && digest(p)? == a.sha256,
+                    "invalid artifact {key}"
+                ),
+                (Some(a), None) => anyhow::bail!("missing indexed file {}", a.path.display()),
+                (None, Some(_)) => anyhow::bail!("unindexed artifact {key}"),
+                (None, None) => {}
+            }
+        }
+        Ok(found)
+    }
+
+    pub(super) fn read<T: serde::de::DeserializeOwned>(
+        &self,
+        key: &str,
+        mut visit: impl FnMut(T) -> Result<()>,
+    ) -> Result<bool> {
+        let Some(path) = self.path(key)? else {
+            return Ok(false);
+        };
+        for row in crate::output::open_table(&path)?.deserialize() {
+            visit(row.with_context(|| format!("read {key}"))?)?;
+        }
+        Ok(true)
+    }
+}
+
+pub(super) fn verified_inputs(root: &Path, keys: &[&str], files: &mut Vec<Input>) -> Result<()> {
+    let reports = Reports::saved(root)?;
+    for &k in keys {
+        if let Some(p) = reports.path(k)? {
             files.push(Input::new("source_table", &p));
         }
     }

@@ -21,6 +21,15 @@ pub(in crate::workflow::figures) fn individual(s: &Evidence, c: &Settings) -> St
     let l = label_width.max(149.);
     let r = l + 224.;
     let subtitle = match s.state {
+        Some(state) if s.group.is_some() => {
+            let group = s.group.as_deref().unwrap();
+            let display = if c.group_labels.contains_key(group) {
+                c.group(group).to_string()
+            } else {
+                format!("{} {}", c.group_display_name, group)
+            };
+            format!("{}   ·   {display}", c.state(state))
+        }
         Some(state) if !s.fold.is_empty() => format!("{}   ·   Fold {}", c.state(state), s.fold),
         Some(state) => c.state(state).to_owned(),
         None => "Unlabeled".to_owned(),

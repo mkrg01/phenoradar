@@ -15,7 +15,7 @@ struct Contrast {
     feature: String,
     cv_contribution: Option<f64>,
 }
-pub(super) fn load(dir: &Path, top: &models::Top, data: &mut Data) -> Result<()> {
+pub(super) fn load(dir: &Reports, top: &models::Top, data: &mut Data) -> Result<()> {
     let mut lookups = BTreeMap::new();
     for ((stage, condition), rows) in top {
         if *stage == "cv" {
@@ -31,7 +31,7 @@ pub(super) fn load(dir: &Path, top: &models::Top, data: &mut Data) -> Result<()>
         return Ok(());
     }
     let mut tables = BTreeMap::<String, BTreeMap<String, Vec<(f64, usize)>>>::new();
-    read(dir, "cv/cv_contribution_by_group", |r: Contrast| {
+    dir.read("cv/cv_contribution_by_group", |r: Contrast| {
         if r.training_group_count != "all" {
             return Ok(());
         }
@@ -114,7 +114,7 @@ mod tests {
             }],
         );
         let mut data = Data::default();
-        load(d.path(), &top, &mut data).unwrap();
+        load(&Reports::current(d.path()), &top, &mut data).unwrap();
         let Panel::Contrasts(c) = data.panels.values().next().unwrap() else {
             panic!()
         };

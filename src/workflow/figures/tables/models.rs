@@ -50,6 +50,13 @@ pub struct Candidate {
     pub se: Option<f64>,
     pub selected: bool,
 }
+pub struct Joint {
+    pub metric: String,
+    pub ratio: bool,
+    pub cv: bool,
+    pub cells: Vec<(f64, f64, f64, bool)>,
+}
+
 pub struct Selection {
     pub alpha: Option<String>,
     pub metric: String,
@@ -68,7 +75,7 @@ struct InnerCount {
     nonzero: Option<usize>,
 }
 fn selection(
-    dir: &Path,
+    dir: &Reports,
     stage: &'static str,
     order: &FoldOrder,
     data: &mut Data,
@@ -77,7 +84,7 @@ fn selection(
     let cv = stage == "cv";
     let mut fits = BTreeMap::<(String, String), BTreeSet<String>>::new();
     if cv {
-        read(dir, "cv/fits", |f: Fit| {
+        dir.read("cv/fits", |f: Fit| {
             fits.entry((f.condition, f.fit_id))
                 .or_default()
                 .insert(order.label(&f.fold_id));
@@ -85,7 +92,7 @@ fn selection(
         })?;
     }
     let mut counts = BTreeMap::<_, Vec<f64>>::new();
-    read(dir, &format!("{stage}/inner_scores"), |r: InnerCount| {
+    dir.read(&format!("{stage}/inner_scores"), |r: InnerCount| {
         if let Some(n) = r.nonzero_ogs.or(r.nonzero) {
             let id = r.fold_id.or(r.fit_id);
             counts
@@ -98,8 +105,9 @@ fn selection(
     let mut sizes = BTreeMap::<_, BTreeMap<String, Vec<Candidate>>>::new();
     let mut scores =
         BTreeMap::<(String, String, String, bool), BTreeMap<String, Vec<Candidate>>>::new();
+    let mut joint = BTreeMap::<String, Joint>::new();
     let mut alphas = BTreeMap::<String, BTreeSet<String>>::new();
-    read(dir, &format!("{stage}/selection"), |s: Score| {
+    dir.read(&format!("{stage}/selection"), |s: Score| {
         if s.status != "cv" {
             return Ok(());
         }
@@ -119,13 +127,36 @@ fn selection(
             String::new()
         } else if let Some(ref fold) = s.fold_id {
             order.label(fold)
-        } else if let Some(fit) = s.fit_id {
+        } else if let Some(fit) = s.fit_id.clone() {
             fits.get(&(s.condition.clone(), fit.clone()))
                 .map(|ids| ids.iter().cloned().collect::<Vec<_>>().join(", "))
                 .unwrap_or(fit)
         } else {
             return Ok(());
         };
+        if let Some(a) = s.alpha {
+            let panel = joint.entry(s.condition.clone()).or_insert_with(|| Joint {
+                metric: s.metric.clone(),
+                ratio: s.lambda_scale == "ratio",
+                cv,
+                cells: vec![],
+            });
+            // One CV fit can serve multiple validation folds in explicit plans.
+            let multiplicity = if cv && s.fold_id.is_none() {
+                s.fit_id
+                    .as_ref()
+                    .and_then(|fit| fits.get(&(s.condition.clone(), fit.clone())))
+                    .map_or(1, BTreeSet::len)
+            } else {
+                1
+            };
+            panel.cells.push((
+                a,
+                lambda,
+                if cv { multiplicity as f64 } else { mean },
+                s.selected == Some(true),
+            ));
+        }
         let alpha = s.alpha.map(|v| v.to_string()).unwrap_or_default();
         alphas
             .entry(s.condition.clone())
@@ -168,6 +199,20 @@ fn selection(
             });
         Ok(())
     })?;
+    for (condition, v) in joint {
+        if alphas[&condition].len() > 1 {
+            data.panels.insert(
+                Key {
+                    stage,
+                    condition,
+                    collection: String::new(),
+                    coefficient_group: None,
+                    kind: "model_selection_grid",
+                },
+                Panel::Joint(v),
+            );
+        }
+    }
     for (kind, series) in [
         ("model_selection_curve", scores),
         ("model_selection_feature_count", sizes),
@@ -227,7 +272,7 @@ fn selection(
 }
 
 pub(super) fn load(
-    dir: &Path,
+    dir: &Reports,
     study: bool,
     order: &FoldOrder,
     data: &mut Data,
@@ -273,7 +318,7 @@ pub(super) fn load(
         return Ok(());
     }
     let mut seen = BTreeSet::new();
-    let found = read(dir, "cv/feature_importance_cv", |r: Outer| {
+    let found = dir.read("cv/feature_importance_cv", |r: Outer| {
         let Some(table) = tables.get_mut(&r.condition) else {
             return Ok(());
         };
