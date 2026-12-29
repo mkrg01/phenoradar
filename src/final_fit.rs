@@ -235,7 +235,13 @@ impl Tables {
         let input = pool.inputs;
         let available: HashSet<_> = data.names.iter().map(String::as_str).collect();
         let rows = groups.iter().map(|g| pool.eligible[g].len()).sum();
-        let width = refit_width(rayon::current_num_threads(), rows, input.data.names.len());
+        let threads = rayon::current_num_threads().min(groups.len());
+        let width = if threads <= 1 {
+            1
+        } else {
+            refit_width(threads, rows, pool.refit_column_bound(groups))
+        };
+        eprintln!("Expression block refits: up to {width} simultaneous omissions");
         let one = |fold: &crate::split::Fold| -> Result<BlockRefit> {
             let mut result = BlockRefit::default();
             let train = match pool.fit(&fold.training) {

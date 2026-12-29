@@ -332,6 +332,15 @@ impl Inputs {
 }
 
 impl Pool<'_> {
+    pub fn refit_column_bound(&self, ids: &[String]) -> usize {
+        features::refit_column_bound(
+            self.stats,
+            ids,
+            self.inputs.data.columns.len(),
+            self.inputs.config.preprocess.min_nonzero_fraction,
+        )
+    }
+
     pub fn fit(&self, ids: &[String]) -> Result<features::Training> {
         features::fit_weighted(
             &self.inputs.data,

@@ -286,6 +286,48 @@ pub(crate) struct FitSet<'a> {
     pub recipe: Option<&'a Recipe>,
 }
 
+// Omitting a group can only decrease either sum of prevalences. A valid
+// refit retains at least one group per class, and loses at most one per
+// class. Applying those lower cutoffs to the full sums bounds the width
+// of every refit, including OGs that fail the full training filter.
+pub(crate) fn refit_column_bound(
+    stats: &BTreeMap<String, Group>,
+    ids: &[String],
+    columns: usize,
+    fraction: f64,
+) -> usize {
+    let groups: Vec<_> = ids.iter().map(|g| &stats[g]).collect();
+    let minimum = std::array::from_fn(|state| {
+        groups
+            .iter()
+            .filter(|g| !g.rows[state].is_empty())
+            .count()
+            .saturating_sub(1)
+            .max(1)
+    });
+    passing_columns(&groups, columns, minimum, fraction).count()
+}
+
+fn passing_columns(
+    groups: &[&Group],
+    columns: usize,
+    counts: [usize; 2],
+    fraction: f64,
+) -> impl Iterator<Item = usize> {
+    // Scan each block contiguously, preserving the sum order within each OG.
+    let mut sums = [vec![0.; columns], vec![0.; columns]];
+    for group in groups {
+        for (sum, fractions) in sums.iter_mut().zip(&group.prevalence) {
+            for (value, &fraction) in sum.iter_mut().zip(fractions) {
+                *value += fraction;
+            }
+        }
+    }
+    let cutoff = counts.map(|n| n as f64 * fraction);
+    (0..columns)
+        .filter(move |&j| sums[0][j] + 1e-12 >= cutoff[0] || sums[1][j] + 1e-12 >= cutoff[1])
+}
+
 fn fit_cached(
     data: &Expression,
     stats: &BTreeMap<String, Group>,
@@ -376,20 +418,13 @@ fn fit_cached(
             transform,
         });
     }
-    // Scan each block contiguously, preserving the sum order within each OG.
-    let mut sums = [vec![0.; data.columns.len()], vec![0.; data.columns.len()]];
-    for group in &groups {
-        for (sum, fractions) in sums.iter_mut().zip(&group.prevalence) {
-            for (value, &fraction) in sum.iter_mut().zip(fractions) {
-                *value += fraction;
-            }
-        }
-    }
-    let cutoff = counts.map(|n| n as f64 * opts.min_nonzero_fraction);
-    let keep: Vec<_> = (0..data.columns.len())
-        .filter(|&j| sums[0][j] + 1e-12 >= cutoff[0] || sums[1][j] + 1e-12 >= cutoff[1])
-        .collect();
-    drop(sums);
+    let keep: Vec<_> = passing_columns(
+        &groups,
+        data.columns.len(),
+        counts,
+        opts.min_nonzero_fraction,
+    )
+    .collect();
     ensure!(!keep.is_empty(), "no OG passed the prevalence filter");
     let filtered = keep.len();
     let mut features = Vec::with_capacity(filtered);
@@ -461,6 +496,39 @@ mod tests {
     use super::*;
     use crate::{config::Tpm, data::read_selected};
     use std::io::Write;
+    #[test]
+    fn refit_bound_includes_ogs_rescued_by_an_omission() {
+        let mut stats = BTreeMap::new();
+        let ids = ["A".to_owned(), "B".to_owned(), "C".to_owned()];
+        for (i, id) in ids.iter().enumerate() {
+            // OG 0 passes only after dropping C. OG 1 never passes.
+            // Only the first group has positive samples.
+            let pos = i == 0;
+            stats.insert(
+                id.clone(),
+                Group {
+                    ordinal: i,
+                    rows: [vec![i], if pos { vec![3] } else { vec![] }],
+                    prevalence: [
+                        vec![if i == 2 { 0. } else { 1. }, 0., 0.],
+                        if pos { vec![0., 0., 1.] } else { vec![] },
+                    ],
+                },
+            );
+        }
+        let groups: Vec<_> = stats.values().collect();
+        assert_eq!(
+            passing_columns(&groups, 3, [3, 1], 0.8).collect::<Vec<_>>(),
+            [2]
+        );
+        assert_eq!(
+            passing_columns(&groups[..2], 3, [2, 1], 0.8).collect::<Vec<_>>(),
+            [0, 2]
+        );
+        assert_eq!(refit_column_bound(&stats, &ids, 3, 0.8), 2);
+        assert_eq!(refit_column_bound(&stats, &ids, 3, 0.), 3);
+    }
+
     #[test]
     fn prevalence_matches_scalar_counts_across_tiles_and_word_boundaries() -> Result<()> {
         let n: usize = 197;
