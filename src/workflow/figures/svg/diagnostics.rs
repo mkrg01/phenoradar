@@ -132,22 +132,20 @@ pub(super) fn performance(title: &str, v: &Performance, c: &Settings) -> Canvas 
     let n = v.rows.len();
     let base = 22. + n as f64 * 11.;
     let end = base + 30.;
+    let header = if v.groups {
+        c.group_display_name.as_str()
+    } else {
+        "Fold"
+    };
     let left = v
         .rows
         .iter()
-        .map(|r| c.fold(&r.0, v.groups).chars().map(width).sum::<f64>() + 10.)
+        .map(|r| c.fold(&r.0, v.groups))
+        .chain([header])
+        .map(|label| label.chars().map(width).sum::<f64>() + 10.)
         .fold(52., f64::max);
     let mut p = Canvas::new(title, left + 465., end + 16.);
-    p.text(
-        left - 5.,
-        12.,
-        if v.groups {
-            &c.group_display_name
-        } else {
-            "Fold"
-        },
-        "end",
-    );
+    p.text(left - 5., 12., header, "end");
     for (i, (id, _)) in v.rows.iter().enumerate() {
         p.text(left - 5., 24. + i as f64 * 11., c.fold(id, v.groups), "end");
     }
@@ -223,4 +221,30 @@ pub(super) fn performance(title: &str, v: &Performance, c: &Settings) -> Canvas 
         }
     }
     p
+}
+
+#[test]
+fn long_group_heading_fits_the_performance_panel() {
+    let style = Settings {
+        group_display_name: "Phylogenetic block".into(),
+        ..Default::default()
+    };
+    let v = Performance {
+        groups: true,
+        rows: vec![("1".into(), [Some(0.5); 6])],
+        means: [Some(0.5); 6],
+        pooled: [Some(0.5); 6],
+        counts: [1, 1],
+    };
+    let svg = performance("metrics", &v, &style).0;
+    let x = svg
+        .lines()
+        .find(|s| s.contains(">Phylogenetic block<"))
+        .unwrap()
+        .split('"')
+        .nth(1)
+        .unwrap()
+        .parse::<f64>()
+        .unwrap();
+    assert!(x >= style.group_display_name.chars().map(width).sum::<f64>());
 }
