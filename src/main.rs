@@ -100,6 +100,8 @@ Choose expression or amino_acid to match the fitted model."
     AnnotateSites(workflow::AnnotateSites),
     /// Infer binary ancestral states and optionally compare a previous run.
     Asr(workflow::Asr),
+    /// Compare two full runs and average matched expression and amino-acid logits.
+    Combine(workflow::Combine),
     /// Test functional or cell-type enrichment from saved importance, without fitting.
     Enrich(workflow::Enrich),
     /// Profile amino-acid inputs and cache residue compositions without fitting.
@@ -195,6 +197,7 @@ fn main() -> Result<()> {
     let options = match &cli {
         Cli::AnnotateSites(a) => return a.execute(),
         Cli::Asr(a) => return a.execute(),
+        Cli::Combine(c) => return c.execute(),
         Cli::Enrich(e) => return e.execute(),
         Cli::Config {
             feature_mode,

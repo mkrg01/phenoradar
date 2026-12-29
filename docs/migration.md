@@ -3,8 +3,9 @@
 Keep the [v0.10.0 Python code and documentation](https://github.com/mkrg01/phenoradar/tree/v0.10.0)
 with previous analyses. Use that version to rerun an old YAML, load a
 Python model or reproduce a combined expression and amino-acid analysis.
-The Rust CLI fits the two feature modes separately. Its preprocessing,
-weighting and selection defaults differ from the Python release.
+The Rust CLI fits the two feature modes separately and can [combine saved
+predictions](combine.md) by averaging logits. This differs from the Python
+joint fit. Preprocessing, weighting and selection defaults also changed.
 
 ## Start from the original inputs
 

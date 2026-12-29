@@ -20,10 +20,10 @@ pub(super) fn digest(path: &Path) -> Result<String> {
 }
 
 #[derive(Serialize, Deserialize)]
-pub(super) struct Record<T = Stage> {
+pub(super) struct Record<T = Stage, M = Mode> {
     schema_version: u32,
     status: String,
-    pub(super) feature_mode: Mode,
+    pub(super) feature_mode: M,
     pub(super) execution_stage: T,
     pub(super) conditions: Vec<String>,
     version: String,
@@ -45,13 +45,8 @@ pub(super) struct Record<T = Stage> {
     pub(super) index_sha256: Option<String>,
 }
 
-impl<T: Serialize> Record<T> {
-    pub(super) fn create(
-        out: &Path,
-        mode: Mode,
-        stage: T,
-        conditions: Vec<String>,
-    ) -> Result<Self> {
+impl<T: Serialize, M: Serialize> Record<T, M> {
+    pub(super) fn create(out: &Path, mode: M, stage: T, conditions: Vec<String>) -> Result<Self> {
         let record = Record {
             schema_version: 1,
             status: "running".into(),
@@ -420,18 +415,23 @@ impl Plan {
     }
 }
 
-fn read_record(root: &Path) -> Result<Record<String>> {
+fn read_record(root: &Path) -> Result<Record<String, String>> {
     let path = root.join("run_metadata.json");
-    let record: Record<String> = serde_json::from_reader(
+    let record: Record<String, String> = serde_json::from_reader(
         File::open(&path).with_context(|| format!("read {}", path.display()))?,
     )?;
     ensure!(record.schema_version == 1, "unsupported run schema");
+    ensure!(
+        matches!(record.feature_mode.as_str(), "expression" | "amino_acid")
+            || (record.feature_mode == "combined" && record.execution_stage == "combine"),
+        "unknown report mode"
+    );
     Ok(record)
 }
 
 fn visit_artifacts(
     root: &Path,
-    record: &Record<String>,
+    record: &Record<String, String>,
     verify: bool,
     key: Option<&str>,
     mut visit: impl FnMut(Artifact) -> Result<()>,
@@ -515,10 +515,7 @@ pub fn inspect_summary(root: &Path, verify: bool, mut out: impl Write) -> Result
             Ok(())
         })?;
     }
-    let mode = match record.feature_mode {
-        Mode::Expression => "expression",
-        Mode::AminoAcid => "amino_acid",
-    };
+    let mode = &record.feature_mode;
     // A killed process cannot update its metadata, but the OS releases
     // the writer lock. Older runs have no lock and keep the recorded status.
     let interrupted = record.status == "running"

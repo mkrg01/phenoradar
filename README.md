@@ -77,6 +77,7 @@ Start with the [quickstart](docs/quickstart.md) or browse the
 - [Input formats and phenoradar_prep](docs/input-format.md)
 - [Training, fixed holdouts and model selection](docs/configuration.md)
 - [Results](docs/outputs.md) and [prediction on new samples](docs/prediction.md)
+- [Combining expression and amino-acid predictions](docs/combine.md)
 - [Statistical methods and reporting checklist](docs/methods.md)
 - [Figures](docs/figures.md), [enrichment](docs/enrichment.md),
   [phylogeny](docs/phylogeny.md) and [protein structures](docs/structures.md)

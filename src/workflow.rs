@@ -1,5 +1,6 @@
 //! The analysis stage selects the sample population. The native fitting
 //! paths own all preprocessing, selection, refitting and prediction.
+mod combine;
 mod enrich;
 pub(crate) mod figures;
 pub(crate) mod phylogeny;
@@ -17,6 +18,7 @@ use crate::{
     pipeline::Inputs,
 };
 use anyhow::{Context, Result, ensure};
+pub use combine::Combine;
 pub use enrich::Enrich;
 pub use figures::plot;
 pub use phylogeny::Asr;

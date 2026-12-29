@@ -213,6 +213,28 @@ of refits and all probabilities, including the full fit, strictly on the
 same side of 0.5. This [sensitivity analysis](prediction.md#sensitivity-to-individual-training-blocks)
 leaves the call unchanged and provides no confidence interval.
 
+## Combining predictions
+
+For each held-out observation, use the separately fitted expression and
+amino-acid logits from the same outer split, including the intercepts.
+The [paired comparison](combine.md) fixes both weights at one half.
+
+$$
+\eta_i = (\eta_{i,E} + \eta_{i,A})/2,\qquad
+p_i = (1 + \exp(-\eta_i))^{-1}.
+$$
+
+This gives the geometric mean of the two predicted odds. Compute it on
+the logit scale to retain information when probabilities round to zero or
+one. Use both final fits for prediction targets. For block sensitivity,
+combine the two refits omitting the same block before computing ranges.
+
+The procedure estimates no mixing parameter. Equal weights can still
+give a model with larger absolute logits more influence on the call.
+Compare probability scores as well as classification errors. Preselect
+the source conditions and pooling rule before assessing an independent
+test set.
+
 ## Importance and enrichment
 
 For a unit $j$, sum its contributions to the logit,

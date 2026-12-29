@@ -1,0 +1,12 @@
+# phenoradar combine EXPRESSION_RUN AMINO_ACID_RUN -c examples/combine.yml --out NEW
+# Set the exact condition name for each run containing more than one condition.
+expression_condition: null  # null selects the only condition
+amino_acid_condition: null  # null selects the only condition
+output_compression: zstd  # zstd or none
+# Omit figures to inherit the expression run's settings. To override them:
+# figures:
+#   enabled: true  # true or false
+#   trait_state_labels: ["Trait 0", "Trait 1"]
+#   group_display_name: Group
+#   group_labels: {}  # map group IDs to display names
+#   colors: {trait_0: "#293449", trait_1: "#00865F", accent: "#11678D"}  # hex RGB

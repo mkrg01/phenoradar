@@ -3327,3 +3327,179 @@ fn plot_rejects_missing_edited_and_shadow_tables() {
     assert!(cli(d, &args, false).contains("invalid artifact"));
     assert!(!d.join("plots").exists());
 }
+
+#[test]
+fn combine_replays_matched_folds_targets_and_omissions() {
+    let tmp = tempdir().unwrap();
+    let d = tmp.path();
+    for mode in MODES {
+        let cfg = fixture(d, mode, HOLDOUT);
+        fs::write(d.join("a.yml"), cfg).unwrap();
+        cli(d, &["run", "-c", "a.yml", "--out", mode], true);
+    }
+    assert!(
+        cli(
+            d,
+            &["combine", "expression", "amino_acid", "--out", "bad"],
+            false
+        )
+        .contains("expression_condition")
+    );
+    let args = [
+        "combine",
+        "expression",
+        "amino_acid",
+        "--out",
+        "out",
+        "-c",
+        "pair.yml",
+    ];
+    fs::write(
+        d.join("pair.yml"),
+        "expression_condition: All\namino_acid_condition: All\noutput_compression: none\n",
+    )
+    .unwrap();
+    cli(d, &args, true);
+    let out = d.join("out");
+    let summary = cli(d, &["inspect", "out", "--summary", "--verify"], true);
+    assert!(summary.contains("combined"));
+    for (path, key, n) in [
+        ("cv/prediction_cv", "fold_id", 2),
+        ("prediction/prediction", "sample_id", 4),
+        (
+            "prediction/prediction_robustness_by_block",
+            "omitted_block_id",
+            4,
+        ),
+    ] {
+        let rows = records(&out, path);
+        assert_eq!(rows.len(), 3 * n);
+        let sources = MODES.map(|m| records(&d.join(m), path));
+        for r in rows.iter().filter(|r| r["condition"] == "Combined") {
+            let [e, a] = sources.each_ref().map(|s| {
+                number(
+                    s.iter()
+                        .find(|p| p["condition"] == "All" && same(p, r, &[key, "sample_id"]))
+                        .unwrap(),
+                    "logit",
+                )
+            });
+            close(number(r, "logit"), (e + a) / 2.);
+            close(number(r, "prob"), 1. / (1. + (-(e + a) / 2.).exp()));
+        }
+    }
+    let metrics = records(&out, "model/metrics_final");
+    assert_eq!(metrics.len(), 6);
+    assert!(
+        metrics
+            .iter()
+            .any(|r| r["pool"] == "holdout" && r["n_samples"] == "2")
+    );
+    assert!(
+        metrics
+            .iter()
+            .any(|r| r["pool"] == "external_test" && r["n_samples"] == "1")
+    );
+    for r in records(&out, "prediction/prediction_robustness") {
+        assert_eq!(r["status"], "complete");
+        assert!(matches!(r["sample_id"].as_str(), "g" | "h"));
+    }
+    assert!(
+        records(&out, "model/feature_importance_by_mode")
+            .iter()
+            .all(|r| r["source_condition"] == "All")
+    );
+    cli(d, &["plot", "out", "--out", "redraw"], true);
+    assert_eq!(read(&out, "figures/index.tsv"), read(d, "redraw/index.tsv"));
+    cli(d, &args, false);
+    fs::write(d.join("expression/cv/prediction_cv.tsv"), "changed").unwrap();
+    let mut invalid = args;
+    invalid[4] = "changed";
+    assert!(cli(d, &invalid, false).contains("invalid artifact"));
+    assert!(!d.join("changed").exists());
+}
+
+#[test]
+fn combine_checks_splits_and_labels_and_audits_unpaired_targets() {
+    let tmp = tempdir().unwrap();
+    let d = tmp.path();
+    let run = |mode: &str, split: &str, dir: &str, replace: (&str, &str)| {
+        let cfg = fixture(d, mode, split).replace(
+            "  - {name: Pair, training_subset_col: pair, lambda: 0.5}\n",
+            "",
+        ) + "figures: {enabled: false}\n";
+        let meta = read(d, "meta.tsv").replace(replace.0, replace.1);
+        if !meta.contains("h\t") {
+            fs::write(d.join("og.fa"), read(d, "og.fa").replace(">h\nCK\n", "")).unwrap();
+        }
+        fs::write(d.join("meta.tsv"), meta).unwrap();
+        fs::write(d.join("a.yml"), cfg).unwrap();
+        cli(d, &["run", "-c", "a.yml", "--out", dir], true);
+    };
+    let logo = "{strategy: logo}";
+    run("expression", logo, "e", ("", ""));
+    let combine = |aa: &str, ok| cli(d, &["combine", "e", aa, "--out", "result"], ok);
+    run("amino_acid", HOLDOUT, "split", ("", ""));
+    assert!(combine("split", false).contains("different CV split plans"));
+    run("amino_acid", logo, "label", ("g\t0", "g\t1"));
+    assert!(combine("label", false).contains("different pool or label"));
+    run(
+        "amino_acid",
+        logo,
+        "train",
+        ("a\t0\t01\tx\nb\t1", "a\t1\t01\tx\nb\t0"),
+    );
+    assert!(combine("train", false).contains("different CV members"));
+    run("amino_acid", logo, "a", ("h\t\t\t\n", ""));
+    combine("a", true);
+    let export = |key: &str| cli(d, &["inspect", "result", "--table", key], true);
+    assert!(
+        export("prediction/target_pairing").contains("h\tdiscovery_inference\t\texpression_only")
+    );
+    assert_eq!(export("prediction/prediction").lines().count(), 4);
+    assert_eq!(
+        export("prediction/prediction_robustness_by_block")
+            .lines()
+            .count(),
+        10
+    );
+    assert!(!d.join("result/figures").exists());
+}
+
+#[test]
+fn combine_never_infers_stability_from_one_source() {
+    let tmp = tempdir().unwrap();
+    let d = tmp.path();
+    for mode in MODES {
+        let mut cfg = fixture(d, mode, HOLDOUT);
+        if mode == "amino_acid" {
+            cfg.push_str("final_fit: {block_robustness: false}\n");
+        }
+        fs::write(d.join("run.yml"), cfg).unwrap();
+        cli(d, &["run", "-c", "run.yml", "--out", mode], true);
+    }
+    fs::write(d.join("choice.yml"),"expression_condition: All\namino_acid_condition: All\noutput_compression: none\nfigures: {enabled: false}\n").unwrap();
+    cli(
+        d,
+        &[
+            "combine",
+            "expression",
+            "amino_acid",
+            "-c",
+            "choice.yml",
+            "--out",
+            "out",
+        ],
+        true,
+    );
+    let result = records(&d.join("out"), "prediction/prediction_robustness");
+    assert_eq!(result.len(), 6);
+    for r in result {
+        if r["condition"] == "Expression" {
+            assert_eq!(r["status"], "complete");
+        } else {
+            assert_eq!(r["status"], "unavailable");
+            assert!(r["robust"].is_empty());
+        }
+    }
+}

@@ -297,7 +297,7 @@ impl Report {
         name: &str,
         fold: &str,
         coord: &Coordinate,
-        training: TrainingLoss,
+        training: impl Into<Option<TrainingLoss>>,
         samples: &[Sample],
         pairs: &[(usize, f64)],
     ) -> Result<()> {
@@ -310,8 +310,11 @@ impl Report {
             Some(v) => v.scores,
             None => evaluate(samples, pairs, true)?,
         };
-        self.losses
-            .serialize((name, fold, training.0, pairs.len(), training.1, scores[0]))?;
+        // Saved predictions do not contain in-sample logits for a combined fit.
+        if let Some(training) = training.into() {
+            self.losses
+                .serialize((name, fold, training.0, pairs.len(), training.1, scores[0]))?;
+        }
         let counts = class_counts(samples, pairs);
         self.folds
             .serialize((name, fold, pairs.len(), scores, counts))?;
