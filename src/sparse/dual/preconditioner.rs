@@ -135,7 +135,7 @@ impl LowRank {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{active_product, cg};
+    use super::super::{Working, active_product, cg};
     use super::*;
 
     fn columns(n: usize) -> Vec<Cow<'static, [f64]>> {
@@ -188,7 +188,19 @@ mod tests {
         for (p, axis) in [(Some(&pc), &s), (Some(&pc), &new), (None, &s)] {
             let mut rhs = r.clone();
             project(&mut rhs, axis, den);
-            let u = cg(&x, &ids, axis, &rhs, l2, 1e-8, p).unwrap();
+            let u = cg(
+                Working {
+                    x: &x,
+                    compact: None,
+                },
+                &ids,
+                axis,
+                &rhs,
+                l2,
+                1e-8,
+                p,
+            )
+            .unwrap();
             let v: Vec<_> = axis.iter().zip(&u).map(|(a, b)| a * b).collect();
             let mut y = vec![0.; n];
             active_product(&x, &ids, &v, &mut Vec::new(), &mut y);

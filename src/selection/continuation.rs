@@ -146,6 +146,10 @@ pub(crate) struct Link<'a, 'b> {
     request: Option<Request>,
 }
 impl Link<'_, '_> {
+    pub(crate) fn budget(&self) -> &Budget {
+        self.store.budget
+    }
+
     pub fn at_alpha(mut self, ai: usize) -> Self {
         if let Some(req) = &mut self.request {
             req.ai = ai;

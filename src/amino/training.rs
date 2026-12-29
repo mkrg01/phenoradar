@@ -680,7 +680,8 @@ impl<'s> DatasetView<'s> {
                 && shared.gram.is_none()
                 && reuse.common.is_some()
             {
-                shared.gram = Some(x.gram_with_common(&data.held_out, reuse.common)?);
+                shared.gram =
+                    Some(x.gram_with_common(&data.held_out, reuse.common, reuse.budget)?);
             }
             visit(i, &|| Ok(x), &data, &mut shared)?;
         }

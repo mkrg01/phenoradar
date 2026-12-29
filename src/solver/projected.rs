@@ -56,6 +56,7 @@ pub(super) fn step(
     r: &[f64],
     lambda: f64,
     accuracy: CgAccuracy,
+    grouped: bool,
 ) -> Option<(f64, Vec<f64>, Vec<f64>)> {
     let n = a.len();
     let denominator = dot(s, s);
@@ -70,13 +71,7 @@ pub(super) fn step(
         component
     };
     let multiply = |v: &[f64], out: &mut [f64]| {
-        out.fill(0.);
-        for (j, (&x, &weight)) in v.iter().zip(s).enumerate() {
-            let factor = x * weight;
-            for (dest, &k) in out.iter_mut().zip(gram.col_as_slice(j)) {
-                *dest += factor * k;
-            }
-        }
+        gram_product(gram, v, s, out, grouped);
         for i in 0..n {
             out[i] = out[i] * s[i] + lambda * v[i];
         }
@@ -144,4 +139,43 @@ pub(super) fn step(
         return None;
     }
     Some((db, da, dz))
+}
+
+// Accumulate G diag(s) v in column order, including the last partial group.
+fn gram_product(gram: &Mat<f64>, v: &[f64], s: &[f64], out: &mut [f64], grouped: bool) {
+    out.fill(0.);
+    let mut j = 0;
+    if grouped {
+        while j + 4 <= v.len() {
+            let [a, b, c, d] = std::array::from_fn(|k| gram.col_as_slice(j + k));
+            let [h, i, k, l] = std::array::from_fn(|t| v[j + t] * s[j + t]);
+            for q in 0..out.len() {
+                out[q] += a[q] * h;
+                out[q] += b[q] * i;
+                out[q] += c[q] * k;
+                out[q] += d[q] * l;
+            }
+            j += 4;
+        }
+    }
+    for index in j..v.len() {
+        let factor = v[index] * s[index];
+        for (dest, &k) in out.iter_mut().zip(gram.col_as_slice(index)) {
+            *dest += factor * k;
+        }
+    }
+}
+
+#[test]
+fn grouped_products_preserve_column_order() {
+    for n in 1..=17 {
+        let g = Mat::from_fn(n, n, |i, j| ((i + 2 * j) as f64).sin());
+        let s: Vec<_> = (1..=n).map(|i| 1. / i as f64).collect();
+        let v: Vec<_> = s.iter().copied().rev().collect();
+        let mut expected = vec![0.; n];
+        let mut got = vec![0.; n];
+        gram_product(&g, &v, &s, &mut expected, false);
+        gram_product(&g, &v, &s, &mut got, true);
+        assert_eq!(expected, got);
+    }
 }

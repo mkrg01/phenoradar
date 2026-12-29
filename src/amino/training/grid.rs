@@ -128,7 +128,11 @@ impl<'a, 'd: 'a> Grid<'a, 'd> {
             let mut setup = None;
             if gram.is_none() {
                 let start = Instant::now();
-                *gram = Some((self.x)()?.gram(&self.data.held_out)?);
+                *gram = Some((self.x)()?.gram_with_common(
+                    &self.data.held_out,
+                    None,
+                    tuning.as_ref().map(Link::budget),
+                )?);
                 setup = Some(start.elapsed().as_secs_f64());
             }
             let accuracy = if tuning.is_some() {

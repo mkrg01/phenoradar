@@ -210,7 +210,7 @@ impl Loss<'_> {
         let limit = if gram.is_some() { 20 } else { 100 };
         self.iterate(
             gram.unwrap_or(x),
-            gram.map(|_| (method, CgAccuracy::Fixed)),
+            gram.map(|_| (method, CgAccuracy::Fixed, true)),
             limit,
             start,
             |a, b, r, steps, method| {
@@ -246,14 +246,15 @@ impl Loss<'_> {
     fn iterate<T>(
         &self,
         design: &Mat<f64>,
-        gram_method: Option<(RidgeMethod, CgAccuracy)>,
+        gram_method: Option<(RidgeMethod, CgAccuracy, bool)>,
         limit: usize,
         start: &mut RidgeStart,
         accept: impl Fn(&[f64], f64, &[f64], usize, &'static str) -> Option<T>,
     ) -> Result<T> {
         let warm = start.is_some();
-        let cg = gram_method
-            .and_then(|(method, accuracy)| method.use_cg(design.nrows()).then_some(accuracy));
+        let cg = gram_method.and_then(|(method, accuracy, grouped)| {
+            method.use_cg(design.nrows()).then_some((accuracy, grouped))
+        });
         let attempt = |start: &mut RidgeStart, cg| {
             self.iterate_once(design, gram_method.is_some(), cg, limit, start, &accept)
         };
@@ -273,7 +274,7 @@ impl Loss<'_> {
         &self,
         design: &Mat<f64>,
         sample: bool,
-        cg: Option<CgAccuracy>,
+        cg: Option<(CgAccuracy, bool)>,
         limit: usize,
         start: &mut RidgeStart,
         accept: impl Fn(&[f64], f64, &[f64], usize, &'static str) -> Option<T>,
@@ -315,8 +316,8 @@ impl Loss<'_> {
                     (self.w[i] * (sigmoid(t) * sigmoid(-t)).max(f64::EPSILON)).sqrt()
                 })
                 .collect();
-            let (db, da, dz) = if let Some(accuracy) = cg
-                && let Some(step) = projected::step(design, &a, &s, &r, self.lam, accuracy)
+            let (db, da, dz) = if let Some((accuracy, grouped)) = cg
+                && let Some(step) = projected::step(design, &a, &s, &r, self.lam, accuracy, grouped)
             {
                 cg_steps += 1;
                 step
@@ -447,7 +448,7 @@ impl<'a> KernelPath<'a> {
         };
         let fit = loss.iterate(
             self.gram,
-            Some((self.method, accuracy)),
+            Some((self.method, accuracy, X::GROUP_GRAM_COLUMNS)),
             50,
             &mut self.start,
             check,
@@ -1044,7 +1045,7 @@ mod tests {
         let a: Vec<_> = (0..11).map(|i| (i as f64 - 5.) / 100.).collect();
         let r: Vec<_> = (0..11).map(|i| (i as f64).cos() * 0.01).collect();
         for accuracy in [CgAccuracy::Fixed, CgAccuracy::Adaptive] {
-            let (_, da, dz) = projected::step(&k, &a, &s, &r, 1., accuracy).unwrap();
+            let (_, da, dz) = projected::step(&k, &a, &s, &r, 1., accuracy, true).unwrap();
             assert_eq!(dz, k.mul(&da));
         }
     }
@@ -1069,11 +1070,11 @@ mod tests {
             lam: 0.1,
         };
         let r = loss.residual(&a, 0.);
-        assert!(projected::step(&k, &a, &s, &r, 0.1, CgAccuracy::Fixed).is_none());
+        assert!(projected::step(&k, &a, &s, &r, 0.1, CgAccuracy::Fixed, false).is_none());
         let first = |method| {
             loss.iterate(
                 &k,
-                Some((method, CgAccuracy::Fixed)),
+                Some((method, CgAccuracy::Fixed, true)),
                 1,
                 &mut RidgeStart::default(),
                 |x, b, _, i, used| (i == 1).then(|| (x.to_vec(), b, used)),

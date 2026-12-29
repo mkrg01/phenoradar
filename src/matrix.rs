@@ -118,6 +118,12 @@ impl ResidualChange {
 /// Dense matrices lend columns directly. A packed design can decode only
 /// working columns and override the full scan to avoid dense conversion.
 pub trait ColumnDesign: Design {
+    /// Repeated values within a decoded column can be stored as sparse differences.
+    const COMPACT_DUAL: bool = false;
+    /// Try a safeguarded CG correction on the current LASSO face.
+    const LASSO_CG: bool = false;
+    /// Reuse one output tile across four columns in projected Ridge CG.
+    const GROUP_GRAM_COLUMNS: bool = false;
     /// Dense expression columns benefit from low-rank dual CG preconditioning.
     const PRECONDITION_CG: bool = false;
     /// Rescale the dual warm start between decreasing Elastic Net penalties.
@@ -158,6 +164,8 @@ pub trait ColumnDesign: Design {
     }
 }
 impl ColumnDesign for Mat<f64> {
+    const LASSO_CG: bool = true;
+    const GROUP_GRAM_COLUMNS: bool = true;
     const PRECONDITION_CG: bool = true;
     const SCALE_DUAL_START: bool = true;
 

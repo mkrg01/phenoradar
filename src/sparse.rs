@@ -146,31 +146,44 @@ struct State {
 }
 
 impl State {
-    fn refresh(&mut self, x: &[Cow<'_, [f64]>]) -> Result<()> {
+    fn refresh(&mut self, x: &[Cow<'_, [f64]>], parallel: bool) -> Result<()> {
         self.eta.fill(self.intercept);
-        self.norm = 0.;
-        // Repeated amino-acid patterns can yield over a million nonzero
-        // slopes. Avoid losing more than the gap tolerance to roundoff.
-        let mut correction = if x.len() > 4096 {
-            vec![0.; self.eta.len()]
-        } else {
-            vec![]
-        };
-        for (&b, col) in self.beta.iter().zip(x) {
-            if b != 0. {
-                self.norm += b.abs();
-                if correction.is_empty() {
+        self.norm = self.beta.iter().map(|b| b.abs()).sum();
+        if x.len() <= 4096 {
+            for (&b, col) in self.beta.iter().zip(x) {
+                if b != 0. {
                     for (z, &v) in self.eta.iter_mut().zip(col.iter()) {
                         *z += b * v;
                     }
-                } else {
-                    for ((z, c), &v) in self.eta.iter_mut().zip(&mut correction).zip(col.iter()) {
-                        let y = b * v - *c;
-                        let next = *z + y;
-                        *c = (next - *z) - y;
-                        *z = next;
+                }
+            }
+        } else {
+            // Repeated amino-acid patterns can yield over a million nonzero
+            // slopes. Keep compensated sums in feature order for each row.
+            let add = |start: usize, rows: &mut [f64], correction: &mut [f64]| {
+                for (&b, col) in self.beta.iter().zip(x) {
+                    if b != 0. {
+                        for ((z, c), &v) in rows.iter_mut().zip(&mut *correction).zip(&col[start..])
+                        {
+                            let y = b * v - *c;
+                            let next = *z + y;
+                            *c = (next - *z) - y;
+                            *z = next;
+                        }
                     }
                 }
+            };
+            if parallel {
+                const TILE: usize = 128;
+                self.eta
+                    .par_chunks_mut(TILE)
+                    .enumerate()
+                    .for_each(|(k, rows)| {
+                        add(k * TILE, rows, &mut [0.; TILE]);
+                    });
+            } else {
+                let mut correction = vec![0.; self.eta.len()];
+                add(0, &mut self.eta, &mut correction);
             }
         }
         self.intercept_grad = 0.;
@@ -278,6 +291,7 @@ pub struct SparsePath<'a, D: ColumnDesign> {
     previous: f64,
     adaptive: bool,
     columns: Vec<usize>,
+    compact: dual::Compact,
     working: Vec<Cow<'a, [f64]>>,
     balanced: Vec<f64>,
     cached: Option<cache::Cache>,
@@ -357,7 +371,7 @@ impl<'a, D: ColumnDesign> SparsePath<'a, D> {
             intercept_grad: 0.,
             curvature: 0.,
         };
-        state.refresh(&[])?;
+        state.refresh(&[], false)?;
         let mut path = Self {
             x,
             state,
@@ -368,6 +382,7 @@ impl<'a, D: ColumnDesign> SparsePath<'a, D> {
             previous: f64::INFINITY,
             adaptive: false,
             columns: vec![],
+            compact: dual::Compact::default(),
             working: vec![],
             balanced: vec![0.; n],
             pending: None,
@@ -648,7 +663,7 @@ impl<'a, D: ColumnDesign> SparsePath<'a, D> {
         }
         // Only coefficients carry over. Rebuild all residuals and bounds
         // for this design and give the new path its own iteration budget.
-        self.state.refresh(&self.working)?;
+        self.state.refresh(&self.working, false)?;
         self.refresh_scan(0.)
     }
 
@@ -729,9 +744,17 @@ impl<'a, D: ColumnDesign> SparsePath<'a, D> {
                     self.adaptive && rounds == 0,
                     &self.state.beta,
                 );
+                let compact = if D::COMPACT_DUAL && self.adaptive {
+                    self.compact.update(&self.columns, &self.working)
+                } else {
+                    None
+                };
                 if !dual::restricted(
                     &mut self.state,
-                    &self.working,
+                    dual::Working {
+                        x: &self.working,
+                        compact,
+                    },
                     pen,
                     inner,
                     &mut self.stats.sweeps,
@@ -816,9 +839,14 @@ impl<'a, D: ColumnDesign> SparsePath<'a, D> {
                     break;
                 }
                 full = worst <= stop || (pass + 1) % 10 == 0;
-                // Positive L2 gives a positive definite Hessian on every
-                // active set. Keep the original tie behavior for pure LASSO.
-                if pen.l2 > 0. && (pass + 1) % CG_SWEEP_INTERVAL == 0 {
+                // With no L2 the active Hessian can be singular. Use the
+                // guarded correction less often and keep pass 100 for exchange.
+                let correct = if pen.l2 > 0. {
+                    (pass + 1) % CG_SWEEP_INTERVAL == 0
+                } else {
+                    D::LASSO_CG && pass < 99 && (pass + 1) % 10 == 0
+                };
+                if correct {
                     q.cg_correction(s, x, pen, stop);
                     full = true;
                 } else if pen.l2 == 0. && pass == 99 && iteration >= 5 {
@@ -826,7 +854,7 @@ impl<'a, D: ColumnDesign> SparsePath<'a, D> {
                 }
             }
             s.advance(pen, &q)?;
-            s.refresh(x)?;
+            s.refresh(x, false)?;
         }
         unreachable!()
     }
@@ -1182,6 +1210,59 @@ mod tests {
             let mut p = make(alpha)?;
             p.tune();
             assert_eq!(p.initial_cap(), expected);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn wide_tuning_certifies_repeated_columns_on_original_scale() -> Result<()> {
+        // At logits ±log(3) each column has summed loss gradient -0.01.
+        // Exercise a growing tuning set and the ordinary outer-fit path.
+        struct Repeated(Mat<f64>);
+        impl Design for Repeated {
+            fn rows(&self) -> usize {
+                self.0.nrows()
+            }
+            fn cols(&self) -> usize {
+                self.0.ncols()
+            }
+            fn mul(&self, b: &[f64]) -> Vec<f64> {
+                self.0.mul(b)
+            }
+            fn transpose_mul(&self, v: &[f64]) -> Vec<f64> {
+                self.0.transpose_mul(v)
+            }
+        }
+        impl ColumnDesign for Repeated {
+            const COMPACT_DUAL: bool = true;
+            fn column(&self, j: usize) -> Cow<'_, [f64]> {
+                self.0.column(j)
+            }
+        }
+        let x = Repeated(Mat::from_fn(4, 10_000, |i, _| {
+            if i % 2 == 0 { -0.01 } else { 0.01 }
+        }));
+        for tune in [false, true] {
+            let mut path = SparsePath::new(
+                &x,
+                &[false, true, false, true],
+                &[1.; 4],
+                0.5,
+                Constraint::None,
+                Default::default(),
+            )?;
+            if tune {
+                path.tune();
+            }
+            let eta = 3f64.ln();
+            let model = path.solve_sparse(0.01 / (0.5 + 0.5 * eta / 100.))?;
+            assert_eq!(model.method, SparseMethod::DualNewton);
+            assert_eq!(model.coefficients.len(), x.cols());
+            assert!(model.certificate.dual_gap <= 1e-11);
+            assert!(model.certificate.kkt_max <= KKT_TOL);
+            for (&z, expected) in path.training_logits().iter().zip([-eta, eta, -eta, eta]) {
+                assert!((z - expected).abs() < 1e-8);
+            }
         }
         Ok(())
     }

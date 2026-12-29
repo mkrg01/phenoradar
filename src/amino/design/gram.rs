@@ -1,6 +1,7 @@
 //! Training and cross Gram products in ordered, bounded groups of OGs.
 use super::{AminoDesign, Index, NO_SINGLE, Segment};
 use crate::matrix::Design;
+use crate::selection::cache::Budget;
 use anyhow::{Result, ensure};
 use faer::{
     Accum, Mat, Par,
@@ -406,12 +407,13 @@ impl AminoDesign<'_> {
     /// Return X Xᵀ and X_valid Xᵀ, sharing the training residue masks,
     /// means and scales across both products.
     pub fn gram(&self, validation: &[usize]) -> Result<Gram> {
-        self.gram_with_common(validation, None)
+        self.gram_with_common(validation, None, None)
     }
     pub(crate) fn gram_with_common(
         &self,
         validation: &[usize],
         cache: Option<&CommonGram>,
+        budget: Option<&Budget>,
     ) -> Result<Gram> {
         if let Some(base) = cache {
             ensure!(
@@ -428,8 +430,22 @@ impl AminoDesign<'_> {
         let (n, v) = (self.rows(), validation.len());
         let bytes = (n + v).saturating_mul(size_of::<f64>());
         let panel = (PANEL_BYTES / bytes.max(1) / 2).clamp(1, 2048);
-        let batch = (PARTIAL_BYTES / n.saturating_mul(bytes).max(1))
-            .clamp(1, 8 * rayon::current_num_threads());
+        let part = n.saturating_mul(bytes).max(1);
+        let limit = 8 * rayon::current_num_threads();
+        // Large folds run one at a time. Borrow up to two extra batches
+        // from unused tuning cache while computing this Gram matrix.
+        // Holding the charge prevents parallel requests from overspending.
+        let extra = if n >= LARGE_GRAM && PARTIAL_BYTES / part < limit {
+            budget.and_then(|b| b.save((), 2 * PARTIAL_BYTES))
+        } else {
+            None
+        };
+        let capacity = if extra.is_some() {
+            3 * PARTIAL_BYTES
+        } else {
+            PARTIAL_BYTES
+        };
+        let batch = (capacity / part).clamp(1, limit);
         let mut groups = Vec::new();
         let (mut start, mut cols) = (0, 0);
         for (i, seg) in self.segments.iter().enumerate() {
@@ -897,7 +913,7 @@ fn cached_products_follow_training_masks_means_and_row_order() -> Result<()> {
     let train = [(0..170).rev().collect(), (170..LARGE_GRAM).rev().collect()];
     let mut x = AminoDesign::for_fold(&store, &train, Default::default(), &held, None, None)?;
     let direct = x.gram(&held)?;
-    let reused = x.gram_with_common(&held, Some(&base))?;
+    let reused = x.gram_with_common(&held, Some(&base), Some(&Budget::new(3 * PARTIAL_BYTES)))?;
     for (a, b) in [
         (&direct.train, &reused.train),
         (&direct.validation, &reused.validation),

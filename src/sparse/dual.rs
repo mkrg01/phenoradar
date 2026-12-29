@@ -2,6 +2,7 @@
 //! intercept. The signed weighted residual v satisfies sum(v) = 0.
 //! For fixed v the slope minimizer is soft_threshold(-X'v, l1) / l2,
 //! using the same one-sided threshold as the primal solver.
+mod compact;
 mod preconditioner;
 use super::{Penalty, State, balance, dot, dual_entropy, parallel_columns, reduce, sum};
 use crate::matrix::ColumnDesign;
@@ -9,6 +10,24 @@ use anyhow::{Result, ensure};
 use preconditioner::LowRank;
 use rayon::prelude::*;
 use std::borrow::Cow;
+
+pub(super) use compact::Compact;
+
+#[derive(Clone, Copy)]
+pub(super) struct Working<'a> {
+    pub x: &'a [Cow<'a, [f64]>],
+    pub compact: Option<&'a Compact>,
+}
+
+impl Working<'_> {
+    fn transpose(self, v: &[f64], out: &mut [f64]) {
+        if let Some(c) = self.compact {
+            c.transpose(self.x, v, out);
+        } else {
+            transpose(self.x, v, out);
+        }
+    }
+}
 
 const MAX_NEWTON_STEPS: usize = 100;
 const MAX_CG_STEPS: usize = 48;
@@ -65,29 +84,30 @@ fn stationary(state: &State, x: &[Cow<'_, [f64]>], pen: Penalty, goal: f64) -> b
 /// the global KKT conditions and duality gap after every restricted solve.
 pub(super) fn restricted(
     state: &mut State,
-    x: &[Cow<'_, [f64]>],
+    work: Working<'_>,
     pen: Penalty,
     goal: f64,
     sweeps: &mut usize,
     limit: usize,
     start: Start,
 ) -> Result<bool> {
+    let x = work.x;
     debug_assert!(pen.l2 > 0.);
     if stationary(state, x, pen, goal) {
         return Ok(true);
     }
-    let Some((intercept, beta)) = solve(state, x, pen, 0.25 * goal, sweeps, limit, start) else {
+    let Some((intercept, beta)) = solve(state, work, pen, 0.25 * goal, sweeps, limit, start) else {
         ensure!(*sweeps < limit, "dual Newton maxit exhausted");
         return Ok(false);
     };
     let previous = std::mem::replace(&mut state.beta, beta);
     let offset = std::mem::replace(&mut state.intercept, intercept);
-    if state.refresh(x).is_ok() && stationary(state, x, pen, goal) {
+    if state.refresh(x, work.compact.is_some()).is_ok() && stationary(state, x, pen, goal) {
         return Ok(true);
     }
     state.beta = previous;
     state.intercept = offset;
-    state.refresh(x)?;
+    state.refresh(x, work.compact.is_some())?;
     Ok(false)
 }
 
@@ -173,7 +193,7 @@ fn active_product(
 }
 
 fn cg(
-    x: &[Cow<'_, [f64]>],
+    work: Working<'_>,
     active: &[usize],
     s: &[f64],
     rhs: &[f64],
@@ -203,7 +223,11 @@ fn cg(
         for i in 0..n {
             v[i] = dir[i] * s[i];
         }
-        active_product(x, active, &v, &mut projections, &mut y);
+        if let Some(c) = work.compact {
+            c.active_product(work.x, active, &v, &mut y);
+        } else {
+            active_product(work.x, active, &v, &mut projections, &mut y);
+        }
         for i in 0..n {
             y[i] = y[i] * s[i] / l2 + dir[i];
         }
@@ -237,13 +261,14 @@ fn cg(
 
 fn solve(
     state: &State,
-    x: &[Cow<'_, [f64]>],
+    work: Working<'_>,
     pen: Penalty,
     goal: f64,
     sweeps: &mut usize,
     limit: usize,
     start: Start,
 ) -> Option<(f64, Vec<f64>)> {
+    let x = work.x;
     // Never share a factor across working sets, penalties or training folds.
     let mut pc: Option<LowRank> = None;
     let n = state.w.len();
@@ -255,7 +280,7 @@ fn solve(
     let mut beta = vec![0.; x.len()];
     let mut active = Vec::with_capacity(x.len());
     let mut g = vec![0.; x.len()];
-    transpose(x, &v, &mut g);
+    work.transpose(&v, &mut g);
     // Scaling v and X'v by the same ratio as L1 and L2 preserves
     // soft_threshold(-X'v, L1) / L2 and the free-intercept constraint.
     if start.scale < 1. {
@@ -286,10 +311,15 @@ fn solve(
             beta[j] = b;
             if b != 0. {
                 active.push(j);
-                for (z, &value) in rhs.iter_mut().zip(col.iter()) {
-                    *z += b * value;
+                if work.compact.is_none() {
+                    for (z, &value) in rhs.iter_mut().zip(col.iter()) {
+                        *z += b * value;
+                    }
                 }
             }
+        }
+        if let Some(c) = work.compact {
+            c.multiply(x, &active, &beta, &mut rhs);
         }
         let den = dot(&s, &s);
         let intercept = reduce(&h, &eta, |a, b| a * b) / den - dot(&h, &rhs) / den;
@@ -307,7 +337,13 @@ fn solve(
         // At the primal-dual solution both residual vectors agree. Check
         // the intercept and every working column before returning slopes.
         if sum(mismatch.iter().copied()).abs() <= goal
-            && x.iter().all(|col| dot(col, &mismatch).abs() <= goal)
+            && if work.compact.is_some() {
+                x.par_iter()
+                    .with_min_len(512)
+                    .all(|col| dot(col, &mismatch).abs() <= goal)
+            } else {
+                x.iter().all(|col| dot(col, &mismatch).abs() <= goal)
+            }
         {
             return Some((intercept, beta));
         }
@@ -322,7 +358,7 @@ fn solve(
         if start.precondition && pc.as_ref().is_none_or(|m| !m.matches(&active)) {
             pc = LowRank::build(x, &active, &s, &h, den, pen.l2);
         }
-        let solve_cg = |factor| cg(x, &active, &s, &rhs, pen.l2, tolerance, factor);
+        let solve_cg = |factor| cg(work, &active, &s, &rhs, pen.l2, tolerance, factor);
         let mut dir = match pc.as_ref() {
             Some(m) => solve_cg(Some(m)).or_else(|| solve_cg(None))?,
             None => solve_cg(None)?,
@@ -344,7 +380,7 @@ fn solve(
                 step = step.min(0.995 * pos / -d);
             }
         }
-        transpose(x, &dir, &mut dg);
+        work.transpose(&dir, &mut dg);
         let current = dual_entropy(&v, &state.w, 1.);
         loop {
             if step <= 1e-15 {

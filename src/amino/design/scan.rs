@@ -376,6 +376,8 @@ impl AminoDesign<'_> {
 }
 
 impl ColumnDesign for AminoDesign<'_> {
+    const COMPACT_DUAL: bool = true;
+
     fn column(&self, j: usize) -> Cow<'_, [f64]> {
         let (s, local) = self.locate(j);
         let mut col = vec![0.; self.rows()];

@@ -13,7 +13,32 @@ use crate::{
     solver::{self, Model, Problem},
 };
 use anyhow::{Result, ensure};
+use rayon::prelude::*;
 use std::{collections::HashSet, fs, path::Path};
+
+#[derive(Default)]
+struct BlockRefit {
+    logits: Vec<(String, Vec<f64>)>,
+    warnings: Vec<String>,
+}
+
+// Refit scratch is separate from the input and model-selection caches.
+// Estimate one dense design and three sample-space matrices per extra fit.
+// Beyond four simultaneous refits the extra memory gave little benefit.
+fn refit_width(threads: usize, rows: usize, columns: usize) -> usize {
+    let size = rows
+        .saturating_mul(columns.saturating_add(rows.saturating_mul(3)))
+        .saturating_mul(size_of::<f64>());
+    threads.clamp(1, 4).min(1 + (512 << 20) / size.max(1))
+}
+
+#[test]
+fn refits_limit_live_designs() {
+    assert_eq!(refit_width(1, 1000, 11000), 1);
+    assert_eq!(refit_width(16, 1000, 11000), 4);
+    assert_eq!(refit_width(16, 10000, 11000), 1);
+    assert_eq!(refit_width(16, usize::MAX, usize::MAX), 1);
+}
 
 pub(crate) struct Tables {
     models: Vec<Saved>,
@@ -209,16 +234,18 @@ impl Tables {
         };
         let input = pool.inputs;
         let available: HashSet<_> = data.names.iter().map(String::as_str).collect();
-        for fold in omissions(groups) {
+        let rows = groups.iter().map(|g| pool.eligible[g].len()).sum();
+        let width = refit_width(rayon::current_num_threads(), rows, input.data.names.len());
+        let one = |fold: &crate::split::Fold| -> Result<BlockRefit> {
+            let mut result = BlockRefit::default();
             let train = match pool.fit(&fold.training) {
                 Ok(t) => t,
                 Err(e) => {
-                    crate::workflow::warning!(
+                    result.warnings.push(format!(
                         "Warning: omit {} from {}: {e:#}",
-                        fold.id,
-                        input.config.conditions[arms[0]].name
-                    );
-                    continue;
+                        fold.id, input.config.conditions[arms[0]].name
+                    ));
+                    return Ok(result);
                 }
             };
             let mut problem = Problem::new(&train, input.config.solvers());
@@ -234,23 +261,41 @@ impl Tables {
                         &m,
                         None,
                     )),
-                    Err(e) => crate::workflow::warning!("Warning: {name}, omit {}: {e:#}", fold.id),
+                    Err(e) => result
+                        .warnings
+                        .push(format!("Warning: {name}, omit {}: {e:#}", fold.id)),
                 }
             }
             models.retain(|m| {
                 if m.genes().next().is_none() || m.genes().any(|g| available.contains(g)) {
                     return true;
                 }
-                crate::workflow::warning!(
+                result.warnings.push(format!(
                     "Warning: {}, omit {}: no model OGs in the targets",
-                    m.name,
-                    fold.id
-                );
+                    m.name, fold.id
+                ));
                 false
             });
             bundle::predict(&models, data, 0, |m, v| {
-                audit.add(&m.name, &fold.id, &v.logits)
+                result.logits.push((m.name.clone(), v.logits));
+                Ok(())
             })?;
+            Ok(result)
+        };
+        // Preserve serial output, including tie-breaking by first omission.
+        let mut folds = omissions(groups).peekable();
+        while folds.peek().is_some() {
+            let batch: Vec<_> = folds.by_ref().take(width).collect();
+            let results: Vec<_> = batch.par_iter().map(one).collect();
+            for (fold, result) in batch.iter().zip(results) {
+                let result = result?;
+                for message in result.warnings {
+                    crate::workflow::warn(message);
+                }
+                for (name, logits) in result.logits {
+                    audit.add(&name, &fold.id, &logits)?;
+                }
+            }
         }
         Ok(true)
     }

@@ -4,6 +4,7 @@ mod annotations;
 mod go;
 pub(crate) mod replay;
 pub(crate) use annotations::kegg_names;
+mod permutation;
 mod stats;
 
 use crate::{
@@ -582,13 +583,14 @@ impl Report {
                     .map(|(&m, &k)| stats::hypergeometric(n, m, active, k))
                     .collect()
             } else {
-                stats::random_set(
+                permutation::random_set(
                     &profiles,
                     &sizes,
                     &positive,
                     &observed,
                     self.options.n_draws,
                     self.options.seed,
+                    self.unit == "og",
                 )
             };
             let adjusted = stats::adjust(&p, c.cell);

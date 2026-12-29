@@ -29,12 +29,20 @@ sparse_solver:
 
 - `prox_newton` solves Newton subproblems by coordinate descent on a
   working set. Every five sweeps, Elastic Net can refine the active
-  slopes with up to 32 conjugate gradient (CG) steps.
+  slopes with up to 32 conjugate gradient (CG) steps. Expression LASSO
+  tries the same correction every ten sweeps through sweep 90. A step
+  must preserve the active signs or reach zero and reduce the quadratic.
 - `dual_newton` solves the logistic dual on each working set by
   semismooth Newton. Projected CG keeps the intercept free and tightens
   its relative tolerance from 0.05 to 1e-6 after six Newton steps.
   Large matrix products share the configured threads across features
-  and samples while preserving the summation order for each output.
+  and samples. During amino-acid tuning with at least 8,192 working
+  columns and up to 65,535 samples, the solver samples five entries
+  per column. If at least half the rows match their median, the solver
+  stores that value and the differences from it. CG combines projection
+  and accumulation in blocks of 512 columns, reduced in a fixed order.
+  Roundoff can differ from dense products. The solver checks stationarity
+  on the original columns.
   With at least 256 active expression features, CG uses a rank-32
   preconditioner based on the largest weighted centered column norms.
   Within a working set, Newton steps with identical active columns reuse
@@ -73,7 +81,9 @@ with little change in predictions, especially near pure LASSO.
 Identical training groups, membership and weights share preprocessing. A sample-space
 solve reuses its Gram matrix across penalties. Ridge computes one triangle
 of the Gram matrix. Cholesky uses the lower Hessian triangle and CG
-applies the Hessian without materializing it. Identical inner fits can serve
+applies the Hessian without materializing it. Expression CG reads four
+Gram columns together and accumulates them in column order.
+Identical inner fits can serve
 multiple outer folds. Each inner score uses its own validation groups.
 Expression candidates share the transformed validation matrix. During
 Ridge tuning with a sample Gram matrix, up to four λ values share one
@@ -173,6 +183,8 @@ samples that each omit at most two groups can share raw products for
 sites guaranteed to pass every training filter. Each fold still computes
 its own residue means and accounts for missing or unseen residues.
 OGs are processed in parallel, then added in a fixed order.
+From 512 samples, tuning can borrow 320 MiB of free model-selection
+cache to increase the partial Gram matrix budget from 160 to 480 MiB.
 During λ extensions, a cached pair of training and validation Gram
 matrices lets Ridge score candidates without rebuilding the residue
 columns. A QR retry reconstructs those columns on demand.
@@ -326,6 +338,14 @@ double-precision values and the indices of explicit zeros. Group prevalence
 uses bit counts. Filters, OG weights and scalers are fitted on training
 rows for each distinct fit. Changing labels or model settings does not
 invalidate a raw matrix with the same samples.
+
+Block robustness uses up to four concurrent expression refits. The
+thread count and estimated matrix sizes limit concurrency. Results
+are written in block order, including ties between omitted blocks.
+
+Expression enrichment visits drawn OGs in order when fewer than one in
+six has positive importance. Otherwise it scores 16 permutations together.
+Both paths preserve the seeded draws and the order of sums for each term.
 
 Run `cargo test --release --locked` for the synthetic reference, solver
 and partition checks.
