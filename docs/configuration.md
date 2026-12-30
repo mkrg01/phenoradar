@@ -104,7 +104,7 @@ conditions:
     alpha: [0, 0.1, 0.5, 0.9, 1]
     feature_weighting: cross
     lambda_scale: absolute
-    lambda: {min: 0.0001, max: 1, intervals_per_decade: 3}
+    lambda: {min: 0.0000001, max: 1000, intervals_per_decade: 3}
 ```
 
 Choose `regularization` per condition. See `examples/sparse.yml` to compare
@@ -138,34 +138,30 @@ give the actual λ.
 
 ## Lambda search
 
-The training templates use the following grid in each condition.
+Both training templates use a fixed grid of 31 absolute λ values per α.
 
 ```yaml
 lambda_scale: absolute
 lambda:
-  min: 0.0001
-  max: 1
+  min: 0.0000001
+  max: 1000
   intervals_per_decade: 3
 ```
 
 For `m = intervals_per_decade`, adjacent values differ by a factor of
 10^(1/m). Both endpoints are included. Set 0 < min < max and choose
-bounds for which m × log₁₀(max/min) is an integer. From 1 to 0.0001,
-m = 2, 3, 5 or 10 gives 9, 13, 21 or 41 initial values per α.
+bounds for which m × log₁₀(max/min) is an integer. From 10⁻⁷ to 10³,
+m = 2, 3, 5 or 10 gives 21, 31, 51 or 101 values per α.
 A list specifies the initial values directly. A positive scalar fixes λ.
 
 Control expansion for all conditions at the top level.
 
 ```yaml
 model_selection:
-  lambda_search: auto        # auto or fixed
+  lambda_search: fixed       # fixed (default) or auto
   max_lambda_extensions: 3   # positive integer, per alpha
   cache_mib: 512             # default 512 for expression, 1536 for amino acids
 ```
-
-The default grid starts with 13 values. At most three extensions can
-take its lower bound to 10⁻⁷ or its upper bound to 10³. To replay an older
-five-extension search, set `max_lambda_extensions: 5` and use its original grid.
 
 - `fixed` evaluates exactly the given grid or list.
 - `auto` includes 1 for ratio grids with multiple λ values. For each α and training set, compare
@@ -178,12 +174,20 @@ five-extension search, set `max_lambda_extensions: 5` and use its original grid.
   enters or the extension limit is reached. Then apply the usual score rule.
   This heuristic can miss a better minimum beyond the evaluated range.
   For explicit lists, extensions use three equal log intervals per decade.
-  This changes the previous 1–2–5 spacing. To replay specific candidates,
-  use a list and `fixed`.
+
+To reproduce the previous automatic search, use `lambda_search: auto`
+with `min: 0.0001`, `max: 1`, three intervals per decade and three extensions.
+Switching to `auto` alone starts from the configured grid.
+
+For each outer fold and final fit, PhenoRadar warns if the selected λ
+or ratio is the smallest or largest evaluated for the chosen α. This
+includes ties and `one_se` choices. A single λ has no boundary warning.
+Review warnings with `phenoradar inspect RUN --summary`. If needed, widen
+the grid and rerun selection.
 
 In `selection.tsv`, `lambda_extension` is 0 for the initial candidates,
 negative for lower decades and positive for upper decades.
-`lambda_search_status` records the stop reason per α. A warning and
+`lambda_search_status` is `fixed` for a fixed grid. In `auto`, a warning and
 `lower_limit`, `upper_limit` or `numeric_limit` flag an unresolved edge.
 The search follows the best mean for each α. The `one_se` rule runs
 afterwards, so its selected λ can be inside the grid even when the best

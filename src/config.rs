@@ -598,8 +598,8 @@ pub enum Metric {
 #[derive(Deserialize, serde::Serialize, Default, Debug, PartialEq, Eq, Clone, Copy)]
 #[serde(rename_all = "snake_case")]
 pub enum LambdaSearch {
-    #[default]
     Auto,
+    #[default]
     Fixed,
 }
 
@@ -626,7 +626,7 @@ impl Default for Selection {
             seed: seed(),
             selection_rule: Rule::Best,
             selection_metric: Metric::LogLoss,
-            lambda_search: LambdaSearch::Auto,
+            lambda_search: LambdaSearch::default(),
             max_lambda_extensions: 3,
             cache_mib: None,
             insufficient_groups_lambda: None,

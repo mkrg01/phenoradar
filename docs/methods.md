@@ -197,16 +197,19 @@ absolute λ.
    Groups listed only for validation remain held out.
 
 The templates fix $\alpha=0$ for expression (Weighted Ridge) and
-$\alpha=1$ for amino acids (Weighted LASSO). Both start with absolute
-$\lambda_k=10^{-k/3}$ for $k=0,\ldots,12$. If an Elastic Net grid is
-specified, each α has its own search.
+$\alpha=1$ for amino acids (Weighted LASSO). Both evaluate the same fixed
+grid of absolute penalties $\lambda_k=10^{3-k/3}$ for $k=0,\ldots,30$.
+Each α in an optional Elastic Net grid has its own search. A
+[boundary warning](configuration.md#lambda-search) identifies a selected
+endpoint without changing the chosen model.
+
+With `lambda_search: auto`, the grid can expand independently for each α.
 For absolute λ and $\alpha>0$, if every candidate has only an intercept
 in every inner fold, extend the grid downward. Such candidates all
 represent the same model within a fold. Otherwise extend only at a
 unique endpoint optimum, in the direction of that endpoint. Each step
 adds one decade with the same log spacing. Stop at an interior optimum,
 any other tie, ratio 1, a numerical limit or three extensions by default.
-`fixed` disables expansion. Report unresolved [boundary warnings](configuration.md#lambda-search).
 
 The default rule minimizes the arithmetic mean of inner-fold log losses.
 Alternatives maximize balanced accuracy or Matthews correlation coefficient

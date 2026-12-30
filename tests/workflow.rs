@@ -165,8 +165,9 @@ fn all_templates_and_saved_model_prediction() {
         assert!(cfg.contains(&format!("  - name: {name}")));
         assert!(cfg.contains(&format!("    regularization: {penalty}")));
         assert!(!cfg.lines().any(|l| l.trim_start().starts_with("alpha:")));
-        assert!(cfg.contains("min: 0.0001"));
-        assert!(cfg.contains("max: 1\n"));
+        assert!(cfg.contains("      min: 0.0000001\n"));
+        assert!(cfg.contains("      max: 1000\n"));
+        assert!(cfg.contains("lambda_search: fixed"));
         assert!(cfg.contains("max_lambda_extensions: 3"));
         assert!(cfg.contains("lambda_scale: absolute"));
         assert!(cfg.contains("intervals_per_decade: 3"));
@@ -224,13 +225,27 @@ fn all_templates_and_saved_model_prediction() {
         assert!(!gallery.contains("model_selection_grid.svg"));
         let info = cli(d, &["inspect", "full", "--summary"], true);
         assert!(
-            info.contains(&format!("3 extensions (alpha={alpha})")),
+            info.contains(&format!(
+                "selected lambda at the lower boundary (lambda=1e-7, alpha={alpha})"
+            )),
             "{info}"
         );
+        for (stage, fits) in [("model", 1), ("cv", 3)] {
+            let selection = cli(
+                d,
+                &["inspect", "full", "--table", &format!("{stage}/selection")],
+                true,
+            );
+            assert_eq!(selection.lines().skip(1).count(), fits * 31);
+        }
         let mixed = cfg.replace(
             &format!("    regularization: {penalty}"),
             "    regularization: elastic_net\n    alpha: [0, 0.1, 0.5, 0.9, 1]",
         );
+        let mixed = mixed
+            .replace("lambda_search: fixed", "lambda_search: auto")
+            .replace("min: 0.0000001", "min: 0.0001")
+            .replace("max: 1000", "max: 1");
         fs::write(d.join("mixed.yml"), mixed).unwrap();
         cli(d, &["run", "-c", "mixed.yml", "--out", "mixed"], true);
         let gallery = read(d, "mixed/figures/index.html");
@@ -527,6 +542,57 @@ fn close(x: f64, y: f64) {
 }
 fn same(a: &Row, b: &Row, keys: &[&str]) -> bool {
     keys.iter().all(|&k| a[k] == b[k])
+}
+
+#[test]
+fn fixed_grid_warns_only_for_the_final_choice_on_a_nontrivial_path() {
+    for mode in MODES {
+        let tmp = tempdir().unwrap();
+        let d = tmp.path();
+        let cfg = fixture(d, mode, "{strategy: logo}");
+        let header = cfg.split_once("model_selection:").unwrap().0;
+        // All slopes are zero: best keeps the first value, one_se takes the
+        // largest. The first value is interior in the unsorted three-point grid.
+        for rule in ["best", "one_se"] {
+            fs::write(
+                d.join("fixed.yml"),
+                format!(
+                    "{header}figures: {{enabled: false}}
+model_selection: {{selection_rule: {rule}}}
+conditions:
+  - {{name: mixed, regularization: elastic_net, alpha: [0.5, 1], lambda: [100, 1000, 10]}}
+  - {{name: low, regularization: lasso, lambda: [10, 100]}}
+  - {{name: scalar, regularization: lasso, lambda: 10}}
+  - {{name: alpha_only, regularization: elastic_net, alpha: [0.5, 1], lambda: 10}}
+"
+                ),
+            )
+            .unwrap();
+            cli(d, &["fit", "-c", "fixed.yml", "--out", rule], true);
+            let meta: serde_json::Value =
+                serde_json::from_str(&read(&d.join(rule), "run_metadata.json")).unwrap();
+            let warnings: Vec<_> = meta["warnings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|w| w.as_str().unwrap())
+                .filter(|s| s.contains("boundary"))
+                .collect();
+            if rule == "best" {
+                assert_eq!(warnings.len(), 1, "{warnings:?}");
+                assert!(warnings[0].contains("condition low, final fit, selected lambda at the lower boundary (lambda=1e1, alpha=1)"));
+            } else {
+                assert_eq!(warnings.len(), 2, "{warnings:?}");
+                assert!(warnings.iter().all(|w| w.contains("upper boundary")));
+                assert!(
+                    warnings
+                        .iter()
+                        .any(|w| w.contains("condition mixed,")
+                            && w.contains("lambda=1e3, alpha=0.5"))
+                );
+            }
+        }
+    }
 }
 
 #[test]
@@ -3475,6 +3541,7 @@ fn combine_uses_each_modes_default_model_without_selectors() {
         let resolved = read(&d.join(mode), "resolved_config.yml");
         assert!(resolved.contains(&format!("feature_weighting: {weight}")));
         assert!(resolved.contains(&format!("regularization: {penalty}")));
+        assert!(resolved.contains("lambda_search: fixed"));
         assert!(resolved.contains("max_lambda_extensions: 3"));
     }
     cli(

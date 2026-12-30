@@ -208,6 +208,34 @@ impl Search {
         }
         let candidates: Vec<_> = points.iter().map(|(p, _)| p.score).collect();
         let best = choose(&candidates, opt.selection_metric, opt.selection_rule)?;
+        // Check the final choice (including one_se) on its own alpha path.
+        // Explicit lists may be unsorted. A single lambda has no search boundary.
+        let (selected, status) = points[best];
+        let penalty = selected.penalty;
+        let path = &self.branches[selected.request.ai].points;
+        if path.len() > 1 {
+            let lower = path.iter().all(|p| p.penalty.lambda >= penalty.lambda);
+            let upper = path.iter().all(|p| p.penalty.lambda <= penalty.lambda);
+            let edge = if lower && status != "lower_limit" {
+                Some("lower")
+            } else if upper && status != "upper_limit" {
+                Some("upper")
+            } else {
+                None
+            };
+            if let Some(edge) = edge {
+                crate::workflow::warning!(
+                    "Warning: condition {name}, {fit}, selected lambda at the {edge} boundary ({}={:e}, alpha={})",
+                    if penalty.scale == LambdaScale::Ratio {
+                        "lambda ratio"
+                    } else {
+                        "lambda"
+                    },
+                    penalty.lambda,
+                    penalty.alpha
+                );
+            }
+        }
         Ok((points, best))
     }
 }
@@ -216,6 +244,13 @@ impl Search {
 mod tests {
     use super::*;
     use crate::config::{Alpha, Metric, Regularization};
+
+    fn automatic() -> Selection {
+        Selection {
+            lambda_search: LambdaSearch::Auto,
+            ..Selection::default()
+        }
+    }
 
     fn condition(scale: LambdaScale) -> Condition {
         Condition {
@@ -254,7 +289,7 @@ mod tests {
             check_grid(initial, 2 * m + 1, m);
             let opt = Selection {
                 max_lambda_extensions: 2,
-                ..Default::default()
+                ..automatic()
             };
             let mut search = Search::new(0, &a, &opt);
             for _ in 0..3 {
@@ -309,7 +344,7 @@ mod tests {
     #[test]
     fn separate_alpha_searches_can_reverse_the_initial_winner() -> Result<()> {
         let a = condition(LambdaScale::Ratio);
-        let opt = Selection::default();
+        let opt = automatic();
         let mut s = Search::new(3, &a, &opt);
         let mut batch = Batch::new();
         s.request(&mut batch);
@@ -345,7 +380,7 @@ mod tests {
         let opt = Selection {
             selection_metric: Metric::Mcc,
             max_lambda_extensions: 1,
-            ..Default::default()
+            ..automatic()
         };
         let mut s = Search::new(0, &a, &opt);
         s.advance(
@@ -388,7 +423,7 @@ mod tests {
         let a = condition(LambdaScale::Ratio);
         let opt = Selection {
             selection_rule: Rule::OneSe,
-            ..Default::default()
+            ..automatic()
         };
         let mut s = Search::new(0, &a, &opt);
         s.advance(
@@ -427,7 +462,7 @@ mod tests {
         a.alpha = Some(Alpha::Grid(vec![0., 0.5, 1.]));
         let opt = Selection {
             max_lambda_extensions: 2,
-            ..Default::default()
+            ..automatic()
         };
         let mut s = Search::new(0, &a, &opt);
         // Ridge is excluded. The middle alpha has one active fit despite a tie.
@@ -457,7 +492,7 @@ mod tests {
         a.alpha = Some(Alpha::Fixed(0.5));
         let opt = Selection {
             max_lambda_extensions: 5,
-            ..Selection::default()
+            ..automatic()
         };
         let mut s = Search::new(0, &a, &opt);
         for _ in 0..=opt.max_lambda_extensions {
@@ -519,7 +554,7 @@ mod tests {
     fn each_alpha_requests_only_its_next_needed_decade() -> Result<()> {
         let a = condition(LambdaScale::Ratio);
         let arms = std::slice::from_ref(&a);
-        let opt = Selection::default();
+        let opt = automatic();
         let mut search = Search::new(0, &a, &opt);
         let mut batch = Batch::new();
         search.request(&mut batch);

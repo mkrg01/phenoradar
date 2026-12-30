@@ -49,10 +49,10 @@ selection on all labeled groups. Check the saved outputs before reusing it.
 4. When present, `figures/evidence.tsv` links errors and unlabeled positive
    calls to individual plots. Search the gallery for a sample ID.
 
-On these small examples, `lower_limit` warnings are expected. The best score
-was still at the smallest λ after the last allowed extension. A completed
-run can have this warning. Check the [search limits](configuration.md#lambda-search)
-before drawing conclusions from your own data.
+On these small examples, warnings about selecting the smallest λ are
+expected. The run still completes. On your own data, review the
+[search limits](configuration.md#lambda-search) if a selected λ is at
+either end of the grid.
 
 ## Score new samples
 

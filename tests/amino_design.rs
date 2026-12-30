@@ -1005,7 +1005,8 @@ const SELECT_GRID:&str="conditions:
   - {name: Elastic, regularization: elastic_net, feature_weighting: site_cross, alpha: [0.2, 0.9], lambda_scale: ratio, lambda: [0.1, 0.5]}
   - {name: Lasso, regularization: lasso, feature_weighting: site_cross, lambda_scale: ratio, lambda: [0.1, 0.5]}
 ";
-const SELECT_OPT: &str = "model_selection: {inner_cv_strategy: logo, selection_metric: log_loss}\n";
+const SELECT_OPT: &str =
+    "model_selection: {lambda_search: auto, inner_cv_strategy: logo, selection_metric: log_loss}\n";
 const FIXED_OPT: &str = "model_selection: {lambda_search: fixed, inner_cv_strategy: logo, selection_metric: log_loss}\n";
 
 #[test]

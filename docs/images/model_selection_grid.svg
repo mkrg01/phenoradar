@@ -1,13 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="176.389mm" height="56.092mm" viewBox="0 0 500 159" font-family="Arial, Liberation Sans, sans-serif" font-size="7" fill="#20262B" role="img">
+<svg xmlns="http://www.w3.org/2000/svg" width="205.317mm" height="56.092mm" viewBox="0 0 582 159" font-family="Arial, Liberation Sans, sans-serif" font-size="7" fill="#20262B" role="img">
 <title>Weighted Elastic Net · model · model_selection_grid </title>
-<rect width="500" height="159" fill="#FFFFFF"/>
+<rect width="582" height="159" fill="#FFFFFF"/>
 <text x="6.00" y="10.00" text-anchor="start">Mean inner CV log loss (log scale)</text>
 <defs><linearGradient id="scale-393"><stop offset="0" stop-color="#11678D"/><stop offset="0.05" stop-color="#1C6E92"/><stop offset="0.1" stop-color="#267597"/><stop offset="0.15" stop-color="#317B9C"/><stop offset="0.2" stop-color="#3C82A1"/><stop offset="0.25" stop-color="#4789A6"/><stop offset="0.3" stop-color="#5190AB"/><stop offset="0.35" stop-color="#5C96B0"/><stop offset="0.4" stop-color="#679DB5"/><stop offset="0.45" stop-color="#71A4BA"/><stop offset="0.5" stop-color="#7CABBF"/><stop offset="0.55" stop-color="#87B1C4"/><stop offset="0.6" stop-color="#91B8C9"/><stop offset="0.65" stop-color="#9CBFCE"/><stop offset="0.7" stop-color="#A7C6D3"/><stop offset="0.75" stop-color="#B2CCD8"/><stop offset="0.8" stop-color="#BCD3DD"/><stop offset="0.85" stop-color="#C7DAE2"/><stop offset="0.9" stop-color="#D2E1E7"/><stop offset="0.95" stop-color="#DCE7EC"/><stop offset="1" stop-color="#E7EEF1"/></linearGradient></defs><rect x="120.000" y="5.000" width="66.000" height="5.000" fill="url(#scale-393)"/>
 <text x="120.00" y="20.00" text-anchor="middle">2.07e-6</text>
 <text x="186.00" y="20.00" text-anchor="middle">0.693</text>
 <text x="153.00" y="20.00" text-anchor="middle">1.20e-3</text>
-<polygon points="447.000,4.600 450.400,8.000 447.000,11.400 443.600,8.000" fill="#20262B" stroke="#FFFFFF" stroke-width="0.4"/>
-<text x="454.00" y="10.00" text-anchor="start">Selected</text>
+<polygon points="529.000,4.600 532.400,8.000 529.000,11.400 525.600,8.000" fill="#20262B" stroke="#FFFFFF" stroke-width="0.4"/>
+<text x="536.00" y="10.00" text-anchor="start">Selected</text>
 <g transform="rotate(-90 8 69)">
 <text x="8.00" y="69.00" text-anchor="middle">α</text>
 </g><text x="40.00" y="39.30" text-anchor="end">0</text>
@@ -15,271 +15,379 @@
 <text x="40.00" y="71.30" text-anchor="end">0.5</text>
 <text x="40.00" y="87.30" text-anchor="end">0.9</text>
 <text x="40.00" y="103.30" text-anchor="end">1</text>
-<g transform="translate(55.11363636363636 112) rotate(-90)">
+<g transform="translate(53.5 112) rotate(-90)">
 <text x="0.00" y="2.30" text-anchor="end">1.00e-7</text>
-</g><g transform="translate(75.3409090909091 112) rotate(-90)">
+</g><g transform="translate(70.5 112) rotate(-90)">
 <text x="0.00" y="2.30" text-anchor="end">2.15e-7</text>
-</g><g transform="translate(95.56818181818181 112) rotate(-90)">
+</g><g transform="translate(87.5 112) rotate(-90)">
 <text x="0.00" y="2.30" text-anchor="end">4.64e-7</text>
-</g><g transform="translate(115.79545454545455 112) rotate(-90)">
+</g><g transform="translate(104.5 112) rotate(-90)">
 <text x="0.00" y="2.30" text-anchor="end">1.00e-6</text>
-</g><g transform="translate(136.02272727272725 112) rotate(-90)">
+</g><g transform="translate(121.5 112) rotate(-90)">
 <text x="0.00" y="2.30" text-anchor="end">2.15e-6</text>
-</g><g transform="translate(156.25 112) rotate(-90)">
+</g><g transform="translate(138.5 112) rotate(-90)">
 <text x="0.00" y="2.30" text-anchor="end">4.64e-6</text>
-</g><g transform="translate(176.47727272727272 112) rotate(-90)">
+</g><g transform="translate(155.5 112) rotate(-90)">
 <text x="0.00" y="2.30" text-anchor="end">1.00e-5</text>
-</g><g transform="translate(196.70454545454544 112) rotate(-90)">
+</g><g transform="translate(172.5 112) rotate(-90)">
 <text x="0.00" y="2.30" text-anchor="end">2.15e-5</text>
-</g><g transform="translate(216.9318181818182 112) rotate(-90)">
+</g><g transform="translate(189.5 112) rotate(-90)">
 <text x="0.00" y="2.30" text-anchor="end">4.64e-5</text>
-</g><g transform="translate(237.1590909090909 112) rotate(-90)">
+</g><g transform="translate(206.5 112) rotate(-90)">
 <text x="0.00" y="2.30" text-anchor="end">1.00e-4</text>
-</g><g transform="translate(257.3863636363636 112) rotate(-90)">
+</g><g transform="translate(223.5 112) rotate(-90)">
 <text x="0.00" y="2.30" text-anchor="end">2.15e-4</text>
-</g><g transform="translate(277.6136363636364 112) rotate(-90)">
+</g><g transform="translate(240.5 112) rotate(-90)">
 <text x="0.00" y="2.30" text-anchor="end">4.64e-4</text>
-</g><g transform="translate(297.8409090909091 112) rotate(-90)">
+</g><g transform="translate(257.5 112) rotate(-90)">
 <text x="0.00" y="2.30" text-anchor="end">1.00e-3</text>
-</g><g transform="translate(318.0681818181818 112) rotate(-90)">
+</g><g transform="translate(274.5 112) rotate(-90)">
 <text x="0.00" y="2.30" text-anchor="end">2.15e-3</text>
-</g><g transform="translate(338.29545454545456 112) rotate(-90)">
+</g><g transform="translate(291.5 112) rotate(-90)">
 <text x="0.00" y="2.30" text-anchor="end">4.64e-3</text>
-</g><g transform="translate(358.52272727272725 112) rotate(-90)">
+</g><g transform="translate(308.5 112) rotate(-90)">
 <text x="0.00" y="2.30" text-anchor="end">0.01</text>
-</g><g transform="translate(378.75 112) rotate(-90)">
+</g><g transform="translate(325.5 112) rotate(-90)">
 <text x="0.00" y="2.30" text-anchor="end">0.022</text>
-</g><g transform="translate(398.9772727272727 112) rotate(-90)">
+</g><g transform="translate(342.5 112) rotate(-90)">
 <text x="0.00" y="2.30" text-anchor="end">0.046</text>
-</g><g transform="translate(419.20454545454544 112) rotate(-90)">
+</g><g transform="translate(359.5 112) rotate(-90)">
 <text x="0.00" y="2.30" text-anchor="end">0.1</text>
-</g><g transform="translate(439.4318181818182 112) rotate(-90)">
+</g><g transform="translate(376.5 112) rotate(-90)">
 <text x="0.00" y="2.30" text-anchor="end">0.215</text>
-</g><g transform="translate(459.6590909090909 112) rotate(-90)">
+</g><g transform="translate(393.5 112) rotate(-90)">
 <text x="0.00" y="2.30" text-anchor="end">0.464</text>
-</g><g transform="translate(479.8863636363636 112) rotate(-90)">
+</g><g transform="translate(410.5 112) rotate(-90)">
 <text x="0.00" y="2.30" text-anchor="end">1</text>
-</g><g><title>α = 0, λ = 0.0000001, Mean inner CV log loss = 0.00003581937353585614</title>
-<rect x="45.500" y="29.500" width="19.227" height="15.000" fill="#4185A3"/>
-</g><g><title>α = 0, λ = 0.00000021544346900318867, Mean inner CV log loss = 0.00005864776742824713</title>
-<rect x="65.727" y="29.500" width="19.227" height="15.000" fill="#498AA7"/>
-</g><g><title>α = 0, λ = 0.00000046415888336127725, Mean inner CV log loss = 0.00009594407160500224</title>
-<rect x="85.955" y="29.500" width="19.227" height="15.000" fill="#5290AB"/>
-</g><g><title>α = 0, λ = 0.000001, Mean inner CV log loss = 0.00015681106868892437</title>
-<rect x="106.182" y="29.500" width="19.227" height="15.000" fill="#5A95AF"/>
-</g><g><title>α = 0, λ = 0.0000021544346900318822, Mean inner CV log loss = 0.00025601656404895617</title>
-<rect x="126.409" y="29.500" width="19.227" height="15.000" fill="#629AB3"/>
-</g><g><title>α = 0, λ = 0.000004641588833612782, Mean inner CV log loss = 0.0004174535538547159</title>
-<rect x="146.636" y="29.500" width="19.227" height="15.000" fill="#6A9FB7"/>
-</g><g><title>α = 0, λ = 0.00001, Mean inner CV log loss = 0.0006796415542208675</title>
-<rect x="166.864" y="29.500" width="19.227" height="15.000" fill="#72A4BB"/>
-</g><g><title>α = 0, λ = 0.000021544346900318823, Mean inner CV log loss = 0.0011043986997681511</title>
-<rect x="187.091" y="29.500" width="19.227" height="15.000" fill="#7BAABE"/>
-</g><g><title>α = 0, λ = 0.00004641588833612782, Mean inner CV log loss = 0.0017903835048204743</title>
-<rect x="207.318" y="29.500" width="19.227" height="15.000" fill="#83AFC2"/>
-</g><g><title>α = 0, λ = 0.0001, Mean inner CV log loss = 0.0028940637591423385</title>
-<rect x="227.545" y="29.500" width="19.227" height="15.000" fill="#8BB4C6"/>
-</g><g><title>α = 0, λ = 0.00021544346900318845, Mean inner CV log loss = 0.004662056711733777</title>
-<rect x="247.773" y="29.500" width="19.227" height="15.000" fill="#93B9CA"/>
-</g><g><title>α = 0, λ = 0.00046415888336127773, Mean inner CV log loss = 0.007481220093569691</title>
-<rect x="268.000" y="29.500" width="19.227" height="15.000" fill="#9BBECD"/>
-</g><g><title>α = 0, λ = 0.001, Mean inner CV log loss = 0.01195731695175517</title>
-<rect x="288.227" y="29.500" width="19.227" height="15.000" fill="#A3C3D1"/>
-</g><g><title>α = 0, λ = 0.0021544346900318843, Mean inner CV log loss = 0.01904065561071328</title>
-<rect x="308.455" y="29.500" width="19.227" height="15.000" fill="#ABC8D5"/>
-</g><g><title>α = 0, λ = 0.004641588833612777, Mean inner CV log loss = 0.030226636713075867</title>
-<rect x="328.682" y="29.500" width="19.227" height="15.000" fill="#B2CDD8"/>
+</g><g transform="translate(427.5 112) rotate(-90)">
+<text x="0.00" y="2.30" text-anchor="end">2.154</text>
+</g><g transform="translate(444.5 112) rotate(-90)">
+<text x="0.00" y="2.30" text-anchor="end">4.642</text>
+</g><g transform="translate(461.5 112) rotate(-90)">
+<text x="0.00" y="2.30" text-anchor="end">10</text>
+</g><g transform="translate(478.5 112) rotate(-90)">
+<text x="0.00" y="2.30" text-anchor="end">21.544</text>
+</g><g transform="translate(495.5 112) rotate(-90)">
+<text x="0.00" y="2.30" text-anchor="end">46.416</text>
+</g><g transform="translate(512.5 112) rotate(-90)">
+<text x="0.00" y="2.30" text-anchor="end">100</text>
+</g><g transform="translate(529.5 112) rotate(-90)">
+<text x="0.00" y="2.30" text-anchor="end">215.443</text>
+</g><g transform="translate(546.5 112) rotate(-90)">
+<text x="0.00" y="2.30" text-anchor="end">464.159</text>
+</g><g transform="translate(563.5 112) rotate(-90)">
+<text x="0.00" y="2.30" text-anchor="end">1.00e3</text>
+</g><g><title>α = 0, λ = 0.0000001, Mean inner CV log loss = 0.000035819373535856025</title>
+<rect x="45.500" y="29.500" width="16.000" height="15.000" fill="#4185A3"/>
+</g><g><title>α = 0, λ = 0.00000021544346900318867, Mean inner CV log loss = 0.00005864776742824725</title>
+<rect x="62.500" y="29.500" width="16.000" height="15.000" fill="#498AA7"/>
+</g><g><title>α = 0, λ = 0.00000046415888336127725, Mean inner CV log loss = 0.00009594407160500235</title>
+<rect x="79.500" y="29.500" width="16.000" height="15.000" fill="#5290AB"/>
+</g><g><title>α = 0, λ = 0.000001, Mean inner CV log loss = 0.00015681106868892426</title>
+<rect x="96.500" y="29.500" width="16.000" height="15.000" fill="#5A95AF"/>
+</g><g><title>α = 0, λ = 0.0000021544346900318865, Mean inner CV log loss = 0.0002560165640489558</title>
+<rect x="113.500" y="29.500" width="16.000" height="15.000" fill="#629AB3"/>
+</g><g><title>α = 0, λ = 0.000004641588833612773, Mean inner CV log loss = 0.0004174535538511513</title>
+<rect x="130.500" y="29.500" width="16.000" height="15.000" fill="#6A9FB7"/>
+</g><g><title>α = 0, λ = 0.00001, Mean inner CV log loss = 0.0006796415542208674</title>
+<rect x="147.500" y="29.500" width="16.000" height="15.000" fill="#72A4BB"/>
+</g><g><title>α = 0, λ = 0.000021544346900318823, Mean inner CV log loss = 0.0011043986997681503</title>
+<rect x="164.500" y="29.500" width="16.000" height="15.000" fill="#7BAABE"/>
+</g><g><title>α = 0, λ = 0.00004641588833612782, Mean inner CV log loss = 0.0017903835048185101</title>
+<rect x="181.500" y="29.500" width="16.000" height="15.000" fill="#83AFC2"/>
+</g><g><title>α = 0, λ = 0.0001, Mean inner CV log loss = 0.002894063759142343</title>
+<rect x="198.500" y="29.500" width="16.000" height="15.000" fill="#8BB4C6"/>
+</g><g><title>α = 0, λ = 0.00021544346900318823, Mean inner CV log loss = 0.004662056711733777</title>
+<rect x="215.500" y="29.500" width="16.000" height="15.000" fill="#93B9CA"/>
+</g><g><title>α = 0, λ = 0.0004641588833612782, Mean inner CV log loss = 0.007481220093569697</title>
+<rect x="232.500" y="29.500" width="16.000" height="15.000" fill="#9BBECD"/>
+</g><g><title>α = 0, λ = 0.001, Mean inner CV log loss = 0.011957316951755165</title>
+<rect x="249.500" y="29.500" width="16.000" height="15.000" fill="#A3C3D1"/>
+</g><g><title>α = 0, λ = 0.002154434690031882, Mean inner CV log loss = 0.01904065561071326</title>
+<rect x="266.500" y="29.500" width="16.000" height="15.000" fill="#ABC8D5"/>
+</g><g><title>α = 0, λ = 0.004641588833612782, Mean inner CV log loss = 0.030226636713075874</title>
+<rect x="283.500" y="29.500" width="16.000" height="15.000" fill="#B2CDD8"/>
 </g><g><title>α = 0, λ = 0.01, Mean inner CV log loss = 0.04785836786904229</title>
-<rect x="348.909" y="29.500" width="19.227" height="15.000" fill="#BAD2DC"/>
-</g><g><title>α = 0, λ = 0.021544346900318832, Mean inner CV log loss = 0.07550882075418086</title>
-<rect x="369.136" y="29.500" width="19.227" height="15.000" fill="#C2D6E0"/>
-</g><g><title>α = 0, λ = 0.046415888336127795, Mean inner CV log loss = 0.11824695626565312</title>
-<rect x="389.364" y="29.500" width="19.227" height="15.000" fill="#C9DBE3"/>
-</g><g><title>α = 0, λ = 0.1, Mean inner CV log loss = 0.18214824843451202</title>
-<rect x="409.591" y="29.500" width="19.227" height="15.000" fill="#D1E0E6"/>
-</g><g><title>α = 0, λ = 0.2154434690031884, Mean inner CV log loss = 0.27145068074977136</title>
-<rect x="429.818" y="29.500" width="19.227" height="15.000" fill="#D7E4EA"/>
-</g><g><title>α = 0, λ = 0.4641588833612779, Mean inner CV log loss = 0.3814412153650492</title>
-<rect x="450.045" y="29.500" width="19.227" height="15.000" fill="#DDE8EC"/>
-</g><g><title>α = 0, λ = 1, Mean inner CV log loss = 0.49217579957534857</title>
-<rect x="470.273" y="29.500" width="19.227" height="15.000" fill="#E1EAEE"/>
-</g><g><title>α = 0.1, λ = 0.0000001, Mean inner CV log loss = 0.000033589446153520195</title>
-<rect x="45.500" y="45.500" width="19.227" height="15.000" fill="#4085A3"/>
-</g><g><title>α = 0.1, λ = 0.00000021544346900318867, Mean inner CV log loss = 0.00005501349559307813</title>
-<rect x="65.727" y="45.500" width="19.227" height="15.000" fill="#488AA7"/>
-</g><g><title>α = 0.1, λ = 0.00000046415888336127725, Mean inner CV log loss = 0.00009002872866909899</title>
-<rect x="85.955" y="45.500" width="19.227" height="15.000" fill="#508FAB"/>
-</g><g><title>α = 0.1, λ = 0.000001, Mean inner CV log loss = 0.00014719925864688138</title>
-<rect x="106.182" y="45.500" width="19.227" height="15.000" fill="#5994AF"/>
-</g><g><title>α = 0.1, λ = 0.0000021544346900318822, Mean inner CV log loss = 0.0002404273842968658</title>
-<rect x="126.409" y="45.500" width="19.227" height="15.000" fill="#6199B2"/>
-</g><g><title>α = 0.1, λ = 0.000004641588833612782, Mean inner CV log loss = 0.00039222787712065127</title>
-<rect x="146.636" y="45.500" width="19.227" height="15.000" fill="#699FB6"/>
-</g><g><title>α = 0.1, λ = 0.00001, Mean inner CV log loss = 0.0006389454219542011</title>
-<rect x="166.864" y="45.500" width="19.227" height="15.000" fill="#71A4BA"/>
-</g><g><title>α = 0.1, λ = 0.000021544346900318823, Mean inner CV log loss = 0.0010389897298235951</title>
-<rect x="187.091" y="45.500" width="19.227" height="15.000" fill="#7AA9BE"/>
-</g><g><title>α = 0.1, λ = 0.00004641588833612782, Mean inner CV log loss = 0.0016857489120883432</title>
-<rect x="207.318" y="45.500" width="19.227" height="15.000" fill="#82AEC2"/>
+<rect x="300.500" y="29.500" width="16.000" height="15.000" fill="#BAD2DC"/>
+</g><g><title>α = 0, λ = 0.021544346900318822, Mean inner CV log loss = 0.07550882075418082</title>
+<rect x="317.500" y="29.500" width="16.000" height="15.000" fill="#C2D6E0"/>
+</g><g><title>α = 0, λ = 0.04641588833612782, Mean inner CV log loss = 0.11824695626565317</title>
+<rect x="334.500" y="29.500" width="16.000" height="15.000" fill="#C9DBE3"/>
+</g><g><title>α = 0, λ = 0.1, Mean inner CV log loss = 0.18214824843451197</title>
+<rect x="351.500" y="29.500" width="16.000" height="15.000" fill="#D1E0E6"/>
+</g><g><title>α = 0, λ = 0.21544346900318845, Mean inner CV log loss = 0.27145068074977147</title>
+<rect x="368.500" y="29.500" width="16.000" height="15.000" fill="#D7E4EA"/>
+</g><g><title>α = 0, λ = 0.46415888336127775, Mean inner CV log loss = 0.3814412153650492</title>
+<rect x="385.500" y="29.500" width="16.000" height="15.000" fill="#DDE8EC"/>
+</g><g><title>α = 0, λ = 1, Mean inner CV log loss = 0.49217579957534147</title>
+<rect x="402.500" y="29.500" width="16.000" height="15.000" fill="#E1EAEE"/>
+</g><g><title>α = 0, λ = 2.1544346900318843, Mean inner CV log loss = 0.5793019643928999</title>
+<rect x="419.500" y="29.500" width="16.000" height="15.000" fill="#E4ECF0"/>
+</g><g><title>α = 0, λ = 4.6415888336127775, Mean inner CV log loss = 0.634351811398409</title>
+<rect x="436.500" y="29.500" width="16.000" height="15.000" fill="#E6EDF0"/>
+</g><g><title>α = 0, λ = 10, Mean inner CV log loss = 0.664367766315102</title>
+<rect x="453.500" y="29.500" width="16.000" height="15.000" fill="#E6EEF1"/>
+</g><g><title>α = 0, λ = 21.544346900318832, Mean inner CV log loss = 0.6794443272781198</title>
+<rect x="470.500" y="29.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0, λ = 46.4158883361278, Mean inner CV log loss = 0.6867100854364131</title>
+<rect x="487.500" y="29.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0, λ = 100, Mean inner CV log loss = 0.6901425386005228</title>
+<rect x="504.500" y="29.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0, λ = 215.44346900318845, Mean inner CV log loss = 0.6917489017329621</title>
+<rect x="521.500" y="29.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0, λ = 464.15888336127773, Mean inner CV log loss = 0.692497368499167</title>
+<rect x="538.500" y="29.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0, λ = 1000, Mean inner CV log loss = 0.6928453943688635</title>
+<rect x="555.500" y="29.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0.1, λ = 0.0000001, Mean inner CV log loss = 0.00003358944615352225</title>
+<rect x="45.500" y="45.500" width="16.000" height="15.000" fill="#4085A3"/>
+</g><g><title>α = 0.1, λ = 0.00000021544346900318867, Mean inner CV log loss = 0.000055013495617510895</title>
+<rect x="62.500" y="45.500" width="16.000" height="15.000" fill="#488AA7"/>
+</g><g><title>α = 0.1, λ = 0.00000046415888336127725, Mean inner CV log loss = 0.00009002903434503734</title>
+<rect x="79.500" y="45.500" width="16.000" height="15.000" fill="#508FAB"/>
+</g><g><title>α = 0.1, λ = 0.000001, Mean inner CV log loss = 0.00014719925864689132</title>
+<rect x="96.500" y="45.500" width="16.000" height="15.000" fill="#5994AF"/>
+</g><g><title>α = 0.1, λ = 0.0000021544346900318865, Mean inner CV log loss = 0.00024042738440637463</title>
+<rect x="113.500" y="45.500" width="16.000" height="15.000" fill="#6199B2"/>
+</g><g><title>α = 0.1, λ = 0.000004641588833612773, Mean inner CV log loss = 0.00039222929247397973</title>
+<rect x="130.500" y="45.500" width="16.000" height="15.000" fill="#699FB6"/>
+</g><g><title>α = 0.1, λ = 0.00001, Mean inner CV log loss = 0.0006389454219542012</title>
+<rect x="147.500" y="45.500" width="16.000" height="15.000" fill="#71A4BA"/>
+</g><g><title>α = 0.1, λ = 0.000021544346900318823, Mean inner CV log loss = 0.0010389897298236812</title>
+<rect x="164.500" y="45.500" width="16.000" height="15.000" fill="#7AA9BE"/>
+</g><g><title>α = 0.1, λ = 0.00004641588833612782, Mean inner CV log loss = 0.0016857490303854802</title>
+<rect x="181.500" y="45.500" width="16.000" height="15.000" fill="#82AEC2"/>
 </g><g><title>α = 0.1, λ = 0.0001, Mean inner CV log loss = 0.0027276448354523024</title>
-<rect x="227.545" y="45.500" width="19.227" height="15.000" fill="#8AB3C5"/>
-</g><g><title>α = 0.1, λ = 0.00021544346900318845, Mean inner CV log loss = 0.004399168416634711</title>
-<rect x="247.773" y="45.500" width="19.227" height="15.000" fill="#92B8C9"/>
-</g><g><title>α = 0.1, λ = 0.00046415888336127773, Mean inner CV log loss = 0.007069093640916002</title>
-<rect x="268.000" y="45.500" width="19.227" height="15.000" fill="#9ABDCD"/>
-</g><g><title>α = 0.1, λ = 0.001, Mean inner CV log loss = 0.011316417818603078</title>
-<rect x="288.227" y="45.500" width="19.227" height="15.000" fill="#A2C2D1"/>
-</g><g><title>α = 0.1, λ = 0.0021544346900318843, Mean inner CV log loss = 0.01805225259673386</title>
-<rect x="308.455" y="45.500" width="19.227" height="15.000" fill="#AAC7D4"/>
-</g><g><title>α = 0.1, λ = 0.004641588833612777, Mean inner CV log loss = 0.02871667279220339</title>
-<rect x="328.682" y="45.500" width="19.227" height="15.000" fill="#B1CCD8"/>
+<rect x="198.500" y="45.500" width="16.000" height="15.000" fill="#8AB3C5"/>
+</g><g><title>α = 0.1, λ = 0.00021544346900318823, Mean inner CV log loss = 0.004399168416634705</title>
+<rect x="215.500" y="45.500" width="16.000" height="15.000" fill="#92B8C9"/>
+</g><g><title>α = 0.1, λ = 0.0004641588833612782, Mean inner CV log loss = 0.007069093640916005</title>
+<rect x="232.500" y="45.500" width="16.000" height="15.000" fill="#9ABDCD"/>
+</g><g><title>α = 0.1, λ = 0.001, Mean inner CV log loss = 0.011316417818603071</title>
+<rect x="249.500" y="45.500" width="16.000" height="15.000" fill="#A2C2D1"/>
+</g><g><title>α = 0.1, λ = 0.002154434690031882, Mean inner CV log loss = 0.018052252596733858</title>
+<rect x="266.500" y="45.500" width="16.000" height="15.000" fill="#AAC7D4"/>
+</g><g><title>α = 0.1, λ = 0.004641588833612782, Mean inner CV log loss = 0.02871667279220341</title>
+<rect x="283.500" y="45.500" width="16.000" height="15.000" fill="#B1CCD8"/>
 </g><g><title>α = 0.1, λ = 0.01, Mean inner CV log loss = 0.04558409440162431</title>
-<rect x="348.909" y="45.500" width="19.227" height="15.000" fill="#B9D1DC"/>
-</g><g><title>α = 0.1, λ = 0.021544346900318832, Mean inner CV log loss = 0.07217545811861596</title>
-<rect x="369.136" y="45.500" width="19.227" height="15.000" fill="#C1D6DF"/>
-</g><g><title>α = 0.1, λ = 0.046415888336127795, Mean inner CV log loss = 0.1136309056975673</title>
-<rect x="389.364" y="45.500" width="19.227" height="15.000" fill="#C9DBE3"/>
+<rect x="300.500" y="45.500" width="16.000" height="15.000" fill="#B9D1DC"/>
+</g><g><title>α = 0.1, λ = 0.021544346900318822, Mean inner CV log loss = 0.07217545811861593</title>
+<rect x="317.500" y="45.500" width="16.000" height="15.000" fill="#C1D6DF"/>
+</g><g><title>α = 0.1, λ = 0.04641588833612782, Mean inner CV log loss = 0.11363090569756736</title>
+<rect x="334.500" y="45.500" width="16.000" height="15.000" fill="#C9DBE3"/>
 </g><g><title>α = 0.1, λ = 0.1, Mean inner CV log loss = 0.17649913857351918</title>
-<rect x="409.591" y="45.500" width="19.227" height="15.000" fill="#D0DFE6"/>
-</g><g><title>α = 0.1, λ = 0.2154434690031884, Mean inner CV log loss = 0.2664221360582098</title>
-<rect x="429.818" y="45.500" width="19.227" height="15.000" fill="#D7E4E9"/>
-</g><g><title>α = 0.1, λ = 0.4641588833612779, Mean inner CV log loss = 0.3811956880080905</title>
-<rect x="450.045" y="45.500" width="19.227" height="15.000" fill="#DDE8EC"/>
-</g><g><title>α = 0.1, λ = 1, Mean inner CV log loss = 0.502131146665648</title>
-<rect x="470.273" y="45.500" width="19.227" height="15.000" fill="#E2EBEE"/>
-</g><g><title>α = 0.5, λ = 0.0000001, Mean inner CV log loss = 0.000023617148912309795</title>
-<rect x="45.500" y="61.500" width="19.227" height="15.000" fill="#3A81A0"/>
-</g><g><title>α = 0.5, λ = 0.00000021544346900318867, Mean inner CV log loss = 0.00003875705569566904</title>
-<rect x="65.727" y="61.500" width="19.227" height="15.000" fill="#4286A4"/>
-</g><g><title>α = 0.5, λ = 0.00000046415888336127725, Mean inner CV log loss = 0.00006356297613888989</title>
-<rect x="85.955" y="61.500" width="19.227" height="15.000" fill="#4B8BA8"/>
-</g><g><title>α = 0.5, λ = 0.000001, Mean inner CV log loss = 0.0001041776660047174</title>
-<rect x="106.182" y="61.500" width="19.227" height="15.000" fill="#5391AC"/>
-</g><g><title>α = 0.5, λ = 0.0000021544346900318822, Mean inner CV log loss = 0.0001706197100302633</title>
-<rect x="126.409" y="61.500" width="19.227" height="15.000" fill="#5B96B0"/>
-</g><g><title>α = 0.5, λ = 0.000004641588833612782, Mean inner CV log loss = 0.00027920629345590356</title>
-<rect x="146.636" y="61.500" width="19.227" height="15.000" fill="#639BB4"/>
+<rect x="351.500" y="45.500" width="16.000" height="15.000" fill="#D0DFE6"/>
+</g><g><title>α = 0.1, λ = 0.21544346900318845, Mean inner CV log loss = 0.2664221360582098</title>
+<rect x="368.500" y="45.500" width="16.000" height="15.000" fill="#D7E4E9"/>
+</g><g><title>α = 0.1, λ = 0.46415888336127775, Mean inner CV log loss = 0.3811956880080905</title>
+<rect x="385.500" y="45.500" width="16.000" height="15.000" fill="#DDE8EC"/>
+</g><g><title>α = 0.1, λ = 1, Mean inner CV log loss = 0.5021311466897515</title>
+<rect x="402.500" y="45.500" width="16.000" height="15.000" fill="#E2EBEE"/>
+</g><g><title>α = 0.1, λ = 2.1544346900318843, Mean inner CV log loss = 0.601514517694761</title>
+<rect x="419.500" y="45.500" width="16.000" height="15.000" fill="#E5ECF0"/>
+</g><g><title>α = 0.1, λ = 4.6415888336127775, Mean inner CV log loss = 0.6662572670039103</title>
+<rect x="436.500" y="45.500" width="16.000" height="15.000" fill="#E6EEF1"/>
+</g><g><title>α = 0.1, λ = 10, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="453.500" y="45.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0.1, λ = 21.544346900318832, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="470.500" y="45.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0.1, λ = 46.4158883361278, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="487.500" y="45.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0.1, λ = 100, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="504.500" y="45.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0.1, λ = 215.44346900318845, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="521.500" y="45.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0.1, λ = 464.15888336127773, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="538.500" y="45.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0.1, λ = 1000, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="555.500" y="45.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0.5, λ = 0.0000001, Mean inner CV log loss = 0.00002361714891231137</title>
+<rect x="45.500" y="61.500" width="16.000" height="15.000" fill="#3A81A0"/>
+</g><g><title>α = 0.5, λ = 0.00000021544346900318867, Mean inner CV log loss = 0.00003875705571381361</title>
+<rect x="62.500" y="61.500" width="16.000" height="15.000" fill="#4286A4"/>
+</g><g><title>α = 0.5, λ = 0.00000046415888336127725, Mean inner CV log loss = 0.00006356319936502552</title>
+<rect x="79.500" y="61.500" width="16.000" height="15.000" fill="#4B8BA8"/>
+</g><g><title>α = 0.5, λ = 0.000001, Mean inner CV log loss = 0.00010417766600472827</title>
+<rect x="96.500" y="61.500" width="16.000" height="15.000" fill="#5391AC"/>
+</g><g><title>α = 0.5, λ = 0.0000021544346900318865, Mean inner CV log loss = 0.00017061971013818683</title>
+<rect x="113.500" y="61.500" width="16.000" height="15.000" fill="#5B96B0"/>
+</g><g><title>α = 0.5, λ = 0.000004641588833612773, Mean inner CV log loss = 0.00027920741479599346</title>
+<rect x="130.500" y="61.500" width="16.000" height="15.000" fill="#639BB4"/>
 </g><g><title>α = 0.5, λ = 0.00001, Mean inner CV log loss = 0.0004564606083414251</title>
-<rect x="166.864" y="61.500" width="19.227" height="15.000" fill="#6CA0B7"/>
-</g><g><title>α = 0.5, λ = 0.000021544346900318823, Mean inner CV log loss = 0.0007453723707521752</title>
-<rect x="187.091" y="61.500" width="19.227" height="15.000" fill="#74A5BB"/>
-</g><g><title>α = 0.5, λ = 0.00004641588833612782, Mean inner CV log loss = 0.001215389276718274</title>
-<rect x="207.318" y="61.500" width="19.227" height="15.000" fill="#7CABBF"/>
-</g><g><title>α = 0.5, λ = 0.0001, Mean inner CV log loss = 0.001978259044144776</title>
-<rect x="227.545" y="61.500" width="19.227" height="15.000" fill="#84B0C3"/>
-</g><g><title>α = 0.5, λ = 0.00021544346900318845, Mean inner CV log loss = 0.0032130596116466677</title>
-<rect x="247.773" y="61.500" width="19.227" height="15.000" fill="#8DB5C7"/>
-</g><g><title>α = 0.5, λ = 0.00046415888336127773, Mean inner CV log loss = 0.0052058811449421745</title>
-<rect x="268.000" y="61.500" width="19.227" height="15.000" fill="#95BACB"/>
-</g><g><title>α = 0.5, λ = 0.001, Mean inner CV log loss = 0.008413511777998645</title>
-<rect x="288.227" y="61.500" width="19.227" height="15.000" fill="#9DBFCE"/>
-</g><g><title>α = 0.5, λ = 0.0021544346900318843, Mean inner CV log loss = 0.013568035310703741</title>
-<rect x="308.455" y="61.500" width="19.227" height="15.000" fill="#A5C4D2"/>
-</g><g><title>α = 0.5, λ = 0.004641588833612777, Mean inner CV log loss = 0.021853457939641958</title>
-<rect x="328.682" y="61.500" width="19.227" height="15.000" fill="#ADC9D6"/>
-</g><g><title>α = 0.5, λ = 0.01, Mean inner CV log loss = 0.0352087231167812</title>
-<rect x="348.909" y="61.500" width="19.227" height="15.000" fill="#B5CEDA"/>
-</g><g><title>α = 0.5, λ = 0.021544346900318832, Mean inner CV log loss = 0.05683668774448205</title>
-<rect x="369.136" y="61.500" width="19.227" height="15.000" fill="#BDD3DD"/>
-</g><g><title>α = 0.5, λ = 0.046415888336127795, Mean inner CV log loss = 0.09199568477243365</title>
-<rect x="389.364" y="61.500" width="19.227" height="15.000" fill="#C5D9E1"/>
+<rect x="147.500" y="61.500" width="16.000" height="15.000" fill="#6CA0B7"/>
+</g><g><title>α = 0.5, λ = 0.000021544346900318823, Mean inner CV log loss = 0.0007453723707525716</title>
+<rect x="164.500" y="61.500" width="16.000" height="15.000" fill="#74A5BB"/>
+</g><g><title>α = 0.5, λ = 0.00004641588833612782, Mean inner CV log loss = 0.0012153893643609313</title>
+<rect x="181.500" y="61.500" width="16.000" height="15.000" fill="#7CABBF"/>
+</g><g><title>α = 0.5, λ = 0.0001, Mean inner CV log loss = 0.001978259044144775</title>
+<rect x="198.500" y="61.500" width="16.000" height="15.000" fill="#84B0C3"/>
+</g><g><title>α = 0.5, λ = 0.00021544346900318823, Mean inner CV log loss = 0.0032130596116466646</title>
+<rect x="215.500" y="61.500" width="16.000" height="15.000" fill="#8DB5C7"/>
+</g><g><title>α = 0.5, λ = 0.0004641588833612782, Mean inner CV log loss = 0.005205881144942176</title>
+<rect x="232.500" y="61.500" width="16.000" height="15.000" fill="#95BACB"/>
+</g><g><title>α = 0.5, λ = 0.001, Mean inner CV log loss = 0.008413511777998647</title>
+<rect x="249.500" y="61.500" width="16.000" height="15.000" fill="#9DBFCE"/>
+</g><g><title>α = 0.5, λ = 0.002154434690031882, Mean inner CV log loss = 0.013568035310703733</title>
+<rect x="266.500" y="61.500" width="16.000" height="15.000" fill="#A5C4D2"/>
+</g><g><title>α = 0.5, λ = 0.004641588833612782, Mean inner CV log loss = 0.02185345793964197</title>
+<rect x="283.500" y="61.500" width="16.000" height="15.000" fill="#ADC9D6"/>
+</g><g><title>α = 0.5, λ = 0.01, Mean inner CV log loss = 0.035208723116781214</title>
+<rect x="300.500" y="61.500" width="16.000" height="15.000" fill="#B5CEDA"/>
+</g><g><title>α = 0.5, λ = 0.021544346900318822, Mean inner CV log loss = 0.05683668774448203</title>
+<rect x="317.500" y="61.500" width="16.000" height="15.000" fill="#BDD3DD"/>
+</g><g><title>α = 0.5, λ = 0.04641588833612782, Mean inner CV log loss = 0.09199568477243374</title>
+<rect x="334.500" y="61.500" width="16.000" height="15.000" fill="#C5D9E1"/>
 </g><g><title>α = 0.5, λ = 0.1, Mean inner CV log loss = 0.14905215736020652</title>
-<rect x="409.591" y="61.500" width="19.227" height="15.000" fill="#CDDEE5"/>
-</g><g><title>α = 0.5, λ = 0.2154434690031884, Mean inner CV log loss = 0.24028839474634364</title>
-<rect x="429.818" y="61.500" width="19.227" height="15.000" fill="#D5E3E9"/>
-</g><g><title>α = 0.5, λ = 0.4641588833612779, Mean inner CV log loss = 0.3797859225112232</title>
-<rect x="450.045" y="61.500" width="19.227" height="15.000" fill="#DDE8EC"/>
+<rect x="351.500" y="61.500" width="16.000" height="15.000" fill="#CDDEE5"/>
+</g><g><title>α = 0.5, λ = 0.21544346900318845, Mean inner CV log loss = 0.24028839474634375</title>
+<rect x="368.500" y="61.500" width="16.000" height="15.000" fill="#D5E3E9"/>
+</g><g><title>α = 0.5, λ = 0.46415888336127775, Mean inner CV log loss = 0.37978592251122306</title>
+<rect x="385.500" y="61.500" width="16.000" height="15.000" fill="#DDE8EC"/>
 </g><g><title>α = 0.5, λ = 1, Mean inner CV log loss = 0.5702146877189699</title>
-<rect x="470.273" y="61.500" width="19.227" height="15.000" fill="#E4ECEF"/>
-</g><g><title>α = 0.9, λ = 0.0000001, Mean inner CV log loss = 0.000010020437287658358</title>
-<rect x="45.500" y="77.500" width="19.227" height="15.000" fill="#2B7899"/>
-</g><g><title>α = 0.9, λ = 0.00000021544346900318867, Mean inner CV log loss = 0.000016593823786786933</title>
-<rect x="65.727" y="77.500" width="19.227" height="15.000" fill="#347D9D"/>
-</g><g><title>α = 0.9, λ = 0.00000046415888336127725, Mean inner CV log loss = 0.000027482661778200008</title>
-<rect x="85.955" y="77.500" width="19.227" height="15.000" fill="#3C82A1"/>
-</g><g><title>α = 0.9, λ = 0.000001, Mean inner CV log loss = 0.00004552507483484671</title>
-<rect x="106.182" y="77.500" width="19.227" height="15.000" fill="#4588A5"/>
-</g><g><title>α = 0.9, λ = 0.0000021544346900318822, Mean inner CV log loss = 0.00007543403029975475</title>
-<rect x="126.409" y="77.500" width="19.227" height="15.000" fill="#4D8DA9"/>
-</g><g><title>α = 0.9, λ = 0.000004641588833612782, Mean inner CV log loss = 0.00012504034492338332</title>
-<rect x="146.636" y="77.500" width="19.227" height="15.000" fill="#5693AD"/>
-</g><g><title>α = 0.9, λ = 0.00001, Mean inner CV log loss = 0.00020737206140550733</title>
-<rect x="166.864" y="77.500" width="19.227" height="15.000" fill="#5E98B1"/>
-</g><g><title>α = 0.9, λ = 0.000021544346900318823, Mean inner CV log loss = 0.00034413357778072083</title>
-<rect x="187.091" y="77.500" width="19.227" height="15.000" fill="#679DB5"/>
-</g><g><title>α = 0.9, λ = 0.00004641588833612782, Mean inner CV log loss = 0.0005715481978933479</title>
-<rect x="207.318" y="77.500" width="19.227" height="15.000" fill="#70A3B9"/>
-</g><g><title>α = 0.9, λ = 0.0001, Mean inner CV log loss = 0.0009502067913915394</title>
-<rect x="227.545" y="77.500" width="19.227" height="15.000" fill="#78A8BD"/>
-</g><g><title>α = 0.9, λ = 0.00021544346900318845, Mean inner CV log loss = 0.0015817580257877085</title>
-<rect x="247.773" y="77.500" width="19.227" height="15.000" fill="#81ADC1"/>
-</g><g><title>α = 0.9, λ = 0.00046415888336127773, Mean inner CV log loss = 0.0026373877721164846</title>
-<rect x="268.000" y="77.500" width="19.227" height="15.000" fill="#89B3C5"/>
-</g><g><title>α = 0.9, λ = 0.001, Mean inner CV log loss = 0.004406789361764645</title>
-<rect x="288.227" y="77.500" width="19.227" height="15.000" fill="#92B8C9"/>
-</g><g><title>α = 0.9, λ = 0.0021544346900318843, Mean inner CV log loss = 0.007383073461741832</title>
-<rect x="308.455" y="77.500" width="19.227" height="15.000" fill="#9BBECD"/>
-</g><g><title>α = 0.9, λ = 0.004641588833612777, Mean inner CV log loss = 0.01241242822221978</title>
-<rect x="328.682" y="77.500" width="19.227" height="15.000" fill="#A3C3D1"/>
-</g><g><title>α = 0.9, λ = 0.01, Mean inner CV log loss = 0.02096935686541622</title>
-<rect x="348.909" y="77.500" width="19.227" height="15.000" fill="#ACC9D5"/>
-</g><g><title>α = 0.9, λ = 0.021544346900318832, Mean inner CV log loss = 0.03569739021935532</title>
-<rect x="369.136" y="77.500" width="19.227" height="15.000" fill="#B5CFDA"/>
-</g><g><title>α = 0.9, λ = 0.046415888336127795, Mean inner CV log loss = 0.06153906661615791</title>
-<rect x="389.364" y="77.500" width="19.227" height="15.000" fill="#BED4DE"/>
-</g><g><title>α = 0.9, λ = 0.1, Mean inner CV log loss = 0.10825473046347013</title>
-<rect x="409.591" y="77.500" width="19.227" height="15.000" fill="#C8DAE2"/>
-</g><g><title>α = 0.9, λ = 0.2154434690031884, Mean inner CV log loss = 0.1966684545763376</title>
-<rect x="429.818" y="77.500" width="19.227" height="15.000" fill="#D2E1E7"/>
-</g><g><title>α = 0.9, λ = 0.4641588833612779, Mean inner CV log loss = 0.3762571044138225</title>
-<rect x="450.045" y="77.500" width="19.227" height="15.000" fill="#DDE8EC"/>
+<rect x="402.500" y="61.500" width="16.000" height="15.000" fill="#E4ECEF"/>
+</g><g><title>α = 0.5, λ = 2.1544346900318843, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="419.500" y="61.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0.5, λ = 4.6415888336127775, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="436.500" y="61.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0.5, λ = 10, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="453.500" y="61.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0.5, λ = 21.544346900318832, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="470.500" y="61.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0.5, λ = 46.4158883361278, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="487.500" y="61.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0.5, λ = 100, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="504.500" y="61.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0.5, λ = 215.44346900318845, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="521.500" y="61.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0.5, λ = 464.15888336127773, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="538.500" y="61.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0.5, λ = 1000, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="555.500" y="61.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0.9, λ = 0.0000001, Mean inner CV log loss = 0.00001002043728765836</title>
+<rect x="45.500" y="77.500" width="16.000" height="15.000" fill="#2B7899"/>
+</g><g><title>α = 0.9, λ = 0.00000021544346900318867, Mean inner CV log loss = 0.00001659382378683572</title>
+<rect x="62.500" y="77.500" width="16.000" height="15.000" fill="#347D9D"/>
+</g><g><title>α = 0.9, λ = 0.00000046415888336127725, Mean inner CV log loss = 0.000027482639711309446</title>
+<rect x="79.500" y="77.500" width="16.000" height="15.000" fill="#3C82A1"/>
+</g><g><title>α = 0.9, λ = 0.000001, Mean inner CV log loss = 0.00004552507483484693</title>
+<rect x="96.500" y="77.500" width="16.000" height="15.000" fill="#4588A5"/>
+</g><g><title>α = 0.9, λ = 0.0000021544346900318865, Mean inner CV log loss = 0.00007543403030440324</title>
+<rect x="113.500" y="77.500" width="16.000" height="15.000" fill="#4D8DA9"/>
+</g><g><title>α = 0.9, λ = 0.000004641588833612773, Mean inner CV log loss = 0.00012504033054562652</title>
+<rect x="130.500" y="77.500" width="16.000" height="15.000" fill="#5693AD"/>
+</g><g><title>α = 0.9, λ = 0.00001, Mean inner CV log loss = 0.00020737206140550776</title>
+<rect x="147.500" y="77.500" width="16.000" height="15.000" fill="#5E98B1"/>
+</g><g><title>α = 0.9, λ = 0.000021544346900318823, Mean inner CV log loss = 0.00034413357778193557</title>
+<rect x="164.500" y="77.500" width="16.000" height="15.000" fill="#679DB5"/>
+</g><g><title>α = 0.9, λ = 0.00004641588833612782, Mean inner CV log loss = 0.0005715482309668824</title>
+<rect x="181.500" y="77.500" width="16.000" height="15.000" fill="#70A3B9"/>
+</g><g><title>α = 0.9, λ = 0.0001, Mean inner CV log loss = 0.0009502067913915378</title>
+<rect x="198.500" y="77.500" width="16.000" height="15.000" fill="#78A8BD"/>
+</g><g><title>α = 0.9, λ = 0.00021544346900318823, Mean inner CV log loss = 0.0015817580257877053</title>
+<rect x="215.500" y="77.500" width="16.000" height="15.000" fill="#81ADC1"/>
+</g><g><title>α = 0.9, λ = 0.0004641588833612782, Mean inner CV log loss = 0.002637387772116488</title>
+<rect x="232.500" y="77.500" width="16.000" height="15.000" fill="#89B3C5"/>
+</g><g><title>α = 0.9, λ = 0.001, Mean inner CV log loss = 0.004406789361764646</title>
+<rect x="249.500" y="77.500" width="16.000" height="15.000" fill="#92B8C9"/>
+</g><g><title>α = 0.9, λ = 0.002154434690031882, Mean inner CV log loss = 0.007383073461741832</title>
+<rect x="266.500" y="77.500" width="16.000" height="15.000" fill="#9BBECD"/>
+</g><g><title>α = 0.9, λ = 0.004641588833612782, Mean inner CV log loss = 0.012412428222219782</title>
+<rect x="283.500" y="77.500" width="16.000" height="15.000" fill="#A3C3D1"/>
+</g><g><title>α = 0.9, λ = 0.01, Mean inner CV log loss = 0.02096935686541621</title>
+<rect x="300.500" y="77.500" width="16.000" height="15.000" fill="#ACC9D5"/>
+</g><g><title>α = 0.9, λ = 0.021544346900318822, Mean inner CV log loss = 0.035697390219355314</title>
+<rect x="317.500" y="77.500" width="16.000" height="15.000" fill="#B5CFDA"/>
+</g><g><title>α = 0.9, λ = 0.04641588833612782, Mean inner CV log loss = 0.061539066616157954</title>
+<rect x="334.500" y="77.500" width="16.000" height="15.000" fill="#BED4DE"/>
+</g><g><title>α = 0.9, λ = 0.1, Mean inner CV log loss = 0.1082547304634701</title>
+<rect x="351.500" y="77.500" width="16.000" height="15.000" fill="#C8DAE2"/>
+</g><g><title>α = 0.9, λ = 0.21544346900318845, Mean inner CV log loss = 0.1966684545763376</title>
+<rect x="368.500" y="77.500" width="16.000" height="15.000" fill="#D2E1E7"/>
+</g><g><title>α = 0.9, λ = 0.46415888336127775, Mean inner CV log loss = 0.3762571044138223</title>
+<rect x="385.500" y="77.500" width="16.000" height="15.000" fill="#DDE8EC"/>
 </g><g><title>α = 0.9, λ = 1, Mean inner CV log loss = 0.6931471805599453</title>
-<rect x="470.273" y="77.500" width="19.227" height="15.000" fill="#E7EEF1"/>
-</g><g><title>α = 1, λ = 0.0000001, Mean inner CV log loss = 0.0000020746730278812094</title>
-<rect x="45.500" y="93.500" width="19.227" height="15.000" fill="#11678D"/>
-<polygon points="55.114,96.000 60.114,101.000 55.114,106.000 50.114,101.000" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.4"/>
-<polygon points="55.114,97.000 59.114,101.000 55.114,105.000 51.114,101.000" fill="#20262B" stroke="#FFFFFF" stroke-width="0.4"/>
-</g><g><title>α = 1, λ = 0.00000021544346900318867, Mean inner CV log loss = 0.000003919480110689689</title>
-<rect x="65.727" y="93.500" width="19.227" height="15.000" fill="#1C6E92"/>
-</g><g><title>α = 1, λ = 0.00000046415888336127725, Mean inner CV log loss = 0.000007391709356041051</title>
-<rect x="85.955" y="93.500" width="19.227" height="15.000" fill="#267497"/>
-</g><g><title>α = 1, λ = 0.000001, Mean inner CV log loss = 0.000013904908632567544</title>
-<rect x="106.182" y="93.500" width="19.227" height="15.000" fill="#317B9C"/>
-</g><g><title>α = 1, λ = 0.0000021544346900318822, Mean inner CV log loss = 0.00002606714420330584</title>
-<rect x="126.409" y="93.500" width="19.227" height="15.000" fill="#3C82A1"/>
-</g><g><title>α = 1, λ = 0.000004641588833612782, Mean inner CV log loss = 0.000048646119322554904</title>
-<rect x="146.636" y="93.500" width="19.227" height="15.000" fill="#4688A6"/>
-</g><g><title>α = 1, λ = 0.00001, Mean inner CV log loss = 0.00009026346510831448</title>
-<rect x="166.864" y="93.500" width="19.227" height="15.000" fill="#508FAB"/>
-</g><g><title>α = 1, λ = 0.000021544346900318823, Mean inner CV log loss = 0.00016632453360340073</title>
-<rect x="187.091" y="93.500" width="19.227" height="15.000" fill="#5B96AF"/>
-</g><g><title>α = 1, λ = 0.00004641588833612782, Mean inner CV log loss = 0.0003040246316953018</title>
-<rect x="207.318" y="93.500" width="19.227" height="15.000" fill="#659CB4"/>
-</g><g><title>α = 1, λ = 0.0001, Mean inner CV log loss = 0.0005508599166095523</title>
-<rect x="227.545" y="93.500" width="19.227" height="15.000" fill="#6FA2B9"/>
-</g><g><title>α = 1, λ = 0.00021544346900318845, Mean inner CV log loss = 0.0009891549471009464</title>
-<rect x="247.773" y="93.500" width="19.227" height="15.000" fill="#79A8BD"/>
-</g><g><title>α = 1, λ = 0.00046415888336127773, Mean inner CV log loss = 0.0017611412561215967</title>
-<rect x="268.000" y="93.500" width="19.227" height="15.000" fill="#82AFC2"/>
-</g><g><title>α = 1, λ = 0.001, Mean inner CV log loss = 0.0031128384300170963</title>
-<rect x="288.227" y="93.500" width="19.227" height="15.000" fill="#8CB5C6"/>
-</g><g><title>α = 1, λ = 0.0021544346900318843, Mean inner CV log loss = 0.005471833172531966</title>
-<rect x="308.455" y="93.500" width="19.227" height="15.000" fill="#96BBCB"/>
-</g><g><title>α = 1, λ = 0.004641588833612777, Mean inner CV log loss = 0.009587527010280726</title>
-<rect x="328.682" y="93.500" width="19.227" height="15.000" fill="#9FC1CF"/>
-</g><g><title>α = 1, λ = 0.01, Mean inner CV log loss = 0.01679253068788444</title>
-<rect x="348.909" y="93.500" width="19.227" height="15.000" fill="#A8C7D4"/>
-</g><g><title>α = 1, λ = 0.021544346900318832, Mean inner CV log loss = 0.0295190111444171</title>
-<rect x="369.136" y="93.500" width="19.227" height="15.000" fill="#B2CDD8"/>
-</g><g><title>α = 1, λ = 0.046415888336127795, Mean inner CV log loss = 0.05240493971789629</title>
-<rect x="389.364" y="93.500" width="19.227" height="15.000" fill="#BCD3DD"/>
-</g><g><title>α = 1, λ = 0.1, Mean inner CV log loss = 0.09493060285071071</title>
-<rect x="409.591" y="93.500" width="19.227" height="15.000" fill="#C6D9E1"/>
-</g><g><title>α = 1, λ = 0.2154434690031884, Mean inner CV log loss = 0.1788040168706391</title>
-<rect x="429.818" y="93.500" width="19.227" height="15.000" fill="#D0E0E6"/>
-</g><g><title>α = 1, λ = 0.4641588833612779, Mean inner CV log loss = 0.3612641668480998</title>
-<rect x="450.045" y="93.500" width="19.227" height="15.000" fill="#DCE7EC"/>
+<rect x="402.500" y="77.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0.9, λ = 2.1544346900318843, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="419.500" y="77.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0.9, λ = 4.6415888336127775, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="436.500" y="77.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0.9, λ = 10, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="453.500" y="77.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0.9, λ = 21.544346900318832, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="470.500" y="77.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0.9, λ = 46.4158883361278, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="487.500" y="77.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0.9, λ = 100, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="504.500" y="77.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0.9, λ = 215.44346900318845, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="521.500" y="77.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0.9, λ = 464.15888336127773, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="538.500" y="77.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 0.9, λ = 1000, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="555.500" y="77.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 1, λ = 0.0000001, Mean inner CV log loss = 0.000002074673027881171</title>
+<rect x="45.500" y="93.500" width="16.000" height="15.000" fill="#11678D"/>
+<polygon points="53.500,96.000 58.500,101.000 53.500,106.000 48.500,101.000" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.4"/>
+<polygon points="53.500,97.000 57.500,101.000 53.500,105.000 49.500,101.000" fill="#20262B" stroke="#FFFFFF" stroke-width="0.4"/>
+</g><g><title>α = 1, λ = 0.00000021544346900318867, Mean inner CV log loss = 0.000003919480110689734</title>
+<rect x="62.500" y="93.500" width="16.000" height="15.000" fill="#1C6E92"/>
+</g><g><title>α = 1, λ = 0.00000046415888336127725, Mean inner CV log loss = 0.000007391709340258895</title>
+<rect x="79.500" y="93.500" width="16.000" height="15.000" fill="#267497"/>
+</g><g><title>α = 1, λ = 0.000001, Mean inner CV log loss = 0.000013904908632567867</title>
+<rect x="96.500" y="93.500" width="16.000" height="15.000" fill="#317B9C"/>
+</g><g><title>α = 1, λ = 0.0000021544346900318865, Mean inner CV log loss = 0.000026067144203305943</title>
+<rect x="113.500" y="93.500" width="16.000" height="15.000" fill="#3C82A1"/>
+</g><g><title>α = 1, λ = 0.000004641588833612773, Mean inner CV log loss = 0.000048646119377935124</title>
+<rect x="130.500" y="93.500" width="16.000" height="15.000" fill="#4688A6"/>
+</g><g><title>α = 1, λ = 0.00001, Mean inner CV log loss = 0.00009026346510831306</title>
+<rect x="147.500" y="93.500" width="16.000" height="15.000" fill="#508FAB"/>
+</g><g><title>α = 1, λ = 0.000021544346900318823, Mean inner CV log loss = 0.00016632453360339015</title>
+<rect x="164.500" y="93.500" width="16.000" height="15.000" fill="#5B96AF"/>
+</g><g><title>α = 1, λ = 0.00004641588833612782, Mean inner CV log loss = 0.0003040246230611689</title>
+<rect x="181.500" y="93.500" width="16.000" height="15.000" fill="#659CB4"/>
+</g><g><title>α = 1, λ = 0.0001, Mean inner CV log loss = 0.0005508599166095519</title>
+<rect x="198.500" y="93.500" width="16.000" height="15.000" fill="#6FA2B9"/>
+</g><g><title>α = 1, λ = 0.00021544346900318823, Mean inner CV log loss = 0.0009891549471009455</title>
+<rect x="215.500" y="93.500" width="16.000" height="15.000" fill="#79A8BD"/>
+</g><g><title>α = 1, λ = 0.0004641588833612782, Mean inner CV log loss = 0.0017611412561215978</title>
+<rect x="232.500" y="93.500" width="16.000" height="15.000" fill="#82AFC2"/>
+</g><g><title>α = 1, λ = 0.001, Mean inner CV log loss = 0.0031128384300171063</title>
+<rect x="249.500" y="93.500" width="16.000" height="15.000" fill="#8CB5C6"/>
+</g><g><title>α = 1, λ = 0.002154434690031882, Mean inner CV log loss = 0.005471833172531946</title>
+<rect x="266.500" y="93.500" width="16.000" height="15.000" fill="#96BBCB"/>
+</g><g><title>α = 1, λ = 0.004641588833612782, Mean inner CV log loss = 0.009587527010280742</title>
+<rect x="283.500" y="93.500" width="16.000" height="15.000" fill="#9FC1CF"/>
+</g><g><title>α = 1, λ = 0.01, Mean inner CV log loss = 0.016792530687884458</title>
+<rect x="300.500" y="93.500" width="16.000" height="15.000" fill="#A8C7D4"/>
+</g><g><title>α = 1, λ = 0.021544346900318822, Mean inner CV log loss = 0.029519011144417098</title>
+<rect x="317.500" y="93.500" width="16.000" height="15.000" fill="#B2CDD8"/>
+</g><g><title>α = 1, λ = 0.04641588833612782, Mean inner CV log loss = 0.052404939717896316</title>
+<rect x="334.500" y="93.500" width="16.000" height="15.000" fill="#BCD3DD"/>
+</g><g><title>α = 1, λ = 0.1, Mean inner CV log loss = 0.0949306028507108</title>
+<rect x="351.500" y="93.500" width="16.000" height="15.000" fill="#C6D9E1"/>
+</g><g><title>α = 1, λ = 0.21544346900318845, Mean inner CV log loss = 0.1788040168706393</title>
+<rect x="368.500" y="93.500" width="16.000" height="15.000" fill="#D0E0E6"/>
+</g><g><title>α = 1, λ = 0.46415888336127775, Mean inner CV log loss = 0.3612641668480998</title>
+<rect x="385.500" y="93.500" width="16.000" height="15.000" fill="#DCE7EC"/>
 </g><g><title>α = 1, λ = 1, Mean inner CV log loss = 0.6931471805599453</title>
-<rect x="470.273" y="93.500" width="19.227" height="15.000" fill="#E7EEF1"/>
-</g><text x="267.50" y="152.00" text-anchor="middle">λ</text>
+<rect x="402.500" y="93.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 1, λ = 2.1544346900318843, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="419.500" y="93.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 1, λ = 4.6415888336127775, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="436.500" y="93.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 1, λ = 10, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="453.500" y="93.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 1, λ = 21.544346900318832, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="470.500" y="93.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 1, λ = 46.4158883361278, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="487.500" y="93.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 1, λ = 100, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="504.500" y="93.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 1, λ = 215.44346900318845, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="521.500" y="93.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 1, λ = 464.15888336127773, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="538.500" y="93.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><g><title>α = 1, λ = 1000, Mean inner CV log loss = 0.6931471805599453</title>
+<rect x="555.500" y="93.500" width="16.000" height="15.000" fill="#E7EEF1"/>
+</g><text x="308.50" y="152.00" text-anchor="middle">λ</text>
 </svg>

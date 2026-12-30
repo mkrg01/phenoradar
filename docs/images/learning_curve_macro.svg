@@ -120,12 +120,12 @@
 <circle cx="204.00" cy="180.97" r="1.65" fill="#11678D" stroke="#11678D" stroke-width="0.65" opacity="1"/>
 </g><line x1="324.00" y1="253.00" x2="324.00" y2="255.60" stroke="#20262B" stroke-width="0.5"/>
 <text x="324.00" y="263.00" text-anchor="middle">2</text>
-<g><title>2 groups · Brier score = 0.000000006154407202845217 (3 repeats)</title>
-<circle cx="324.00" cy="250.00" r="1.1" fill="#A5C5D4" stroke="#A5C5D4" stroke-width="0.65" opacity="0.75"/>
-<circle cx="324.00" cy="250.00" r="1.1" fill="#A5C5D4" stroke="#A5C5D4" stroke-width="0.65" opacity="0.75"/>
-<circle cx="324.00" cy="250.00" r="1.1" fill="#A5C5D4" stroke="#A5C5D4" stroke-width="0.65" opacity="0.75"/>
-<line x1="204.00" y1="180.97" x2="324.00" y2="250.00" stroke="#11678D" stroke-width="0.5"/>
-<circle cx="324.00" cy="250.00" r="1.65" fill="#11678D" stroke="#11678D" stroke-width="0.65" opacity="1"/>
+<g><title>2 groups · Brier score = 0.000015082883384982288 (3 repeats)</title>
+<circle cx="324.00" cy="249.99" r="1.1" fill="#A5C5D4" stroke="#A5C5D4" stroke-width="0.65" opacity="0.75"/>
+<circle cx="324.00" cy="249.99" r="1.1" fill="#A5C5D4" stroke="#A5C5D4" stroke-width="0.65" opacity="0.75"/>
+<circle cx="324.00" cy="249.99" r="1.1" fill="#A5C5D4" stroke="#A5C5D4" stroke-width="0.65" opacity="0.75"/>
+<line x1="204.00" y1="180.97" x2="324.00" y2="249.99" stroke="#11678D" stroke-width="0.5"/>
+<circle cx="324.00" cy="249.99" r="1.65" fill="#11678D" stroke="#11678D" stroke-width="0.65" opacity="1"/>
 </g><text x="431.00" y="154.00" text-anchor="middle">Log loss</text>
 <text x="364.00" y="252.30" text-anchor="end">0</text>
 <line x1="368.00" y1="250.00" x2="494.00" y2="250.00" stroke="#DDE1E4" stroke-width="0.5"/>
@@ -144,11 +144,11 @@
 <circle cx="371.00" cy="179.61" r="1.65" fill="#11678D" stroke="#11678D" stroke-width="0.65" opacity="1"/>
 </g><line x1="491.00" y1="253.00" x2="491.00" y2="255.60" stroke="#20262B" stroke-width="0.5"/>
 <text x="491.00" y="263.00" text-anchor="middle">2</text>
-<g><title>2 groups · Log loss = 0.00002653494619134343 (3 repeats)</title>
-<circle cx="491.00" cy="249.99" r="1.1" fill="#A5C5D4" stroke="#A5C5D4" stroke-width="0.65" opacity="0.75"/>
-<circle cx="491.00" cy="249.99" r="1.1" fill="#A5C5D4" stroke="#A5C5D4" stroke-width="0.65" opacity="0.75"/>
-<circle cx="491.00" cy="249.99" r="1.1" fill="#A5C5D4" stroke="#A5C5D4" stroke-width="0.65" opacity="0.75"/>
-<line x1="371.00" y1="179.61" x2="491.00" y2="249.99" stroke="#11678D" stroke-width="0.5"/>
-<circle cx="491.00" cy="249.99" r="1.65" fill="#11678D" stroke="#11678D" stroke-width="0.65" opacity="1"/>
+<g><title>2 groups · Log loss = 0.001485792978264337 (3 repeats)</title>
+<circle cx="491.00" cy="249.68" r="1.1" fill="#A5C5D4" stroke="#A5C5D4" stroke-width="0.65" opacity="0.75"/>
+<circle cx="491.00" cy="249.68" r="1.1" fill="#A5C5D4" stroke="#A5C5D4" stroke-width="0.65" opacity="0.75"/>
+<circle cx="491.00" cy="249.68" r="1.1" fill="#A5C5D4" stroke="#A5C5D4" stroke-width="0.65" opacity="0.75"/>
+<line x1="371.00" y1="179.61" x2="491.00" y2="249.68" stroke="#11678D" stroke-width="0.5"/>
+<circle cx="491.00" cy="249.68" r="1.65" fill="#11678D" stroke="#11678D" stroke-width="0.65" opacity="1"/>
 </g><text x="252.00" y="286.00" text-anchor="middle">Training groups</text>
 </svg>

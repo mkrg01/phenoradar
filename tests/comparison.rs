@@ -902,7 +902,7 @@ fn extensions_isolate_constraints_weightings_and_training_subsets() {
         let run = |mib| {
             let dir = p.join(format!("{mode}-{mib}"));
             let opts = format!(
-                "split: {{strategy: logo}}\nmodel_selection: {{max_lambda_extensions: 2, cache_mib: {mib}}}"
+                "split: {{strategy: logo}}\nmodel_selection: {{lambda_search: auto, max_lambda_extensions: 2, cache_mib: {mib}}}"
             );
             let cfg = config(p, input, &opts, &arms);
             if input == EXPR {
@@ -935,7 +935,7 @@ fn extensions_isolate_constraints_weightings_and_training_subsets() {
 }
 
 #[test]
-fn lambda_search_defaults_to_auto_and_respects_explicit_fixed_grids_in_both_modes() {
+fn lambda_search_defaults_to_fixed_and_respects_explicit_auto_in_both_modes() {
     let d = fixture();
     let p = d.path();
     let arms = "  - {name: ridge, regularization: ridge, lambda: [10, 1]}
@@ -947,8 +947,8 @@ fn lambda_search_defaults_to_auto_and_respects_explicit_fixed_grids_in_both_mode
         for (label, search) in [
             ("default", ""),
             ("auto", ", lambda_search: auto"),
-            ("tiny", ", cache_mib: 1"),
-            ("uncached", ", cache_mib: 0"),
+            ("tiny", ", lambda_search: auto, cache_mib: 1"),
+            ("uncached", ", lambda_search: auto, cache_mib: 0"),
             ("fixed", ", lambda_search: fixed"),
         ] {
             let dir = p.join(format!("{mode}-{label}"));
@@ -998,7 +998,7 @@ fn lambda_search_defaults_to_auto_and_respects_explicit_fixed_grids_in_both_mode
                     assert!((scores.iter().sum::<f64>() / 2. - number(r, "mean")).abs() < 1e-12);
                 }
             }
-            if label == "fixed" {
+            if matches!(label, "default" | "fixed") {
                 assert_eq!(rows.len(), 33);
                 assert!(rows.iter().all(|r| r["lambda_search_status"] == "fixed"));
                 assert!(
@@ -1026,8 +1026,9 @@ fn lambda_search_defaults_to_auto_and_respects_explicit_fixed_grids_in_both_mode
                     9
                 );
             }
-            if matches!(label, "auto" | "tiny" | "uncached") {
-                let expected = p.join(format!("{mode}-default"));
+            if matches!(label, "fixed" | "tiny" | "uncached") {
+                let reference = if label == "fixed" { "default" } else { "auto" };
+                let expected = p.join(format!("{mode}-{reference}"));
                 for name in ["selection", "inner_scores", "prediction_cv"] {
                     assert_eq!(table(&dir, name), table(&expected, name));
                 }
@@ -1067,7 +1068,7 @@ fn overlapping_elastic_net_extensions_match_isolated_runs() {
         let run = |name: &str, arms: &str, mib: usize| {
             let dir = p.join(format!("{mode}-{name}"));
             let opts = format!(
-                "split: {{strategy: logo}}\nmodel_selection: {{max_lambda_extensions: 2, cache_mib: {mib}}}"
+                "split: {{strategy: logo}}\nmodel_selection: {{lambda_search: auto, max_lambda_extensions: 2, cache_mib: {mib}}}"
             );
             let cfg = config(p, input, &opts, arms);
             if input == EXPR {
