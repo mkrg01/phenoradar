@@ -1469,8 +1469,8 @@ fn shared_tuning_paths_match_independent_scores_and_keep_tie_order() {
         "name: g, regularization: lasso, lambda: [100, 200]",
         "name: h, regularization: lasso, lambda: [200, 100]",
     ];
-    let run = |label: &str, conditions: &[&str]| {
-        let mut yaml = format!("{BASE}{SELECT_OPT}split: {{strategy: logo}}\nconditions:\n");
+    let run = |label: &str, options: &str, conditions: &[&str]| {
+        let mut yaml = format!("{BASE}{options}split: {{strategy: logo}}\nconditions:\n");
         for arm in conditions {
             yaml.push_str(&format!("  - {{{arm}}}\n"));
         }
@@ -1479,11 +1479,17 @@ fn shared_tuning_paths_match_independent_scores_and_keep_tie_order() {
         fit(&file, &out).unwrap();
         out
     };
-    let all = run("all", &arms);
+    let all = run("all", SELECT_OPT, &arms);
     let models = table(&all, "models");
     assert_eq!(models.len(), 3 * arms.len());
+    // Both initial LASSO candidates give the same intercept. Automatic
+    // search reaches a better model, while a fixed grid keeps input order.
+    let fixed = table(&run("fixed", FIXED_OPT, &arms[6..]), "models");
     for (id, lambda) in [("g", 100.), ("h", 200.)] {
-        let chosen: Vec<_> = models
+        let tuned: Vec<_> = models.iter().filter(|r| &r[1] == id).collect();
+        assert_eq!(tuned.len(), 3);
+        assert!(tuned.iter().all(|r| r[4].parse::<f64>().unwrap() < 100.));
+        let chosen: Vec<_> = fixed
             .iter()
             .filter(|r| &r[1] == id)
             .map(|r| r[4].parse::<f64>().unwrap())
@@ -1491,7 +1497,7 @@ fn shared_tuning_paths_match_independent_scores_and_keep_tie_order() {
         assert_eq!(chosen, [lambda; 3]);
     }
     for (i, arm) in arms.iter().enumerate() {
-        let one = run(&i.to_string(), std::slice::from_ref(arm));
+        let one = run(&i.to_string(), SELECT_OPT, std::slice::from_ref(arm));
         for tab in ["inner_scores.tsv", "selection.tsv"] {
             let expected = read_tsv(&one, tab);
             let actual: Vec<_> = read_tsv(&all, tab)
