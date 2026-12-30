@@ -50,7 +50,7 @@ pub(crate) fn blocks<W: Clone>(batch: &Batch, arms: &[Condition<W>]) -> Vec<Bloc
     out
 }
 
-// Anchor to the original grid in both requested and speculative rounds.
+// Anchor each requested decade to the original grid to avoid cumulative drift.
 fn extension<W>(arm: &Condition<W>, step: i32, lower: bool) -> Option<Vec<f64>> {
     let intervals = arm.lambda.intervals_per_decade();
     let m = i32::from(intervals);
@@ -67,23 +67,6 @@ fn extension<W>(arm: &Condition<W>, step: i32, lower: bool) -> Option<Vec<f64>> 
     next.iter()
         .all(|v| v.is_normal() && *v > 0.)
         .then_some(next)
-}
-
-/// The first lower extension is evidence that a second may be useful.
-/// Keep this out of Search so only requested points can change a decision.
-pub(super) fn lookahead<W>(batch: &Batch, arms: &[Condition<W>], opt: &Selection) -> Option<Batch> {
-    if opt.lambda_search != LambdaSearch::Auto || opt.max_lambda_extensions < 2 {
-        return None;
-    }
-    let mut combined = None;
-    for &r in batch.keys().filter(|r| r.step == -1) {
-        if let Some(next) = extension(&arms[r.arm], r.step, true) {
-            combined
-                .get_or_insert_with(|| batch.clone())
-                .insert(Request { step: -2, ..r }, next);
-        }
-    }
-    combined
 }
 
 pub(crate) struct Point {
@@ -464,31 +447,21 @@ mod tests {
     }
 
     #[test]
-    fn only_first_requested_lower_decade_can_prefetch_one_more() -> Result<()> {
+    fn each_alpha_requests_only_its_next_needed_decade() -> Result<()> {
         let a = condition(LambdaScale::Ratio);
         let arms = std::slice::from_ref(&a);
-        let mut opt = Selection::default();
+        let opt = Selection::default();
         let mut search = Search::new(0, &a, &opt);
         let mut batch = Batch::new();
         search.request(&mut batch);
-        assert!(lookahead(&batch, arms, &opt).is_none());
+        assert!(batch.keys().all(|r| r.step == 0));
         search.advance(&a, &opt, |_, j| vec![j as f64])?;
         batch.clear();
         search.request(&mut batch);
-        let extra = lookahead(&batch, arms, &opt).unwrap();
-        let ordered = blocks(&extra, arms);
-        assert_eq!(ordered.len(), 2);
-        assert_eq!(ordered[0].requests[0].step, -1);
-        assert_eq!(ordered[1].requests[0].step, -2);
-        check_grid(ordered[1].arm.lambdas(), 3, 3);
-        assert_eq!(ordered[1].arm.lambdas()[2], 0.0001);
-        opt.max_lambda_extensions = 1;
-        assert!(lookahead(&batch, arms, &opt).is_none());
-        opt.max_lambda_extensions = 3;
-        opt.lambda_search = LambdaSearch::Fixed;
-        assert!(lookahead(&batch, arms, &opt).is_none());
-        opt.lambda_search = LambdaSearch::Auto;
-        // Only the second alpha needs the prefetched points.
+        assert_eq!(batch.len(), 2);
+        assert!(batch.keys().all(|r| r.step == -1));
+        assert_eq!(blocks(&batch, arms).len(), 1);
+        // Only the second alpha still has its minimum at the lower edge.
         search.advance(&a, &opt, |r, j| {
             vec![if r.ai == 0 {
                 [-1., -2., -1.][j]
@@ -499,10 +472,11 @@ mod tests {
         batch.clear();
         search.request(&mut batch);
         assert_eq!(batch.len(), 1);
-        assert!(lookahead(&batch, arms, &opt).is_none());
         let (&r, grid) = batch.first_key_value().unwrap();
         assert_eq!(r.ai, 1);
-        assert_eq!(grid, &extra[&r]);
+        assert_eq!(r.step, -2);
+        check_grid(grid, 3, 3);
+        assert_eq!(grid[2], 0.0001);
         search.advance(&a, &opt, |_, j| vec![[-4., -5., -4.][j]])?;
         let (points, _) = search.finish(&opt, "test", "1")?;
         assert_eq!(points.len(), 15);

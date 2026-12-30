@@ -504,7 +504,7 @@ impl Lambda {
         }
     }
 
-    // Address each value by its integer offset, including lookahead and retries.
+    // Address each value by its integer offset, including extensions and retries.
     pub(crate) fn point(anchor: f64, offset: i32, intervals: u16) -> f64 {
         10f64.powf(anchor.log10() + f64::from(offset) / f64::from(intervals))
     }

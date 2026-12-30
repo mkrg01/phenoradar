@@ -2,7 +2,7 @@
 //! belongs to exactly one training set, including its eligibility mask.
 use super::{
     cache::{Budget, Saved, allocation},
-    search::{Batch, Request, lookahead},
+    search::Request,
 };
 use crate::{
     config::{Condition, LambdaSearch, Regularization, Selection},
@@ -14,7 +14,7 @@ use std::{
     collections::BTreeMap,
     fs::File,
     io::{BufReader, BufWriter, Read, Write},
-    sync::{Arc, Mutex},
+    sync::Mutex,
 };
 use tempfile::{NamedTempFile, TempPath};
 
@@ -101,7 +101,7 @@ impl<'b> Endpoint<'b> {
 
 pub(crate) struct Checkpoints<'b> {
     budget: &'b Budget,
-    next: Mutex<BTreeMap<Request, Arc<Endpoint<'b>>>>,
+    next: Mutex<BTreeMap<Request, Endpoint<'b>>>,
 }
 impl<'b> Checkpoints<'b> {
     pub fn new(budget: &'b Budget) -> Self {
@@ -110,26 +110,6 @@ impl<'b> Checkpoints<'b> {
             next: Mutex::default(),
         }
     }
-    /// The fold owner calls this once per round, outside parallel alpha solves.
-    /// Preserve both in-memory and on-disk endpoints until the whole batch
-    /// succeeds. Retry just the requested paths on any speculative error.
-    pub fn evaluate<W, T>(
-        &self,
-        batch: &Batch,
-        arms: &[Condition<W>],
-        opt: &Selection,
-        mut score: impl FnMut(&Batch) -> Result<T>,
-    ) -> Result<T> {
-        if let Some(combined) = lookahead(batch, arms, opt) {
-            let before = self.next.lock().unwrap().clone();
-            if let Ok(scores) = score(&combined) {
-                return Ok(scores);
-            }
-            *self.next.lock().unwrap() = before;
-        }
-        score(batch)
-    }
-
     pub fn link(&self, request: Option<Request>, limit: usize) -> Link<'_, 'b> {
         Link {
             store: self,
@@ -179,12 +159,7 @@ impl Link<'_, '_> {
         {
             next.step -= 1;
             let endpoint = Endpoint::new(self.store.budget, model)?;
-            let old = self
-                .store
-                .next
-                .lock()
-                .unwrap()
-                .insert(next, Arc::new(endpoint));
+            let old = self.store.next.lock().unwrap().insert(next, endpoint);
             ensure!(old.is_none(), "duplicate Elastic Net tuning endpoint");
         }
         Ok(())
@@ -236,7 +211,7 @@ mod tests {
             at(0).save(&m)?;
             let tmp = {
                 let held = store.next.lock().unwrap();
-                match held.values().next().unwrap().as_ref() {
+                match held.values().next().unwrap() {
                     Endpoint::Memory(_) => {
                         assert!(budget.available() < bytes);
                         None
@@ -261,82 +236,6 @@ mod tests {
             Ok((fit.intercept, fit.coefficients))
         };
         assert_eq!(run(4096)?, run(0)?);
-        Ok(())
-    }
-
-    #[test]
-    fn failed_lookahead_restores_consumed_endpoints_and_propagates_required_errors() -> Result<()> {
-        use crate::config::{Alpha, Lambda};
-        let arms: [Condition; 1] = [Condition {
-            name: "joint".into(),
-            feature_weighting: Default::default(),
-            lambda_scale: Default::default(),
-            training_subset_col: None,
-            regularization: Regularization::ElasticNet,
-            alpha: Some(Alpha::Fixed(0.5)),
-            coefficient_constraint: Constraint::None,
-            lambda: Lambda::Grid(vec![1., 0.5]),
-        }];
-        let opt = Selection::default();
-        let req = |step| Request {
-            arm: 0,
-            ai: 0,
-            step,
-        };
-        let batch = Batch::from([(req(-1), vec![0.25, 0.1, 0.05])]);
-        let x = Mat::from_fn(4, 1, |i, _| if i % 2 == 0 { -1. } else { 1. });
-        let make = || {
-            SparsePath::new(
-                &x,
-                &[false, true, false, true],
-                &[1.; 4],
-                0.5,
-                Constraint::None,
-                Default::default(),
-            )
-        };
-        for bytes in [0, 4096] {
-            let budget = Budget::new(bytes);
-            let store = Checkpoints::new(&budget);
-            let link = |step| store.link(Some(req(step)), 3);
-            let mut first = make()?;
-            let base = first.solve_sparse(0.5)?;
-            link(0).save(&base)?;
-            let mut attempts = 0;
-            store.evaluate(&batch, &arms, &opt, |requests| {
-                attempts += 1;
-                let mut path = make()?;
-                assert!(link(-1).prepare(&mut path)?);
-                assert_eq!(path.training_logits(), first.training_logits());
-                link(-1).save(&path.solve_sparse(0.05)?)?;
-                if requests.contains_key(&req(-2)) {
-                    let mut ahead = make()?;
-                    assert!(link(-2).prepare(&mut ahead)?);
-                    link(-2).save(&ahead.solve_sparse(0.005)?)?;
-                    anyhow::bail!("speculative failure")
-                }
-                Ok(())
-            })?;
-            assert_eq!(attempts, 2);
-            assert_eq!(
-                store
-                    .next
-                    .lock()
-                    .unwrap()
-                    .keys()
-                    .copied()
-                    .collect::<Vec<_>>(),
-                [req(-2)]
-            );
-            assert!(link(-2).prepare(&mut make()?)?);
-            assert_eq!(budget.available(), bytes);
-            let err = store
-                .evaluate(&batch, &arms, &opt, |requests| -> Result<()> {
-                    anyhow::bail!("required path failed with {} requests", requests.len())
-                })
-                .unwrap_err();
-            assert_eq!(err.to_string(), "required path failed with 1 requests");
-        }
         Ok(())
     }
 }

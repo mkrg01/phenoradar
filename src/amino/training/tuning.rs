@@ -489,10 +489,8 @@ impl<'a> Selection<'a> {
                     let computed: Vec<_> = chunk
                         .par_iter_mut()
                         .map(|(task, reuse)| {
-                            let mut solve = |requested: &Batch| {
-                                task.targets.starts.evaluate(requested, arms, opt, |batch| {
-                                    evaluate(d, task.fold, task.targets, arms, opt, batch, reuse)
-                                })
+                            let mut solve = |batch: &Batch| {
+                                evaluate(d, task.fold, task.targets, arms, opt, batch, reuse)
                             };
                             for earlier in &task.replay {
                                 solve(earlier)?;

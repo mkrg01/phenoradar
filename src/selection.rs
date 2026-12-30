@@ -495,8 +495,7 @@ impl Tables {
             if batches.iter().all(Batch::is_empty) {
                 break;
             }
-            // Every job scores its full validation union. A round satisfied
-            // by lookahead still advances Search and keeps its endpoints.
+            // Every job scores its full validation union.
             let mut active = Vec::new();
             for (j, batch) in batches.iter_mut().enumerate() {
                 if batch.is_empty() {
@@ -529,10 +528,7 @@ impl Tables {
             let score = |j: usize, mut fit| {
                 let (train, valid) = &jobs[j];
                 saved[j]
-                    .starts
-                    .evaluate(&batches[j], &config.conditions, opt, |batch| {
-                        saved[j].evaluate(pool, j + 1, &mut fit, valid, batch, width)
-                    })
+                    .evaluate(pool, j + 1, &mut fit, valid, &batches[j], width)
                     .inspect(|_| progress.advance())
                     .map(|r| (j, r))
                     .with_context(|| format!("inner training groups {}", train.join(" ")))
