@@ -71,7 +71,7 @@ linear if any error bar reaches or crosses zero. Error limits are computed
 on the original scale. Open the SVG and hover over a point or cell for
 exact values.
 
-![Final selection on the bundled expression data](images/model_selection_grid.svg)
+![Optional Elastic Net grid on the bundled expression data](images/model_selection_grid.svg)
 
 [Training-size studies](configuration.md#learning-curves) produce
 `learning_curve_macro.svg` and `learning_curve_pooled.svg` per condition.

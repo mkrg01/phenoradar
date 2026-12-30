@@ -33,12 +33,15 @@ Use `cv_only` for studies with explicit training sizes.
 |---|---|---|
 | Input representation | `log(1 + TPM/q)`, automatic q | `tpm_weighted_frequency` |
 | Filter | `min_nonzero_fraction: 0.8` | `min_sample_fraction: 0.8` and `min_residue_states: 2` |
+| Default model | Weighted Ridge | Weighted LASSO |
 | Feature weighting | `cross` | `site_cross` |
 | Scaling for all weight settings | L2 norm of each sample | Common training RMS norm |
 | Training input reuse | `log_cache_mib: 256` | `input_cache_mib: 6144` |
 | `model_selection.cache_mib` | 512 | 1536 |
 
-Both templates select a single Weighted Elastic Net model per fit.
+Each template tunes λ for one model. Omitting `regularization` uses the
+mode default. Set `regularization: ridge` explicitly to replay an older
+amino-acid configuration that omitted the penalty.
 `conditions` is a list of separately reported models. Candidates within
 one condition compete for selection. To compare weighted and unweighted
 models, copy a condition, change its name and set `feature_weighting: none`.
@@ -91,8 +94,8 @@ the **outer** partition. A grid still requires inner selection.
 
 ## Conditions and penalties
 
-For the default search in expression mode use the following condition.
-Set `feature_weighting: site_cross` for amino-acid mode.
+To search across penalties instead of fixing the model, use this expression
+condition. For amino acids, change `feature_weighting` to `site_cross`.
 
 ```yaml
 conditions:
@@ -101,7 +104,7 @@ conditions:
     alpha: [0, 0.1, 0.5, 0.9, 1]
     feature_weighting: cross
     lambda_scale: absolute
-    lambda: {min: 0.01, max: 1, intervals_per_decade: 3}
+    lambda: {min: 0.0001, max: 1, intervals_per_decade: 3}
 ```
 
 Choose `regularization` per condition. See `examples/sparse.yml` to compare
@@ -109,8 +112,8 @@ all three penalties with the same folds and preprocessing.
 
 | Value | Mixing fraction | Solver |
 | --- | --- | --- |
-| `ridge` (if omitted) | α = 0 | Gram or feature-space Newton |
-| `lasso` | α = 1 | Working-set proximal Newton |
+| `ridge` (expression default) | α = 0 | Gram or feature-space Newton |
+| `lasso` (amino-acid default) | α = 1 | Working-set proximal Newton |
 | `elastic_net` | Supply `alpha` in [0, 1] | The same endpoint solvers at 0 and 1, dual Newton with proximal fallback otherwise |
 
 Only `elastic_net` takes `alpha`. For example, `alpha: [0, 0.5, 1]` compares
@@ -140,15 +143,15 @@ The training templates use the following grid in each condition.
 ```yaml
 lambda_scale: absolute
 lambda:
-  min: 0.01
+  min: 0.0001
   max: 1
   intervals_per_decade: 3
 ```
 
 For `m = intervals_per_decade`, adjacent values differ by a factor of
 10^(1/m). Both endpoints are included. Set 0 < min < max and choose
-bounds for which m × log₁₀(max/min) is an integer. For example, from
-1 to 0.01, m = 2, 3, 5 or 10 gives 5, 7, 11 or 21 initial values per α.
+bounds for which m × log₁₀(max/min) is an integer. From 1 to 0.0001,
+m = 2, 3, 5 or 10 gives 9, 13, 21 or 41 initial values per α.
 A list specifies the initial values directly. A positive scalar fixes λ.
 
 Control expansion for all conditions at the top level.
@@ -156,9 +159,13 @@ Control expansion for all conditions at the top level.
 ```yaml
 model_selection:
   lambda_search: auto        # auto or fixed
-  max_lambda_extensions: 5   # positive integer, per alpha
+  max_lambda_extensions: 3   # positive integer, per alpha
   cache_mib: 512             # default 512 for expression, 1536 for amino acids
 ```
+
+The default grid starts with 13 values. At most three extensions can
+take its lower bound to 10⁻⁷ or its upper bound to 10³. To replay an older
+five-extension search, set `max_lambda_extensions: 5` and use its original grid.
 
 - `fixed` evaluates exactly the given grid or list.
 - `auto` includes 1 for ratio grids with multiple λ values. For each α and training set, compare

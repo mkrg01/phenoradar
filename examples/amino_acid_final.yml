@@ -9,17 +9,17 @@ input_cache_mib: 6144  # inputs and block summaries, 0 for disk only
 model_selection:
   cache_mib: 1536  # nonnegative integer MiB for inner CV, 0 disables this cache
   lambda_search: auto  # auto (default) or fixed, applies to grids and lists
-  max_lambda_extensions: 5  # positive integer, decades per alpha in auto mode
+  max_lambda_extensions: 3  # positive integer, decades per alpha in auto mode
   inner_cv_strategy: logo  # logo, group_kfold or stratified_group_kfold
   selection_metric: log_loss  # log_loss, balanced_accuracy or mcc
   selection_rule: best  # best or one_se
 conditions:
-  - name: Ridge
-    regularization: ridge  # ridge, elastic_net or lasso
+  - name: Weighted LASSO
+    regularization: lasso  # ridge, elastic_net or lasso
     feature_weighting: site_cross  # none or site_cross
     # lambda: log grid, list of distinct positive values or a fixed positive value.
     # Use 0 < min < max, a positive integer intervals_per_decade and whole intervals.
-    lambda: {min: 0.01, max: 1, intervals_per_decade: 3}
+    lambda: {min: 0.0001, max: 1, intervals_per_decade: 3}
 runtime: {execution_stage: final_fit}  # final_fit or full_run
 final_fit:
   predict: true  # true or false

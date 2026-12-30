@@ -13,7 +13,7 @@ dataset:
 split: {strategy: fixed_holdout, training_group_ids: [A, B], validation_group_ids: [C]}
 conditions:
   - name: Ridge
-    regularization: ridge  # ridge (default), lasso or elastic_net
+    regularization: ridge  # lasso (default), ridge or elastic_net
     feature_weighting: none  # none or site_cross
     lambda: 0.1  # positive number or list of distinct positive numbers
   - name: LASSO

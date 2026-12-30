@@ -9,9 +9,10 @@ and the [migration guide](docs/migration.md).
 
 ## Example results
 
-The bundled examples select a Weighted Elastic Net model, including Ridge
-and LASSO as endpoints. The left panel shows predictions for held-out
-samples. The right panel shows amino-acid frequencies at selected sites.
+The default models are Weighted Ridge for expression and Weighted LASSO
+for amino acids. Inner cross-validation selects λ separately for each model.
+The left panel shows held-out predictions and the right panel shows
+amino-acid frequencies at selected sites.
 
 | Expression | Amino acid |
 | --- | --- |

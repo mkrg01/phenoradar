@@ -25,7 +25,7 @@ Use a fresh output directory for each analysis.
 ```
 
 Each example holds out one of three groups at a time. For each training
-set, inner cross-validation selects α and λ. The final model repeats
+set, inner cross-validation selects λ. The final model repeats
 selection on all labeled groups. Check the saved outputs before reusing it.
 
 ```sh
@@ -43,14 +43,14 @@ selection on all labeled groups. Check the saved outputs before reusing it.
 2. Read `cv/condition_metrics`. The `macro` row averages fold scores and
    the `pooled` row scores all validation predictions together. They can
    differ when folds vary in size. Use outer CV to assess generalization.
-3. In `model/selection`, locate `selected=true`. The diamond in the final
-   [selection grid](figures.md#model-selection-and-learning-curves) marks this
-   fit. The saved model can use different settings from the outer folds.
+3. In `model/selection`, locate `selected=true` and check the final
+   [selection curve](figures.md#model-selection-and-learning-curves).
+   The selected λ can differ from those of the outer folds.
 4. When present, `figures/evidence.tsv` links errors and unlabeled positive
    calls to individual plots. Search the gallery for a sample ID.
 
-On these small examples, `lower_limit` warnings are expected. The best score for an
-α was still at the smallest λ after the last allowed extension. A completed
+On these small examples, `lower_limit` warnings are expected. The best score
+was still at the smallest λ after the last allowed extension. A completed
 run can have this warning. Check the [search limits](configuration.md#lambda-search)
 before drawing conclusions from your own data.
 

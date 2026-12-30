@@ -16,6 +16,12 @@ pub enum Weighting {
     SiteCross,
 }
 
+impl crate::config::DefaultPenalty for Weighting {
+    fn default_regularization() -> crate::config::Regularization {
+        crate::config::Regularization::Lasso
+    }
+}
+
 impl Weighting {
     pub fn name(self) -> &'static str {
         match self {

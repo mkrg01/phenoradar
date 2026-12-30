@@ -141,6 +141,16 @@ impl LambdaScale {
     }
 }
 
+pub(crate) trait DefaultPenalty {
+    fn default_regularization() -> Regularization;
+}
+
+impl DefaultPenalty for ExpressionWeighting {
+    fn default_regularization() -> Regularization {
+        Regularization::Ridge
+    }
+}
+
 #[derive(Clone, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Condition<W = ExpressionWeighting> {
@@ -151,17 +161,19 @@ pub struct Condition<W = ExpressionWeighting> {
     pub lambda_scale: LambdaScale,
     pub training_subset_col: Option<String>,
     pub lambda: Lambda,
-    #[serde(default)]
+    #[serde(
+        default = "W::default_regularization",
+        bound(deserialize = "W: DefaultPenalty")
+    )]
     pub regularization: Regularization,
     pub alpha: Option<Alpha>,
     #[serde(default)]
     pub coefficient_constraint: Constraint,
 }
 
-#[derive(Deserialize, serde::Serialize, Clone, Copy, Default, Debug, PartialEq, Eq)]
+#[derive(Deserialize, serde::Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Regularization {
-    #[default]
     Ridge,
     Lasso,
     ElasticNet,
@@ -615,7 +627,7 @@ impl Default for Selection {
             selection_rule: Rule::Best,
             selection_metric: Metric::LogLoss,
             lambda_search: LambdaSearch::Auto,
-            max_lambda_extensions: 5,
+            max_lambda_extensions: 3,
             cache_mib: None,
             insufficient_groups_lambda: None,
             insufficient_groups_alpha: None,

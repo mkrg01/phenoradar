@@ -12,13 +12,17 @@ pr=./target/release/phenoradar
 "$pr" inspect runs/combined --table model/metrics_final
 ```
 
+With one condition per source, `combine` uses that pair automatically.
+The training defaults pair Weighted Ridge with Weighted LASSO, each with
+its own selected λ. Existing runs keep the models they were trained with.
+
 If a source contains multiple conditions, add `-c pair.yml` to `combine`
 and select one exact name per source. See the [example YAML](../examples/combine.yml).
 Without a `figures` section the display settings come from the expression run.
 
 ```yaml
-expression_condition: Weighted Elastic Net
-amino_acid_condition: Weighted ridge
+expression_condition: Weighted Ridge
+amino_acid_condition: Weighted LASSO
 ```
 
 The command verifies the source indexes and the files it reads. It checks

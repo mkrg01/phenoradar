@@ -683,7 +683,7 @@ fn identical_profiles_with_discordant_labels_at_weak_penalty() {
     let f = p.join("fit.yml");
     fs::write(
         &f,
-        format!("{BASE}conditions:\n  - {{feature_weighting: none, name: ridge, lambda: [0.1, 0.000001, 0.00000001]}}\n"),
+        format!("{BASE}conditions:\n  - {{feature_weighting: none, name: ridge, regularization: ridge, lambda: [0.1, 0.000001, 0.00000001]}}\n"),
     )
     .unwrap();
     let out = p.join("fits");
@@ -1423,7 +1423,9 @@ fn packed_ridge_uses_the_configured_method_and_rejects_invalid_options() {
     let dir = fixture();
     let p = dir.path();
     let file = p.join("fit.yml");
-    let yaml = format!("{BASE}{HOLDOUT}\nconditions:\n  - {{name: ridge, lambda: [1, 0.1]}}\n");
+    let yaml = format!(
+        "{BASE}{HOLDOUT}\nconditions:\n  - {{name: ridge, regularization: ridge, lambda: [1, 0.1]}}\n"
+    );
     let mut reference = None;
     for (key, expected) in [
         ("default", "gram"),

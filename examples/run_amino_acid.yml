@@ -41,21 +41,21 @@ split:
 # Use a study with cv_only. Set the fallbacks below for one-block training.
 # study: {training_group_counts: [1, 2], repeats: 3, seed: 42}
 
-# Inner CV selects one (alpha, lambda) pair per condition.
-# regularization: elastic_net, ridge (if omitted) or lasso. Set alpha only for elastic_net.
+# Inner CV selects lambda per condition, and alpha for Elastic Net grids.
+# regularization: lasso (default), ridge or elastic_net. Set alpha only for elastic_net.
 # alpha: one number or distinct values in [0, 1]. 0 = Ridge, 1 = LASSO.
 # lambda: a log grid, a list of distinct positive values, or a fixed positive number.
 # Choose 0 < min < max spanning a whole number of intervals. intervals_per_decade: positive integer.
 # lambda_scale: absolute or ratio (0, 1]. Ratios and sign constraints require every alpha > 0.
 conditions:
-  - name: Weighted Elastic Net
+  - name: Weighted LASSO
     # training_subset_col: representative_pair_id  # nonmissing members in training only
     feature_weighting: site_cross  # site_cross (default) or none
-    regularization: elastic_net
-    alpha: [0, 0.1, 0.5, 0.9, 1]
+    regularization: lasso
+    # alpha: [0, 0.1, 0.5, 0.9, 1]  # optional example for regularization: elastic_net only
     lambda_scale: absolute
     lambda:
-      min: 0.01
+      min: 0.0001
       max: 1
       intervals_per_decade: 3
     coefficient_constraint: none  # none (default), nonnegative or nonpositive
@@ -63,7 +63,7 @@ conditions:
 model_selection:
   cache_mib: 1536  # nonnegative integer MiB for inner CV, 0 disables this cache
   lambda_search: auto  # auto (default) or fixed, applies to lambda grids and lists
-  max_lambda_extensions: 5  # positive integer, decades per alpha in auto mode
+  max_lambda_extensions: 3  # positive integer, decades per alpha in auto mode
   inner_cv_strategy: logo  # logo, group_kfold or stratified_group_kfold
   inner_cv_n_splits: 5  # integer >= 2 for k-fold methods
   seed: 42  # unsigned integer for stratified_group_kfold

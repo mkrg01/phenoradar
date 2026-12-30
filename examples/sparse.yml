@@ -16,7 +16,7 @@ split:
 model_selection:
   cache_mib: 512  # nonnegative integer MiB for inner CV, 0 disables this cache
   lambda_search: fixed  # auto (default) or fixed, applies to lambda lists
-  max_lambda_extensions: 5  # positive integer, decades per alpha in auto mode
+  max_lambda_extensions: 3  # positive integer, decades per alpha in auto mode
   inner_cv_strategy: logo  # logo, group_kfold or stratified_group_kfold
   selection_metric: log_loss  # log_loss, balanced_accuracy or mcc
   selection_rule: best  # best or one_se

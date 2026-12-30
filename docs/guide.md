@@ -17,10 +17,8 @@ Python analysis, follow the [v0.10.0 migration guide](migration.md).
 | Describe the analysis in a manuscript | [Statistical methods](methods.md) |
 | Choose solvers or manage memory and disk caches | [Implementation notes](implementation.md) |
 
-The training templates fit one Weighted Elastic Net condition. Inner
-cross-validation compares Ridge, intermediate Elastic Net models and
-LASSO on the same folds. A custom condition with no `regularization`
-field uses Ridge. See [conditions and penalties](configuration.md#conditions-and-penalties)
-before editing the templates.
+The templates tune λ for Weighted Ridge (expression) and Weighted LASSO
+(amino acids). To search over both α and λ, set `regularization: elastic_net`
+and supply an [α grid](configuration.md#conditions-and-penalties).
 
 [Project overview](../README.md)

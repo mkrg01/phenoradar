@@ -157,7 +157,17 @@ fn all_templates_and_saved_model_prediction() {
         let cfg = cli(d, &["config", "--feature-mode", mode], true);
         let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
         assert_eq!(cfg, read(&examples, &format!("run_{mode}.yml")));
-        assert!(cfg.contains("alpha: [0, 0.1, 0.5, 0.9, 1]"));
+        let (name, penalty, alpha) = if mode == "expression" {
+            ("Weighted Ridge", "ridge", 0)
+        } else {
+            ("Weighted LASSO", "lasso", 1)
+        };
+        assert!(cfg.contains(&format!("  - name: {name}")));
+        assert!(cfg.contains(&format!("    regularization: {penalty}")));
+        assert!(!cfg.lines().any(|l| l.trim_start().starts_with("alpha:")));
+        assert!(cfg.contains("min: 0.0001"));
+        assert!(cfg.contains("max: 1\n"));
+        assert!(cfg.contains("max_lambda_extensions: 3"));
         assert!(cfg.contains("lambda_scale: absolute"));
         assert!(cfg.contains("intervals_per_decade: 3"));
         assert!(cfg.contains(if mode == "expression" {
@@ -189,7 +199,7 @@ fn all_templates_and_saved_model_prediction() {
         };
         let cfg = format!("{}\northogroup_names: ids.tsv\n", absolute_examples(cfg));
         fs::write(d.join("ids.tsv"), "orthogroup\torthodb_name\nOG1\tOriginal name\nOG2\tOriginal name\nup\tOriginal name\ndown\tOriginal name\n").unwrap();
-        fs::write(d.join("run.yml"), cfg).unwrap();
+        fs::write(d.join("run.yml"), &cfg).unwrap();
         if mode == "amino_acid" {
             let log = cli(
                 d,
@@ -208,13 +218,29 @@ fn all_templates_and_saved_model_prediction() {
             gallery.matches("<a data-stage=").count(),
             index.lines().count() - 1
         );
+        for stage in ["cv", "model"] {
+            assert!(gallery.contains(&format!("condition_01/{stage}/model_selection_curve.svg")));
+        }
+        assert!(!gallery.contains("model_selection_grid.svg"));
+        let info = cli(d, &["inspect", "full", "--summary"], true);
+        assert!(
+            info.contains(&format!("3 extensions (alpha={alpha})")),
+            "{info}"
+        );
+        let mixed = cfg.replace(
+            &format!("    regularization: {penalty}"),
+            "    regularization: elastic_net\n    alpha: [0, 0.1, 0.5, 0.9, 1]",
+        );
+        fs::write(d.join("mixed.yml"), mixed).unwrap();
+        cli(d, &["run", "-c", "mixed.yml", "--out", "mixed"], true);
+        let gallery = read(d, "mixed/figures/index.html");
         for (stage, key) in [
             ("cv", "Selected folds"),
             ("model", "Mean inner CV log loss"),
         ] {
             let path = format!("condition_01/{stage}/model_selection_grid.svg");
             assert!(gallery.contains(&format!("href=\"{path}\"")));
-            let grid = read(&d.join("full/figures"), &path);
+            let grid = read(&d.join("mixed/figures"), &path);
             assert!(grid.contains(key));
             if stage == "cv" {
                 let total: usize = grid
@@ -227,7 +253,7 @@ fn all_templates_and_saved_model_prediction() {
                 assert!(grid.contains(">Selected</text>"));
             }
         }
-        let info = cli(d, &["inspect", "full", "--summary"], true);
+        let info = cli(d, &["inspect", "mixed", "--summary"], true);
         assert!(info.contains(env!("CARGO_PKG_VERSION")));
         assert!(info.contains("final fit, lambda search"), "{info}");
         assert!(info.contains(if mode == "expression" {
@@ -1164,7 +1190,11 @@ fn block_robustness_matches_independent_refits_in_both_modes() {
 fn portable_reference_includes_missing_alignments_when_training_reports_are_off() {
     let tmp = tempdir().unwrap();
     let d = tmp.path();
-    let cfg = fixture(d, "amino_acid", HOLDOUT).replace("[0.2, 0.1]", "0.2");
+    // Both OGs must contribute so that one can be absent at prediction.
+    let cfg = fixture(d, "amino_acid", HOLDOUT)
+        .replace("[0.2, 0.1]", "0.2")
+        .replace("name: All,", "name: All, regularization: ridge,")
+        .replace("name: Pair,", "name: Pair, regularization: ridge,");
     fs::write(
         d.join("extra.fa"),
         ">a\nA\n>b\nC\n>c\nA\n>d\nC\n>e\nA\n>f\nC\n>g\n-\n>h\n-\n",
@@ -2300,7 +2330,10 @@ fn structure_full_run_and_replay_use_all_sites_and_select_sources_separately() {
             "output_compression: none",
             "output_compression: zstd\nwrite_feature_reports: false",
         )
-        .replace("name: All,", "name: All, feature_weighting: none,");
+        .replace(
+            "name: All,",
+            "name: All, regularization: ridge, feature_weighting: none,",
+        );
     let mut msa = String::new();
     for (id, pair) in "abcdefgh"
         .chars()
@@ -3421,6 +3454,36 @@ fn plot_rejects_missing_edited_and_shadow_tables() {
     fs::write(p, bytes).unwrap();
     assert!(cli(d, &args, false).contains("invalid artifact"));
     assert!(!d.join("plots").exists());
+}
+
+#[test]
+fn combine_uses_each_modes_default_model_without_selectors() {
+    let tmp = tempdir().unwrap();
+    let d = tmp.path();
+    for (mode, name, weight, penalty) in [
+        ("expression", "Weighted Ridge", "cross", "ridge"),
+        ("amino_acid", "Weighted LASSO", "site_cross", "lasso"),
+    ] {
+        let config = fixture(d, mode, "{strategy: logo}");
+        let header = config.split_once("model_selection:").unwrap().0;
+        fs::write(
+            d.join("train.yml"),
+            format!("{header}conditions:\n  - {{name: {name}, lambda: 0.1}}\n"),
+        )
+        .unwrap();
+        cli(d, &["run", "-c", "train.yml", "--out", mode], true);
+        let resolved = read(&d.join(mode), "resolved_config.yml");
+        assert!(resolved.contains(&format!("feature_weighting: {weight}")));
+        assert!(resolved.contains(&format!("regularization: {penalty}")));
+        assert!(resolved.contains("max_lambda_extensions: 3"));
+    }
+    cli(
+        d,
+        &["combine", "expression", "amino_acid", "--out", "combined"],
+        true,
+    );
+    let summary = cli(d, &["inspect", "combined", "--summary", "--verify"], true);
+    assert!(summary.contains("combined"));
 }
 
 #[test]

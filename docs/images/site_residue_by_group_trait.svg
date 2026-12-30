@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="120.650mm" height="46.037mm" viewBox="0 0 342 130.5" font-family="Arial, Liberation Sans, sans-serif" font-size="7" fill="#20262B" role="img">
-<title>Weighted Elastic Net · model · site_residue_by_group_trait </title>
+<title>Weighted LASSO · model · site_residue_by_group_trait </title>
 <rect width="342" height="130.5" fill="#FFFFFF"/>
 <rect x="33.000" y="6.000" width="6.000" height="5.000" fill="#293449"/>
 <text x="42.00" y="11.00" text-anchor="start">Trait 0</text>

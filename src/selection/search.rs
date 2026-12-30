@@ -455,9 +455,12 @@ mod tests {
     fn consecutive_decades_use_the_same_values_as_a_decimal_grid() -> Result<()> {
         let mut a = condition(LambdaScale::Ratio);
         a.alpha = Some(Alpha::Fixed(0.5));
-        let opt = Selection::default();
+        let opt = Selection {
+            max_lambda_extensions: 5,
+            ..Selection::default()
+        };
         let mut s = Search::new(0, &a, &opt);
-        for _ in 0..=5 {
+        for _ in 0..=opt.max_lambda_extensions {
             let mut batch = Batch::new();
             s.request(&mut batch);
             s.advance(&a, &opt, |_, _| false, |r, j| vec![batch[&r][j]])?;

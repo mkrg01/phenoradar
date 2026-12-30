@@ -212,7 +212,7 @@ fn invalid_relative_scales_and_mode_specific_weighting_are_rejected() {
     let d = fixture();
     let p = d.path();
     for (i, invalid) in [
-        "lambda: 1, lambda_scale: ratio",
+        "regularization: ridge, lambda: 1, lambda_scale: ratio",
         "regularization: lasso, lambda: 1.1, lambda_scale: ratio",
         "lambda: 1, lambda_scale: typo",
         "lambda: 0",
@@ -773,7 +773,7 @@ fn stability_uses_average_positive_ranks_and_implicit_zeros() {
         p,
         AA,
         "split: {strategy: logo}\nwrite_feature_reports: false\ncv_importance: true",
-        "  - {name: R, lambda: 0.2}",
+        "  - {name: R, regularization: ridge, lambda: 0.2}",
     );
     let dir = p.join("out");
     amino::fit(&cfg, &dir).unwrap();
@@ -793,7 +793,7 @@ fn stability_uses_average_positive_ranks_and_implicit_zeros() {
 fn save_only_final_refits_or_explicit_holdout_grid_points() {
     let d = fixture();
     let p = d.path();
-    let arm = "  - {name: R, lambda: [1, 0.2]}";
+    let arm = "  - {name: R, regularization: ridge, lambda: [1, 0.2]}";
     for (id, opts, n) in [
         (
             "final",
@@ -892,13 +892,13 @@ fn extensions_isolate_constraints_weightings_and_training_subsets() {
     let d = fixture();
     let p = d.path();
     for (mode, input, weighted) in [("expr", EXPR, "cross"), ("aa", AA, "site_cross")] {
-        let arms = format!("  - {{name: plain, feature_weighting: none, lambda: [200, 100]}}
+        let arms = format!("  - {{name: plain, regularization: ridge, feature_weighting: none, lambda: [200, 100]}}
   - {{name: signed, regularization: lasso, feature_weighting: none, coefficient_constraint: nonnegative, lambda_scale: ratio, lambda: [1, 0.9]}}
   - {{name: weighted, regularization: elastic_net, feature_weighting: {weighted}, alpha: [0.2, 0.8], lambda_scale: ratio, lambda: [1, 0.9]}}
-  - {{name: weighted_ridge, feature_weighting: {weighted}, lambda: [20, 10]}}
+  - {{name: weighted_ridge, regularization: ridge, feature_weighting: {weighted}, lambda: [20, 10]}}
   - {{name: plain_again, regularization: lasso, feature_weighting: none, coefficient_constraint: nonpositive, lambda_scale: ratio, lambda: [1, 0.9]}}
   - {{name: absolute, regularization: lasso, feature_weighting: none, lambda: [0.2, 0.1]}}
-  - {{name: subset, training_subset_col: representative, feature_weighting: {weighted}, lambda: [2, 1]}}");
+  - {{name: subset, regularization: ridge, training_subset_col: representative, feature_weighting: {weighted}, lambda: [2, 1]}}");
         let run = |mib| {
             let dir = p.join(format!("{mode}-{mib}"));
             let opts = format!(
@@ -938,7 +938,7 @@ fn extensions_isolate_constraints_weightings_and_training_subsets() {
 fn lambda_search_defaults_to_auto_and_respects_explicit_fixed_grids_in_both_modes() {
     let d = fixture();
     let p = d.path();
-    let arms = "  - {name: ridge, lambda: [10, 1]}
+    let arms = "  - {name: ridge, regularization: ridge, lambda: [10, 1]}
   - {name: sparse, regularization: lasso, lambda_scale: ratio, lambda: [0.1, 0.5]}
   - {name: joint, regularization: elastic_net, alpha: [0.2, 0.8], lambda_scale: ratio, lambda: [0.5, 0.1]}
   - {name: only_alpha, regularization: elastic_net, alpha: [0.2, 0.8], lambda: 0.2}

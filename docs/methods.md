@@ -196,14 +196,16 @@ absolute λ.
    With an explicit plan or fixed holdout, use the union of training IDs.
    Groups listed only for validation remain held out.
 
-The templates compare $\alpha\in\{0,0.1,0.5,0.9,1\}$ and
-$\lambda_k=10^{-k/3}$ for $k=0,\ldots,6$. Each α has its own search.
+The templates fix $\alpha=0$ for expression (Weighted Ridge) and
+$\alpha=1$ for amino acids (Weighted LASSO). Both start with absolute
+$\lambda_k=10^{-k/3}$ for $k=0,\ldots,12$. If an Elastic Net grid is
+specified, each α has its own search.
 For absolute λ and $\alpha>0$, if every candidate has only an intercept
 in every inner fold, extend the grid downward. Such candidates all
 represent the same model within a fold. Otherwise extend only at a
 unique endpoint optimum, in the direction of that endpoint. Each step
 adds one decade with the same log spacing. Stop at an interior optimum,
-any other tie, ratio 1, a numerical limit or five extensions by default.
+any other tie, ratio 1, a numerical limit or three extensions by default.
 `fixed` disables expansion. Report unresolved [boundary warnings](configuration.md#lambda-search).
 
 The default rule minimizes the arithmetic mean of inner-fold log losses.

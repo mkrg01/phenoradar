@@ -1,4 +1,5 @@
 # phenoradar combine EXPRESSION_RUN AMINO_ACID_RUN -c examples/combine.yml --out NEW
+# Default runs pair Weighted Ridge (expression) with Weighted LASSO (amino acid).
 # Set the exact condition name for each run containing more than one condition.
 expression_condition: null  # null selects the only condition
 amino_acid_condition: null  # null selects the only condition
