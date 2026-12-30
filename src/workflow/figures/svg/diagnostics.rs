@@ -2,6 +2,11 @@ use super::super::tables::{Curve, Performance};
 use super::*;
 
 pub(super) fn show_score(x: f64) -> String {
+    // Summing the precision increments of a perfect ranking can leave a
+    // few ulps of error. Keep genuinely small differences visible.
+    if (x.abs() - 1.).abs() <= 16. * f64::EPSILON {
+        return if x < 0. { "−1.0000" } else { "1.0000" }.into();
+    }
     for digits in 4..=7 {
         let s = format!("{x:.digits$}");
         if let Ok(v) = s.parse::<f64>()
@@ -17,6 +22,13 @@ pub(super) fn show_score(x: f64) -> String {
     } else {
         "<1.0000000".to_owned()
     }
+}
+
+#[test]
+fn perfect_score_tolerates_roundoff_but_keeps_small_differences() {
+    assert_eq!(show_score(0.9999999999999986), "1.0000");
+    assert_eq!(show_score(0.9999999), "0.9999999");
+    assert_eq!(show_score(1e-10), "1.0e-10");
 }
 
 pub(super) fn confusion(title: &str, cells: &[[usize; 2]; 2], c: &Settings) -> Canvas {

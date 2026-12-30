@@ -128,6 +128,34 @@ fn loss(
     p
 }
 
+fn integer(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+#[test]
+fn count_plot_shows_exact_counts_and_keeps_zero_on_a_linear_axis() {
+    let draw = |n| {
+        let rows = [
+            ("1".into(), [1_410_388, 7_552_971, n]),
+            ("2".into(), [2000, 4000, 1131]),
+        ];
+        counts("counts", &rows, true, false, &Settings::default()).0
+    };
+    let spread = draw(15);
+    assert!(spread.contains("1,410,388") && spread.contains("7,552,971"));
+    assert!(spread.contains("Nonzero coefficients (log scale)"));
+    assert!(!draw(0).contains("log scale"));
+    assert!(!draw(1131).contains("<circle"));
+}
+
 fn counts(
     title: &str,
     rows: &[(String, [usize; 3])],
@@ -135,9 +163,14 @@ fn counts(
     groups: bool,
     c: &Settings,
 ) -> Canvas {
-    let l = left(rows.iter().map(|r| c.fold(&r.0, groups)));
-    let h = 19. + 12. * rows.len() as f64;
-    let mut p = Canvas::new(title, l + 337., h + 3.);
+    let header = if groups {
+        c.group_display_name.as_str()
+    } else if rows.len() > 1 {
+        "Fold"
+    } else {
+        ""
+    };
+    let l = left(rows.iter().map(|r| c.fold(&r.0, groups)).chain([header]));
     let labels = if aa {
         ["Retained sites", "Residue features", "Nonzero coefficients"]
     } else {
@@ -147,36 +180,78 @@ fn counts(
             "Nonzero coefficients",
         ]
     };
-    let max = rows.iter().flat_map(|r| r.1).max().unwrap_or(1).max(1);
-    let sites = rows.iter().map(|r| r.1[0]).max().unwrap_or(1).max(1);
-    for (j, s) in labels.iter().enumerate() {
-        let xx = l + 111. * j as f64;
-        p.text(xx, 10., s, "start");
-        let cap = if aa && j == 0 { sites } else { max };
-        for (i, (id, v)) in rows.iter().enumerate() {
-            let y = 21. + 12. * i as f64;
-            if j == 0 {
-                p.text(xx - 6., y + 2.3, c.fold(id, groups), "end");
-            }
-            p.rect(xx, y - 2., 64., 4., "#EFF2F3");
-            p.rect(
-                xx,
-                y - 2.,
-                64. * v[j] as f64 / cap as f64,
-                4.,
-                if j == 2 { &c.colors.accent } else { "#78888E" },
+    let min = rows.iter().map(|r| r.1[2]).min().unwrap_or(0) as f64;
+    let max = rows.iter().map(|r| r.1[2]).max().unwrap_or(0) as f64;
+    let spread = min < max;
+    let log = min > 0. && max / min >= 10.;
+    let ends = [l + 49., l + 124., l + 203.];
+    let plot = l + 217.;
+    let right = if spread { plot + 160. } else { ends[2] };
+    let bottom = 18. + 12. * rows.len() as f64;
+    let mut p = Canvas::new(title, right + 14., bottom + if spread { 16. } else { 2. });
+    p.text(l - 6., 10., header, "end");
+    for j in 0..3 {
+        p.text(ends[j], 10., labels[j], "end");
+    }
+    if spread {
+        p.text(
+            (plot + right) / 2.,
+            10.,
+            if log {
+                "Nonzero coefficients (log scale)"
+            } else {
+                "Nonzero coefficients"
+            },
+            "middle",
+        );
+    }
+    p.line(5., 15., right + 3., 15., GRID);
+    for (i, (id, v)) in rows.iter().enumerate() {
+        let y = 24. + 12. * i as f64;
+        if i > 0 && i % 5 == 0 {
+            p.line(5., y - 6., right + 3., y - 6., GRID);
+        }
+        p.text(l - 6., y + 2.3, c.fold(id, groups), "end");
+        for j in 0..3 {
+            p.text(ends[j], y + 2.3, &integer(v[j]), "end");
+        }
+    }
+    if spread {
+        // A dot plot need not start at zero. Bound it by the observed
+        // counts with tick labels in the original count units.
+        let (lo, hi, ticks) = if log {
+            let lo = min.log10() - 0.1;
+            let hi = max.log10() + 0.1;
+            let ticks = models::log_ticks(lo, hi, 6.);
+            (lo, hi, ticks)
+        } else {
+            let intervals = if max >= 100_000. { 3. } else { 5. };
+            let step = models::tick_step((max - min) / intervals).ceil().max(1.);
+            let lo = (min / step).floor() * step;
+            let hi = (max / step).ceil() * step;
+            let ticks = (0..=6)
+                .map(|i| lo + i as f64 * step)
+                .take_while(|&u| u <= hi)
+                .map(|u| (u, integer(u as usize)))
+                .collect();
+            (lo, hi, ticks)
+        };
+        let x = |v: f64| plot + 2. + (v - lo) / (hi - lo) * (right - plot - 4.);
+        p.line(plot, bottom, right, bottom, INK);
+        for (u, text) in ticks {
+            p.line(x(u), 16., x(u), bottom, GRID);
+            p.tick(x(u), bottom, &text);
+        }
+        for (i, (_, v)) in rows.iter().enumerate() {
+            let v = v[2] as f64;
+            p.circle(
+                x(if log { v.log10() } else { v }),
+                24. + 12. * i as f64,
+                1.9,
+                &c.colors.accent,
+                true,
+                1.,
             );
-            if v[j] > 0 && 64. * v[j] as f64 / (cap as f64) < 0.7 {
-                p.circle(
-                    xx + 64. * v[j] as f64 / cap as f64,
-                    y,
-                    0.95,
-                    &c.colors.accent,
-                    true,
-                    1.,
-                );
-            }
-            p.text(xx + 103., y + 2.3, &v[j].to_string(), "end");
         }
     }
     p

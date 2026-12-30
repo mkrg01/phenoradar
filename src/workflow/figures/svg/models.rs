@@ -187,6 +187,69 @@ pub(super) fn effects(title: &str, v: &Effects, heat: bool, c: &Settings) -> Can
     p
 }
 
+// Tick positions in log10 coordinates, labels in the original units.
+pub(super) fn log_ticks(low: f64, high: f64, capacity: f64) -> Vec<(f64, String)> {
+    let ticks_per_decade = capacity / (high - low);
+    let stride = ticks_per_decade.recip().ceil().max(1.) as i32;
+    let multiples: &[f64] = if ticks_per_decade >= 3. {
+        &[1., 2., 5.]
+    } else {
+        &[1.]
+    };
+    let mut ticks = Vec::new();
+    for power in low.floor() as i32..=high.ceil() as i32 {
+        if power % stride != 0 {
+            continue;
+        }
+        for m in multiples {
+            let x = power as f64 + m.log10();
+            if x >= low && x <= high {
+                let label = if (-3..=3).contains(&power) {
+                    number(m * 10f64.powi(power))
+                } else {
+                    format!("{m}e{power}")
+                };
+                ticks.push((x, label));
+            }
+        }
+    }
+    ticks
+}
+
+pub(super) fn tick_step(raw: f64) -> f64 {
+    let unit = 10f64.powf(raw.log10().floor());
+    [1., 2., 2.5, 5., 10.]
+        .into_iter()
+        .map(|m| m * unit)
+        .find(|&s| s >= raw && s > 0.)
+        .unwrap_or(raw)
+}
+
+fn linear_ticks(a: f64, b: f64) -> Vec<(f64, String)> {
+    let step = tick_step((b - a) / 5.);
+    let first = (a / step).ceil();
+    let precision = (1. - step.log10().floor()).clamp(0., 12.) as usize;
+    (0..=5)
+        .map(|i| (first + i as f64) * step)
+        .filter(|&u| u <= b + step * 1e-8)
+        .map(|u| {
+            let label = if u == 0. {
+                "0".to_owned()
+            } else if precision == 0 {
+                format!("{u:.0}")
+            } else if step < 0.0001 {
+                format!("{u:.2e}")
+            } else {
+                format!("{u:.precision$}")
+                    .trim_end_matches('0')
+                    .trim_end_matches('.')
+                    .to_owned()
+            };
+            (u, label)
+        })
+        .collect()
+}
+
 pub(super) fn selection(title: &str, v: &Selection, c: &Settings) -> Canvas {
     let count = v.curves.len();
     let cols = count.min(5);
@@ -195,9 +258,13 @@ pub(super) fn selection(title: &str, v: &Selection, c: &Settings) -> Canvas {
     let mut hi = f64::NEG_INFINITY;
     let mut a = f64::INFINITY;
     let mut b = f64::NEG_INFINITY;
+    let mut min_mean = f64::INFINITY;
+    let mut max_mean = f64::NEG_INFINITY;
     for row in v.curves.iter().flat_map(|r| &r.1) {
-        lo = lo.min(row.log_lambda);
-        hi = hi.max(row.log_lambda);
+        lo = lo.min(row.lambda.log10());
+        hi = hi.max(row.lambda.log10());
+        min_mean = min_mean.min(row.mean);
+        max_mean = max_mean.max(row.mean);
         a = a.min(row.mean - row.se.unwrap_or_default());
         b = b.max(row.mean + row.se.unwrap_or_default());
     }
@@ -209,23 +276,33 @@ pub(super) fn selection(title: &str, v: &Selection, c: &Settings) -> Canvas {
         a -= 0.05;
         b += 0.05;
     }
-    let ticks = [a, (a + b) / 2., b].map(|u| {
-        if b - a >= 20. {
-            format!("{u:.0}")
-        } else {
-            number(u)
-        }
-    });
+    // Transform the original error limits individually. Never discard a
+    // nonpositive whisker or add a pseudocount to make a plot logarithmic.
+    let log = a > 0. && selection::log_loss_axis(&v.metric, min_mean, max_mean);
+    let scale = |u: f64| if log { u.log10() } else { u };
+    (a, b) = (scale(a), scale(b));
+    let height = if count == 1 {
+        122.
+    } else if log {
+        70.
+    } else {
+        55.
+    };
+    let pad = (b - a) * if count == 1 { 0.045 } else { 0.065 };
+    let ticks = if log {
+        log_ticks(a - pad, b + pad, height / 11.)
+    } else {
+        linear_ticks(a, b)
+    };
     let margin = ticks
         .iter()
-        .map(|s| s.chars().map(width).sum::<f64>() + 18.)
+        .map(|(_, s)| s.chars().map(width).sum::<f64>() + 18.)
         .fold(36., f64::max);
     let span = if count == 1 {
         308.
     } else {
         ((508. - margin) / cols as f64).min(182.)
     };
-    let height = if count == 1 { 122. } else { 55. };
     let labeled = v.curves.iter().any(|(id, _)| !id.is_empty());
     let lines = v
         .curves
@@ -239,8 +316,8 @@ pub(super) fn selection(title: &str, v: &Selection, c: &Settings) -> Canvas {
     let end = 20. + rows as f64 * h;
     let mut p = Canvas::new(title, w, end + 14.);
     let mid = w / 2. + 13.;
-    let pad = (b - a) * 0.04;
     let label = match v.metric.as_str() {
+        "log_loss" if log => "Log loss (log scale)",
         "log_loss" => "Log loss",
         "balanced_accuracy" => "Balanced accuracy",
         "mcc" => "MCC",
@@ -269,19 +346,20 @@ pub(super) fn selection(title: &str, v: &Selection, c: &Settings) -> Canvas {
         let r = l + span - 12.;
         let t = 20. + (i / cols) as f64 * h + band;
         let bottom = t + height;
-        let x = |u: f64| l + 3. + (u - lo) / (hi - lo) * (r - l - 6.);
-        let y = |u: f64| bottom - (u - a + pad) / (b - a + 2. * pad) * height;
+        let x = |u: f64| l + 5. + (u - lo) / (hi - lo) * (r - l - 10.);
+        let position = |u: f64| bottom - (u - a + pad) / (b - a + 2. * pad) * height;
+        let y = |u: f64| position(scale(u));
         if !id.is_empty() {
             let caption = wrap(id, span - 12.);
             for (k, text) in caption.iter().rev().enumerate() {
                 p.text((l + r) / 2., t - 4. - k as f64 * 8.5, text, "middle");
             }
         }
-        for (j, text) in ticks.iter().enumerate() {
-            let u = a + (b - a) * j as f64 / 2.;
-            p.line(l, y(u), r, y(u), GRID);
+        for (u, text) in &ticks {
+            let yy = position(*u);
+            p.line(l, yy, r, yy, GRID);
             if i % cols == 0 {
-                p.text(l - 4., y(u) + 2., text, "end");
+                p.text(l - 4., yy + 2., text, "end");
             }
         }
         let stride = ((hi - lo) / if count == 1 { 7. } else { 3. })
@@ -306,32 +384,54 @@ pub(super) fn selection(title: &str, v: &Selection, c: &Settings) -> Canvas {
         p.line(l, bottom, r, bottom, INK);
         for seg in points.windows(2) {
             p.line(
-                x(seg[0].log_lambda),
+                x(seg[0].lambda.log10()),
                 y(seg[0].mean),
-                x(seg[1].log_lambda),
+                x(seg[1].lambda.log10()),
                 y(seg[1].mean),
                 INK,
             );
         }
         for pt in points {
-            let u = x(pt.log_lambda);
+            let u = x(pt.lambda.log10());
+            write!(
+                p.0,
+                "<g><title>λ{} = {} · Mean = {}",
+                if v.ratio { " / λmax" } else { "" },
+                pt.lambda,
+                pt.mean
+            )
+            .unwrap();
+            if let Some(se) = pt.se {
+                write!(p.0, " · s.e. = {se}").unwrap();
+            }
+            if pt.selected {
+                p.0.push_str(" · Selected");
+            }
+            p.0.push_str("</title>");
             if let Some(se) = pt.se {
                 p.line(u, y(pt.mean - se), u, y(pt.mean + se), "#70797F");
                 for yy in [y(pt.mean - se), y(pt.mean + se)] {
                     p.line(u - 1., yy, u + 1., yy, "#70797F");
                 }
             }
-            p.circle(
-                u,
-                y(pt.mean),
-                if count == 1 { 1.4 } else { 0.82 },
-                INK,
-                true,
-                1.,
-            );
-        }
-        for pt in points.iter().filter(|x| x.selected) {
-            p.diamond(x(pt.log_lambda), y(pt.mean), 3.7, &c.colors.accent);
+            if pt.selected {
+                p.diamond(
+                    u,
+                    y(pt.mean),
+                    if count == 1 { 3.7 } else { 3.0 },
+                    &c.colors.accent,
+                );
+            } else {
+                p.circle(
+                    u,
+                    y(pt.mean),
+                    if count == 1 { 1.4 } else { 0.82 },
+                    INK,
+                    true,
+                    1.,
+                );
+            }
+            p.0.push_str("</g>");
         }
     }
     p

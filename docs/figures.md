@@ -60,9 +60,16 @@ For older results, use
 For a search over multiple α values, open `model_selection_grid.svg`.
 Each column is a tested λ or λ/λmax. White cells were never evaluated.
 In `cv/`, numbers count outer folds choosing each pair. A shaded cell
-without a number was evaluated but never selected. In `model/`, color
-shows the mean inner CV score and the diamond marks the selected pair.
-Hover over a cell in the original SVG for exact values.
+without a number was evaluated but never selected. In `model/`, darker
+cells indicate better mean inner CV scores (lower log loss or higher
+balanced accuracy or MCC). The diamond marks the selected pair.
+
+`model_selection_curve.svg` shows the inner CV mean ± one standard error.
+The curve and final grid use a log scale for log loss when all means
+are positive and the largest is at least ten times the smallest. Curves stay
+linear if any error bar reaches or crosses zero. Error limits are computed
+on the original scale. Open the SVG and hover over a point or cell for
+exact values.
 
 ![Final selection on the bundled expression data](images/model_selection_grid.svg)
 
@@ -142,9 +149,11 @@ panels show inner CV means, available standard errors and the chosen setting.
   Final training and test losses come from `model/metrics_final.tsv`.
 - `performance_metrics_cv_vs_external_test.svg` compares CV macro and pooled
   results with labeled external samples. Undefined metrics appear as dashes.
-- `feature_counts.svg` shows retained features and nonzero coefficients by
-  fit. In amino-acid mode, retained sites and residue coefficients have separate
-  scales. `model_selection_feature_count.svg` plots inner-fold nonzero counts
+- `feature_counts.svg` lists exact counts per fit, separating retained sites
+  from residue features in amino-acid mode. When nonzero coefficient counts
+  vary, a dot plot compares them across fits. It uses a log scale if all
+  counts are positive and the largest is at least ten times the smallest.
+  `model_selection_feature_count.svg` plots inner-fold nonzero counts
   against λ where available. Amino-acid ridge avoids recovering inner slopes.
 - `og_expression_by_confusion.svg` groups expression by TN, FP, FN and TP.
   CV uses mean held-out probability per sample. Labeled targets use the final

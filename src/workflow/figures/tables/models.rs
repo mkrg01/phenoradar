@@ -45,7 +45,7 @@ struct Score {
     selected: Option<bool>,
 }
 pub struct Candidate {
-    pub log_lambda: f64,
+    pub lambda: f64,
     pub mean: f64,
     pub se: Option<f64>,
     pub selected: bool,
@@ -180,7 +180,7 @@ fn selection(
                 .entry(id.clone())
                 .or_default()
                 .push(Candidate {
-                    log_lambda: lambda.log10(),
+                    lambda,
                     mean,
                     se,
                     selected: s.selected == Some(true),
@@ -192,7 +192,7 @@ fn selection(
             .entry(id)
             .or_default()
             .push(Candidate {
-                log_lambda: lambda.log10(),
+                lambda,
                 mean,
                 se: s.se,
                 selected: s.selected == Some(true),
@@ -221,7 +221,7 @@ fn selection(
             let mut curves: Vec<_> = curves.into_iter().collect();
             curves.sort_by(|a, b| compare(&a.0, &b.0));
             for (_, points) in &mut curves {
-                points.sort_by(|a, b| a.log_lambda.total_cmp(&b.log_lambda));
+                points.sort_by(|a, b| a.lambda.total_cmp(&b.lambda));
             }
             let alpha = (alphas[&condition].len() > 1).then_some(alpha);
             let collection = alpha
@@ -367,4 +367,73 @@ pub(super) fn load(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::{Settings, svg::pages};
+    use super::*;
+
+    #[test]
+    fn log_scale_preserves_candidate_values_and_requires_positive_error_limits() {
+        let draw = |metric: &str, se| {
+            let points = vec![
+                Candidate {
+                    lambda: 0.01,
+                    mean: 0.02,
+                    se: Some(se),
+                    selected: true,
+                },
+                Candidate {
+                    lambda: 1.,
+                    mean: 0.4,
+                    se: None,
+                    selected: false,
+                },
+            ];
+            let panel = Panel::Selection(Selection {
+                alpha: None,
+                metric: metric.into(),
+                ratio: true,
+                curves: vec![(String::new(), points)],
+            });
+            pages("curve", &panel, &Settings::default()).remove(0)
+        };
+        let curve = draw("log_loss", 0.01);
+        assert!(curve.contains("Log loss (log scale)"));
+        assert!(curve.contains("λ / λmax = 0.01 · Mean = 0.02 · s.e. = 0.01 · Selected"));
+        for curve in [
+            draw("log_loss", 0.02),
+            draw("log_loss", 0.03),
+            draw("mcc", 0.01),
+        ] {
+            assert!(!curve.contains("log scale"));
+            assert!(!curve.contains("NaN") && !curve.contains("inf"));
+        }
+    }
+
+    #[test]
+    fn log_color_scale_is_for_final_loss_only() {
+        let draw = |metric: &str, cv, low| {
+            let panel = Panel::Joint(Joint {
+                metric: metric.into(),
+                ratio: false,
+                cv,
+                cells: vec![(0., 1., low, true), (1., 1., 0.5, false)],
+            });
+            pages("grid", &panel, &Settings::default()).remove(0)
+        };
+        let grid = draw("log_loss", false, 0.005);
+        assert!(grid.contains("Mean inner CV log loss (log scale)"));
+        assert!(grid.contains(">0.05</text>"));
+        assert!(grid.contains("<linearGradient"));
+        for grid in [
+            draw("log_loss", false, 0.),
+            draw("log_loss", false, 0.1),
+            draw("balanced_accuracy", false, 0.005),
+            draw("log_loss", true, 1.),
+        ] {
+            assert!(!grid.contains("log scale"));
+        }
+    }
 }

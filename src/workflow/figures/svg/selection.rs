@@ -18,6 +18,10 @@ fn precise(v: f64) -> String {
     }
 }
 
+pub(super) fn log_loss_axis(metric: &str, low: f64, high: f64) -> bool {
+    metric == "log_loss" && low > 0. && high / low >= 10.
+}
+
 /// Blank = not evaluated. For CV, report counts of selected outer fits
 /// without comparing inner scores across different training populations.
 pub(super) fn grid(title: &str, v: &Joint, c: &Settings) -> Canvas {
@@ -47,17 +51,32 @@ pub(super) fn grid(title: &str, v: &Joint, c: &Settings) -> Canvas {
     let width = (left + lambda.len() as f64 * step + 10.).max(270.);
     let bottom = 29. + 16. * a.len() as f64;
     let mut p = Canvas::new(title, width, bottom + 50.);
+    let loss = !v.cv && v.metric == "log_loss";
+    let log = !v.cv && log_loss_axis(&v.metric, low, high);
     let key = if v.cv {
         "Selected folds".to_owned()
     } else {
         format!("Mean inner CV {}", v.metric.replace('_', " "))
     };
-    p.text(6., 10., &key, "start");
-    let hue = |u| tree::tint("#EFF3F5", &c.colors.accent, u);
+    let legend = if log {
+        format!("{key} (log scale)")
+    } else {
+        key.clone()
+    };
+    p.text(6., 10., &legend, "start");
+    let hue = |u: f64| tree::tint("#E7EEF1", &c.colors.accent, if loss { 1. - u } else { u });
     if high > low {
         tree::gradient(&mut p, 120., 5., 66., hue);
         p.text(120., 20., &precise(low), "middle");
         p.text(186., 20., &precise(high), "middle");
+        if log {
+            p.text(
+                153.,
+                20.,
+                &precise(10f64.powf(low.log10().midpoint(high.log10()))),
+                "middle",
+            );
+        }
     } else {
         p.text(139., 10., &precise(low), "middle");
     }
@@ -83,7 +102,9 @@ pub(super) fn grid(title: &str, v: &Joint, c: &Settings) -> Canvas {
     for ((i, j), (score, chosen)) in values {
         let x = left + j as f64 * step;
         let y = 29. + i as f64 * 16.;
-        let u = if high > low {
+        let u = if log {
+            (score.log10() - low.log10()) / (high.log10() - low.log10())
+        } else if high > low {
             (score - low) / (high - low)
         } else {
             0.

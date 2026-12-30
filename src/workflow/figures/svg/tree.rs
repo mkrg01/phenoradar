@@ -186,15 +186,15 @@ const GROUPS: [(&str, &str); 7] = [
     ("C", "#EAC975"),
 ];
 pub(super) fn gradient(p: &mut Canvas, x: f64, y: f64, w: f64, f: impl Fn(f64) -> String) {
-    for i in 0..40 {
-        p.rect(
-            x + i as f64 * w / 40.,
-            y,
-            w / 40. + 0.12,
-            5.,
-            &f(i as f64 / 39.),
-        );
+    // A continuous fill avoids hairline gaps between adjacent rectangles.
+    let id = format!("scale-{}", p.0.len());
+    write!(p.0, r#"<defs><linearGradient id="{id}">"#).unwrap();
+    for i in 0..=20 {
+        let u = i as f64 / 20.;
+        write!(p.0, r#"<stop offset="{u}" stop-color="{}"/>"#, f(u)).unwrap();
     }
+    p.0.push_str("</linearGradient></defs>");
+    p.rect(x, y, w, 5., &format!("url(#{id})"));
 }
 fn feature_cell(
     p: &mut Canvas,
