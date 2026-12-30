@@ -1,0 +1,13 @@
+# Companion to run_amino_acid.yml for the combine walkthrough.
+# See run_expression.yml for all training options.
+feature_mode: expression  # expression or amino_acid
+runtime: {execution_stage: full_run, threads: 2}  # cv_only, full_run or final_fit
+dataset:
+  metadata: {path: paired/samples.tsv, sample_id_col: species, trait_state_col: trait, split_group_col: block}
+  orthogroup_tpm: {path: paired/tpm.tsv, sample_id_col: species, orthogroup_col: orthogroup, value_col: tpm}
+split: {strategy: logo}  # logo, group_kfold, stratified_group_kfold, fixed_holdout or plan
+conditions:
+  - name: Weighted Ridge
+    feature_weighting: cross  # cross or none
+    regularization: ridge  # ridge, lasso or elastic_net
+    lambda: {min: 0.0000001, max: 1000, intervals_per_decade: 3}

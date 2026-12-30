@@ -1,16 +1,27 @@
 # Combining expression and amino-acid predictions
 
-Start with two completed `full_run` directories for the same samples and
-trait. Use the same split plan and training subset. The two quickstart
-datasets have different sample IDs and serve as separate examples.
+Pair two `full_run` directories for the same samples and trait. Use the
+same split plan and training subset.
+
+## Try the bundled example
+
+Start with `pr` and `runs/amino_acid` from the
+[quickstart](quickstart.md#fit-the-bundled-examples). The companion
+[expression example](../examples/paired_expression.yml) uses the same
+six samples and three blocks. The main expression example uses different IDs.
 
 ```sh
-pr=./target/release/phenoradar
-"$pr" combine runs/expr runs/aa --out runs/combined
+"$pr" run -c examples/paired_expression.yml --out runs/paired_expression
+"$pr" combine runs/paired_expression runs/amino_acid --out runs/combined
 "$pr" inspect runs/combined --summary --verify
 "$pr" inspect runs/combined --table cv/condition_metrics
-"$pr" inspect runs/combined --table model/metrics_final
+"$pr" inspect runs/combined --table cv/logit_components
 ```
+
+Look for three pooled rows, each with six validation observations.
+This example has no prediction targets, so only CV metrics are available.
+
+## Choose conditions
 
 With one condition per source, `combine` uses that pair automatically.
 The training defaults pair Weighted Ridge with Weighted LASSO, each with
@@ -34,8 +45,9 @@ in explicit plans. Learning-curve studies are unsupported.
 ## Reading the comparison
 
 - `Expression`, `Amino acid` and `Combined` use the same observations.
-  Check `cv/condition_metrics` for macro and pooled performance and
-  `model/metrics_final` for separate holdout and external test results.
+  Check `cv/condition_metrics` for macro and pooled performance. With
+  paired labeled targets, see `model/metrics_final` for separate holdout
+  and external test results.
 - `prediction/target_pairing` lists paired and single-source targets.
   Only paired IDs enter predictions and metrics. Different labels or pools
   for the same ID stop the comparison. Runs without targets still support CV.

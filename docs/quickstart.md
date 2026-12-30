@@ -6,12 +6,12 @@ Rendering protein structures is an optional step that requires PyMOL.
 
 ## Fit the bundled examples
 
-With a [prebuilt download](../README.md#prebuilt-downloads), set
-`pr=./phenoradar` in the extracted directory. For a source checkout,
-build once with stable Rust, a C toolchain and, on some platforms, CMake.
+[Download the archive](../README.md#prebuilt-downloads) or
+[build from source](../README.md#build-and-run) first. Use the executable
+in your installation directory. If you downloaded the archive and are
+reading this guide on GitHub, set `pr=./phenoradar` instead.
 
 ```sh
-cargo build --release --locked
 pr=./target/release/phenoradar
 ```
 
@@ -53,6 +53,10 @@ On these small examples, warnings about selecting the smallest λ are
 expected. The run still completes. On your own data, review the
 [search limits](configuration.md#lambda-search) if a selected λ is at
 either end of the grid.
+
+To [combine both modes](combine.md), use the companion expression
+example with the same six samples as the amino-acid run. The two
+independent examples above use different sample IDs.
 
 ## Score new samples
 

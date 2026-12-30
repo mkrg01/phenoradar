@@ -9,12 +9,10 @@ joint fit. Preprocessing, weighting and selection defaults also changed.
 
 ## Start from the original inputs
 
-[Download or build the CLI](../README.md#prebuilt-downloads).
-With a prebuilt archive, use `pr=./phenoradar` below. An explicit path
-avoids conflicts with older Python installations.
+Set `pr` as in the [quickstart](quickstart.md#fit-the-bundled-examples).
+An explicit executable path avoids conflicts with older Python installations.
 
 ```sh
-pr=./target/release/phenoradar
 "$pr" config --feature-mode expression --out expression.yml
 "$pr" config --feature-mode amino_acid --out amino_acid.yml
 ```
@@ -32,8 +30,10 @@ dataset:
 ```
 
 For older inputs, keep explicit paths in the generated YAML and omit
-`prep_run`. Long-format expression tables and alignments can be plain,
-gzip or Zstandard files. For a separate copy-weight table, set
+`prep_run`. Match the column names to the original tables. A wide TPM
+matrix must first be reshaped to [long format](input-format.md#expression).
+Keep recorded zeros and omit missing cells. Expression tables and
+alignments can be plain, gzip or Zstandard files. For a separate copy-weight table, set
 `dataset.amino_acid.sequence_tpm_path`. Paths are relative to the YAML.
 
 | Python setting | Rust setting |

@@ -98,7 +98,7 @@ def archive(system, label, revision, packages, binaries):
             if filename.startswith("docs/") and filename.endswith(".md"):
                 source = f"https://github.com/mkrg01/phenoradar/blob/{revision}/src/"
                 data = data.replace(b"](../src/", f"]({source}".encode())
-                data = data.replace(b"./target/release/phenoradar ", b"./phenoradar ")
+                data = data.replace(b"./target/release/phenoradar", b"./phenoradar")
             add(filename, data)
         add("REVISION", (revision + "\n").encode())
         add("THIRD_PARTY_NOTICES.txt", "".join(notices(packages)).encode())

@@ -8,6 +8,11 @@ test "$(run_cli --version)" = "phenoradar $label"
 for doc in README.md docs/quickstart.md docs/guide.md docs/images/model_selection_grid.svg LICENSE THIRD_PARTY_NOTICES.txt; do
     test -s "$doc"
 done
+grep -Fxq 'pr=./phenoradar' docs/quickstart.md
+if grep -Fn './target/release/phenoradar' docs/*.md; then
+    echo 'Packaged guide still refers to a source build' >&2
+    exit 1
+fi
 if test "$(uname -s)" = Darwin; then
     lipo "$program" -verify_arch arm64 x86_64
     codesign --verify --strict --all-architectures "$program"
@@ -18,6 +23,8 @@ for mode in expression amino_acid; do
     model="runs/$mode/model/model.prm"
     run_cli config --feature-mode "$mode" > template.yml
     cmp template.yml "$config"
+    run_cli config --feature-mode "$mode" --execution-stage predict > template.yml
+    cmp template.yml "$targets"
     run_cli validate -c "$config"
     run_cli run -c "$config" --out "runs/$mode"
     run_cli inspect "runs/$mode" --verify --summary
@@ -32,6 +39,15 @@ for mode in expression amino_acid; do
     test -n "$(find "runs/$mode-plots" -name '*.svg' -print -quit)"
     echo "Verified $mode"
 done
+run_cli run -c examples/paired_expression.yml --out runs/paired_expression
+run_cli combine runs/paired_expression runs/amino_acid --out runs/combined
+run_cli inspect runs/combined --summary --verify
+run_cli inspect runs/combined --table cv/condition_metrics > metrics.tsv
+awk -F '\t' '$4 == "pooled" && $5 == 3 && $6 == 6 {seen[$1] = 1}
+    END {exit !(seen["Expression"] && seen["Amino acid"] && seen["Combined"])}' metrics.tsv
+run_cli inspect runs/combined --table cv/logit_components > logits.tsv
+test "$(wc -l < logits.tsv)" -eq 7
+echo "Verified paired comparison"
 if test -f phenoradar-avx2; then
     # Check actual dispatch using the executable hashes saved by the CLI.
     expected=phenoradar
