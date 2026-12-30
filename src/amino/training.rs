@@ -630,28 +630,27 @@ impl<'s> DatasetView<'s> {
                 self.store.views.get(scope),
                 selection,
             )?;
-            if weighting != Weighting::None {
-                x.set_weighting(weighting, &data.labels, &data.weights)?;
-            }
+            x.set_weighting(weighting, &data.labels, &data.weights)?;
             Ok(x)
         };
-        let (mut method, mut prepared, mut design) = match reuse.design.take() {
+        let (mut previous, mut prepared, mut design) = match reuse.design.take() {
             Some(saved) => {
                 let (method, prepared, x) = saved.value;
                 (method, prepared, Some(x))
             }
-            None => (Weighting::None, false, reuse.ready.take()),
+            None => (None, false, reuse.ready.take()),
         };
         let mut shared = Shared::default();
         for &i in ids {
             let a = &arms[i];
-            let next = a.feature_weighting;
-            if method != next {
-                reuse.retain(method, std::mem::take(&mut shared));
-                if let Some(x) = &mut design {
-                    x.set_weighting(next, &data.labels, &data.weights)?;
+            let method = a.feature_weighting;
+            if previous != Some(method) {
+                if let Some(last) = previous.replace(method) {
+                    reuse.retain(last, std::mem::take(&mut shared));
                 }
-                method = next;
+                if let Some(x) = &mut design {
+                    x.set_weighting(method, &data.labels, &data.weights)?;
+                }
                 prepared = false;
             }
             reuse.restore(a, &mut shared);
@@ -685,10 +684,12 @@ impl<'s> DatasetView<'s> {
             }
             visit(i, &|| Ok(x), &data, &mut shared)?;
         }
-        reuse.retain(method, shared);
+        if let Some(method) = previous {
+            reuse.retain(method, shared);
+        }
         if let (Some(budget), Some(x)) = (reuse.budget, design) {
             let bytes = x.retained_bytes();
-            reuse.design = budget.design((method, prepared, x), bytes);
+            reuse.design = budget.design((previous, prepared, x), bytes);
         }
         Ok(())
     }

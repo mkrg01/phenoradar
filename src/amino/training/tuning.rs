@@ -477,7 +477,7 @@ impl<'a> Selection<'a> {
                     first.ready = Some(a);
                     if let Some(b) = b {
                         let bytes = b.retained_bytes();
-                        second.design = self.budget.save((Weighting::None, false, b), bytes);
+                        second.design = self.budget.save((None, false, b), bytes);
                     }
                     if second.design.is_some() {
                         self.paired += 1;

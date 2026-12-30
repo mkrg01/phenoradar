@@ -475,10 +475,20 @@ impl AminoDesign<'_> {
             }
         }
         if let Some(b) = cache {
+            // Raw products are shared only for uniform site weights. Apply the
+            // current fold's RMS to both the raw term and its centering terms.
+            let mut sites = self.segments.iter().flat_map(|s| &s.sites);
+            let scale = sites.next().map_or(1., |s| s.scale);
+            ensure!(
+                sites.all(|s| s.scale == scale),
+                "common Gram requires uniform site scales"
+            );
+            out.entry_bound = out.entry_bound.max(scale);
+            let squared = scale * scale;
             for (j, &id) in self.rows.iter().enumerate() {
                 let src = b.gram.train.col_as_slice(b.ids[id]);
                 for (dst, &i) in out.train.col_as_slice_mut(j).iter_mut().zip(&self.rows) {
-                    *dst += src[b.ids[i]];
+                    *dst += squared * src[b.ids[i]];
                 }
                 for (dst, &i) in out
                     .validation
@@ -486,7 +496,7 @@ impl AminoDesign<'_> {
                     .iter_mut()
                     .zip(validation)
                 {
-                    *dst += src[b.ids[i]];
+                    *dst += squared * src[b.ids[i]];
                 }
             }
         }
@@ -657,8 +667,9 @@ impl SiteProduct {
         }
         self.width += 1;
         let h = 0.5 * sq;
+        let squared = site.scale * site.scale;
         for ((b, z), &m) in self.b.iter_mut().zip(&mut self.projection).zip(&self.mass) {
-            *z = h * m - *z;
+            *z = squared * (h * m - *z);
             *b += *z;
         }
         for &(i, f) in &self.diff {
@@ -912,6 +923,11 @@ fn cached_products_follow_training_masks_means_and_row_order() -> Result<()> {
     let held = [n - 1, n - 3, n - 2, n - 4];
     let train = [(0..170).rev().collect(), (170..LARGE_GRAM).rev().collect()];
     let mut x = AminoDesign::for_fold(&store, &train, Default::default(), &held, None, None)?;
+    let weights: Vec<_> = (0..x.rows()).map(|i| 1. + (i % 7) as f64).collect();
+    // The common raw product precedes fold-local filtering, centering and RMS.
+    x.set_weighting(super::Weighting::None, &vec![false; x.rows()], &weights)?;
+    let scale = x.feature(0).scale;
+    assert!((scale - 1.).abs() > 1e-3);
     let direct = x.gram(&held)?;
     let reused = x.gram_with_common(&held, Some(&base), Some(&Budget::new(3 * PARTIAL_BYTES)))?;
     for (a, b) in [
@@ -925,7 +941,6 @@ fn cached_products_follow_training_masks_means_and_row_order() -> Result<()> {
         }
     }
 
-    let weights: Vec<_> = (0..x.rows()).map(|i| 1. + (i % 7) as f64).collect();
     let r: Vec<_> = (0..x.rows()).map(|i| (i as f64).sin()).collect();
     let other: Vec<_> = r.iter().rev().copied().collect();
     let correlations = |x: &AminoDesign<'_>| {
@@ -975,7 +990,7 @@ fn cached_products_follow_training_masks_means_and_row_order() -> Result<()> {
             .map(|(z, w)| z * z * w)
             .sum::<f64>()
             .sqrt();
-        assert!(norm <= s.norms[k]);
+        assert!(norm <= s.norms[k] * scale);
     }
     let working = [1, 4];
     let active = screened(1e4, &working);

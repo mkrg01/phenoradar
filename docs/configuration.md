@@ -34,7 +34,7 @@ Use `cv_only` for studies with explicit training sizes.
 | Input representation | `log(1 + TPM/q)`, automatic q | `tpm_weighted_frequency` |
 | Filter | `min_nonzero_fraction: 0.8` | `min_sample_fraction: 0.8` and `min_residue_states: 2` |
 | Feature weighting | `cross` | `site_cross` |
-| Scaling with these weights | L2 norm of each sample | Common training RMS norm |
+| Scaling for all weight settings | L2 norm of each sample | Common training RMS norm |
 | Training input reuse | `log_cache_mib: 256` | `input_cache_mib: 6144` |
 | `model_selection.cache_mib` | 512 | 1536 |
 
@@ -42,8 +42,9 @@ Both templates select a single Weighted Elastic Net model per fit.
 `conditions` is a list of separately reported models. Candidates within
 one condition compete for selection. To compare weighted and unweighted
 models, copy a condition, change its name and set `feature_weighting: none`.
-This leaves the sample loss weights unchanged. In amino-acid mode it also
-removes the common RMS scaling. Tune λ separately for each condition.
+This keeps the sample loss weights and normalization method unchanged.
+Tune λ separately for each condition. If you used a fixed λ for unweighted
+amino-acid models before RMS scaling, retune it on the normalized design.
 With cross weighting, every training split (including inner CV) needs
 at least one group containing both states after subsetting. See
 [Methods](methods.md#cross-block-feature-weights).

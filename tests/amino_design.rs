@@ -352,10 +352,11 @@ fn elastic_net_fits_repeated_residue_patterns_within_sweep_budget() {
         format!(">a\n{}\n>b\n{}", "A".repeat(sites), "C".repeat(sites)),
     )
     .unwrap();
-    // At each site the centered A and C columns are exact opposites (±0.5).
-    // Equal absolute slopes give logits ±log(3) and |loss gradient| = 0.25.
-    let beta = 3f64.ln() / sites as f64;
-    let lambda = 0.25 / (0.98 + 0.02 * beta);
+    // Each RMS-scaled site has opposite columns ±0.5/R. Choose the
+    // penalty so the symmetric solution has logits ±log(3).
+    let rms = (0.5 * sites as f64).sqrt();
+    let beta = 3f64.ln() * rms / sites as f64;
+    let lambda = (0.25 / rms) / (0.98 + 0.02 * beta);
     let cfg = p.join("fit.yml");
     fs::write(
         &cfg,
@@ -455,6 +456,20 @@ const ALL: &str = "conditions:
   - {feature_weighting: none, name: default, lambda: 0.1}
 ";
 
+// Compute the fold-wide RMS independently from the centered dense rows.
+fn normalize_training(x: &mut Mat<f64>, weights: &[f64]) -> f64 {
+    let energy = (0..x.nrows())
+        .map(|i| weights[i] * (0..x.ncols()).map(|j| x[(i, j)].powi(2)).sum::<f64>())
+        .sum::<f64>();
+    let scale = (weights.iter().sum::<f64>() / energy).sqrt();
+    for j in 0..x.ncols() {
+        for v in x.col_as_slice_mut(j) {
+            *v *= scale;
+        }
+    }
+    scale
+}
+
 #[test]
 fn all_families_report_weighted_contributions_and_ridge_matches_dense() {
     let d = fixture();
@@ -473,8 +488,9 @@ fn all_families_report_weighted_contributions_and_ridge_matches_dense() {
     let sites = read_tsv(&out, "site_importance.tsv");
     let ogs = read_tsv(&out, "orthogroup_importance.tsv");
     assert_eq!((effects.len(), sites.len(), ogs.len()), (49, 21, 14));
-    let x = dense_reference();
+    let mut x = dense_reference();
     let w = [0.5, 1., 0.5, 1.];
+    let scale = normalize_training(&mut x, &w);
     let sd = |z: &[f64]| {
         let mean = z.iter().zip(w).map(|(v, t)| v * t).sum::<f64>() / 3.;
         (z.iter()
@@ -514,9 +530,9 @@ fn all_families_report_weighted_contributions_and_ridge_matches_dense() {
         let intercept = m[13].parse::<f64>().unwrap();
         let train = x.mul(&beta);
         let validation = [
-            0.3125 * (beta[0] - beta[1]),
+            0.3125 * scale * (beta[0] - beta[1]),
             0.,
-            -0.375 * (beta[0] - beta[1]),
+            -0.375 * scale * (beta[0] - beta[1]),
         ];
         for pred in predictions.iter().filter(|r| &r[0] == id) {
             let i = "abcdefg".find(&pred[2]).unwrap();
@@ -561,7 +577,8 @@ fn all_families_report_weighted_contributions_and_ridge_matches_dense() {
                 .map(|j| beta[j] * rows[j][4].parse::<f64>().unwrap())
                 .sum::<f64>();
             for j in cols {
-                close(rows[j][6].parse().unwrap(), beta[j] - mu);
+                close(rows[j][7].parse().unwrap(), scale);
+                close(rows[j][6].parse().unwrap(), (beta[j] - mu) * scale);
             }
         }
         for (table, values) in [
@@ -675,11 +692,12 @@ fn identical_profiles_with_discordant_labels_at_weak_penalty() {
     assert_eq!(models.len(), 3);
     let all = table(&out, "predictions");
     let coef = table(&out, "coefficients");
-    let x = Mat::from_fn(8, 4, |i, j| {
+    let mut x = Mat::from_fn(8, 4, |i, j| {
         let a = if matches!(i, 0 | 1 | 5) { 1. } else { 0. };
         let d = if matches!(i, 0 | 1 | 2 | 5) { 1. } else { 0. };
         [a - 0.375, 0.375 - a, d - 0.5, 0.5 - d][j]
     });
+    normalize_training(&mut x, &[1., 0.5, 0.5, 0.5, 1., 0.5, 1., 1.]);
     for m in &models {
         assert!(m[25].parse::<f64>().unwrap() < 1e-10);
         let b = coef
@@ -738,11 +756,7 @@ fn site_cross_design_matches_hand_computed_columns_gram_and_sparse_fits() {
     // OG1 position 2 has only one usable group, so its cross weight is zero.
     for (kind, u) in [(SiteCross, [1., 0., 2.]), (None, [1., 1., 1.])] {
         x.set_weighting(kind, &y, &w).unwrap();
-        let denom: f64 = if kind == None {
-            1.
-        } else {
-            u[0] * 0.34375 + u[2] * 0.5
-        };
+        let denom: f64 = u[0] * 0.34375 + u[1] / 3. + u[2] * 0.5;
         let scales = u.map(|v| (v / denom).sqrt());
         let factor = |j: usize| scales[j / 2] * [1., -1.][j % 2];
         let dense = Mat::from_fn(4, 6, |i, j| raw[j / 2][i] * factor(j));
@@ -855,7 +869,8 @@ fn weighted_fits_export_reproducible_effects_and_training_only_ratios() {
                 .unwrap();
             close(f(j, 7), c[6].parse().unwrap());
         }
-        close(f(2, 7), if weighted { 0. } else { 1. });
+        let plain_scale = 1. / (0.34375_f64 + 1. / 3. + 0.5).sqrt();
+        close(f(2, 7), if weighted { 0. } else { plain_scale });
         let second = (f(2, 5) - f(3, 5)) * f(2, 7);
         let b = (f(0, 5) - f(1, 5)) * f(0, 7);
         let a = (f(4, 5) - f(5, 5)) * f(4, 7);

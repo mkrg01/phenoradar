@@ -26,16 +26,16 @@ impl Weighting {
 }
 
 impl Segment {
-    fn site_cross(
+    fn scale_sites(
         &mut self,
         membership: &[usize],
         labels: &[bool],
         weights: &[f64],
         mass: f64,
-        training_pairs: usize,
+        training_pairs: Option<usize>,
     ) -> f64 {
         let scores = std::mem::take(&mut self.cross_scores);
-        let mut groups = if scores.is_empty() {
+        let mut groups = if training_pairs.is_some() && scores.is_empty() {
             vec![Contrast::default(); membership[labels.len() - 1] + 1]
         } else {
             vec![]
@@ -43,7 +43,7 @@ impl Segment {
         self.norms.resize(self.sites.len(), 0.);
         let mut weighted = 0.;
         for (k, codes) in self.codes.chunks_exact(labels.len()).enumerate() {
-            if scores.get(k) == Some(&0.) {
+            if training_pairs.is_some() && scores.get(k) == Some(&0.) {
                 self.sites[k].scale = 0.;
                 self.norms[k] = 0.;
                 continue;
@@ -95,18 +95,22 @@ impl Segment {
                         .map(|a| (row[a] - known * mean[a]).powi(2))
                         .sum::<f64>();
             });
-            let u = scores.get(k).copied().unwrap_or_else(|| {
-                let mut cross = Cross::default();
-                for g in &groups {
-                    if g.paired() {
-                        cross.begin_group();
-                        for a in site.residues() {
-                            cross.add(a, g.difference(a));
+            let u = match (training_pairs, scores.get(k)) {
+                (None, _) => 1.,
+                (Some(_), Some(&u)) => u,
+                (Some(pairs), None) => {
+                    let mut cross = Cross::default();
+                    for g in &groups {
+                        if g.paired() {
+                            cross.begin_group();
+                            for a in site.residues() {
+                                cross.add(a, g.difference(a));
+                            }
                         }
                     }
+                    cross.score(pairs)
                 }
-                cross.score(training_pairs)
-            });
+            };
             self.sites[k].scale = u.sqrt();
             self.norms[k] = (energy / mass).sqrt();
             weighted += u * (energy / mass);
@@ -117,7 +121,7 @@ impl Segment {
 
 impl AminoDesign<'_> {
     /// Replace, never compound, the site multipliers. Rows follow sample_rows().
-    /// Weighted fits use a single training RMS divisor, also used on validation.
+    /// Both methods use a single training RMS divisor, also used on validation.
     pub fn set_weighting(
         &mut self,
         method: Weighting,
@@ -146,9 +150,9 @@ impl AminoDesign<'_> {
                 pairs > 0,
                 "cross weighting requires a training group containing both states"
             );
-            pairs
+            Some(pairs)
         } else {
-            0
+            None
         };
         // Tie the norm to its own weights even if a library caller later
         // fits the same transformed matrix with different observation weights.
@@ -156,18 +160,7 @@ impl AminoDesign<'_> {
         let energy: Vec<_> = self
             .segments
             .par_iter_mut()
-            .map(|s| match method {
-                Weighting::None => {
-                    s.norms.clear();
-                    for site in &mut s.sites {
-                        site.scale = 1.;
-                    }
-                    0.
-                }
-                Weighting::SiteCross => {
-                    s.site_cross(&self.membership, labels, weights, mass, training_pairs)
-                }
-            })
+            .map(|s| s.scale_sites(&self.membership, labels, weights, mass, training_pairs))
             .collect();
         let total = energy.iter().sum::<f64>();
         ensure!(total.is_finite(), "nonfinite weighted training norm");

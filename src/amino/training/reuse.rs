@@ -21,7 +21,8 @@ pub(super) struct Reuse<'s, 'b> {
     pub ready: Option<AminoDesign<'s>>,
     pub budget: Option<&'b Budget>,
     pub common: Option<&'b CommonGram>,
-    pub design: Option<Saved<'b, (Weighting, bool, AminoDesign<'s>)>>,
+    // A paired design has no fitted scales until its own fold starts.
+    pub design: Option<Saved<'b, (Option<Weighting>, bool, AminoDesign<'s>)>>,
     parts: BTreeMap<Weighting, Parts<'b>>,
 }
 impl<'s, 'b> Reuse<'s, 'b> {

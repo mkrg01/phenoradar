@@ -120,8 +120,9 @@ $$
 
 Missing calls and calls with only novel residues contribute zero.
 Partly supported calls keep their original supported mass. For
-`site_cross`, compute contrasts from observed frequencies at the site.
-Use one root mean square (RMS) norm across the training set.
+`site_cross`, compute $u_s$ from observed frequency contrasts at the site.
+For `none`, set $u_s=1$ at every retained site. In both cases, compute
+one root mean square (RMS) norm for the entire training design.
 
 $$
 R^2=\frac{1}{W}\sum_i w_i\sum_s u_s\|c_{is}\|_2^2,
@@ -129,10 +130,10 @@ R^2=\frac{1}{W}\sum_i w_i\sum_s u_s\|c_{is}\|_2^2,
 $$
 
 Use divisor 1 when $R=0$. Apply the training means, support and scales
-to every held-out sample. With `none` use $x_{is}=c_{is}$ directly.
-This preserves the units of the centered frequencies. Tune λ separately
-for each design, since scaling the predictors changes the penalty on
-the original coefficients.
+to every held-out sample. This keeps the sample-weighted mean squared
+row norm at one for a nonzero training design. Tune λ separately for
+each design because site weights change the relative contributions
+of the columns.
 
 ## Logistic regression and regularization
 
