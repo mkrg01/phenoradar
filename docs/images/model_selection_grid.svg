@@ -237,6 +237,7 @@
 <rect x="470.273" y="77.500" width="19.227" height="15.000" fill="#E7EEF1"/>
 </g><g><title>α = 1, λ = 0.0000001, Mean inner CV log loss = 0.000002074608251440098</title>
 <rect x="45.500" y="93.500" width="19.227" height="15.000" fill="#11678D"/>
+<polygon points="55.114,96.000 60.114,101.000 55.114,106.000 50.114,101.000" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="0.4"/>
 <polygon points="55.114,97.000 59.114,101.000 55.114,105.000 51.114,101.000" fill="#20262B" stroke="#FFFFFF" stroke-width="0.4"/>
 </g><g><title>α = 1, λ = 0.00000021544346900318822, Mean inner CV log loss = 0.000003919404179501923</title>
 <rect x="65.727" y="93.500" width="19.227" height="15.000" fill="#1C6E92"/>

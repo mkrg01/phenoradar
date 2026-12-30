@@ -152,6 +152,7 @@ fn count_plot_shows_exact_counts_and_keeps_zero_on_a_linear_axis() {
     let spread = draw(15);
     assert!(spread.contains("1,410,388") && spread.contains("7,552,971"));
     assert!(spread.contains("Nonzero coefficients (log scale)"));
+    assert!(spread.contains(">20</text>") && spread.contains(">500</text>"));
     assert!(!draw(0).contains("log scale"));
     assert!(!draw(1131).contains("<circle"));
 }
@@ -222,7 +223,8 @@ fn counts(
         let (lo, hi, ticks) = if log {
             let lo = min.log10() - 0.1;
             let hi = max.log10() + 0.1;
-            let ticks = models::log_ticks(lo, hi, 6.);
+            // Reserve space for four digits and a gap between adjacent ticks.
+            let ticks = models::log_ticks(lo, hi, (right - plot - 4.) / 23.);
             (lo, hi, ticks)
         } else {
             let intervals = if max >= 100_000. { 3. } else { 5. };

@@ -129,6 +129,8 @@ pub(super) fn grid(title: &str, v: &Joint, c: &Settings) -> Canvas {
                 p.0.push_str("</g>");
             }
         } else if chosen {
+            // Keep the marker visible even in the darkest cell.
+            p.diamond(x + step / 2., y + 8., 5., "#FFFFFF");
             p.diamond(x + step / 2., y + 8., 4., INK);
         }
         p.0.push_str("</g>");
