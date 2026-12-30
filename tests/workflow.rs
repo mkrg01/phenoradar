@@ -3331,7 +3331,10 @@ fn validate_uses_runtime_defaults_splits_and_real_input_readers() {
             source.replace("trait_state_col: state", "trait_state_col: absent"),
         )
         .unwrap();
-        assert!(cli(d, &check, false).contains("absent"));
+        let msg = cli(d, &check, false);
+        for part in ["trait_state_col", "meta.tsv", "missing column absent"] {
+            assert!(msg.contains(part), "{msg}");
+        }
         fs::write(
             &config,
             source

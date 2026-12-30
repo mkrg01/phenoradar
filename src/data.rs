@@ -41,11 +41,16 @@ pub(crate) fn metadata_reader(path: &Path) -> Result<csv::Reader<Box<dyn Read>>>
         .from_reader(stream))
 }
 pub(crate) fn col(h: &csv::StringRecord, name: &str) -> Result<usize> {
-    ensure!(
-        h.iter().filter(|x| *x == name).count() == 1,
-        "missing or ambiguous column {name}"
-    );
-    Ok(h.iter().position(|x| x == name).unwrap())
+    let mut matches = h.iter().enumerate().filter(|(_, token)| *token == name);
+    let (i, _) = matches
+        .next()
+        .with_context(|| format!("missing column {name}"))?;
+    ensure!(matches.next().is_none(), "duplicate column {name}");
+    Ok(i)
+}
+
+fn configured_col(h: &csv::StringRecord, path: &Path, key: &str, name: &str) -> Result<usize> {
+    col(h, name).with_context(|| format!("read {} (check {key})", path.display()))
 }
 
 pub(crate) struct Target {
@@ -62,8 +67,8 @@ pub(crate) fn exclusions(path: &Path, id_col: &str, flag: Option<&str>) -> Resul
         return Ok(excluded);
     };
     let mut reader = metadata_reader(path)?;
-    let id = col(reader.headers()?, id_col)?;
-    let column = col(reader.headers()?, flag)?;
+    let id = configured_col(reader.headers()?, path, "sample_id_col", id_col)?;
+    let column = configured_col(reader.headers()?, path, "exclude_col", flag)?;
     ensure!(
         id != column,
         "exclude_col must differ from the sample ID column"
@@ -91,7 +96,12 @@ pub(crate) fn prediction_ids(metadata: &TargetMetadata) -> Result<Vec<String>> {
         metadata.exclude_col.as_deref(),
     )?;
     let mut reader = metadata_reader(&metadata.path)?;
-    let id = col(reader.headers()?, &metadata.sample_id_col)?;
+    let id = configured_col(
+        reader.headers()?,
+        &metadata.path,
+        "sample_id_col",
+        &metadata.sample_id_col,
+    )?;
     let mut ids = vec![];
     let mut seen = HashSet::new();
     for row in reader.records() {
@@ -148,15 +158,18 @@ pub(crate) fn labeled_rows<'a>(
     );
     let mut r = metadata_reader(&meta.path)?;
     let h = r.headers()?;
-    let id = col(h, &meta.sample_id_col)?;
-    let state = col(h, &meta.trait_state_col)?;
-    let g = col(h, &meta.split_group_col)?;
+    let id = configured_col(h, &meta.path, "sample_id_col", &meta.sample_id_col)?;
+    let state = configured_col(h, &meta.path, "trait_state_col", &meta.trait_state_col)?;
+    let g = configured_col(h, &meta.path, "split_group_col", &meta.split_group_col)?;
     ensure!(
         id != state && id != g && state != g,
         "metadata columns must be distinct"
     );
     let subsets = subset_names
-        .map(|name| name.map(|s| col(h, s)).transpose())
+        .map(|name| {
+            name.map(|s| configured_col(h, &meta.path, "training_subset_col", s))
+                .transpose()
+        })
         .collect::<Result<Vec<_>>>()?;
     let mut seen = HashSet::new();
     let mut samples = Vec::new();
@@ -267,9 +280,9 @@ fn parse_tpm(
         .from_reader(src);
     let h = r.headers()?;
     let (s, g, v) = (
-        col(h, &spec.sample_id_col)?,
-        col(h, &spec.orthogroup_col)?,
-        col(h, &spec.value_col)?,
+        configured_col(h, &spec.path, "sample_id_col", &spec.sample_id_col)?,
+        configured_col(h, &spec.path, "orthogroup_col", &spec.orthogroup_col)?,
+        configured_col(h, &spec.path, "value_col", &spec.value_col)?,
     );
     ensure!(s != g && s != v && g != v, "TPM columns must be distinct");
     let mut ids: HashMap<_, _> = sample_ids

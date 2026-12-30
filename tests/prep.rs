@@ -343,3 +343,37 @@ fn missing_block_ids_are_explained_without_substituting_another_column() {
         }
     }
 }
+
+#[test]
+fn validation_identifies_missing_and_duplicate_prep_columns_in_both_modes() {
+    for (header, reason) in [
+        ("family", "missing column"),
+        (
+            "phylogenetic_block_id\tphylogenetic_block_id",
+            "duplicate column",
+        ),
+    ] {
+        let tmp = fixture();
+        let p = tmp.path();
+        zst(
+            &p.join("inputs/metadata/species_metadata.tsv.zst"),
+            &META.replace("phylogenetic_block_id", header),
+        );
+        for mode in ["expression", "amino_acid"] {
+            fs::write(
+                p.join("check.yml"),
+                format!("feature_mode: {mode}\n{TRAIN}"),
+            )
+            .unwrap();
+            let msg = cli(p, &["validate", "-c", "check.yml"], false);
+            for part in [
+                "split_group_col",
+                "species_metadata.tsv.zst",
+                reason,
+                "phylogenetic_block_id",
+            ] {
+                assert!(msg.contains(part), "{msg}");
+            }
+        }
+    }
+}
