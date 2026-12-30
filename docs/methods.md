@@ -6,7 +6,7 @@ selection tables when reporting an actual analysis.
 
 ## Samples and training weights
 
-Each sample $i$ has a binary label $y_i$, a block $b_i$ and an input
+Each training sample $i$ has a binary label $y_i$, a block $b_i$ and an input
 profile. Separate runs can be separate samples. Put all runs of one species
 in the same block to prevent leakage across validation folds. Blocks
 enter the split, loss and feature weights. The classifier does not use
@@ -24,7 +24,7 @@ Let $n_{by}$ be the number of eligible training samples in block $b$ and
 state $y$. Each observed block–state combination contributes unit mass.
 
 $$
-w_i = 1/n_{b_i y_i}, \qquad W = \sum_i w_i .
+w_i = \frac{1}{n_{b_i y_i}}, \qquad W = \sum_i w_i .
 $$
 
 Thus a block with both states contributes twice the mass of a single-state
@@ -41,12 +41,18 @@ For $m$ such blocks, $m\ge 2$, use the positive part of the average
 inner product over distinct pairs.
 
 $$
-u_j = \max\left(0,\ \frac{2}{m(m-1)}
-\sum_{b<c} d_{bj}^{\mathsf T}d_{cj}\right).
+u_j = \max\left(0,\frac{2}{m(m-1)}
+\sum_{b\lt c} d_{bj}^{\top}d_{cj}\right).
 $$
 
-Before truncation the average equals
-$\|\bar d_j\|^2-\sum_b\|d_{bj}-\bar d_j\|^2/[m(m-1)]$.
+Let $\bar{d}_j$ be the mean of the $m$ contrasts. Before truncation,
+the pair average equals
+
+$$
+\lVert\bar{d}_j\rVert_2^2 -
+\frac{\sum_b\lVert d_{bj}-\bar{d}_j\rVert_2^2}{m(m-1)}.
+$$
+
 A large contrast in one block alone cannot give a positive pair average.
 Two scalar contrasts of 0.5 give a weight of 0.25. Opposite contrasts
 of 0.5 and −0.5 give zero. Weights measure concordance across blocks,
@@ -63,10 +69,11 @@ masking, separately in every fit. A paired block contains both states.
 | One | Zero | Zero |
 | None | None | Cross weighting requires a paired block |
 
-The single-block rule measures magnitude alone. It cannot establish
-replication. Site-level missingness never switches a multi-block fit
-to this rule. Expression treats absent entries as zero, so all paired
-blocks contribute to each retained OG.
+With just one paired block, the squared contrast measures magnitude
+alone. It cannot establish replication. If training includes multiple
+paired blocks, missing calls at a site never trigger this rule.
+Expression treats absent entries as zero, so all paired blocks
+contribute to each retained OG.
 
 The amino-acid calculation ignores contrast components smaller than
 $10^{-13}$ in absolute value and sets scores below $10^{-14}$ to zero.
@@ -87,14 +94,14 @@ q=\operatorname{median}_{i\in\mathrm{train}}(10^6/m_i),
 \qquad a_{ij}=\ln(1+t_{ij}/q).
 $$
 
-For each state, calculate the fraction with $t_{ij}>0$ in each block
+For each state, calculate the fraction with $t_{ij}\gt 0$ in each block
 containing that state and average those fractions equally over blocks.
 Retain OGs reaching the threshold (default 0.8) in at least one state.
 Compute $u_j$ on $a_{ij}$ or set $u_j=1$ for `none`. Form
-$v_{ij}=\sqrt{u_j}\,a_{ij}$ and normalize each sample independently.
+$v_{ij}=\sqrt{u_j}a_{ij}$ and normalize each sample independently.
 
 $$
-x_i=v_i/\|v_i\|_2 .
+x_i=\frac{v_i}{\lVert v_i\rVert_2}.
 $$
 
 A zero row stays zero. Enable `preprocess.clip_to_training_range`
@@ -128,7 +135,7 @@ For `none`, set $u_s=1$ at every retained site. In both cases, compute
 one root mean square (RMS) norm for the entire training design.
 
 $$
-R^2=\frac{1}{W}\sum_i w_i\sum_s u_s\|c_{is}\|_2^2,
+R^2=\frac{1}{W}\sum_i w_i\sum_s u_s\lVert c_{is}\rVert_2^2,
 \qquad x_{is}=\frac{\sqrt{u_s}}{R}c_{is}.
 $$
 
@@ -140,17 +147,18 @@ of the columns.
 
 ## Logistic regression and regularization
 
-Let $\eta_i=\beta_0+x_i^{\mathsf T}\beta$ and
+Let $\eta_i=\beta_0+x_i^{\top}\beta$ and
 $p_i=(1+\exp(-\eta_i))^{-1}$. Minimize the **summed** weighted logistic
 loss plus an Elastic Net penalty. The intercept is unpenalized.
 
 $$
 \sum_i w_i\left[\ln(1+\exp(\eta_i))-y_i\eta_i\right]
-+\lambda\left[\alpha\|\beta\|_1+
-\frac{1-\alpha}{2}\|\beta\|_2^2\right].
++\lambda\left[\alpha\lVert\beta\rVert_1+
+\frac{1-\alpha}{2}\lVert\beta\rVert_2^2\right].
 $$
 
-Feature weights multiply the design columns before fitting. The penalty
+Both modes scale predictors by the square root of the feature weight,
+then apply the mode-specific normalization above. The penalty
 acts on individual slopes, including the separate residue coefficients
 at a site. Internally the sparse solvers divide both terms by $W$.
 With an absolute λ, the penalty relative to the mean loss is $\lambda/W$.
@@ -158,13 +166,13 @@ The fitted probabilities reflect the block–state weights. Calibration
 to a population with a different trait prevalence requires separate evidence.
 
 - $\alpha=0$ uses Ridge Newton steps in sample or feature space.
-- $0<\alpha<1$ uses working-set dual Newton with proximal Newton fallback.
+- $0\lt\alpha\lt 1$ uses working-set dual Newton with proximal Newton fallback.
 - $\alpha=1$ uses working-set proximal Newton with coordinate descent.
 
 Let $P$ and $D$ denote the primal and dual objectives per unit of training
 weight. All three solvers require $P-D\leq\min(10^{-11},10^{-8}P)$ by
 default. Ridge also checks the gradient against a residual-dependent
-tolerance. For $\alpha>0$, the maximum KKT residual per unit of weight
+tolerance. For $\alpha\gt 0$, the maximum KKT residual per unit of weight
 must be at most $10^{-9}$. In the [fit tables](outputs.md#solver-diagnostics-in-both-modes),
 `objective` is $WP$ and `dual_gap` is $P-D$ after clipping negative
 roundoff to zero. See [solver settings](implementation.md).
@@ -173,12 +181,12 @@ predictors, LASSO can have multiple optimal coefficient vectors giving the
 same training logits. Inspect stability across folds before interpreting
 individual features.
 
-For $\alpha>0$, a ratio $r$ in $(0,1]$ can replace the absolute λ.
-At the intercept-only fit define $\bar y_w=\sum_i w_i y_i/W$ and
-$g=\sum_i w_i x_i(y_i-\bar y_w)$. With unrestricted slopes,
+For $\alpha\gt 0$, a ratio $r$ in $(0,1]$ can replace the absolute λ.
+At the intercept-only fit define $\bar{y}_w=\sum_i w_i y_i/W$ and
+$g=\sum_i w_i x_i(y_i-\bar{y}_w)$. With unrestricted slopes,
 
 $$
-\lambda_{\max}=\|g\|_\infty/\alpha,\qquad
+\lambda_{\max}=\frac{\lVert g\rVert_\infty}{\alpha},\qquad
 \lambda=r\lambda_{\max}.
 $$
 
@@ -211,7 +219,7 @@ endpoint without changing the chosen model.
 With `lambda_search: auto`, each α can expand its grid independently.
 A ratio grid with multiple values includes 1 in this mode. Expansion
 uses the best mean score even when the final rule is `one_se`.
-For absolute λ and $\alpha>0$, if every candidate has only an intercept
+For absolute λ and $\alpha\gt 0$, if every candidate has only an intercept
 in every inner fold, extend the grid downward. Such candidates all
 represent the same model within a fold. Otherwise extend only at a
 unique endpoint optimum, in the direction of that endpoint. Each step
@@ -289,13 +297,13 @@ test set.
 
 ## Importance and enrichment
 
-For a unit $j$, sum its contributions to the logit,
-$L_{ij}=\sum_{k\in j}x_{ik}\beta_k$. Use the weighted population
-standard deviation on the training samples.
+For a unit $j$, let $S_j$ be its set of predictor columns. Sum their
+contributions to the logit, $L_{ij}=\sum_{k\in S_j}x_{ik}\beta_k$.
+Use the weighted population standard deviation on the training samples.
 
 $$
-\bar L_j=\frac{\sum_i w_i L_{ij}}{W},\qquad
-I_j=\sqrt{\frac{\sum_i w_i(L_{ij}-\bar L_j)^2}{W}}.
+\bar{L}_j=\frac{\sum_i w_i L_{ij}}{W},\qquad
+I_j=\sqrt{\frac{\sum_i w_i(L_{ij}-\bar{L}_j)^2}{W}}.
 $$
 
 For an expression OG this is $|\beta_j|$ times the weighted SD of its
@@ -313,11 +321,12 @@ is $T=\sum_j I_j a_j/\sum_j I_j$. The null expectation is the unweighted
 mean of $a_j$ over the same units. Report $T$ divided by this mean as
 the enrichment ratio. Skip tests with zero total importance. Permute
 importance over eligible units within the collection, using the same draw
-for every term. With $B$ permutations, the upper-tail p-value is
-$(1+\#\{T_{\mathrm{perm}}\ge T_{\mathrm{obs}}\})/(B+1)$.
-Scores within $10^{-12} T_{\mathrm{obs}}$ below the observed value count
-as ties. By default, $B$ is 199,999 per outer fold and 999,999 for the
-final fit.
+for every term. Of $B$ permutations, let $E$ count those with
+$T_{\mathrm{perm}}\ge T_{\mathrm{obs}}$, including numerical ties.
+The upper-tail p-value is $(1+E)/(1+B)$. Scores up to
+$10^{-12}T_{\mathrm{obs}}$ below the observed value count as ties.
+By default, $B$ is 199,999 per outer fold and 999,999 for the final fit.
+
 Functional terms also allow an upper-tail hypergeometric test on counts
 of positive-importance units. Apply Benjamini–Hochberg adjustment within
 each functional collection and Holm adjustment across cell types.

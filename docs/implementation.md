@@ -84,7 +84,7 @@ on this scale. The duality gap $P-D$ must satisfy both limits below.
 - `relative_thresh` (default 1e-8) sets an upper bound as a fraction of $P$.
 
 Both settings must be finite and positive. With the defaults, the relative
-limit is tighter when $P < 10^{-3}$. At $P=10^{-6}$ the gap must be at most
+limit is tighter when $P \lt 10^{-3}$. At $P=10^{-6}$ the gap must be at most
 $10^{-14}$. This bound applies to the objective value. Individual coefficients
 and probabilities can still vary, especially with weak regularization.
 
@@ -144,7 +144,7 @@ Every Ridge fit, including a QR retry, must pass both checks below.
   $P-D\leq\min(10^{-11},10^{-8}P)$. These limits are fixed for Ridge.
   The solver balances the positive and negative residual masses to
   respect the free intercept. Given this dual vector $u$, a cached Gram
-  matrix $K=XX^\top$ supplies $\|X^\top u\|^2=u^\top K u$ without
+  matrix $K=XX^\top$ supplies $\lVert X^\top u\rVert_2^2=u^\top K u$ without
   scanning the features again.
 
 Gram solves allow up to 50 Newton steps per attempt. The gradient
