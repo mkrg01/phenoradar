@@ -504,6 +504,58 @@ fn same(a: &Row, b: &Row, keys: &[&str]) -> bool {
 }
 
 #[test]
+fn automatic_search_reaches_nonzero_slopes_below_an_intercept_only_grid() {
+    for mode in MODES {
+        let tmp = tempdir().unwrap();
+        let d = tmp.path();
+        let cfg = fixture(d, mode, "{strategy: logo}");
+        let header = cfg.split_once("model_selection:").unwrap().0;
+        for search in ["fixed", "auto"] {
+            fs::write(d.join("run.yml"), format!("{header}figures: {{enabled: false}}
+model_selection: {{lambda_search: {search}, max_lambda_extensions: 2}}
+conditions:
+  - {{name: plain, feature_weighting: none, regularization: elastic_net, alpha: [0.5, 1], lambda: [100, 10]}}
+")).unwrap();
+            cli(d, &["fit", "-c", "run.yml", "--out", search], true);
+            let selection = records(&d.join(search), "model/selection");
+            let scores = records(&d.join(search), "model/inner_scores");
+            let count = if mode == "expression" {
+                "nonzero_ogs"
+            } else {
+                "nonzero"
+            };
+            assert!(
+                scores
+                    .iter()
+                    .filter(|r| number(r, "lambda_value") >= 10.)
+                    .all(|r| r[count] == "0")
+            );
+            if search == "fixed" {
+                assert_eq!(selection.len(), 4);
+                assert!(
+                    selection
+                        .iter()
+                        .all(|r| r["lambda_search_status"] == "fixed")
+                );
+            } else {
+                for alpha in [0.5, 1.] {
+                    assert!(
+                        scores
+                            .iter()
+                            .any(|r| number(r, "alpha") == alpha && number(r, count) > 0.)
+                    );
+                }
+                assert!(
+                    selection
+                        .iter()
+                        .any(|r| r["selected"] == "true" && number(r, "lambda_value") < 10.)
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn joint_selection_matches_separate_weighted_families() {
     for mode in MODES {
         let tmp = tempdir().unwrap();

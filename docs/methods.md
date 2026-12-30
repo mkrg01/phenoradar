@@ -198,9 +198,12 @@ absolute λ.
 
 The templates compare $\alpha\in\{0,0.1,0.5,0.9,1\}$ and
 $\lambda_k=10^{-k/3}$ for $k=0,\ldots,6$. Each α has its own search.
-When a unique optimum is at an expandable endpoint, add a decade in
-that direction with the same log spacing. Stop at an interior optimum,
-a tie, ratio 1, a numerical limit or five extensions by default.
+For absolute λ and $\alpha>0$, if every candidate has only an intercept
+in every inner fold, extend the grid downward. Such candidates all
+represent the same model within a fold. Otherwise extend only at a
+unique endpoint optimum, in the direction of that endpoint. Each step
+adds one decade with the same log spacing. Stop at an interior optimum,
+any other tie, ratio 1, a numerical limit or five extensions by default.
 `fixed` disables expansion. Report unresolved [boundary warnings](configuration.md#lambda-search).
 
 The default rule minimizes the arithmetic mean of inner-fold log losses.

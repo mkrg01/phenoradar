@@ -165,7 +165,10 @@ model_selection:
   mean inner-fold scores. If the unique best λ is the lower endpoint,
   extend down by one decade. For an absolute grid with a unique upper
   optimum, extend up by one decade. Each extension adds m log-spaced
-  values. Repeat until the best is interior, tied, at ratio 1 or at a limit.
+  values. Stop at an interior optimum, a tie, ratio 1 or a limit.
+  One tie has a special meaning. For α > 0 and absolute λ, if all candidates
+  have exactly zero slopes in every inner fold, extend down until a slope
+  enters or the extension limit is reached. Then apply the usual score rule.
   This heuristic can miss a better minimum beyond the evaluated range.
   For explicit lists, extensions use three equal log intervals per decade.
   This changes the previous 1–2–5 spacing. To replay specific candidates,

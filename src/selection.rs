@@ -554,16 +554,17 @@ impl Tables {
                 }
             }
             for (plan, by_arm) in plans.iter().zip(&mut searches) {
+                let held: Vec<_> = plan
+                    .iter()
+                    .map(|f| &results[index[f.training.as_slice()]][&f.validation].scores)
+                    .collect();
                 for (&i, search) in by_arm.iter_mut() {
-                    search.advance(&config.conditions[i], opt, |req, li| {
-                        plan.iter()
-                            .filter_map(|f| {
-                                results[index[f.training.as_slice()]][&f.validation].scores[&req]
-                                    [li]
-                                    .0
-                            })
-                            .collect()
-                    })?;
+                    search.advance(
+                        &config.conditions[i],
+                        opt,
+                        |req, li| held.iter().all(|s| s[&req][li].1.sparse_null),
+                        |req, li| held.iter().filter_map(|s| s[&req][li].0).collect(),
+                    )?;
                 }
             }
         }

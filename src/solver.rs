@@ -613,6 +613,7 @@ impl<'a> KernelPath<'a> {
                 visit(
                     &logits,
                     Diagnostics {
+                        sparse_null: false,
                         nonzero: reported_nonzero(beta.into_iter()),
                         quality: quality[k],
                         certificate: None,
@@ -996,6 +997,8 @@ impl<'a> Problem<'a> {
 
 #[derive(Clone, Copy)]
 pub(crate) struct Diagnostics {
+    // Exact sparse support, independent of the reporting threshold.
+    pub sparse_null: bool,
     pub quality: FitQuality,
     pub nonzero: usize,
     pub certificate: Option<crate::sparse::Certificate>,
@@ -1004,6 +1007,7 @@ pub(crate) struct Diagnostics {
 impl Model {
     pub(crate) fn diagnostics(&self) -> Diagnostics {
         Diagnostics {
+            sparse_null: self.certificate.is_some() && self.beta.iter().all(|&b| b == 0.),
             nonzero: reported_nonzero(self.beta.iter().copied()),
             quality: self.quality,
             certificate: self.certificate,
@@ -1024,6 +1028,7 @@ impl SparseModel {
     fn validation(&self, x: &Mat<f64>) -> (Vec<f64>, Diagnostics) {
         let z = mul_columns(x, self.coefficients.iter().copied());
         let diagnostics = Diagnostics {
+            sparse_null: self.coefficients.is_empty(),
             nonzero: reported_nonzero(self.coefficients.iter().map(|&(_, b)| b)),
             certificate: Some(self.certificate),
             quality: self.certificate.quality(),

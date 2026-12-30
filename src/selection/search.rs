@@ -119,6 +119,7 @@ impl Search {
         &mut self,
         a: &Condition<W>,
         opt: &Selection,
+        intercept_only: impl Fn(Request, usize) -> bool,
         mut scores: impl FnMut(Request, usize) -> Vec<f64>,
     ) -> Result<()> {
         for b in &mut self.branches {
@@ -153,11 +154,18 @@ impl Search {
             }
             let candidates: Vec<_> = b.points.iter().map(|p| p.score).collect();
             let best = candidates[choose(&candidates, opt.selection_metric, Rule::Best)?];
-            let lower = candidates.iter().all(|c| c.lambda >= best.lambda);
+            let tied = candidates.iter().filter(|c| c.mean == best.mean).count() > 1;
+            // An absolute grid entirely above the zero-slope threshold
+            // has only compared the intercept to itself. Keep looking down.
+            let all_null = tied
+                && alpha > 0.
+                && a.lambda_scale == LambdaScale::Absolute
+                && b.points.iter().all(|p| intercept_only(p.request, p.li));
+            let lower = all_null || candidates.iter().all(|c| c.lambda >= best.lambda);
             let upper = candidates.iter().all(|c| c.lambda <= best.lambda);
             b.status = if !lower && !upper {
                 "interior"
-            } else if candidates.iter().filter(|c| c.mean == best.mean).count() > 1 {
+            } else if tied && !all_null {
                 "tie"
             } else if upper && a.lambda_scale == LambdaScale::Ratio {
                 "lambda_max"
@@ -252,10 +260,15 @@ mod tests {
             for _ in 0..3 {
                 let mut batch = Batch::new();
                 search.request(&mut batch);
-                search.advance(&a, &opt, |r, j| {
-                    let v = batch[&r][j];
-                    vec![if r.ai == 0 { v } else { -v }]
-                })?;
+                search.advance(
+                    &a,
+                    &opt,
+                    |_, _| false,
+                    |r, j| {
+                        let v = batch[&r][j];
+                        vec![if r.ai == 0 { v } else { -v }]
+                    },
+                )?;
             }
             let (points, _) = search.finish(&opt, "m", "test")?;
             for ai in 0..2 {
@@ -302,9 +315,12 @@ mod tests {
         s.request(&mut batch);
         assert_eq!(batch.len(), 2);
         assert!(batch.values().all(|grid| grid == &[0.01, 0.1, 1.]));
-        s.advance(&a, &opt, |req, j| {
-            vec![[[0.4, 0.5, 0.7], [0.35, 0.34, 0.7]][req.ai][j]]
-        })?;
+        s.advance(
+            &a,
+            &opt,
+            |_, _| false,
+            |req, j| vec![[[0.4, 0.5, 0.7], [0.35, 0.34, 0.7]][req.ai][j]],
+        )?;
         batch.clear();
         s.request(&mut batch);
         assert_eq!(batch.len(), 1);
@@ -315,7 +331,7 @@ mod tests {
         }];
         check_grid(lower, 3, 3);
         assert_eq!(lower[2], 0.001);
-        s.advance(&a, &opt, |_, j| vec![[0.33, 0.31, 0.32][j]])?;
+        s.advance(&a, &opt, |_, _| false, |_, j| vec![[0.33, 0.31, 0.32][j]])?;
         let (points, best) = s.finish(&opt, "test", "1")?;
         assert_eq!(points.len(), 9);
         assert_eq!(points[best].0.penalty, a.penalty(0.1, lower[1]));
@@ -332,7 +348,12 @@ mod tests {
             ..Default::default()
         };
         let mut s = Search::new(0, &a, &opt);
-        s.advance(&a, &opt, |r, j| vec![if r.ai == j { 0.4 } else { 0.1 }])?;
+        s.advance(
+            &a,
+            &opt,
+            |_, _| false,
+            |r, j| vec![if r.ai == j { 0.4 } else { 0.1 }],
+        )?;
         let mut batch = Batch::new();
         s.request(&mut batch);
         assert_eq!(batch.len(), 2);
@@ -343,13 +364,18 @@ mod tests {
         }];
         check_grid(upper, 3, 3);
         assert_eq!(upper[0], 1.);
-        s.advance(&a, &opt, |r, j| {
-            vec![if r.ai == 0 {
-                [0.5, 0.6, 0.7][j]
-            } else {
-                [0.9, 0.8, 0.7][j]
-            }]
-        })?;
+        s.advance(
+            &a,
+            &opt,
+            |_, _| false,
+            |r, j| {
+                vec![if r.ai == 0 {
+                    [0.5, 0.6, 0.7][j]
+                } else {
+                    [0.9, 0.8, 0.7][j]
+                }]
+            },
+        )?;
         let (points, best) = s.finish(&opt, "test", "1")?;
         assert_eq!(points[best].0.penalty.lambda, 1.);
         assert!(points[..5].iter().all(|(_, st)| *st == "lower_limit"));
@@ -365,23 +391,63 @@ mod tests {
             ..Default::default()
         };
         let mut s = Search::new(0, &a, &opt);
-        s.advance(&a, &opt, |r, j| {
-            if r.ai == 0 {
-                let m = [0.3, 0.32, 0.7][j];
+        s.advance(
+            &a,
+            &opt,
+            |_, _| false,
+            |r, j| {
+                if r.ai == 0 {
+                    let m = [0.3, 0.32, 0.7][j];
+                    vec![m - 0.1, m + 0.1]
+                } else {
+                    vec![0.5; 2]
+                }
+            },
+        )?;
+        s.advance(
+            &a,
+            &opt,
+            |_, _| false,
+            |r, j| {
+                assert_eq!(r.ai, 0);
+                let m = [0.25, 0.26, 0.27][j];
                 vec![m - 0.1, m + 0.1]
-            } else {
-                vec![0.5; 2]
-            }
-        })?;
-        s.advance(&a, &opt, |r, j| {
-            assert_eq!(r.ai, 0);
-            let m = [0.25, 0.26, 0.27][j];
-            vec![m - 0.1, m + 0.1]
-        })?;
+            },
+        )?;
         let (points, best) = s.finish(&opt, "test", "1")?;
         assert_eq!(points.len(), 9);
         assert_eq!(points[best].0.penalty, a.penalty(0.1, 0.1));
         assert_eq!(points.last().unwrap().1, "tie");
+        Ok(())
+    }
+
+    #[test]
+    fn only_an_unexplored_sparse_path_can_extend_through_a_tie() -> Result<()> {
+        let mut a = condition(LambdaScale::Absolute);
+        a.alpha = Some(Alpha::Grid(vec![0., 0.5, 1.]));
+        let opt = Selection {
+            max_lambda_extensions: 2,
+            ..Default::default()
+        };
+        let mut s = Search::new(0, &a, &opt);
+        // Ridge is excluded. The middle alpha has one active fit despite a tie.
+        let null = |r: Request, li| r.ai != 1 || li != 0;
+        for _ in 0..3 {
+            s.advance(&a, &opt, null, |_, _| vec![0.5; 2])?;
+        }
+        let (points, _) = s.finish(&opt, "test", "1")?;
+        assert_eq!(points.len(), 3 * 2 + 2 * 3);
+        assert!(points.iter().all(|(p, status)| if p.request.ai == 2 {
+            *status == "lower_limit" && p.request.step <= 0
+        } else {
+            *status == "tie" && p.request.step == 0
+        }));
+        let ratio = condition(LambdaScale::Ratio);
+        let mut s = Search::new(0, &ratio, &opt);
+        s.advance(&ratio, &opt, |_, _| true, |_, _| vec![0.5; 2])?;
+        let mut batch = Batch::new();
+        s.request(&mut batch);
+        assert!(batch.is_empty());
         Ok(())
     }
 
@@ -394,7 +460,7 @@ mod tests {
         for _ in 0..=5 {
             let mut batch = Batch::new();
             s.request(&mut batch);
-            s.advance(&a, &opt, |r, j| vec![batch[&r][j]])?;
+            s.advance(&a, &opt, |_, _| false, |r, j| vec![batch[&r][j]])?;
         }
         let (points, best) = s.finish(&opt, "test", "1")?;
         assert_eq!(points.len(), 18);
@@ -438,7 +504,7 @@ mod tests {
                 ..Default::default()
             };
             let mut s = Search::new(0, &a, &opt);
-            s.advance(&a, &opt, |_, j| vec![1. - j as f64])?;
+            s.advance(&a, &opt, |_, _| false, |_, j| vec![1. - j as f64])?;
             let (points, _) = s.finish(&opt, "test", "1")?;
             assert_eq!(points.len(), a.lambdas().len() * 2);
             assert!(points.iter().all(|(_, st)| *st == status));
@@ -455,20 +521,25 @@ mod tests {
         let mut batch = Batch::new();
         search.request(&mut batch);
         assert!(batch.keys().all(|r| r.step == 0));
-        search.advance(&a, &opt, |_, j| vec![j as f64])?;
+        search.advance(&a, &opt, |_, _| false, |_, j| vec![j as f64])?;
         batch.clear();
         search.request(&mut batch);
         assert_eq!(batch.len(), 2);
         assert!(batch.keys().all(|r| r.step == -1));
         assert_eq!(blocks(&batch, arms).len(), 1);
         // Only the second alpha still has its minimum at the lower edge.
-        search.advance(&a, &opt, |r, j| {
-            vec![if r.ai == 0 {
-                [-1., -2., -1.][j]
-            } else {
-                -(j as f64) - 1.
-            }]
-        })?;
+        search.advance(
+            &a,
+            &opt,
+            |_, _| false,
+            |r, j| {
+                vec![if r.ai == 0 {
+                    [-1., -2., -1.][j]
+                } else {
+                    -(j as f64) - 1.
+                }]
+            },
+        )?;
         batch.clear();
         search.request(&mut batch);
         assert_eq!(batch.len(), 1);
@@ -477,7 +548,7 @@ mod tests {
         assert_eq!(r.step, -2);
         check_grid(grid, 3, 3);
         assert_eq!(grid[2], 0.0001);
-        search.advance(&a, &opt, |_, j| vec![[-4., -5., -4.][j]])?;
+        search.advance(&a, &opt, |_, _| false, |_, j| vec![[-4., -5., -4.][j]])?;
         let (points, _) = search.finish(&opt, "test", "1")?;
         assert_eq!(points.len(), 15);
         assert!(

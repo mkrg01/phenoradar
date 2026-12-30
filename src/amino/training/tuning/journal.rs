@@ -105,6 +105,7 @@ fn scores_round_trip_exactly_and_reject_other_paths_or_damage() -> Result<()> {
     };
     let groups = vec!["A".into()];
     let entry = Entry {
+        sparse_null: false,
         nonzero: Some(13),
         lambda: 1.23e-5,
         quality: crate::solver::FitQuality {

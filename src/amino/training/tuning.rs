@@ -36,6 +36,7 @@ pub(super) fn required(opt: &Options) -> usize {
 
 #[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 struct Entry {
+    sparse_null: bool,
     nonzero: Option<usize>,
     lambda: f64,
     quality: crate::solver::FitQuality,
@@ -516,11 +517,16 @@ impl<'a> Selection<'a> {
                 .map(|f| &self.results[&(ids[0], f.training.clone())][&f.validation])
                 .collect();
             for (i, search) in &mut searches {
-                search.advance(&arms[*i], opt, |req, li| {
-                    held.iter()
-                        .filter_map(|scores| scores[&req][li].score)
-                        .collect()
-                })?;
+                search.advance(
+                    &arms[*i],
+                    opt,
+                    |req, li| held.iter().all(|scores| scores[&req][li].sparse_null),
+                    |req, li| {
+                        held.iter()
+                            .filter_map(|scores| scores[&req][li].score)
+                            .collect()
+                    },
+                )?;
             }
         }
         let mut ordered = vec![];
@@ -667,12 +673,14 @@ fn evaluate<'s>(
                     // Dual ridge does not materialize inner slopes. Never
                     // recover millions of coefficients just for reporting.
                     let mut nonzero = None;
+                    let mut sparse_null = false;
                     let (quality, kkt, bound) = match solution {
                         Solution::Ridge(fit, cross) => {
                             predictions.push(ridge_logits(&fit, x, cross, &data.held_out)?);
                             (fit.quality, None, Some(fit.gradient_bound))
                         }
                         Solution::Sparse(fit, _) => {
+                            sparse_null = fit.coefficients.is_empty();
                             nonzero = Some(crate::solver::reported_nonzero(
                                 fit.coefficients.iter().map(|&(_, v)| v),
                             ));
@@ -685,6 +693,7 @@ fn evaluate<'s>(
                         }
                     };
                     entries.push(Entry {
+                        sparse_null,
                         nonzero,
                         lambda: point.lambda,
                         quality,
