@@ -815,7 +815,14 @@ impl<'a, D: ColumnDesign> SparsePath<'a, D> {
             } else {
                 target / (1. + s.norm)
             };
-            if error <= goal.max(4. * f64::EPSILON) {
+            // LASSO can have tiny residuals and large coefficients. Scale
+            // the local rounding floor so the global gap can still improve.
+            let floor = if pen.l2 > 0. {
+                4. * f64::EPSILON
+            } else {
+                4. * f64::EPSILON * s.residual.iter().map(|x| x.abs()).sum::<f64>()
+            };
+            if error <= goal.max(floor) {
                 return Ok(());
             }
             ensure!(s.curvature > 0., "vanishing logistic curvature");
@@ -1264,6 +1271,32 @@ mod tests {
                 assert!((z - expected).abs() < 1e-8);
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn lasso_refines_small_residuals_until_the_global_gap_passes() -> Result<()> {
+        // The exact margin is log(999) at a normalized penalty of 1e-7.
+        // Just above it, the gradient error is below 4 eps but the large
+        // coefficient makes the dual gap exceed the requested tolerance.
+        let x = Mat::from_fn(2, 1, |i, _| if i == 0 { -1e-4 } else { 1e-4 });
+        let mut path = SparsePath::new(
+            &x,
+            &[false, true],
+            &[1.; 2],
+            1.,
+            Constraint::None,
+            Default::default(),
+        )?;
+        let margin = 999_f64.ln();
+        path.expand(vec![(0, 0.)]);
+        path.state.beta[0] = (margin + 4e-9) / 1e-4;
+        path.state.refresh(&path.working, false)?;
+        path.refresh_scan(0.)?;
+        let model = path.solve_sparse(2e-7)?;
+        assert!(model.certificate.dual_gap <= path.options.thresh);
+        assert!(model.certificate.kkt_max <= KKT_TOL);
+        assert!((path.training_logits()[1] - margin).abs() < 1e-10);
         Ok(())
     }
 
