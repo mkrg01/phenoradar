@@ -22,7 +22,9 @@ for mode in expression amino_acid; do
     run_cli run -c "$config" --out "runs/$mode"
     run_cli inspect "runs/$mode" --verify --summary
     test -s "runs/$mode/figures/index.html"
-    test -s "runs/$mode/figures/condition_01/model/model_selection_grid.svg"
+    for stage in cv model; do
+        test -s "runs/$mode/figures/condition_01/$stage/model_selection_curve.svg"
+    done
     run_cli validate -c "$targets" --model "$model"
     run_cli predict -c "$targets" --model "$model" --out "runs/$mode-new"
     run_cli inspect "runs/$mode-new" --verify --summary
