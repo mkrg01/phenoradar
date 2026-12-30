@@ -128,9 +128,22 @@ modes, inexact Newton steps tighten the CG tolerance as the projected
 residual decreases. Outer fits, final fits and explicit reporting grids
 retain the fixed relative CG tolerance of 1e-10. A step that fails its residual check
 or reaches 64 iterations without convergence falls back to Cholesky.
-The model must still pass the same stationarity check. Gram-based
-selection uses a gradient bound. Expression refits check the gradient
-directly. Roundoff can change the order of nearly tied features.
+
+Every Ridge fit, including a QR retry, must pass both checks below.
+
+- With $r_i=w_i(y_i-p_i)$, the maximum absolute gradient of the summed
+  objective, including the intercept, must be below $10^{-11}\sum_i |r_i|$
+  clamped to $[10^{-17},10^{-10}]$. Gram-based selection and packed fits
+  use an upper bound. Expression refits check the gradient directly.
+- Per unit of training weight, the duality gap must satisfy
+  $P-D\leq\min(10^{-11},10^{-8}P)$. These limits are fixed for Ridge.
+  The solver balances the positive and negative residual masses to
+  respect the free intercept. Given this dual vector $u$, a cached Gram
+  matrix $K=XX^\top$ supplies $\|X^\top u\|^2=u^\top K u$ without
+  scanning the features again.
+
+Gram solves allow up to 50 Newton steps per attempt. The gradient
+tolerance depends only on the current residuals.
 
 In fitted model tables, `solver` reports `gram` for direct Gram solves,
 `gram_projected_cg` for CG and `gram_mixed` when both contributed steps.

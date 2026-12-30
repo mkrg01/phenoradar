@@ -236,8 +236,8 @@ impl Default for SparseOptions {
     fn default() -> Self {
         Self {
             elastic_net: ElasticNetMethod::default(),
-            thresh: 1e-11,
-            relative_thresh: 1e-8,
+            thresh: crate::duality::ABSOLUTE_GAP,
+            relative_thresh: crate::duality::RELATIVE_GAP,
             maxit: 2_000_000,
         }
     }

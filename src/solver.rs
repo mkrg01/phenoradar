@@ -3,6 +3,7 @@
 mod packed_qr;
 mod projected;
 use crate::config::RidgeMethod;
+use crate::duality::{ABSOLUTE_GAP, RELATIVE_GAP, balance, dual_entropy};
 use crate::matrix::{ColumnDesign, Design, dot, mul_columns};
 use crate::selection::cache::{Budget, Saved, matrix};
 use anyhow::{Context, Result, ensure};
@@ -123,15 +124,57 @@ impl Loss<'_> {
             .map(|(i, u)| self.w[i] * self.sign[i] * sigmoid(-self.sign[i] * (u + b)))
             .collect()
     }
-    fn gradient(&self, x: &impl Design, beta: &[f64], b: f64) -> f64 {
-        let r = self.residual(&x.mul(beta), b);
-        let g = x.transpose_mul(&r);
+    fn gradient(&self, x: &impl Design, beta: &[f64], r: &[f64]) -> f64 {
+        let g = x.transpose_mul(r);
         max_abs(
             g.iter()
                 .zip(beta)
                 .map(|(v, a)| v - self.lam * a)
                 .chain([r.iter().sum()]),
         )
+    }
+
+    // The free intercept requires a balanced dual vector u. With K = XXᵀ,
+    // ||Xᵀu||² = uᵀKu, so a Gram fit needs no additional feature scan.
+    fn gap_ok(
+        &self,
+        design: &impl Design,
+        sample: bool,
+        a: &[f64],
+        z: &[f64],
+        b: f64,
+        residual: &[f64],
+    ) -> bool {
+        let mut u = vec![0.; residual.len()];
+        balance(residual, &mut u);
+        let squared = if sample {
+            dot(&u, &design.mul(&u))
+        } else {
+            let g = design.transpose_mul(&u);
+            dot(&g, &g)
+        };
+        let primal = self.value(z, b) + 0.5 * self.lam * dot(a, if sample { z } else { a });
+        let gap = primal - dual_entropy(&u, self.w, 1.) + 0.5 * squared / self.lam;
+        // Ridge uses summed loss. Scale only the absolute limit by training
+        // mass, and allow the same negative roundoff as the sparse solvers.
+        let mass = self.w.iter().sum::<f64>();
+        let limit = (ABSOLUTE_GAP * mass).min(RELATIVE_GAP * primal);
+        primal.is_finite()
+            && primal >= 0.
+            && mass.is_finite()
+            && (-1e-12 * mass..=limit).contains(&gap)
+    }
+
+    // Verify the expanded coefficients on the original design after QR.
+    fn verify_qr(&self, x: &impl Design, beta: &[f64], b: f64) -> Result<(Vec<f64>, f64)> {
+        let z = x.mul(beta);
+        let r = self.residual(&z, b);
+        let gradient = self.gradient(x, beta, &r);
+        ensure!(
+            gradient < gradient_tolerance(&r) && self.gap_ok(x, false, beta, &z, b, &r),
+            "ridge failed original gradient or duality gap check after QR"
+        );
+        Ok((z, gradient))
     }
 
     // In sample space z = K a and beta = Xᵀ a. Eliminate the intercept
@@ -207,14 +250,14 @@ impl Loss<'_> {
         method: RidgeMethod,
         start: &mut RidgeStart,
     ) -> Result<Model> {
-        let limit = if gram.is_some() { 20 } else { 100 };
+        let limit = if gram.is_some() { GRAM_STEPS } else { 100 };
         self.iterate(
             gram.unwrap_or(x),
             gram.map(|_| (method, CgAccuracy::Fixed, true)),
             limit,
             start,
             |a, b, r, steps, method| {
-                let tol = if steps < 20 { 1e-10 } else { 1e-8 };
+                // This inexpensive precheck only postpones slope recovery.
                 let possible = gram.is_none()
                     || (r.iter().sum::<f64>().abs() < 1e-8
                         && max_abs(a.iter().zip(r).map(|(v, t)| self.lam * v - t)) < 1e-8);
@@ -224,8 +267,9 @@ impl Loss<'_> {
                     } else {
                         a.to_vec()
                     };
-                    let gradient = self.gradient(x, &beta, b);
-                    if gradient < tol {
+                    let actual = self.residual(&x.mul(&beta), b);
+                    let gradient = self.gradient(x, &beta, &actual);
+                    if gradient < gradient_tolerance(&actual) {
                         return Some(Model {
                             certificate: None,
                             intercept: b,
@@ -300,13 +344,15 @@ impl Loss<'_> {
             } else {
                 "gram_mixed"
             };
-            if let Some(solution) = accept(&a, b, &r, steps, method) {
+            if let Some(solution) = accept(&a, b, &r, steps, method)
+                && self.gap_ok(design, sample, &a, &z, b, &r)
+            {
                 *start = Some(RidgePoint { a, b, z });
                 return Ok(solution);
             }
             ensure!(
                 steps < limit,
-                "failed ridge stationarity check within {limit} steps"
+                "ridge gradient or duality gap did not converge within {limit} steps"
             );
             let s: Vec<_> = z
                 .iter()
@@ -362,7 +408,9 @@ impl Loss<'_> {
     }
 }
 
-fn kernel_tolerance(r: &[f64]) -> f64 {
+const GRAM_STEPS: usize = 50;
+
+fn gradient_tolerance(r: &[f64]) -> f64 {
     (1e-11 * r.iter().map(|v| v.abs()).sum::<f64>()).clamp(1e-17, 1e-10)
 }
 
@@ -443,13 +491,13 @@ impl<'a> KernelPath<'a> {
                 .map(|(u, t)| (lam * u - t).abs())
                 .sum::<f64>();
             let bound = (slopes * self.entry_bound).max(r.iter().sum::<f64>().abs());
-            let tol = kernel_tolerance(r);
+            let tol = gradient_tolerance(r);
             (bound < tol).then_some((steps, bound, method))
         };
         let fit = loss.iterate(
             self.gram,
             Some((self.method, accuracy, X::GROUP_GRAM_COLUMNS)),
-            50,
+            GRAM_STEPS,
             &mut self.start,
             check,
         );
@@ -619,11 +667,7 @@ impl<'a> RidgeProblem<'a> {
             &mut RidgeStart::default(),
         )?;
         model.beta = qr.compute_thin_Q().mul(&model.beta);
-        model.gradient = loss.gradient(x, &model.beta, model.intercept);
-        ensure!(
-            model.gradient < 1e-8,
-            "ridge failed original gradient check after QR"
-        );
+        model.gradient = loss.verify_qr(x, &model.beta, model.intercept)?.1;
         model.method = "qr";
         Ok(model)
     }
@@ -1002,6 +1046,69 @@ mod tests {
     use crate::config::Constraint;
 
     #[test]
+    fn ridge_absolute_gap_is_per_unit_of_weight() {
+        // A biased intercept on balanced zero rows has a gap of about b²/4
+        // per unit weight after balancing the dual vector.
+        let x = Mat::zeros(2, 1);
+        for weight in [0.01, 100.] {
+            let loss = Loss {
+                sign: &[-1., 1.],
+                w: &[weight; 2],
+                lam: 1.,
+            };
+            let check = |b| {
+                let z = [0.; 2];
+                loss.gap_ok(&x, false, &[0.], &z, b, &loss.residual(&z, b))
+            };
+            assert!(check(4e-6));
+            assert!(!check(1e-5));
+        }
+    }
+
+    #[test]
+    fn ridge_relative_gap_rejects_small_absolute_errors_in_both_spaces() {
+        // Choose lambda so that the optimum is exactly beta = 25. A 0.001
+        // perturbation leaves an absolute gap below 1e-11 but fails the ratio.
+        let sign = [-1., 1.];
+        let x = Mat::from_fn(2, 1, |i, _| sign[i]);
+        let gram = sample_gram(&x);
+        let loss = Loss {
+            sign: &sign,
+            w: &[1.; 2],
+            lam: 2. * sigmoid(-25.) / 25.,
+        };
+        for (beta, ok) in [(25., true), (25.001, false)] {
+            let z = x.mul(&[beta]);
+            let r = loss.residual(&z, 0.);
+            let a = [-beta / 2., beta / 2.];
+            assert_eq!(loss.gap_ok(&x, false, &[beta], &z, 0., &r), ok);
+            assert_eq!(loss.gap_ok(&gram, true, &a, &z, 0., &r), ok);
+        }
+    }
+
+    #[test]
+    fn ridge_near_separation_refines_past_twenty_steps() -> Result<()> {
+        let y = [false, true];
+        let w = [1.; 2];
+        let lam = 1e-11;
+        // Padding by zero columns switches from feature to sample space.
+        for cols in [1, 3] {
+            let x = Mat::from_fn(2, cols, |i, j| if j == 0 { [-1., 1.][i] } else { 0. });
+            let fit = ridge(&x, &y, &w, lam)?;
+            assert!(fit.steps > 20);
+            let beta = fit.beta[0];
+            assert!((lam * beta - 2. * sigmoid(-beta)).abs() < 1e-17);
+            assert!(fit.gradient < 1e-17);
+            let gram = sample_gram(&x);
+            let mut path = KernelPath::new(&gram, &y, &w, 1., RidgeMethod::Cholesky);
+            let cached = path.solve(&x, lam, CgAccuracy::Adaptive)?;
+            assert!(cached.gradient_bound < 1e-17);
+            assert!((cached.logits[1] - beta).abs() < 1e-7);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn cached_ridge_requests_columns_only_for_qr() -> Result<()> {
         let x = Mat::from_fn(6, 13, |i, j| ((3 * i + j * i + j) as f64).sin());
         let y = [true, false, true, false, true, false];
@@ -1072,14 +1179,21 @@ mod tests {
         let r = loss.residual(&a, 0.);
         assert!(projected::step(&k, &a, &s, &r, 0.1, CgAccuracy::Fixed, false).is_none());
         let first = |method| {
-            loss.iterate(
+            let step = std::cell::OnceCell::new();
+            let result = loss.iterate(
                 &k,
                 Some((method, CgAccuracy::Fixed, true)),
                 1,
                 &mut RidgeStart::default(),
-                |x, b, _, i, used| (i == 1).then(|| (x.to_vec(), b, used)),
-            )
-            .unwrap()
+                |x, b, _, i, used| {
+                    (i == 1).then(|| {
+                        step.get_or_init(|| (x.to_vec(), b, used));
+                    })
+                },
+            );
+            // Capture the first step even though its gap precludes acceptance.
+            assert!(result.is_err());
+            step.into_inner().unwrap()
         };
         let got = first(RidgeMethod::ProjectedCg);
         assert_eq!(got.2, "gram");

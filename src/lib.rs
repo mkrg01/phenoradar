@@ -4,6 +4,7 @@ mod bundle;
 pub mod config;
 mod contribution;
 pub mod data;
+mod duality;
 mod enrichment;
 pub mod features;
 pub mod final_fit;

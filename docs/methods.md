@@ -142,10 +142,11 @@ With an absolute λ, the penalty relative to the mean loss is $\lambda/W$.
 - $0<\alpha<1$ uses working-set dual Newton with proximal Newton fallback.
 - $\alpha=1$ uses working-set proximal Newton with coordinate descent.
 
-For $\alpha>0$, let $P$ and $D$ denote the primal and dual objectives
-per unit of training weight. By default, convergence requires
-$P-D\leq\min(10^{-11},10^{-8}P)$ and a maximum KKT residual of at most
-$10^{-9}$ on the same scale. See [solver diagnostics and settings](implementation.md).
+Let $P$ and $D$ denote the primal and dual objectives per unit of training
+weight. All three solvers require $P-D\leq\min(10^{-11},10^{-8}P)$ by
+default. Ridge also checks the gradient against a residual-dependent
+tolerance. For $\alpha>0$, the maximum KKT residual per unit of weight
+must be at most $10^{-9}$. See [solver diagnostics and settings](implementation.md).
 
 For $\alpha>0$, a ratio $r$ in $(0,1]$ can replace the absolute λ.
 At the intercept-only fit define $\bar y_w=\sum_i w_i y_i/W$ and

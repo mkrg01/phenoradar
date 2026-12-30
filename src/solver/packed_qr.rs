@@ -1,7 +1,7 @@
 //! Stable fallback for nearly singular Gram solves. Reduce Xᵀ by thin QR
 //! in a binary tree. Recompute local factors on the way back so we never
 //! have to retain all the expanded residue columns or a full p × p Q.
-use super::{KernelFit, KernelPath, Loss, RidgeStart, dot, max_abs};
+use super::{KernelFit, KernelPath, Loss, RidgeStart, dot, gradient_tolerance};
 use crate::matrix::{ColumnDesign, Design};
 use anyhow::{Result, ensure};
 use faer::Mat;
@@ -81,25 +81,13 @@ impl KernelPath<'_> {
                     .map(|(v, t)| (v - lam * t).powi(2))
                     .sum::<f64>()
                     .sqrt();
-                (norm.max(res.iter().sum::<f64>().abs()) < super::kernel_tolerance(res))
+                (norm.max(res.iter().sum::<f64>().abs()) < gradient_tolerance(res))
                     .then(|| (c.to_vec(), b, steps))
             },
         )?;
         let mut beta = Vec::with_capacity(x.cols());
         panels.expand(range, &c, &mut beta);
-        let mut logits = x.mul(&beta);
-        let residual = loss.residual(&logits, intercept);
-        let g = x.transpose_mul(&residual);
-        let gradient = max_abs(
-            g.iter()
-                .zip(&beta)
-                .map(|(v, a)| v - lam * a)
-                .chain([residual.iter().sum()]),
-        );
-        ensure!(
-            gradient < super::kernel_tolerance(&residual),
-            "Ridge failed original gradient check after packed QR"
-        );
+        let (mut logits, gradient) = loss.verify_qr(x, &beta, intercept)?;
         let objective = loss.value(&logits, intercept) + 0.5 * lam * dot(&beta, &beta);
         ensure!(objective.is_finite(), "nonfinite ridge objective");
         for z in &mut logits {

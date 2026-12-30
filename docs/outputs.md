@@ -171,8 +171,8 @@ selection stops.
   `objective` by total training weight before applying the
   [relative gap limit](implementation.md). Scan,
   sweep and expansion counts are cumulative within each path.
-  For expression Ridge, use `max_gradient` to check convergence.
-  The `objective` field is blank for these fits.
+  Expression Ridge reports `max_gradient`. It checks the duality gap
+  internally and leaves `objective` and `duality_gap` blank.
 - `training_samples.tsv` identifies the rows of each fit. Join on
   `condition` and `fit_id`.
 
@@ -218,6 +218,7 @@ the thread count.
   `gram_seconds` is charged once to the first fit using each new Gram matrix.
   `ridge_gradient_bound` bounds the maximum absolute gradient on the
   summed scale, including the intercept. QR reports the measured maximum.
+  Ridge checks the duality gap internally and leaves `dual_gap` blank.
   Sparse fits count a shared initial scan once per path. They report
   cumulative solver counters and require a global check
   with maximum KKT violation ≤ 1e-9 per unit of training weight.
