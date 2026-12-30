@@ -276,6 +276,7 @@ fn rejects_invalid_penalty_and_solver_settings() {
             "regularization: lasso\n    alpha: 0.5\n",
         ),
         ("thresh: 1.0e-11", "thresh: 0"),
+        ("relative_thresh: 1e-8", "relative_thresh: 0"),
         ("elastic_net: dual_newton", "elastic_net: bad"),
         ("maxit: 2000000", "maxit: 0"),
     ] {

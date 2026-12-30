@@ -246,6 +246,7 @@ fn fit_without_split_and_bad_inputs() {
         MODELS.replace("0.05, 20", "20, 20"),
         format!("{MODELS}split: {{strategy: logo}}"),
         format!("{MODELS}sparse_solver: {{maxit: 0}}"),
+        format!("{MODELS}sparse_solver: {{relative_thresh: -1}}"),
         format!("{MODELS}{HOLDOUT}").replace("[C]", "[A]"),
         format!("{MODELS}{HOLDOUT}").replace("[C]", "[Z]"),
         format!("{MODELS}write_site_means: true"),

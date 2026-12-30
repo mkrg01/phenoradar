@@ -43,6 +43,14 @@ struct Penalty {
 }
 
 impl Penalty {
+    fn inner_target(self, gap_limit: f64, columns: usize) -> f64 {
+        if self.l2 > 0. {
+            (0.5 * (gap_limit * self.l2 / columns.max(1) as f64).sqrt()).min(5e-10)
+        } else {
+            gap_limit.min(1e-10) * 0.15
+        }
+    }
+
     fn value(self, b: f64) -> f64 {
         self.l1 * b.abs() + 0.5 * self.l2 * b * b
     }
@@ -146,6 +154,12 @@ struct State {
 }
 
 impl State {
+    // A fixed rounding floor can stop refinement too early when the
+    // residuals are tiny. Both Newton methods use the same local scale.
+    fn gradient_floor(&self) -> f64 {
+        4. * f64::EPSILON * self.residual.iter().map(|x| x.abs()).sum::<f64>()
+    }
+
     fn refresh(&mut self, x: &[Cow<'_, [f64]>], parallel: bool) -> Result<()> {
         self.eta.fill(self.intercept);
         self.norm = self.beta.iter().map(|b| b.abs()).sum();
@@ -332,10 +346,7 @@ impl<'a, D: ColumnDesign> SparsePath<'a, D> {
             alpha > 0. && alpha <= 1.,
             "sparse solver needs 0 < alpha <= 1"
         );
-        ensure!(
-            options.thresh.is_finite() && options.thresh > 0. && options.maxit > 0,
-            "invalid sparse solver options"
-        );
+        options.validate()?;
         let mass = sum(weights.iter().copied());
         ensure!(mass > 0. && mass.is_finite(), "invalid weight sum");
         let w: Vec<_> = weights.iter().map(|v| v / mass).collect();
@@ -579,7 +590,7 @@ impl<'a, D: ColumnDesign> SparsePath<'a, D> {
         self.stats.dual_gap = gap.max(0.);
         self.stats.objective = objective * self.mass;
         self.stats.working_set = self.columns.len();
-        if gap <= self.options.thresh && max <= KKT_TOL {
+        if gap <= self.options.gap_limit(objective) && max <= KKT_TOL {
             // If the next problem already meets KKT tolerance, keep its ordinary scan.
             if ahead.iter().any(|p| p.1 > KKT_TOL) {
                 trim(&mut ahead, limit);
@@ -698,11 +709,7 @@ impl<'a, D: ColumnDesign> SparsePath<'a, D> {
         // columns at once. Amortize the expensive full scans over batches.
         let mut cap = self.initial_cap();
         let wide = self.adaptive || cap == initial::WIDE_CAP;
-        let mut target = if pen.l2 > 0. {
-            (0.5 * (self.options.thresh * pen.l2 / p.max(1) as f64).sqrt()).min(5e-10)
-        } else {
-            self.options.thresh.min(1e-10) * 0.15
-        };
+        let mut target = f64::INFINITY;
         let mut rounds = 0;
         let mut method = self.initial_method();
         let next = next_lambda.map(|v| (v / self.mass * self.alpha, cap));
@@ -718,8 +725,9 @@ impl<'a, D: ColumnDesign> SparsePath<'a, D> {
         while let Some(add) = candidates {
             ensure!(
                 rounds < 40,
-                "unreachable solver tolerance at lambda {lambda}, gap {}, KKT {}",
+                "unreachable solver tolerance at lambda {lambda}, gap {} (limit {}), KKT {} (limit {KKT_TOL})",
                 self.stats.dual_gap,
+                self.options.gap_limit(self.stats.objective / self.mass),
                 self.stats.kkt_max
             );
             let saturated = wide && add.len() == cap;
@@ -729,8 +737,10 @@ impl<'a, D: ColumnDesign> SparsePath<'a, D> {
             } else if rounds > 0 {
                 target *= 0.1;
             }
-            // Refine after expanding the set. Only the global check can
-            // accept a solution, with the original KKT and gap tolerances.
+            // Guide the restricted solve with the current objective. Only
+            // the global scan can certify the solution at its new objective.
+            let limit = self.options.gap_limit(self.state.primal(pen));
+            target = target.min(pen.inner_target(limit, p));
             let inner = if saturated {
                 target.max(0.01 * pen.l1)
             } else {
@@ -815,14 +825,7 @@ impl<'a, D: ColumnDesign> SparsePath<'a, D> {
             } else {
                 target / (1. + s.norm)
             };
-            // LASSO can have tiny residuals and large coefficients. Scale
-            // the local rounding floor so the global gap can still improve.
-            let floor = if pen.l2 > 0. {
-                4. * f64::EPSILON
-            } else {
-                4. * f64::EPSILON * s.residual.iter().map(|x| x.abs()).sum::<f64>()
-            };
-            if error <= goal.max(floor) {
+            if error <= goal.max(s.gradient_floor()) {
                 return Ok(());
             }
             ensure!(s.curvature > 0., "vanishing logistic curvature");
@@ -1271,6 +1274,31 @@ mod tests {
                 assert!((z - expected).abs() < 1e-8);
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn relative_gap_rejects_an_otherwise_acceptable_warm_start() -> Result<()> {
+        let x = Mat::from_fn(2, 1, |i, _| if i == 0 { -1. } else { 1. });
+        let opts = SparseOptions::default();
+        let mut path = SparsePath::new(&x, &[false, true], &[1.; 2], 1., Constraint::None, opts)?;
+        // For this design the optimal margin at normalized lambda p
+        // is log((1 - p) / p). Start slightly above it.
+        let p = 1e-8_f64;
+        path.expand(vec![(0, 0.)]);
+        path.state.beta[0] = (p.recip() - 1.).ln() + 4e-6;
+        path.state.refresh(&path.working, false)?;
+        path.refresh_scan(0.)?;
+        let penalty = Penalty {
+            l1: p,
+            l2: 0.,
+            constraint: Constraint::None,
+        };
+        assert!(path.scan(penalty, 1, None)?.is_some());
+        assert!(path.stats.kkt_max <= KKT_TOL && path.stats.dual_gap < opts.thresh);
+        assert!(path.stats.dual_gap > opts.relative_thresh * path.stats.objective / 2.);
+        let cert = path.solve_sparse(2. * p)?.certificate;
+        assert!(cert.dual_gap <= opts.relative_thresh * cert.objective / 2.);
         Ok(())
     }
 

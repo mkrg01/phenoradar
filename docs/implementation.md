@@ -24,6 +24,7 @@ previous solver choice.
 sparse_solver:
   elastic_net: dual_newton  # dual_newton (default) or prox_newton
   thresh: 1e-11
+  relative_thresh: 1e-8
   maxit: 2000000
 ```
 
@@ -70,8 +71,18 @@ can grow beyond this batch. LASSO partial coordinate sweeps visit only
 active slopes in column order. Every full sweep reconsiders the working
 set. Outer and final fits start fresh.
 The global check covers all features, including those outside the working set.
-Convergence requires maximum KKT residual ≤ 1e-9 and duality gap ≤
-`sparse_solver.thresh` (default 1e-11), both per unit of training weight.
+For LASSO and Elastic Net, let $P$ and $D$ be the primal and dual objectives
+per unit of training weight. The maximum KKT residual must be at most 1e-9
+on this scale. The duality gap $P-D$ must satisfy both limits below.
+
+- `thresh` (default 1e-11) sets an absolute upper bound on the gap.
+- `relative_thresh` (default 1e-8) sets an upper bound as a fraction of $P$.
+
+Both settings must be finite and positive. With the defaults, the relative
+limit is tighter when $P < 10^{-3}$. At $P=10^{-6}$ the gap must be at most
+$10^{-14}$. This bound applies to the objective value. Individual coefficients
+and probabilities can still vary, especially with weak regularization.
+
 The `sweeps` counter combines coordinate sweeps and dual Newton steps.
 Both share one `sparse_solver.maxit` budget (default 2,000,000 per path).
 Exhaustion is an error, including during fallback. Inner CG steps do

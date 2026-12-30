@@ -229,6 +229,7 @@ pub enum ElasticNetMethod {
 pub struct SparseOptions {
     pub elastic_net: ElasticNetMethod,
     pub thresh: f64,
+    pub relative_thresh: f64,
     pub maxit: usize,
 }
 impl Default for SparseOptions {
@@ -236,8 +237,29 @@ impl Default for SparseOptions {
         Self {
             elastic_net: ElasticNetMethod::default(),
             thresh: 1e-11,
+            relative_thresh: 1e-8,
             maxit: 2_000_000,
         }
+    }
+}
+
+impl SparseOptions {
+    pub(crate) fn validate(self) -> Result<()> {
+        ensure!(
+            self.thresh.is_finite() && self.thresh > 0.,
+            "sparse_solver.thresh must be finite and positive"
+        );
+        ensure!(
+            self.relative_thresh.is_finite() && self.relative_thresh > 0.,
+            "sparse_solver.relative_thresh must be finite and positive"
+        );
+        ensure!(self.maxit > 0, "sparse_solver.maxit must be positive");
+        Ok(())
+    }
+
+    // The primal objective and the gap are both per unit of training weight.
+    pub(crate) fn gap_limit(self, primal: f64) -> f64 {
+        self.thresh.min(self.relative_thresh * primal)
     }
 }
 
@@ -310,10 +332,7 @@ pub(crate) fn validate_conditions<W>(
     ensure!(!conditions.is_empty(), "missing conditions");
     let valid = |v: f64| v.is_finite() && v > 0.;
     let alpha_ok = |v: f64| (0.0..=1.).contains(&v);
-    ensure!(
-        valid(options.thresh) && options.maxit > 0,
-        "sparse solver needs finite positive thresh and positive maxit"
-    );
+    options.validate()?;
     let mut names = std::collections::HashSet::new();
     for arm in conditions {
         if arm.regularization == Regularization::ElasticNet {

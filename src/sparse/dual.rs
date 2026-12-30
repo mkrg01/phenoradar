@@ -66,7 +66,7 @@ impl Start {
 }
 
 fn stationary(state: &State, x: &[Cow<'_, [f64]>], pen: Penalty, goal: f64) -> bool {
-    let tol = goal.max(4. * f64::EPSILON);
+    let tol = goal.max(state.gradient_floor());
     let valid = |(col, &b): (&Cow<'_, [f64]>, &f64)| {
         let g = dot(col, &state.residual);
         g.is_finite() && pen.violation(b, g) <= tol

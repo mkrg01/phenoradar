@@ -31,7 +31,8 @@ ridge_solver:
   method: auto  # auto, cholesky, projected_cg
 sparse_solver:
   elastic_net: dual_newton  # dual_newton (default) or prox_newton
-  thresh: 1e-11  # positive duality gap tolerance per unit weight
+  thresh: 1e-11  # positive absolute gap tolerance per unit training weight
+  relative_thresh: 1e-8  # positive gap tolerance relative to the primal objective
   maxit: 2000000  # positive limit on coordinate sweeps + dual steps per path
 threads: 2
 # output:

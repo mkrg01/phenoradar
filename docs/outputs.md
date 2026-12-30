@@ -167,7 +167,9 @@ selection stops.
   KKT violation for sparse fits, both on the summed scale.
 - `fits.tsv`, `fits_final.tsv` and `inner_scores.tsv` give α, λ and the number
   of slopes with absolute value above 1e-12. Sparse fits also report summed
-  `objective`, normalized `kkt_max`, `kkt_sum` and `duality_gap`. Scan,
+  `objective`, normalized `kkt_max`, `kkt_sum` and `duality_gap`. Divide
+  `objective` by total training weight before applying the
+  [relative gap limit](implementation.md). Scan,
   sweep and expansion counts are cumulative within each path.
   For expression Ridge, use `max_gradient` to check convergence.
   The `objective` field is blank for these fits.
@@ -218,8 +220,10 @@ the thread count.
   summed scale, including the intercept. QR reports the measured maximum.
   Sparse fits count a shared initial scan once per path. They report
   cumulative solver counters and require a global check
-  with maximum KKT violation ≤ 1e-9 and duality gap ≤ `sparse_solver.thresh`
-  per unit of training weight. Inapplicable diagnostics are blank.
+  with maximum KKT violation ≤ 1e-9 per unit of training weight.
+  `dual_gap` must satisfy the [absolute and relative limits](implementation.md).
+  The normalized objective is `objective` divided by `weight_sum`.
+  Inapplicable diagnostics are blank.
 - `amino_acid_coefficients.tsv` lists nonzero slopes with one-based
   alignment positions, residues, training means and the applied `feature_scale`.
 - `amino_acid_predictions.tsv` separates training and validation logits

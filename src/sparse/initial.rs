@@ -133,7 +133,7 @@ impl<D: ColumnDesign> SparsePath<'_, D> {
         // conjugate penalty zero for both LASSO and Elastic Net.
         let scale = cut / scan.dual_peak.max(cut);
         let gap = self.state.loss - dual_entropy(&self.balanced, &self.state.w, scale);
-        if !(-1e-12..=self.options.thresh).contains(&gap) {
+        if !(-1e-12..=self.options.gap_limit(self.state.loss)).contains(&gap) {
             return None;
         }
         Some(SparseModel {

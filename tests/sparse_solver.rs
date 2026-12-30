@@ -1,15 +1,48 @@
 use faer::Mat;
 use phenoradar::{
-    config::{Constraint, SparseOptions},
+    config::{Constraint, ElasticNetMethod, SparseOptions},
     matrix::Design,
     sparse::SparsePath,
 };
 
 const DEFAULT: SparseOptions = SparseOptions {
-    elastic_net: phenoradar::config::ElasticNetMethod::ProxNewton,
+    elastic_net: ElasticNetMethod::ProxNewton,
     thresh: 1e-11,
+    relative_thresh: 1e-8,
     maxit: 2_000_000,
 };
+
+#[test]
+fn small_objectives_require_a_relative_gap_on_the_normalized_scale() {
+    let x = Mat::from_fn(2, 1, |i, _| if i == 0 { -1. } else { 1. });
+    let labels = [false, true];
+    let residual = 1e-8_f64;
+    let margin = (residual.recip() - 1.).ln();
+    for (alpha, elastic_net) in [
+        (1., ElasticNetMethod::ProxNewton),
+        (0.5, ElasticNetMethod::ProxNewton),
+        (0.5, ElasticNetMethod::DualNewton),
+    ] {
+        // Choose lambda so the gradient vanishes at the known margin.
+        let opts = SparseOptions {
+            elastic_net,
+            relative_thresh: 1e-10,
+            ..DEFAULT
+        };
+        for mass in [0.5, 32.] {
+            let lambda = mass * residual / (alpha + (1. - alpha) * margin);
+            let weights = [mass / 2.; 2];
+            let mut path =
+                SparsePath::new(&x, &labels, &weights, alpha, Constraint::None, opts).unwrap();
+            let model = path.solve(lambda).unwrap();
+            let cert = model.certificate.unwrap();
+            let limit = opts.relative_thresh * cert.objective / mass;
+            assert!(limit < opts.thresh);
+            assert!(cert.dual_gap <= limit && cert.kkt_max <= 1e-9);
+            assert!((model.beta[0] - margin).abs() < 1e-4);
+        }
+    }
+}
 
 #[test]
 fn analytic_solution_weight_scaling_and_sign_constraints() {
@@ -141,6 +174,13 @@ fn intercept_only_and_invalid_inputs() {
     };
     for a in [0., -1., 1.1, f64::NAN] {
         assert!(make(a, &[1.; 2], DEFAULT).is_err());
+    }
+    for relative_thresh in [0., -1., f64::NAN, f64::INFINITY] {
+        let opts = SparseOptions {
+            relative_thresh,
+            ..DEFAULT
+        };
+        assert!(make(1., &[1.; 2], opts).is_err());
     }
     for w in [[0., 1.], [-1., 2.], [1., f64::NAN]] {
         assert!(make(1., &w, DEFAULT).is_err());
