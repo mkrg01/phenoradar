@@ -73,8 +73,10 @@ $10^{-13}$ in absolute value and sets scores below $10^{-14}$ to zero.
 
 ## Expression predictors
 
-Sum duplicate sample–OG TPM entries to obtain $t_{ij}$. Absent entries
-enter the regression as zero. For the automatic pseudocount, count the
+Sum duplicate sample–OG TPM entries to obtain $t_{ij}$. Use the supplied
+TPM scale. For [phenoradar_prep v2 inputs](input-format.md#read-a-phenoradar_prep-analysis)
+this is TPM rescaled over OG-mapped targets. Absent entries enter the
+regression as zero. For the automatic pseudocount, count the
 distinct recorded OGs $m_i$ before filtering, including explicit zeros
 and excluding absent entries. Use the training median, averaging the
 middle two values for an even sample count. Set `preprocess.pseudocount`
@@ -104,7 +106,8 @@ setting.
 
 At each alignment site $s$, sum copy weights by canonical residue and
 divide by the total weight of callable copies in that sample. The default
-weight is the copy's original TPM. `aa_frequency` uses one per copy.
+weight is the copy's original TPM, before OG-level rescaling.
+`aa_frequency` uses one per copy.
 Gaps, stops and unknowns have no mass. A zero denominator means missing.
 Retain sites observed in at least 80% of training samples with at least two
 observed residue states by default.
@@ -162,7 +165,9 @@ Let $P$ and $D$ denote the primal and dual objectives per unit of training
 weight. All three solvers require $P-D\leq\min(10^{-11},10^{-8}P)$ by
 default. Ridge also checks the gradient against a residual-dependent
 tolerance. For $\alpha>0$, the maximum KKT residual per unit of weight
-must be at most $10^{-9}$. See [solver diagnostics and settings](implementation.md).
+must be at most $10^{-9}$. In the [fit tables](outputs.md#solver-diagnostics-in-both-modes),
+`objective` is $WP$ and `dual_gap` is $P-D$ after clipping negative
+roundoff to zero. See [solver settings](implementation.md).
 These bounds control optimization error in the objective. With redundant
 predictors, LASSO can have multiple optimal coefficient vectors giving the
 same training logits. Inspect stability across folds before interpreting
@@ -203,15 +208,26 @@ Each α in an optional Elastic Net grid has its own search. A
 [boundary warning](configuration.md#lambda-search) identifies a selected
 endpoint without changing the chosen model.
 
-With `lambda_search: auto`, the grid can expand independently for each α.
+With `lambda_search: auto`, each α can expand its grid independently.
+A ratio grid with multiple values includes 1 in this mode. Expansion
+uses the best mean score even when the final rule is `one_se`.
 For absolute λ and $\alpha>0$, if every candidate has only an intercept
 in every inner fold, extend the grid downward. Such candidates all
 represent the same model within a fold. Otherwise extend only at a
 unique endpoint optimum, in the direction of that endpoint. Each step
-adds one decade with the same log spacing. Stop at an interior optimum,
+adds one decade at the configured log spacing (three intervals per
+decade for explicit lists). Stop at an interior optimum,
 any other tie, ratio 1, a numerical limit or three extensions by default.
 
-The default rule minimizes the arithmetic mean of inner-fold log losses.
+For $K$ inner validation sets $V_k$, the default rule minimizes
+
+$$
+\frac{1}{K}\sum_{k=1}^K\frac{1}{|V_k|}
+\sum_{i\in V_k}\left[\ln(1+\exp(\eta_{ik}))-y_i\eta_{ik}\right],
+$$
+
+where $\eta_{ik}$ is the logit from the model trained without fold $k$.
+Each fold contributes equally, even when its sample count differs.
 Alternatives maximize balanced accuracy or Matthews correlation coefficient
 (MCC). Use only folds where the metric is defined. If none qualify, selection
 stops. Exact ties retain the first candidate in the configured order.
@@ -229,7 +245,10 @@ Call state 1 when $p_i\ge 0.5$. Calculate log loss, Brier score and accuracy
 as row means. Balanced accuracy averages sensitivity and specificity.
 ROC AUC ranks logits and awards half credit to ties, including differences
 within $16\epsilon\max(1,|\eta_i|,|\eta_j|)$ for double precision machine
-epsilon $\epsilon$. A fold with only one observed state has undefined
+epsilon $\epsilon$. Average precision sums precision times the increase
+in recall at each distinct score, grouping logits within the same
+tolerance of the highest logit in each group.
+A fold with only one observed state has undefined
 balanced accuracy, MCC, ROC AUC and average precision. A constant call
 with both states present has MCC zero.
 
@@ -240,7 +259,8 @@ training scores describe in-sample fit.
 
 For external test and discovery samples, the default final fit removes
 each training block in turn, recomputes preprocessing and refits with the
-selected α and absolute λ or ratio. A robust call requires a complete set
+selected α and absolute λ or ratio. For a fixed ratio, recompute
+$\lambda_{\max}$ after each omission. A robust call requires a complete set
 of refits and all probabilities, including the full fit, strictly on the
 same side of 0.5. This [sensitivity analysis](prediction.md#sensitivity-to-individual-training-blocks)
 leaves the call unchanged and provides no confidence interval.
@@ -289,15 +309,23 @@ fit, assigning the average rank to exact ties. A zero has no statistical rank.
 For [enrichment](enrichment.md), use eligible retained expression OGs or
 amino-acid sites, including zero scores. Sites inherit their OG annotations.
 For a term membership or within-OG cell-type share $a_j$, the statistic
-is $\sum_j I_j a_j/\sum_j I_j$. Permute importance over eligible units
-within the collection. With $B$ permutations, the upper-tail p-value is
-$(1+\#\{T_{\mathrm{perm}}\ge T_{\mathrm{obs}}\})/(B+1)$. By default,
-$B$ is 199,999 per outer fold and 999,999 for the final fit.
+is $T=\sum_j I_j a_j/\sum_j I_j$. The null expectation is the unweighted
+mean of $a_j$ over the same units. Report $T$ divided by this mean as
+the enrichment ratio. Skip tests with zero total importance. Permute
+importance over eligible units within the collection, using the same draw
+for every term. With $B$ permutations, the upper-tail p-value is
+$(1+\#\{T_{\mathrm{perm}}\ge T_{\mathrm{obs}}\})/(B+1)$.
+Scores within $10^{-12} T_{\mathrm{obs}}$ below the observed value count
+as ties. By default, $B$ is 199,999 per outer fold and 999,999 for the
+final fit.
 Functional terms also allow an upper-tail hypergeometric test on counts
 of positive-importance units. Apply Benjamini–Hochberg adjustment within
-functional collections and Holm adjustment across cell types. Site
-permutations account for the number of eligible sites per OG but break
-within-OG correlations. Interpret their p-values as exploratory.
+each functional collection and Holm adjustment across cell types.
+Corrections are separate for each fit, condition and coefficient group.
+The selected GO aspects form one family.
+
+Site permutations account for the number of eligible sites per OG but
+break within-OG correlations. Interpret their p-values as exploratory.
 
 ## Reporting checklist
 
@@ -315,7 +343,8 @@ Implementation references include [expression](../src/features.rs),
 [site contrasts](../src/amino/contrast.rs), [site scaling](../src/amino/design/weighting.rs),
 [selection](../src/selection.rs), [grid expansion](../src/selection/search.rs),
 [metrics](../src/metrics.rs), [robustness](../src/robustness.rs),
-[expression importance](../src/importance.rs), [amino-acid importance](../src/amino/design/importance.rs)
-and [enrichment tests](../src/enrichment/stats.rs).
+[expression importance](../src/importance.rs), [amino-acid importance](../src/amino/design/importance.rs),
+[random-set permutations](../src/enrichment/permutation.rs)
+and [multiple testing](../src/enrichment/stats.rs).
 
 [All guides](guide.md)

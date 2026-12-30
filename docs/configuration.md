@@ -68,7 +68,8 @@ use the following columns.
 
 Use the corresponding column names in your metadata. Pair IDs determine
 membership only. They do not replace the block ID for splitting or loss
-weights. Every condition scores the same labeled outer validation rows.
+weights. Apply the subset to both training and validation rows in inner
+CV. Every condition scores the same labeled outer validation rows.
 
 Use `fixed_holdout` for explicit training and validation IDs, or
 `split: {strategy: plan, path: plan.tsv}` for multiple partitions.

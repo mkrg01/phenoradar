@@ -140,8 +140,10 @@ The observed statistic is the importance-weighted mean of membership
 the same features. The ratio is observed divided by expected. Random-set
 draws permute importance without replacement, using one permutation for
 all terms within a collection. The upper-tail p-value is (1 + draws at
-least as large as observed) / (1 + draws). `hypergeometric` uses the exact
-upper tail for counts of features with positive importance.
+least as large as observed) / (1 + draws). For [numerical ties](methods.md#importance-and-enrichment)
+a shortfall up to 1e-12 times the observed score counts as a match.
+`hypergeometric` uses the exact upper tail for counts of features with
+positive importance.
 
 Choose the draw counts before testing. The smallest raw P is 1 / (1 + draws).
 For 6,000 tests at a 5% false discovery rate, the first Benjamini–Hochberg
