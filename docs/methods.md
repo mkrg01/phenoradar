@@ -90,7 +90,7 @@ middle two values for an even sample count. Set `preprocess.pseudocount`
 to a fixed positive $q$ to override `auto`.
 
 $$
-q=\operatorname{median}_{i\in\mathrm{train}}(10^6/m_i),
+q=\mathrm{median}_{i\in\mathrm{train}}\left(\frac{10^6}{m_i}\right),
 \qquad a_{ij}=\ln(1+t_{ij}/q).
 $$
 
