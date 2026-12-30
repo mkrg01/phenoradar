@@ -176,6 +176,8 @@ percentage are calculated.
 Functional panels show up to 12 terms with positive members ordered by adjusted
 P, raw P and descending enrichment. All cell types are shown. Filled dots
 indicate adjusted P below 0.05. The vertical line marks enrichment of one.
+If the range includes zero and extends above three, the axis uses
+log₂(1 + ratio) spacing. Tick labels show the original ratios.
 The OG column counts distinct background OGs in the term. `Eff. OGs`
 measures how widely the observed signal is distributed. An asterisk flags
 a raw P at the permutation limit, even though the column shows adjusted P.

@@ -106,9 +106,42 @@ fn number(v: f64) -> String {
         .to_owned()
 }
 
-fn ratio_axis(min: f64, max: f64) -> (Vec<f64>, f64, f64, bool) {
-    let log = min > 0. && (max > 3. || min < 0.45);
-    if log {
+#[derive(Clone, Copy)]
+enum Scale {
+    Linear,
+    Log2,
+    Log2OnePlus,
+}
+
+impl Scale {
+    fn position(self, value: f64) -> f64 {
+        match self {
+            Self::Linear => value,
+            Self::Log2 => value.log2(),
+            Self::Log2OnePlus => (1. + value).log2(),
+        }
+    }
+
+    fn label(self, axis: &str) -> &str {
+        match self {
+            Self::Log2OnePlus => "Enrichment (observed / expected) · log₂(1 + ratio) scale",
+            _ => axis,
+        }
+    }
+}
+
+fn ratio_axis(min: f64, max: f64) -> (Vec<f64>, f64, f64, Scale) {
+    // A term can have zero importance in some folds and a very large
+    // enrichment in others. Keep zero and the null ratio (1) distinct.
+    if min == 0. && max > 3. {
+        let hi = max.log2().ceil() as i32;
+        let stride = (hi + 4) / 5;
+        let mut ticks = vec![0., 1.];
+        ticks.extend((1..=hi).filter(|i| i % stride == 0).map(|i| 2f64.powi(i)));
+        let scale = Scale::Log2OnePlus;
+        let end = scale.position(max.max(*ticks.last().unwrap()));
+        (ticks, -0.22, end + 0.22, scale)
+    } else if min > 0. && (max > 3. || min < 0.45) {
         let lo = min.log2().floor() as i32;
         let hi = max.max(1.).log2().ceil() as i32;
         let stride = ((hi - lo + 5) / 6).max(1);
@@ -116,7 +149,7 @@ fn ratio_axis(min: f64, max: f64) -> (Vec<f64>, f64, f64, bool) {
             .filter(|x| x % stride == 0)
             .map(|x| 2f64.powi(x))
             .collect::<Vec<_>>();
-        (ticks, lo as f64 - 0.22, hi as f64 + 0.22, true)
+        (ticks, lo as f64 - 0.22, hi as f64 + 0.22, Scale::Log2)
     } else {
         let span = (max.max(1.) - min).max(0.1);
         let step = [0.025, 0.05, 0.1, 0.2, 0.5, 1.0]
@@ -129,7 +162,7 @@ fn ratio_axis(min: f64, max: f64) -> (Vec<f64>, f64, f64, bool) {
             (0..=n).map(|i| lo + step * i as f64).collect(),
             lo - step * 0.18,
             lo + step * (n as f64 + 0.18),
-            false,
+            Scale::Linear,
         )
     }
 }
@@ -178,7 +211,7 @@ fn ranked(title: &str, items: &[Point], axis: &str, enrich: bool, c: &Settings) 
         bottom + if floor.is_some() { 40. } else { 27. },
     );
     let max = items.iter().map(|e| e.value).fold(0., f64::max);
-    let (ticks, low, high, log) = if enrich {
+    let (ticks, low, high, scale) = if enrich {
         let min = items.iter().map(|e| e.value).fold(1., f64::min);
         ratio_axis(min, max)
     } else {
@@ -193,10 +226,10 @@ fn ranked(title: &str, items: &[Point], axis: &str, enrich: bool, c: &Settings) 
             (0..=count).map(|i| i as f64 * unit).collect(),
             0.,
             unit * count as f64,
-            false,
+            Scale::Linear,
         )
     };
-    let x = |v: f64| left + (if log { v.log2() } else { v } - low) / (high - low) * (right - left);
+    let x = |v: f64| left + (scale.position(v) - low) / (high - low) * (right - left);
     for tick in ticks {
         let pos = x(tick);
         p.line(pos, top, pos, bottom, GRID);
@@ -258,7 +291,12 @@ fn ranked(title: &str, items: &[Point], axis: &str, enrich: bool, c: &Settings) 
         p.line(left, top, left, bottom, INK);
     }
     p.line(left, bottom, right, bottom, INK);
-    p.text((left + right) / 2., bottom + 22., axis, "middle");
+    p.text(
+        (left + right) / 2.,
+        bottom + 22.,
+        scale.label(axis),
+        "middle",
+    );
     if let Some(limit) = floor {
         p.text(
             adj_x,
@@ -360,4 +398,24 @@ pub(super) fn draw(title: &str, panel: &Panel, colors: &Settings) -> String {
     };
     p.0.push_str("</svg>\n");
     p.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn enrichment_axes_include_zero_and_the_null_without_negative_ticks() {
+        for max in [1., 3., 3.1, 123., 2085.] {
+            let (ticks, lo, hi, scale) = ratio_axis(0., max);
+            assert_eq!(ticks[0], 0.);
+            assert!(ticks.contains(&1.));
+            assert!(ticks.windows(2).all(|p| p[0] < p[1]));
+            assert!(lo < scale.position(0.) && scale.position(max) < hi);
+            assert!(scale.position(0.) < scale.position(1.));
+            assert!(ticks.iter().all(|&t| scale.position(t) < hi));
+        }
+        assert!(matches!(ratio_axis(0.6, 1.4).3, Scale::Linear));
+        assert!(matches!(ratio_axis(0.1, 150.).3, Scale::Log2));
+    }
 }

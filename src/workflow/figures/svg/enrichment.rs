@@ -202,8 +202,8 @@ pub(super) fn stability(
             high = high.max(value);
         }
     }
-    let (ticks, min, max, log) = super::ratio_axis(low, high);
-    let x = |v: f64| left + ((if log { v.log2() } else { v }) - min) / (max - min) * (right - left);
+    let (ticks, min, max, scale) = super::ratio_axis(low, high);
+    let x = |v: f64| left + (scale.position(v) - min) / (max - min) * (right - left);
     for v in ticks {
         p.line(x(v), 16., x(v), bottom, GRID);
         p.tick(x(v), bottom, &number(v));
@@ -213,7 +213,7 @@ pub(super) fn stability(
     p.text(
         (left + right) / 2.,
         bottom + 22.,
-        "Enrichment (observed / expected)",
+        scale.label("Enrichment (observed / expected)"),
         "middle",
     );
     let gray = "#647582";
