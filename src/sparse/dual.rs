@@ -31,6 +31,10 @@ impl Working<'_> {
 
 const MAX_NEWTON_STEPS: usize = 100;
 const MAX_CG_STEPS: usize = 48;
+// Relative residuals of the local Newton system, independent of model acceptance.
+const INEXACT_STEPS: usize = 6;
+const INITIAL_CG_TOL: f64 = 0.05;
+const REFINED_CG_TOL: f64 = 1e-6;
 
 pub(super) struct Start {
     precondition: bool,
@@ -354,7 +358,11 @@ fn solve(
         project(&mut rhs, &s, den);
         // Inexact early solves save products. Tighten CG for slow cases,
         // particularly when the L2 penalty is small relative to L1.
-        let tolerance = if it < 6 { 0.05 } else { 1e-6 };
+        let tolerance = if it < INEXACT_STEPS {
+            INITIAL_CG_TOL
+        } else {
+            REFINED_CG_TOL
+        };
         if start.precondition && pc.as_ref().is_none_or(|m| !m.matches(&active)) {
             pc = LowRank::build(x, &active, &s, &h, den, pen.l2);
         }

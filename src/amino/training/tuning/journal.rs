@@ -107,7 +107,11 @@ fn scores_round_trip_exactly_and_reject_other_paths_or_damage() -> Result<()> {
     let entry = Entry {
         nonzero: Some(13),
         lambda: 1.23e-5,
-        gap: Some(4.2e-10),
+        quality: crate::solver::FitQuality {
+            dual_gap: 4.2e-10,
+            objective: 0.172,
+            weight_sum: 2.,
+        },
         kkt: None,
         bound: None,
         score: Some(f64::from_bits(0.56_f64.to_bits() + 1)),
@@ -119,6 +123,7 @@ fn scores_round_trip_exactly_and_reject_other_paths_or_damage() -> Result<()> {
     let copy = read(&file)?[&groups][&req][0];
     assert_eq!(copy.score, entry.score);
     assert_eq!(copy.lambda, entry.lambda);
+    assert_eq!(copy.quality.relative_gap(), entry.quality.relative_gap());
     let other = d.path().join("other");
     fs::copy(&file, &other)?;
     assert!(read(&other).is_err());

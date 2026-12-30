@@ -60,7 +60,7 @@ fn aggregate<'a>(
     let og = col(headers, "orthogroup")?;
     let position = col(headers, "position_1based")?;
     let share = col(headers, "importance")?;
-    let rank = col(headers, "rank")?;
+    let rank = col(headers, "midrank")?;
     let mut row = csv::ByteRecord::new();
     while input.read_byte_record(&mut row)? {
         if !wanted.contains(&row[og]) {

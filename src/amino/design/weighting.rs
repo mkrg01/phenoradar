@@ -1,6 +1,6 @@
 //! Training-only multipliers shared by Gram and column solvers.
 use super::{AminoDesign, NO_SINGLE, Segment};
-use crate::amino::contrast::{Contrast, Cross};
+use crate::amino::contrast::{Contrast, Cross, paired_blocks};
 use crate::matrix::Design;
 use anyhow::{Result, ensure};
 use rayon::prelude::*;
@@ -32,6 +32,7 @@ impl Segment {
         labels: &[bool],
         weights: &[f64],
         mass: f64,
+        training_pairs: usize,
     ) -> f64 {
         let scores = std::mem::take(&mut self.cross_scores);
         let mut groups = if scores.is_empty() {
@@ -104,7 +105,7 @@ impl Segment {
                         }
                     }
                 }
-                cross.score(groups.len())
+                cross.score(training_pairs)
             });
             self.sites[k].scale = u.sqrt();
             self.norms[k] = (energy / mass).sqrt();
@@ -132,6 +133,23 @@ impl AminoDesign<'_> {
                 && mass.is_finite(),
             "invalid site weighting inputs"
         );
+        let training_pairs = if method == Weighting::SiteCross {
+            let pairs = paired_blocks(
+                self.membership[labels.len() - 1] + 1,
+                &self.membership,
+                labels,
+            )
+            .into_iter()
+            .filter(|p| *p)
+            .count();
+            ensure!(
+                pairs > 0,
+                "cross weighting requires a training group containing both states"
+            );
+            pairs
+        } else {
+            0
+        };
         // Tie the norm to its own weights even if a library caller later
         // fits the same transformed matrix with different observation weights.
         self.norm_weights = weights.iter().map(|w| w / mass).collect();
@@ -146,7 +164,9 @@ impl AminoDesign<'_> {
                     }
                     0.
                 }
-                Weighting::SiteCross => s.site_cross(&self.membership, labels, weights, mass),
+                Weighting::SiteCross => {
+                    s.site_cross(&self.membership, labels, weights, mass, training_pairs)
+                }
             })
             .collect();
         let total = energy.iter().sum::<f64>();

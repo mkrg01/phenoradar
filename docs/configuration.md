@@ -43,7 +43,10 @@ Both templates select a single Weighted Elastic Net model per fit.
 one condition compete for selection. To compare weighted and unweighted
 models, copy a condition, change its name and set `feature_weighting: none`.
 This leaves the sample loss weights unchanged. In amino-acid mode it also
-removes the common RMS scaling. See [Methods](methods.md).
+removes the common RMS scaling. Tune λ separately for each condition.
+With cross weighting, every training split (including inner CV) needs
+at least one group containing both states after subsetting. See
+[Methods](methods.md#cross-block-feature-weights).
 
 ## Select groups
 

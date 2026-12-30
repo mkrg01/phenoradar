@@ -104,6 +104,7 @@ struct Set {
     axis: usize,
     blocks: Vec<usize>,
     labels: Option<Vec<bool>>,
+    paired: Vec<bool>,
     min_rows: usize,
     uses: usize,
     tables: Vec<Option<Table>>,
@@ -174,6 +175,7 @@ impl Plan {
                 axis,
                 blocks,
                 labels,
+                paired: vec![],
                 min_rows,
                 uses,
                 tables: vec![],
@@ -198,6 +200,9 @@ impl Plan {
                 required: filter.required(set.min_rows),
                 states: filter.min_residue_states,
             };
+            if let Some(labels) = &set.labels {
+                set.paired = super::contrast::paired_blocks(bounds.count, &set.blocks, labels);
+            }
             let row_bytes = (bounds.count + 2) * size_of::<u32>();
             set.tables = views.summarize(set.axis, row_bytes, |x, bytes, spare| {
                 let Some(mut table) = Table::build(x, &bounds, bytes)? else {
@@ -252,7 +257,7 @@ impl Plan {
             return Ok(None);
         }
         ensure!(rows >= set.min_rows, "training set smaller than planned");
-        let groups = groups
+        let groups: Vec<_> = groups
             .iter()
             .map(|id| {
                 self.group_ids
@@ -262,6 +267,10 @@ impl Plan {
             })
             .collect::<Result<_>>()?;
         Ok(Some(Selection {
+            training_pairs: groups
+                .iter()
+                .filter(|&&i| set.paired.get(i) == Some(&true))
+                .count(),
             tables: &set.tables,
             stride: self.group_ids.len() + 2,
             groups,
@@ -272,6 +281,7 @@ impl Plan {
 }
 
 pub(super) struct Selection<'a> {
+    training_pairs: usize,
     tables: &'a [Option<Table>],
     stride: usize,
     groups: Vec<usize>,
@@ -409,6 +419,7 @@ mod tests {
             axis: 0,
             blocks: vec![],
             labels: None,
+            paired: vec![],
             min_rows: 520,
             uses: folds.len(),
             tables: vec![
@@ -489,6 +500,7 @@ mod tests {
                     let selection = Selection {
                         tables: &tables,
                         stride: 5,
+                        training_pairs: 0,
                         groups,
                         required,
                         states,

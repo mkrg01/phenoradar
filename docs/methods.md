@@ -52,11 +52,21 @@ Two scalar contrasts of 0.5 give a weight of 0.25. Opposite contrasts
 of 0.5 and −0.5 give zero. Weights measure concordance across blocks,
 with the following conventions when replication is limited.
 
-| Available contrasts | Expression `cross` | Amino acid `site_cross` |
+Count paired blocks **after** training subsetting and **before** site
+masking, separately in every fit. A paired block contains both states.
+
+| Paired training blocks | Contrasts observed for this feature | Weight |
 |---|---|---|
-| One, with only one training block | Squared contrast | Squared vector norm |
-| One, with multiple training blocks | Squared contrast | Zero |
-| None | Training error | Zero for this site |
+| Two or more | Two or more | Positive part of the pair average |
+| Two or more | Zero or one | Zero |
+| One | One | $\lVert d_{1j}\rVert_2^2$ |
+| One | Zero | Zero |
+| None | None | Cross weighting requires a paired block |
+
+The single-block rule measures magnitude alone. It cannot establish
+replication. Site-level missingness never switches a multi-block fit
+to this rule. Expression treats absent entries as zero, so all paired
+blocks contribute to each retained OG.
 
 The amino-acid calculation ignores contrast components smaller than
 $10^{-13}$ in absolute value and sets scores below $10^{-14}$ to zero.
@@ -120,6 +130,9 @@ $$
 
 Use divisor 1 when $R=0$. Apply the training means, support and scales
 to every held-out sample. With `none` use $x_{is}=c_{is}$ directly.
+This preserves the units of the centered frequencies. Tune λ separately
+for each design, since scaling the predictors changes the penalty on
+the original coefficients.
 
 ## Logistic regression and regularization
 
@@ -137,6 +150,8 @@ Feature weights multiply the design columns before fitting. The penalty
 acts on individual slopes, including the separate residue coefficients
 at a site. Internally the sparse solvers divide both terms by $W$.
 With an absolute λ, the penalty relative to the mean loss is $\lambda/W$.
+The fitted probabilities reflect the block–state weights. Calibration
+to a population with a different trait prevalence requires separate evidence.
 
 - $\alpha=0$ uses Ridge Newton steps in sample or feature space.
 - $0<\alpha<1$ uses working-set dual Newton with proximal Newton fallback.
@@ -147,6 +162,10 @@ weight. All three solvers require $P-D\leq\min(10^{-11},10^{-8}P)$ by
 default. Ridge also checks the gradient against a residual-dependent
 tolerance. For $\alpha>0$, the maximum KKT residual per unit of weight
 must be at most $10^{-9}$. See [solver diagnostics and settings](implementation.md).
+These bounds control optimization error in the objective. With redundant
+predictors, LASSO can have multiple optimal coefficient vectors giving the
+same training logits. Inspect stability across folds before interpreting
+individual features.
 
 For $\alpha>0$, a ratio $r$ in $(0,1]$ can replace the absolute λ.
 At the intercept-only fit define $\bar y_w=\sum_i w_i y_i/W$ and
@@ -190,6 +209,7 @@ stops. Exact ties retain the first candidate in the configured order.
 The `one_se` rule takes the largest λ (or ratio) within
 one standard error of the best mean, using the sample SD of its fold scores
 divided by the square root of their count. At least two scores are needed.
+Across α values, the largest λ need not select the fewest features.
 If there are too few groups to form the inner splits, predeclare
 [fallback values](configuration.md#grouped-model-selection) for tuned
 parameters or the analysis stops.
@@ -254,6 +274,8 @@ transformed predictor. For an amino-acid site, combine residue terms.
 For an amino-acid OG, combine all its sites **before** taking the SD,
 allowing cancellation. Divide by the sum of importances within each
 model and ranking. A zero sum yields all zero shares.
+For stability, rank positive importances in descending order within a
+fit, assigning the average rank to exact ties. A zero has no statistical rank.
 
 For [enrichment](enrichment.md), use eligible retained expression OGs or
 amino-acid sites, including zero scores. Sites inherit their OG annotations.

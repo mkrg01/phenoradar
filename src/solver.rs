@@ -46,7 +46,28 @@ fn sample_gram(x: &Mat<f64>) -> Mat<f64> {
     gram
 }
 
+/// Summed primal objective and duality gap per unit of training weight.
+/// Retain the certificate used for acceptance, including on QR retries.
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct FitQuality {
+    pub objective: f64,
+    pub weight_sum: f64,
+    pub dual_gap: f64,
+}
+
+impl FitQuality {
+    pub fn relative_gap(self) -> Option<f64> {
+        let primal = self.objective / self.weight_sum;
+        if primal > 0. {
+            Some(self.dual_gap / primal)
+        } else {
+            None
+        }
+    }
+}
+
 pub struct Model {
+    pub quality: FitQuality,
     pub intercept: f64,
     pub beta: Vec<f64>,
     pub steps: usize,
@@ -136,7 +157,7 @@ impl Loss<'_> {
 
     // The free intercept requires a balanced dual vector u. With K = XXᵀ,
     // ||Xᵀu||² = uᵀKu, so a Gram fit needs no additional feature scan.
-    fn gap_ok(
+    fn certify(
         &self,
         design: &impl Design,
         sample: bool,
@@ -144,7 +165,7 @@ impl Loss<'_> {
         z: &[f64],
         b: f64,
         residual: &[f64],
-    ) -> bool {
+    ) -> Option<FitQuality> {
         let mut u = vec![0.; residual.len()];
         balance(residual, &mut u);
         let squared = if sample {
@@ -159,22 +180,35 @@ impl Loss<'_> {
         // mass, and allow the same negative roundoff as the sparse solvers.
         let mass = self.w.iter().sum::<f64>();
         let limit = (ABSOLUTE_GAP * mass).min(RELATIVE_GAP * primal);
-        primal.is_finite()
+        (primal.is_finite()
             && primal >= 0.
             && mass.is_finite()
-            && (-1e-12 * mass..=limit).contains(&gap)
+            && (-1e-12 * mass..=limit).contains(&gap))
+        .then_some(FitQuality {
+            objective: primal,
+            weight_sum: mass,
+            dual_gap: gap.max(0.) / mass,
+        })
     }
 
     // Verify the expanded coefficients on the original design after QR.
-    fn verify_qr(&self, x: &impl Design, beta: &[f64], b: f64) -> Result<(Vec<f64>, f64)> {
+    fn verify_qr(
+        &self,
+        x: &impl Design,
+        beta: &[f64],
+        b: f64,
+    ) -> Result<(Vec<f64>, f64, FitQuality)> {
         let z = x.mul(beta);
         let r = self.residual(&z, b);
         let gradient = self.gradient(x, beta, &r);
         ensure!(
-            gradient < gradient_tolerance(&r) && self.gap_ok(x, false, beta, &z, b, &r),
-            "ridge failed original gradient or duality gap check after QR"
+            gradient < gradient_tolerance(&r),
+            "ridge failed original gradient check after QR"
         );
-        Ok((z, gradient))
+        let quality = self
+            .certify(x, false, beta, &z, b, &r)
+            .context("ridge failed original duality gap check after QR")?;
+        Ok((z, gradient, quality))
     }
 
     // In sample space z = K a and beta = Xᵀ a. Eliminate the intercept
@@ -251,7 +285,7 @@ impl Loss<'_> {
         start: &mut RidgeStart,
     ) -> Result<Model> {
         let limit = if gram.is_some() { GRAM_STEPS } else { 100 };
-        self.iterate(
+        let ((intercept, beta, steps, gradient, method), quality) = self.iterate(
             gram.unwrap_or(x),
             gram.map(|_| (method, CgAccuracy::Fixed, true)),
             limit,
@@ -270,19 +304,21 @@ impl Loss<'_> {
                     let actual = self.residual(&x.mul(&beta), b);
                     let gradient = self.gradient(x, &beta, &actual);
                     if gradient < gradient_tolerance(&actual) {
-                        return Some(Model {
-                            certificate: None,
-                            intercept: b,
-                            beta,
-                            steps,
-                            gradient,
-                            method,
-                        });
+                        return Some((b, beta, steps, gradient, method));
                     }
                 }
                 None
             },
-        )
+        )?;
+        Ok(Model {
+            quality,
+            certificate: None,
+            intercept,
+            beta,
+            steps,
+            gradient,
+            method,
+        })
     }
 
     // Dense and packed designs share Newton steps and backtracking. Their
@@ -294,7 +330,7 @@ impl Loss<'_> {
         limit: usize,
         start: &mut RidgeStart,
         accept: impl Fn(&[f64], f64, &[f64], usize, &'static str) -> Option<T>,
-    ) -> Result<T> {
+    ) -> Result<(T, FitQuality)> {
         let warm = start.is_some();
         let cg = gram_method.and_then(|(method, accuracy, grouped)| {
             method.use_cg(design.nrows()).then_some((accuracy, grouped))
@@ -322,7 +358,7 @@ impl Loss<'_> {
         limit: usize,
         start: &mut RidgeStart,
         accept: impl Fn(&[f64], f64, &[f64], usize, &'static str) -> Option<T>,
-    ) -> Result<T> {
+    ) -> Result<(T, FitQuality)> {
         let mut cg_steps = 0;
         let RidgePoint {
             mut a,
@@ -345,10 +381,10 @@ impl Loss<'_> {
                 "gram_mixed"
             };
             if let Some(solution) = accept(&a, b, &r, steps, method)
-                && self.gap_ok(design, sample, &a, &z, b, &r)
+                && let Some(quality) = self.certify(design, sample, &a, &z, b, &r)
             {
                 *start = Some(RidgePoint { a, b, z });
-                return Ok(solution);
+                return Ok((solution, quality));
             }
             ensure!(
                 steps < limit,
@@ -436,7 +472,7 @@ pub(crate) struct KernelFit<'a> {
     pub intercept: f64,
     pub steps: usize,
     pub gradient_bound: f64,
-    pub objective: f64,
+    pub quality: FitQuality,
     pub logits: Vec<f64>,
 }
 
@@ -501,7 +537,7 @@ impl<'a> KernelPath<'a> {
             &mut self.start,
             check,
         );
-        let (steps, gradient_bound, method) = match fit {
+        let ((steps, gradient_bound, method), quality) = match fit {
             Ok(done) => done,
             Err(cause) => {
                 return self
@@ -511,8 +547,6 @@ impl<'a> KernelPath<'a> {
         };
         let RidgePoint { a, b, z } = self.start.as_ref().unwrap();
         let mut logits = z.clone();
-        let objective = loss.value(&logits, *b) + 0.5 * lam * dot(a, &logits);
-        ensure!(objective.is_finite(), "nonfinite ridge objective");
         for v in &mut logits {
             *v += b;
         }
@@ -522,7 +556,7 @@ impl<'a> KernelPath<'a> {
             intercept: *b,
             steps,
             gradient_bound,
-            objective,
+            quality,
             logits,
         })
     }
@@ -542,12 +576,14 @@ impl<'a> KernelPath<'a> {
         let mut projected = vec![[0.; WIDTH]; train.ncols()];
         for batch in path.chunks(WIDTH) {
             let mut intercept = [0.; WIDTH];
+            let mut quality = [FitQuality::default(); WIDTH];
             let mut primal: [Option<Vec<f64>>; WIDTH] = Default::default();
             for (k, penalty) in batch.iter().enumerate() {
                 let model = self
                     .solve(train, penalty.lambda, CgAccuracy::Adaptive)
                     .with_context(|| format!("ridge lambda {}", penalty.lambda))?;
                 intercept[k] = model.intercept;
+                quality[k] = model.quality;
                 match model.slopes {
                     RidgeSlopes::Dual(a) => {
                         for (row, &v) in dual.iter_mut().zip(a) {
@@ -578,6 +614,7 @@ impl<'a> KernelPath<'a> {
                     &logits,
                     Diagnostics {
                         nonzero: reported_nonzero(beta.into_iter()),
+                        quality: quality[k],
                         certificate: None,
                     },
                     Resolved::new(penalty, None)?,
@@ -667,7 +704,7 @@ impl<'a> RidgeProblem<'a> {
             &mut RidgeStart::default(),
         )?;
         model.beta = qr.compute_thin_Q().mul(&model.beta);
-        model.gradient = loss.verify_qr(x, &model.beta, model.intercept)?.1;
+        (_, model.gradient, model.quality) = loss.verify_qr(x, &model.beta, model.intercept)?;
         model.method = "qr";
         Ok(model)
     }
@@ -959,6 +996,7 @@ impl<'a> Problem<'a> {
 
 #[derive(Clone, Copy)]
 pub(crate) struct Diagnostics {
+    pub quality: FitQuality,
     pub nonzero: usize,
     pub certificate: Option<crate::sparse::Certificate>,
 }
@@ -967,14 +1005,19 @@ impl Model {
     pub(crate) fn diagnostics(&self) -> Diagnostics {
         Diagnostics {
             nonzero: reported_nonzero(self.beta.iter().copied()),
+            quality: self.quality,
             certificate: self.certificate,
         }
     }
 }
 
 // The reporting threshold never removes a slope from prediction.
-fn reported_nonzero(beta: impl Iterator<Item = f64>) -> usize {
-    beta.filter(|b| b.abs() > 1e-12).count()
+pub(crate) fn is_reported_nonzero(value: f64) -> bool {
+    value.abs() > 1e-12
+}
+
+pub(crate) fn reported_nonzero(beta: impl Iterator<Item = f64>) -> usize {
+    beta.filter(|&b| is_reported_nonzero(b)).count()
 }
 
 impl SparseModel {
@@ -983,19 +1026,20 @@ impl SparseModel {
         let diagnostics = Diagnostics {
             nonzero: reported_nonzero(self.coefficients.iter().map(|&(_, b)| b)),
             certificate: Some(self.certificate),
+            quality: self.certificate.quality(),
         };
         (add_intercept(z, self.intercept), diagnostics)
     }
 }
 
-pub(crate) const DIAGNOSTIC_FIELDS: [&str; 17] = [
+pub(crate) const DIAGNOSTIC_FIELDS: [&str; 19] = [
     "regularization",
     "alpha",
     "coefficient_constraint",
     "nonzero_ogs",
     "kkt_max",
     "kkt_sum",
-    "duality_gap",
+    "dual_gap",
     "objective",
     "working_set_size",
     "gradient_scans",
@@ -1006,6 +1050,8 @@ pub(crate) const DIAGNOSTIC_FIELDS: [&str; 17] = [
     "lambda_value",
     "lambda_max",
     "lambda_ratio",
+    "weight_sum",
+    "relative_gap",
 ];
 
 impl Diagnostics {
@@ -1023,8 +1069,8 @@ impl Diagnostics {
             self.nonzero,
             cert.map(|c| c.kkt_max),
             cert.map(|c| c.kkt_sum),
-            cert.map(|c| c.dual_gap),
-            cert.map(|c| c.objective),
+            self.quality.dual_gap,
+            self.quality.objective,
             cert.map(|c| c.working_set),
             cert.map(|c| c.scans),
             cert.map(|c| c.sweeps),
@@ -1035,6 +1081,8 @@ impl Diagnostics {
                 p.lambda,
                 resolved.maximum,
                 resolved.maximum.map(|_| p.lambda),
+                self.quality.weight_sum,
+                self.quality.relative_gap(),
             ),
         )
     }
@@ -1058,7 +1106,8 @@ mod tests {
             };
             let check = |b| {
                 let z = [0.; 2];
-                loss.gap_ok(&x, false, &[0.], &z, b, &loss.residual(&z, b))
+                loss.certify(&x, false, &[0.], &z, b, &loss.residual(&z, b))
+                    .is_some()
             };
             assert!(check(4e-6));
             assert!(!check(1e-5));
@@ -1081,8 +1130,8 @@ mod tests {
             let z = x.mul(&[beta]);
             let r = loss.residual(&z, 0.);
             let a = [-beta / 2., beta / 2.];
-            assert_eq!(loss.gap_ok(&x, false, &[beta], &z, 0., &r), ok);
-            assert_eq!(loss.gap_ok(&gram, true, &a, &z, 0., &r), ok);
+            assert_eq!(loss.certify(&x, false, &[beta], &z, 0., &r).is_some(), ok);
+            assert_eq!(loss.certify(&gram, true, &a, &z, 0., &r).is_some(), ok);
         }
     }
 
@@ -1213,7 +1262,7 @@ mod tests {
             let b = adaptive.solve(&x, lambda, CgAccuracy::Adaptive)?;
             assert!(b.method.contains("cg") || b.method == "gram_mixed");
             assert!(b.gradient_bound < 1e-10);
-            assert!((a.objective - b.objective).abs() < 1e-10);
+            assert!((a.quality.objective - b.quality.objective).abs() < 1e-10);
             for (left, right) in a.logits.iter().zip(b.logits) {
                 assert!((left - right).abs() < 1e-8);
             }

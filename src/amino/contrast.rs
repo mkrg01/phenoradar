@@ -1,4 +1,16 @@
 //! Training-group contrasts, shared by direct scans and block summaries.
+// Count both states before site-level missingness. Unassigned projected
+// rows (usize::MAX) are not members of a training block.
+pub(super) fn paired_blocks(count: usize, membership: &[usize], labels: &[bool]) -> Vec<bool> {
+    let mut states = vec![0u8; count];
+    for (&g, &label) in membership.iter().zip(labels) {
+        if g != usize::MAX {
+            states[g] |= 1 << (label as u8);
+        }
+    }
+    states.into_iter().map(|s| s == 3).collect()
+}
+
 #[derive(Default, Clone)]
 pub(super) struct Contrast {
     pub count: [usize; 2],
@@ -33,11 +45,11 @@ impl Cross {
         }
     }
 
-    pub fn score(self, groups: usize) -> f64 {
+    pub fn score(self, training_pairs: usize) -> f64 {
         let n = self.paired_groups;
         let score = if n >= 2 {
             self.dot / ((n * (n - 1) / 2) as f64)
-        } else if groups == 1 {
+        } else if n == 1 && training_pairs == 1 {
             self.prefix.iter().map(|v| v * v).sum()
         } else {
             0.

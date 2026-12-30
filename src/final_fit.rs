@@ -548,6 +548,7 @@ pub(crate) fn importance_writer(out: Reports<'_>) -> Result<Table> {
         "cumulative_importance",
         "og_weight",
         "method",
+        "midrank",
     ])?;
     Ok(features)
 }
@@ -574,7 +575,7 @@ pub(crate) fn report_importance<'a>(
             .then(gene(a.index).cmp(gene(b.index)))
     });
     let mut cumulative = 0.;
-    for (i, score) in rows.into_iter().enumerate() {
+    for (i, (score, midrank)) in crate::importance::midranks(&rows, |s| s.raw).enumerate() {
         let id = gene(score.index);
         let (beta, spread, weight, method) = match score.expression {
             Some((b, s, w)) => (Some(b), Some(s), Some(w), "coef_abs_training_sd_l1_norm"),
@@ -593,6 +594,7 @@ pub(crate) fn report_importance<'a>(
             cumulative.min(1.),
             weight,
             method,
+            midrank,
         ))?;
     }
     Ok(())

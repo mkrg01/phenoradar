@@ -75,7 +75,7 @@ fn ranks(out: &mut Table, model: usize, mut scores: Vec<Score<'_>>) -> Result<()
             .then(a.index.cmp(&b.index))
     });
     let mut cumulative = 0.;
-    for (i, s) in scores.into_iter().enumerate() {
+    for (i, (s, midrank)) in crate::importance::midranks(&scores, |s| s.raw).enumerate() {
         let share = if total > 0. { s.raw / total } else { 0. };
         cumulative += share;
         out.serialize((
@@ -86,6 +86,7 @@ fn ranks(out: &mut Table, model: usize, mut scores: Vec<Score<'_>>) -> Result<()
             s.raw,
             share,
             cumulative.min(1.),
+            midrank,
         ))?;
     }
     Ok(())
@@ -116,6 +117,7 @@ impl Effects {
                 "raw_importance",
                 "importance",
                 "cumulative_importance",
+                "midrank",
             ])?;
         }
         Ok(Self {
@@ -288,7 +290,7 @@ fn report<'a>(
                 if let Some(coefficients) = &mut coefficients {
                     coefficients.serialize((fields, idx.scale))?;
                 }
-                nonzero += 1;
+                nonzero += usize::from(crate::solver::is_reported_nonzero(beta[a]));
             }
             if let Some(residues) = &mut residues {
                 residues.serialize((fields, effect[a], idx.scale))?;

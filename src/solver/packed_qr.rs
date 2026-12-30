@@ -1,9 +1,11 @@
 //! Stable fallback for nearly singular Gram solves. Reduce Xᵀ by thin QR
 //! in a binary tree. Recompute local factors on the way back so we never
 //! have to retain all the expanded residue columns or a full p × p Q.
-use super::{KernelFit, KernelPath, Loss, RidgeStart, dot, gradient_tolerance};
+#[cfg(test)]
+use super::dot;
+use super::{KernelFit, KernelPath, Loss, RidgeStart, gradient_tolerance};
 use crate::matrix::{ColumnDesign, Design};
-use anyhow::{Result, ensure};
+use anyhow::Result;
 use faer::Mat;
 use std::ops::Range;
 
@@ -68,7 +70,7 @@ impl KernelPath<'_> {
             .to_owned();
         // beta=Qc preserves both the predictions and the L2 norm. Check
         // the original gradient after mapping back into residue space.
-        let (c, intercept, steps) = loss.iterate(
+        let ((c, intercept, steps), _) = loss.iterate(
             &r,
             None,
             100,
@@ -87,9 +89,7 @@ impl KernelPath<'_> {
         )?;
         let mut beta = Vec::with_capacity(x.cols());
         panels.expand(range, &c, &mut beta);
-        let (mut logits, gradient) = loss.verify_qr(x, &beta, intercept)?;
-        let objective = loss.value(&logits, intercept) + 0.5 * lam * dot(&beta, &beta);
-        ensure!(objective.is_finite(), "nonfinite ridge objective");
+        let (mut logits, gradient, quality) = loss.verify_qr(x, &beta, intercept)?;
         for z in &mut logits {
             *z += intercept;
         }
@@ -99,7 +99,7 @@ impl KernelPath<'_> {
             logits,
             steps,
             intercept,
-            objective,
+            quality,
             gradient_bound: gradient,
         })
     }

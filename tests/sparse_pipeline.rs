@@ -148,6 +148,12 @@ fn elastic_net_defaults_to_dual_newton_and_allows_proximal_refits() {
                     _ => unreachable!(),
                 };
                 assert_eq!(&row[col], expected);
+                let gap = row[col + 9].parse::<f64>().unwrap();
+                let objective = row[col + 10].parse::<f64>().unwrap();
+                let mass = row[col + 20].parse::<f64>().unwrap();
+                let relative = row[col + 21].parse::<f64>().unwrap();
+                assert!((0.0..=1e-11).contains(&gap) && (0.0..=1e-8).contains(&relative));
+                assert_eq!(relative, gap / (objective / mass));
             }
         }
     }

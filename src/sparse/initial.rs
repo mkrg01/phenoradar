@@ -7,6 +7,8 @@ use anyhow::{Result, ensure};
 
 pub(super) const WIDE_CAP: usize = 8192;
 const SMALL_CAP: usize = 32;
+// Affects screening batches only. All candidates still need a global certificate.
+const WIDE_DESIGN_COLUMNS: usize = 100_000;
 
 pub(crate) struct InitialScan {
     pub constraint: Constraint,
@@ -26,7 +28,7 @@ impl<D: ColumnDesign> SparsePath<'_, D> {
             let base = (self.x.rows() as f64 * (1. - self.alpha) / self.alpha).ceil() as usize;
             return base.max(2 * prior).clamp(SMALL_CAP, WIDE_CAP);
         }
-        if self.cached.is_none() && self.x.cols() >= 100_000 && self.alpha < 1. {
+        if self.cached.is_none() && self.x.cols() >= WIDE_DESIGN_COLUMNS && self.alpha < 1. {
             WIDE_CAP
         } else {
             SMALL_CAP
@@ -40,7 +42,7 @@ impl<D: ColumnDesign> SparsePath<'_, D> {
             self.previous.is_infinite() && self.cached.is_none(),
             "expected a fresh streamed path"
         );
-        let cap = if self.x.cols() >= 100_000 {
+        let cap = if self.x.cols() >= WIDE_DESIGN_COLUMNS {
             WIDE_CAP
         } else {
             SMALL_CAP
@@ -144,6 +146,7 @@ impl<D: ColumnDesign> SparsePath<'_, D> {
             gradient: max * self.mass,
             certificate: Certificate {
                 objective: self.state.loss * self.mass,
+                weight_sum: self.mass,
                 dual_gap: gap.max(0.),
                 kkt_max: max,
                 kkt_sum: total,

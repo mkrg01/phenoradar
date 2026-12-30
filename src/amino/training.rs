@@ -770,7 +770,7 @@ struct Fit {
     validation: Vec<f64>,
     intercept: f64,
     steps: usize,
-    objective: f64,
+    quality: crate::solver::FitQuality,
     gradient_bound: Option<f64>,
     method: &'static str,
     sparse: Option<Certificate>,
@@ -836,8 +836,8 @@ impl<'a> Tables<'a> {
             "dual_gap",
             "kkt_max",
             "kkt_sum",
-            "working_set",
-            "scans",
+            "working_set_size",
+            "gradient_scans",
             "expansions",
             "steps",
             "sweeps",
@@ -849,6 +849,7 @@ impl<'a> Tables<'a> {
             "lambda_max",
             "lambda_ratio",
             "fold_id",
+            "relative_gap",
         ])?;
         let effects = features.then(|| Effects::open(out, residues)).transpose()?;
         let mut predictions = out.writer("amino_acid_predictions.tsv")?;
@@ -890,7 +891,6 @@ impl<'a> Tables<'a> {
     ) -> Result<()> {
         let get = || Ok(x);
         let grid = Grid::new(&get, data, arm, options, &mut shared.initial)?;
-        let weight_sum = data.weights.iter().sum::<f64>();
         let sites = x.site_count();
         let bytes = x.packed_bytes();
         grid.visit(&mut shared.gram, None, |point, solution| {
@@ -1011,7 +1011,7 @@ impl<'a> Tables<'a> {
                     (
                         x.rows(),
                         validation.len(),
-                        weight_sum,
+                        fit.quality.weight_sum,
                         sites,
                         x.cols(),
                         bytes,
@@ -1019,8 +1019,8 @@ impl<'a> Tables<'a> {
                     (
                         fit.nonzero,
                         fit.intercept,
-                        fit.objective,
-                        c.map(|v| v.dual_gap),
+                        fit.quality.objective,
+                        fit.quality.dual_gap,
                         c.map(|v| v.kkt_max),
                         c.map(|v| v.kkt_sum),
                     ),
@@ -1038,6 +1038,7 @@ impl<'a> Tables<'a> {
                         maximum,
                         maximum.map(|_| value),
                         &fold.id,
+                        fit.quality.relative_gap(),
                     ),
                 ))?;
             }
@@ -1068,8 +1069,8 @@ impl<'a> Tables<'a> {
             );
         }
         let n = match slopes {
-            Slopes::Dense(b) => b.iter().filter(|&&v| v != 0.).count(),
-            Slopes::Sparse(b) => b.iter().filter(|(_, v)| *v != 0.).count(),
+            Slopes::Dense(b) => crate::solver::reported_nonzero(b.iter().copied()),
+            Slopes::Sparse(b) => crate::solver::reported_nonzero(b.iter().map(|&(_, v)| v)),
         };
         Ok((n, vec![]))
     }
@@ -1152,7 +1153,7 @@ impl<'a> Tables<'a> {
                     validation: validation_logits.unwrap_or_default(),
                     intercept: m.intercept,
                     steps: m.steps,
-                    objective: m.objective,
+                    quality: m.quality,
                     gradient_bound: Some(m.gradient_bound),
                     method,
                     sparse: None,
@@ -1182,9 +1183,9 @@ impl<'a> Tables<'a> {
                     validation,
                     intercept: m.intercept,
                     steps: m.steps,
-                    objective: m.certificate.objective,
+                    quality: m.certificate.quality(),
                     gradient_bound: None,
-                    method: m.method.name("working_set"),
+                    method: m.method.name(),
                     sparse: Some(m.certificate),
                     seconds,
                     nonzero,

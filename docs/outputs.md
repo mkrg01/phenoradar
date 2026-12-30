@@ -157,6 +157,28 @@ class is absent. A constant call with both labels present has MCC zero.
 Means omit undefined values. If no inner fold supports the chosen metric,
 selection stops.
 
+## Solver diagnostics in both modes
+
+Fit tables and `inner_scores.tsv` include the same convergence measures for
+Ridge, Elastic Net and LASSO. Let $W$ be `weight_sum`, and $P$ and $D$ the
+primal and dual objectives per unit of training weight.
+
+| Column | Meaning |
+|---|---|
+| `objective` | Summed penalized loss $WP$ |
+| `dual_gap` | $P-D$, with negative roundoff clipped to zero |
+| `relative_gap` | $(P-D)/P$, blank if $P=0$ |
+| `kkt_max` and `kkt_sum` | Maximum and sum of absolute KKT violations per unit weight for sparse fits |
+
+Both [gap limits](implementation.md) must hold. `working_set_size` describes
+the current working set. `gradient_scans`, `sweeps` and `expansions` count
+work along a path. Inapplicable fields are blank.
+
+`nonzero_ogs` (expression) and `nonzero` (amino acid) count slopes with
+absolute value above 1e-12. This reporting threshold leaves predictions,
+stored coefficients and importance unchanged. Inner amino-acid Ridge fits
+skip coefficient recovery and leave this count blank.
+
 ## Expression fit tables
 
 - `prediction_cv.tsv` gives logits, state-1 probabilities and calls at 0.5.
@@ -165,14 +187,6 @@ selection stops.
 - `fits.tsv` reports training sizes, preprocessing and solver diagnostics.
   `max_gradient` is the largest absolute gradient for Ridge or the maximum
   KKT violation for sparse fits, both on the summed scale.
-- `fits.tsv`, `fits_final.tsv` and `inner_scores.tsv` give α, λ and the number
-  of slopes with absolute value above 1e-12. Sparse fits also report summed
-  `objective`, normalized `kkt_max`, `kkt_sum` and `duality_gap`. Divide
-  `objective` by total training weight before applying the
-  [relative gap limit](implementation.md). Scan,
-  sweep and expansion counts are cumulative within each path.
-  Expression Ridge reports `max_gradient`. It checks the duality gap
-  internally and leaves `objective` and `duality_gap` blank.
 - `training_samples.tsv` identifies the rows of each fit. Join on
   `condition` and `fit_id`.
 
@@ -218,13 +232,7 @@ the thread count.
   `gram_seconds` is charged once to the first fit using each new Gram matrix.
   `ridge_gradient_bound` bounds the maximum absolute gradient on the
   summed scale, including the intercept. QR reports the measured maximum.
-  Ridge checks the duality gap internally and leaves `dual_gap` blank.
-  Sparse fits count a shared initial scan once per path. They report
-  cumulative solver counters and require a global check
-  with maximum KKT violation ≤ 1e-9 per unit of training weight.
-  `dual_gap` must satisfy the [absolute and relative limits](implementation.md).
-  The normalized objective is `objective` divided by `weight_sum`.
-  Inapplicable diagnostics are blank.
+  Sparse fits count a shared initial scan once per path.
 - `amino_acid_coefficients.tsv` lists nonzero slopes with one-based
   alignment positions, residues, training means and the applied `feature_scale`.
 - `amino_acid_predictions.tsv` separates training and validation logits
@@ -248,6 +256,11 @@ They use the fit's training weights and normalize each model and ranking
 separately. A zero total gives zero shares. These shares describe the
 spread of contributions and do not partition explained variance.
 
+In `feature_importance.tsv`, `site_importance.tsv` and `orthogroup_importance.tsv`,
+`rank` is the integer display order. `midrank` averages exact ties in
+positive raw importance and is blank for zero scores. Site stability
+summaries use these average ranks.
+
 ## Outer-fold OG importance in both modes
 
 With one refit per condition and fold, `cv_importance: true` writes two
@@ -260,13 +273,15 @@ residue and site tables. Inner candidates never produce importance reports.
   expression and the weighted SD of the OG's net logit contribution for
   amino acids. The single-coefficient fields apply only to expression.
   Shares sum to one per fold, or zero if all raw scores are zero.
+  `rank` here is the statistical rank, averaging ties and excluding zeros.
 - `feature_stability.tsv` groups OGs by condition and training size. It
   covers the union of retained OGs. Each requested fold and repeat has
   equal weight, including reused fits. Filtered OGs contribute zero to
   the mean and population SD of importance. `selection_frequency` is the
   fraction of folds with positive importance. Rank summaries include only
   those folds, using average ranks for ties. Repeated fits may share data.
-  Expression also reports positive and negative coefficient counts.
+  Expression also counts positive and negative slopes above the 1e-12
+  absolute threshold.
   `sign_agreement_rate` is the larger count divided by their sum, blank
   if both are zero. `dominant_sign` is blank for ties.
 

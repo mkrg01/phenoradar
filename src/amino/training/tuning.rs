@@ -38,7 +38,7 @@ pub(super) fn required(opt: &Options) -> usize {
 struct Entry {
     nonzero: Option<usize>,
     lambda: f64,
-    gap: Option<f64>,
+    quality: crate::solver::FitQuality,
     kkt: Option<f64>,
     bound: Option<f64>,
     score: Option<f64>,
@@ -187,6 +187,9 @@ impl<'a> Selection<'a> {
             "kkt_max",
             "ridge_gradient_bound",
             "nonzero",
+            "objective",
+            "weight_sum",
+            "relative_gap",
         ])?;
         Ok(Self {
             journal: journal::Journal::new(out.path)?,
@@ -588,10 +591,15 @@ impl<'a> Selection<'a> {
                         e.lambda,
                         metric.name(),
                         e.score,
-                        e.gap,
+                        e.quality.dual_gap,
                         e.kkt,
                         e.bound,
                         e.nonzero,
+                        (
+                            e.quality.objective,
+                            e.quality.weight_sum,
+                            e.quality.relative_gap(),
+                        ),
                     ))?;
                 }
             }
@@ -661,17 +669,18 @@ fn evaluate<'s>(
                     // Dual ridge does not materialize inner slopes. Never
                     // recover millions of coefficients just for reporting.
                     let mut nonzero = None;
-                    let (gap, kkt, bound) = match solution {
+                    let (quality, kkt, bound) = match solution {
                         Solution::Ridge(fit, cross) => {
                             predictions.push(ridge_logits(&fit, x, cross, &data.held_out)?);
-                            (None, None, Some(fit.gradient_bound))
+                            (fit.quality, None, Some(fit.gradient_bound))
                         }
                         Solution::Sparse(fit, _) => {
-                            nonzero =
-                                Some(fit.coefficients.iter().filter(|(_, v)| *v != 0.).count());
+                            nonzero = Some(crate::solver::reported_nonzero(
+                                fit.coefficients.iter().map(|&(_, v)| v),
+                            ));
                             fits.push((fit.intercept, fit.coefficients));
                             (
-                                Some(fit.certificate.dual_gap),
+                                fit.certificate.quality(),
                                 Some(fit.certificate.kkt_max),
                                 None,
                             )
@@ -680,7 +689,7 @@ fn evaluate<'s>(
                     entries.push(Entry {
                         nonzero,
                         lambda: point.lambda,
-                        gap,
+                        quality,
                         kkt,
                         bound,
                         score: None,

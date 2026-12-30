@@ -26,6 +26,7 @@ const KKT_TOL: f64 = 1e-9;
 
 #[derive(Default, Debug, Clone, Copy)]
 pub struct Certificate {
+    pub weight_sum: f64,
     pub objective: f64,
     pub dual_gap: f64,
     pub kkt_max: f64,
@@ -34,6 +35,16 @@ pub struct Certificate {
     pub scans: usize,
     pub sweeps: usize,
     pub expansions: usize,
+}
+
+impl Certificate {
+    pub(crate) fn quality(self) -> crate::solver::FitQuality {
+        crate::solver::FitQuality {
+            objective: self.objective,
+            weight_sum: self.weight_sum,
+            dual_gap: self.dual_gap,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -227,9 +238,9 @@ pub enum SparseMethod {
 }
 
 impl SparseMethod {
-    pub(crate) fn name(self, proximal_name: &'static str) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
-            Self::ProxNewton => proximal_name,
+            Self::ProxNewton => "prox_newton",
             Self::DualNewton => "dual_newton",
             Self::DualNewtonFallback => "dual_newton_fallback",
         }
@@ -553,6 +564,7 @@ impl<'a, D: ColumnDesign> SparsePath<'a, D> {
         self.stats.kkt_sum = total;
         self.stats.dual_gap = gap.max(0.);
         self.stats.objective = objective * self.mass;
+        self.stats.weight_sum = self.mass;
         self.stats.working_set = self.columns.len();
         if gap <= self.options.gap_limit(objective) && max <= KKT_TOL {
             // If the next problem already meets KKT tolerance, keep its ordinary scan.
@@ -596,10 +608,11 @@ impl<'a, D: ColumnDesign> SparsePath<'a, D> {
         Ok(Model {
             intercept: m.intercept,
             beta,
-            method: m.method.name("prox_newton"),
+            method: m.method.name(),
             steps: m.steps,
             gradient: m.gradient,
             certificate: Some(m.certificate),
+            quality: m.certificate.quality(),
         })
     }
 

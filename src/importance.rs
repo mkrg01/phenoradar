@@ -8,6 +8,41 @@ use crate::{
 use anyhow::{Result, ensure};
 use std::collections::BTreeMap;
 
+/// Descending raw scores. Display order breaks ties but statistical ranks do not.
+pub(crate) fn midranks<T>(
+    sorted: &[T],
+    value: impl Fn(&T) -> f64 + Copy,
+) -> impl Iterator<Item = (&T, Option<f64>)> {
+    let mut start = 0;
+    sorted
+        .chunk_by(move |a, b| value(a) == value(b))
+        .flat_map(move |tied| {
+            let rank =
+                (value(&tied[0]) > 0.).then_some(start as f64 + (tied.len() + 1) as f64 / 2.);
+            start += tied.len();
+            tied.iter().map(move |row| (row, rank))
+        })
+}
+
+#[test]
+fn midranks_ignore_display_order_and_exclude_zero_importance() {
+    let values = [4., 4., 3., 1., 1., 1., 0., 0.];
+    let ranks: Vec<_> = midranks(&values, |&v| v).map(|(_, rank)| rank).collect();
+    assert_eq!(
+        ranks,
+        [
+            Some(1.5),
+            Some(1.5),
+            Some(3.),
+            Some(5.),
+            Some(5.),
+            Some(5.),
+            None,
+            None
+        ]
+    );
+}
+
 pub(crate) struct Score {
     pub index: usize,
     pub raw: f64,
@@ -137,35 +172,30 @@ impl Report {
                 .total_cmp(&a.raw)
                 .then(self.names[a.index].cmp(&self.names[b.index]))
         });
-        let mut start = 0;
-        for tied in order.chunk_by(|a, b| a.raw == b.raw) {
-            let rank = (tied[0].raw > 0.).then_some(start as f64 + (tied.len() + 1) as f64 / 2.);
-            for score in tied {
-                let share = if total > 0. { score.raw / total } else { 0. };
-                let stats = group.by_og.entry(score.index).or_default();
-                stats.importance.push(share);
-                if let Some((beta, _, _)) = score.expression {
-                    let signs = stats.signs.get_or_insert([0; 2]);
-                    if beta != 0. {
-                        signs[usize::from(beta < 0.)] += 1;
-                    }
+        for (score, rank) in midranks(&order, |s| s.raw) {
+            let share = if total > 0. { score.raw / total } else { 0. };
+            let stats = group.by_og.entry(score.index).or_default();
+            stats.importance.push(share);
+            if let Some((beta, _, _)) = score.expression {
+                let signs = stats.signs.get_or_insert([0; 2]);
+                if crate::solver::is_reported_nonzero(beta) {
+                    signs[usize::from(beta < 0.)] += 1;
                 }
-                if let Some(r) = rank {
-                    stats.ranks.push(r);
-                }
-                self.folds.serialize((
-                    condition,
-                    fold,
-                    &self.names[score.index],
-                    rank,
-                    score.raw,
-                    share,
-                    score.expression.map(|v| v.0),
-                    score.expression.map(|v| v.1),
-                    score.expression.map(|v| v.2),
-                ))?;
             }
-            start += tied.len();
+            if let Some(r) = rank {
+                stats.ranks.push(r);
+            }
+            self.folds.serialize((
+                condition,
+                fold,
+                &self.names[score.index],
+                rank,
+                score.raw,
+                share,
+                score.expression.map(|v| v.0),
+                score.expression.map(|v| v.1),
+                score.expression.map(|v| v.2),
+            ))?;
         }
         Ok(())
     }

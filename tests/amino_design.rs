@@ -493,7 +493,18 @@ fn all_families_report_weighted_contributions_and_ridge_matches_dense() {
             .collect::<Vec<_>>();
         assert_eq!(beta.len(), 7);
         let nonzero = coef.iter().filter(|r| &r[0] == id).collect::<Vec<_>>();
-        assert_eq!(nonzero.len(), m[12].parse::<usize>().unwrap());
+        // Tiny slopes are kept for exact replay but excluded from reported counts.
+        assert_eq!(
+            beta.iter().filter(|b| b.abs() > 1e-12).count(),
+            m[12].parse::<usize>().unwrap()
+        );
+        let gap = m[15].parse::<f64>().unwrap();
+        let relative = m[31].parse::<f64>().unwrap();
+        assert!((0.0..=1e-11).contains(&gap) && (0.0..=1e-8).contains(&relative));
+        close(
+            relative,
+            gap / (m[14].parse::<f64>().unwrap() / m[8].parse::<f64>().unwrap()),
+        );
         for (r, &b) in rows.iter().zip(&beta) {
             let saved = nonzero
                 .iter()
@@ -513,7 +524,6 @@ fn all_families_report_weighted_contributions_and_ridge_matches_dense() {
             assert!((pred[5].parse::<f64>().unwrap() - intercept - z).abs() < 1e-9);
         }
         if &m[2] == "ridge" {
-            assert!(m[15].is_empty());
             assert!(m[25].parse::<f64>().unwrap() <= 1e-10);
             let l = m[4].parse::<f64>().unwrap();
             let y = [false, true, false, true];
@@ -776,6 +786,17 @@ fn site_cross_design_matches_hand_computed_columns_gram_and_sparse_fits() {
         (0.5_f64 / (0.5 * 0.125 + 2. * 0.5)).sqrt(),
     );
     assert!(one.set_weighting(SiteCross, &y, &w).is_err());
+    // A single paired group in the entire training set still supplies a contrast.
+    x.set_weighting(SiteCross, &[false, true, false, false], &w)
+        .unwrap();
+    close(
+        x.feature(0).scale,
+        (0.5_f64 / (0.5 * 0.34375 + 2. * 0.5)).sqrt(),
+    );
+    assert!(
+        x.set_weighting(SiteCross, &[false, false, true, true], &w)
+            .is_err()
+    );
     x.set_weighting(SiteCross, &[true, false, false, true], &w)
         .unwrap();
     assert!((0..6).all(|j| x.feature(j).scale == 0.));
@@ -899,17 +920,28 @@ fn lambda_max_respects_sign_and_bad_condition_settings_are_rejected() {
     let d = fixture();
     let p = d.path();
     let file = p.join("invalid.yml");
-    for (i,settings) in [
+    // Both paired blocks have zero contrast in OG1 and conflicting directions in OG3.
+    fs::write(p.join("og/OG1.fa"), ">a\nA\n>b\nA\n>c\nC\n>d\nC\n").unwrap();
+    for (i, settings) in [
         "regularization: ridge, lambda_scale: ratio, lambda: 0.5",
         "regularization: lasso, lambda_scale: ratio, lambda: 1.1",
         "regularization: lasso, lambda_scale: relative, lambda: 0.5",
         "regularization: lasso, feature_weighting: unknown, lambda: 0.5",
         "regularization: lasso, feature_weighing: site_cross, lambda: 0.5",
-        "regularization: lasso, training_subset_col: pair, feature_weighting: site_cross, lambda_scale: ratio, lambda: 0.5",
-    ].iter().enumerate() {
-        fs::write(&file, format!("{BASE}{HOLDOUT}\nconditions:\n  - {{name: bad, {settings}}}\n")).unwrap();
-        let err=fit(&file,&p.join(format!("out{i}"))).unwrap_err();
-        if i==5 {assert!(format!("{err:#}").contains("lambda_max is zero"));}
+        "regularization: lasso, feature_weighting: site_cross, lambda_scale: ratio, lambda: 0.5",
+    ]
+    .iter()
+    .enumerate()
+    {
+        fs::write(
+            &file,
+            format!("{BASE}{HOLDOUT}\nconditions:\n  - {{name: bad, {settings}}}\n"),
+        )
+        .unwrap();
+        let err = fit(&file, &p.join(format!("out{i}"))).unwrap_err();
+        if i == 5 {
+            assert!(format!("{err:#}").contains("lambda_max is zero"));
+        }
     }
 }
 
@@ -980,7 +1012,7 @@ fn packed_dual_newton_selects_ratio_paths_and_only_changes_elastic_net() {
         for m in models {
             match &m[2] {
                 "elastic_net" if method == "dual_newton" => assert_eq!(&m[26], "dual_newton"),
-                "lasso" | "elastic_net" => assert_eq!(&m[26], "working_set"),
+                "lasso" | "elastic_net" => assert_eq!(&m[26], "prox_newton"),
                 "ridge" => assert_eq!(&m[26], "gram"),
                 _ => unreachable!(),
             }

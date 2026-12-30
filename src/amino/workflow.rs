@@ -193,9 +193,7 @@ impl Analysis {
                     .context("missing model selection")?,
                 predict: c.final_fit.as_ref().is_some_and(|f| f.predict),
             }
-            // Unlike expression cross weighting, site_cross permits an
-            // intercept-only fit when no within-group contrasts are available.
-            .check(stage, |_| false, out)?;
+            .check(stage, |w| *w == super::design::Weighting::SiteCross, out)?;
         }
         let store = super::Store::load_inputs(c, super::views::Requests::new(), false)?;
         if let Some(path) = model {

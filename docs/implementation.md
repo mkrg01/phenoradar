@@ -2,6 +2,12 @@
 
 See [statistical methods](methods.md) for the model definitions.
 
+Both modes use the same penalized loss and acceptance checks for a given α.
+Screening, cached products, working-set sizes and the accuracy of intermediate
+linear solves change the cost of finding a solution. No working-set size
+limits the number of features in the fitted model. Floating-point differences
+can affect near ties, particularly with redundant LASSO predictors.
+
 ## CPU support
 
 On Linux x86-64, keep the bundled `phenoradar-avx2` next to `phenoradar`.
@@ -57,8 +63,7 @@ sparse_solver:
 The choice applies to both tuning and refitting. LASSO always uses
 proximal Newton. Ridge has its own setting below. In fitted model tables,
 `solver` records `dual_newton` or `dual_newton_fallback` for the dual
-option. The proximal solver retains the labels `prox_newton`
-(expression) and `working_set` (amino acids).
+option. Both modes label proximal Newton fits `prox_newton`.
 
 Each tuning path starts at the largest λ and warm-starts smaller values
 at fixed α. When an expression Elastic Net fit has nonzero slopes, dual

@@ -155,7 +155,7 @@ impl Selection<'_> {
                     Some((
                         site,
                         row[1] as usize,
-                        stats.cross.then(|| cross.score(self.groups.len())),
+                        stats.cross.then(|| cross.score(self.training_pairs)),
                     ))
                 }),
         )
@@ -190,24 +190,40 @@ mod tests {
         assert!(build(&t, bytes - 1)?.is_none());
         t.stats = build(&t, bytes)?;
         let mut tables = [Some(t)];
-        let get = |groups| {
+        let get = |groups, training_pairs| {
             let s = Selection {
                 tables: &tables,
                 stride: 6,
+                training_pairs,
                 groups,
                 required: 2,
                 states: 2,
             };
             s.summaries(0).unwrap().next().unwrap()
         };
-        let (site, _, score) = get(vec![2, 0, 1]);
+        let (site, _, score) = get(vec![2, 0, 1], 3);
         assert_eq!(site.known, 7);
         assert_eq!(&site.means[..3], &[1. / 3.; 3]);
         assert_eq!(score, Some(2. / 3.));
-        assert_eq!(get(vec![0]).2, Some(2.));
-        assert_eq!(get(vec![0, 3]).2, Some(0.));
+        assert_eq!(get(vec![0], 1).2, Some(2.));
+        assert_eq!(get(vec![0, 3], 2).2, Some(0.));
+        // Same sites, but now block 3 has a single label even before masking.
+        let mut single = labels;
+        single[7] = false;
         let t = tables[0].as_mut().unwrap();
-        assert_eq!(t.retain_statistics(bytes - 1), 0);
+        t.stats = Statistics::build(&x, t, &bounds, Some(&single), bytes)?;
+        let mixed = Selection {
+            tables: &tables,
+            stride: 6,
+            training_pairs: 1,
+            groups: vec![0, 3],
+            required: 2,
+            states: 2,
+        };
+        assert_eq!(mixed.summaries(0).unwrap().next().unwrap().2, Some(2.));
+        let t = tables[0].as_mut().unwrap();
+        let actual = t.stats.as_ref().unwrap().bytes();
+        assert_eq!(t.retain_statistics(actual - 1), 0);
         assert!(t.stats.is_none());
         assert_eq!(t.bytes(), base);
         Ok(())

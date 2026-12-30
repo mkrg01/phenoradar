@@ -3210,6 +3210,45 @@ fn validate_uses_runtime_defaults_splits_and_real_input_readers() {
 }
 
 #[test]
+fn cross_weighting_counts_paired_blocks_after_subsetting_in_both_modes() {
+    for mode in MODES {
+        let tmp = tempdir().unwrap();
+        let d = tmp.path();
+        let cfg = fixture(d, mode, HOLDOUT).replace("full_run", "cv_only");
+        let cfg = format!(
+            "{}conditions:\n  - {{name: Pair, training_subset_col: pair, regularization: ridge, lambda: 0.2}}\nfigures: {{enabled: false}}\n",
+            cfg.split("conditions:").next().unwrap()
+        );
+        fs::write(d.join("input.yml"), &cfg).unwrap();
+        let check = ["validate", "-c", "input.yml"];
+        let meta = read(d, "meta.tsv").replace("d\t1\t02\tx", "d\t1\t02\t");
+        fs::write(d.join("meta.tsv"), &meta).unwrap();
+        cli(d, &check, true);
+        cli(d, &["run", "-c", "input.yml", "--out", "mixed"], true);
+        let rows = records(&d.join("mixed"), "cv/prediction_cv");
+        assert_eq!(rows.len(), 2);
+        assert_ne!(number(&rows[0], "prob"), number(&rows[1], "prob"));
+        // Both classes remain, but each training block has only one class.
+        fs::write(
+            d.join("meta.tsv"),
+            meta.replace("a\t0\t01\tx", "a\t0\t01\t"),
+        )
+        .unwrap();
+        assert!(cli(d, &check, false).contains("containing both states"));
+        assert!(
+            cli(d, &["run", "-c", "input.yml", "--out", "unpaired"], false)
+                .contains("containing both states")
+        );
+        fs::write(
+            d.join("input.yml"),
+            cfg.replace("name: Pair", "name: Pair, feature_weighting: none"),
+        )
+        .unwrap();
+        cli(d, &check, true);
+    }
+}
+
+#[test]
 fn validate_uses_only_the_required_samples_and_scorable_inner_folds() {
     let tmp = tempdir().unwrap();
     let d = tmp.path();
