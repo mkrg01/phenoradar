@@ -42,7 +42,7 @@ final_fit:
   block_robustness: true  # true or false, refit without each training block for external and discovery samples
   # enrichment:  # optional final-fit report, enable at least one source
   #   method: random_set  # random_set or hypergeometric for functional terms
-  #   n_draws: 9999  # positive integer, cell types always use random_set
+  #   n_draws: {cv: 199999, final: 999999}  # or one positive integer for both stages
   #   seed: 42  # unsigned 32-bit integer
   #   annotations: annotations.tsv  # custom OG, collection and term mapping
   #   cell_type_cpm: cell_type_cpm.tsv  # OG by cell type, long format

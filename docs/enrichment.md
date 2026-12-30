@@ -10,9 +10,14 @@ enrichment:
   annotations: annotations.tsv
   cell_type_cpm: cell_type_cpm.tsv
   method: random_set
-  n_draws: 9999
+  n_draws: {cv: 199999, final: 999999}
   seed: 42
 ```
+
+The defaults above give each outer fold 199,999 permutations and the final
+fit 999,999. Set one positive integer (for example, `n_draws: 9999`) to use
+the same count in both stages. A mapping must include both positive counts.
+Cell types always use permutations, even with `method: hypergeometric`.
 
 ```sh
 ./target/release/phenoradar enrich runs/expression -c examples/enrichment.yml --out runs/review
@@ -73,7 +78,6 @@ Match the OrthoDB release used for OG assignment and pin the
 ```yaml
 enrichment:
   scope: auto
-  n_draws: 99999
   go:
     orthodb_release: v12.2
     ontology_release: "2026-12-14"
@@ -136,9 +140,14 @@ The observed statistic is the importance-weighted mean of membership
 the same features. The ratio is observed divided by expected. Random-set
 draws permute importance without replacement, using one permutation for
 all terms within a collection. The upper-tail p-value is (1 + draws at
-least as large as observed) / (1 + draws). Increase `n_draws` for finer
-resolution. `hypergeometric` uses the exact upper tail for counts of
-features with positive importance. Cell types always use weighted draws.
+least as large as observed) / (1 + draws). `hypergeometric` uses the exact
+upper tail for counts of features with positive importance.
+
+Choose the draw counts before testing. The smallest raw P is 1 / (1 + draws).
+For 6,000 tests at a 5% false discovery rate, the first Benjamini–Hochberg
+threshold is about 0.0000083. The default floors are 0.000005 for CV and
+0.000001 for the final fit. More draws reduce Monte Carlo variation near a
+threshold. Report the draw count and seed from each results table.
 
 **Amino-acid tests assume exchangeable sites.** Correlated sites in one
 OG can yield optimistic p-values. Treat results as exploratory and check
@@ -154,9 +163,7 @@ observed statistic and the background.
   and hypergeometric terms use hit counts. Ties use the first OG ID in lexical
   order. A zero numerator gives a blank ID and both numbers zero.
   For example, four equal contributors give `effective_ogs = 4`. A single
-  contributing OG gives 1 regardless of its site count. With 9,999 draws,
-  the smallest attainable raw P is 0.0001. Increase the draws to distinguish
-  terms at this limit.
+  contributing OG gives 1 regardless of its site count.
 - `model/enrichment_background.tsv` records coverage, counts and reasons
   for skipped tests such as zero importance.
 - `model/feature_annotation.tsv` links eligible OGs to terms and profiles.

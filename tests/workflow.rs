@@ -2107,7 +2107,8 @@ fn enrichment_scope_replay_roundtrip_and_checksums() {
             format!("orthogroup\tcollection\tterm\n{a}\ttest\tT\n{b}\ttest\tU\n"),
         )
         .unwrap();
-        let settings = "enrichment: {scope: both, annotations: ann.tsv, n_draws: 199}\n";
+        let settings =
+            "enrichment: {scope: both, annotations: ann.tsv, n_draws: {cv: 99, final: 199}}\n";
         cfg.push_str(settings);
         fs::write(d.join("run.yml"), &cfg).unwrap();
         cli(d, &["run", "-c", "run.yml", "--out", "run"], true);
@@ -2153,6 +2154,9 @@ fn enrichment_scope_replay_roundtrip_and_checksums() {
         }
         let summary = records(d, "replayed/cv/enrichment_stability");
         let folds = records(d, "replayed/cv/enrichment_by_fold");
+        let fitted = records(d, "replayed/model/enrichment");
+        assert!(!fitted.is_empty() && fitted.iter().all(|r| r["n_draws"] == "199"));
+        assert!(!folds.is_empty() && folds.iter().all(|r| r["n_draws"] == "99"));
         assert!(!summary.is_empty());
         for r in summary {
             assert_eq!(r["n_folds"], "2");

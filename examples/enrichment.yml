@@ -8,7 +8,7 @@ enrichment:
   annotations: annotations.tsv  # custom mapping, optional
   cell_type_cpm: cell_type_cpm.tsv  # optional OG by cell type, long format
   method: random_set  # random_set or hypergeometric for functional terms
-  n_draws: 9999  # positive integer, cell types always use random_set
+  n_draws: {cv: 199999, final: 999999}  # or one positive integer for both stages
   seed: 42  # unsigned 32-bit integer
   # go:
   #   orthodb_release: v12.2  # exact vMAJOR.MINOR matching the OG IDs

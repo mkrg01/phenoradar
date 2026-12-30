@@ -171,7 +171,9 @@ In `selection.tsv`, `lambda_extension` is 0 for the initial candidates,
 negative for lower decades and positive for upper decades.
 `lambda_search_status` records the stop reason per α. A warning and
 `lower_limit`, `upper_limit` or `numeric_limit` flag an unresolved edge.
-Review these before interpreting the selected model.
+The search follows the best mean for each α. The `one_se` rule runs
+afterwards, so its selected λ can be inside the grid even when the best
+mean is at a limit. The fitted λ is in the row where `selected` is `true`.
 
 ## Grouped model selection
 

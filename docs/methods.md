@@ -256,8 +256,9 @@ For [enrichment](enrichment.md), use eligible retained expression OGs or
 amino-acid sites, including zero scores. Sites inherit their OG annotations.
 For a term membership or within-OG cell-type share $a_j$, the statistic
 is $\sum_j I_j a_j/\sum_j I_j$. Permute importance over eligible units
-within the collection. With $B$ permutations (default 9,999), the upper-tail
-p-value is $(1+\#\{T_{\mathrm{perm}}\ge T_{\mathrm{obs}}\})/(B+1)$.
+within the collection. With $B$ permutations, the upper-tail p-value is
+$(1+\#\{T_{\mathrm{perm}}\ge T_{\mathrm{obs}}\})/(B+1)$. By default,
+$B$ is 199,999 per outer fold and 999,999 for the final fit.
 Functional terms also allow an upper-tail hypergeometric test on counts
 of positive-importance units. Apply Benjamini–Hochberg adjustment within
 functional collections and Holm adjustment across cell types. Site

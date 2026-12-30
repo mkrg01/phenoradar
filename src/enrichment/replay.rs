@@ -430,7 +430,7 @@ mod tests {
         let options = Options {
             annotations: Some(ann),
             coefficient_groups: vec![Negative, Positive],
-            n_draws: 99,
+            n_draws: super::super::Draws::Shared(99),
             ..Default::default()
         };
         let mut r = Report::start(None, Some(out), &options, false, std::iter::empty())?;

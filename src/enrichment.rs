@@ -57,13 +57,33 @@ fn all_only(groups: &[CoefficientGroup]) -> bool {
     groups == [CoefficientGroup::All]
 }
 
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum Draws {
+    Shared(u32),
+    ByStage {
+        cv: u32,
+        #[serde(rename = "final")]
+        final_fit: u32,
+    },
+}
+
+impl Draws {
+    fn counts(self) -> [u32; 2] {
+        match self {
+            Self::Shared(n) => [n, n],
+            Self::ByStage { cv, final_fit } => [cv, final_fit],
+        }
+    }
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Options {
     #[serde(skip_serializing_if = "all_only")]
     coefficient_groups: Vec<CoefficientGroup>,
     method: Method,
-    n_draws: u32,
+    n_draws: Draws,
     seed: u32,
     go: Option<go::Source>,
     kegg_dir: Option<PathBuf>,
@@ -78,7 +98,10 @@ impl Default for Options {
         Self {
             coefficient_groups: vec![CoefficientGroup::All],
             method: Method::RandomSet,
-            n_draws: 9999,
+            n_draws: Draws::ByStage {
+                cv: 199_999,
+                final_fit: 999_999,
+            },
             seed: 42,
             go: None,
             kegg_dir: None,
@@ -110,7 +133,7 @@ impl Options {
             "coefficient_groups must be a nonempty list without duplicates"
         );
         ensure!(
-            self.n_draws > 0 && self.bin_depth > 0,
+            !self.n_draws.counts().contains(&0) && self.bin_depth > 0,
             "enrichment n_draws and bin_depth must be positive"
         );
         if let Some(g) = &mut self.go {
@@ -399,13 +422,13 @@ impl Report {
         group: Option<CoefficientGroup>,
         rows: impl Iterator<Item = (&'a str, &'a [f64])>,
     ) -> Result<()> {
-        let t = if fold.is_some() {
-            &mut self.folds
+        let [cv_draws, final_draws] = self.options.n_draws.counts();
+        let (tables, draws) = if fold.is_some() {
+            (&mut self.folds, cv_draws)
         } else {
-            &mut self.fitted
-        }
-        .as_mut()
-        .expect("requested stage");
+            (&mut self.fitted, final_draws)
+        };
+        let t = tables.as_mut().expect("requested stage");
         let mut rows: Vec<_> = rows.collect();
         rows.sort_unstable_by_key(|r| r.0);
         let retained = rows.iter().map(|r| r.1.len()).sum::<usize>();
@@ -588,7 +611,7 @@ impl Report {
                     &sizes,
                     &positive,
                     &observed,
-                    self.options.n_draws,
+                    draws,
                     self.options.seed,
                     self.unit == "og",
                 )
@@ -620,7 +643,7 @@ impl Report {
                         p[j],
                         if c.cell { "holm" } else { "bh" },
                         adjusted[j],
-                        if binary { 0 } else { self.options.n_draws },
+                        if binary { 0 } else { draws },
                         (!binary).then_some(self.options.seed),
                         concentration[j].fields(),
                     ),
@@ -641,6 +664,30 @@ mod tests {
     use super::*;
     use crate::config::OutputCompression;
     use std::fs;
+
+    #[test]
+    fn draw_counts_accept_a_shared_budget_or_two_positive_stage_counts() -> Result<()> {
+        let parse = |yaml: &str| -> Result<[u32; 2]> {
+            let mut opts: Options =
+                serde_saphyr::from_str(&format!("annotations: terms.tsv\n{yaml}"))?;
+            opts.resolve(Path::new("."))?;
+            Ok(opts.n_draws.counts())
+        };
+        assert_eq!(parse("")?, [199_999, 999_999]);
+        assert_eq!(parse("n_draws: 99")?, [99, 99]);
+        assert_eq!(parse("n_draws: {cv: 19, final: 99}")?, [19, 99]);
+        for value in [
+            "0",
+            "{cv: 1}",
+            "{cv: 0, final: 1}",
+            "{cv: 1, final: 0}",
+            "{cv: 1, final: 2, other: 3}",
+        ] {
+            assert!(parse(&format!("n_draws: {value}")).is_err(), "{value}");
+        }
+        Ok(())
+    }
+
     #[test]
     fn concentration_uses_og_mass_after_site_and_cell_weighting() -> Result<()> {
         let dir = tempfile::tempdir()?;
@@ -656,7 +703,7 @@ mod tests {
         let opts = Options {
             annotations: Some(p.join("ann.tsv")),
             cell_type_cpm: Some(p.join("cell.tsv")),
-            n_draws: 99,
+            n_draws: Draws::Shared(99),
             ..Default::default()
         };
         let mut t = Report::open(
@@ -730,7 +777,7 @@ mod tests {
             kegg_dir: Some(p.to_owned()),
             mapman_dir: Some(p.to_owned()),
             cell_type_cpm: Some(p.join("cell.tsv")),
-            n_draws: 499,
+            n_draws: Draws::Shared(499),
             ..Default::default()
         };
         let mut report = Report::open(
