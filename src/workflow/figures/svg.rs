@@ -65,10 +65,18 @@ fn width(c: char) -> f64 {
         'f' | 't' | 'r' | '-' | '(' | ')' | '/' => 0.4,
         'm' | 'w' | 'M' | 'W' | '@' => 1.,
         'A'..='Z' => 0.80,
-        'a'..='z' | '0'..='9' => 0.61,
+        'a'..='z' | '0'..='9' | '₀'..='₉' => 0.61,
         _ => 1.08,
     }) * 7.
 }
+// The compact legends reserve 27 pt per state name, excluding the marker.
+// Keep their spacing for short labels and add room only where needed.
+fn state_padding(c: &Settings) -> [f64; 2] {
+    c.trait_state_labels
+        .each_ref()
+        .map(|label| (label.chars().map(width).sum::<f64>().ceil() - 27.).max(0.))
+}
+
 fn wrap(text: &str, limit: f64) -> Vec<String> {
     let mut lines = vec![];
     let mut line = String::new();
@@ -403,6 +411,38 @@ pub(super) fn draw(title: &str, panel: &Panel, colors: &Settings) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn confusion_matrix_leaves_room_for_either_state_label() {
+        let panel = Panel::Confusion([[19, 1], [2, 18]]);
+        for labels in [
+            ["Non-C₄", "C₄"],
+            ["Freshwater", "Marine"],
+            ["Woody", "Herbaceous"],
+        ] {
+            let settings = Settings {
+                trait_state_labels: labels.map(str::to_string),
+                ..Settings::default()
+            };
+            let svg = draw("Confusion matrix", &panel, &settings);
+            let doc = roxmltree::Document::parse(&svg).unwrap();
+            for label in labels {
+                let row = doc
+                    .descendants()
+                    .find(|n| {
+                        n.has_tag_name("text")
+                            && n.attribute("text-anchor") == Some("end")
+                            && n.text() == Some(label)
+                    })
+                    .unwrap();
+                let x = row.attribute("x").unwrap().parse::<f64>().unwrap();
+                assert!(x >= label.chars().map(width).sum::<f64>() + 4., "{label}");
+            }
+            if labels[1] == "C₄" {
+                assert!(svg.contains("viewBox=\"0 0 204 198\""));
+            }
+        }
+    }
 
     #[test]
     fn enrichment_axes_include_zero_and_the_null_without_negative_ticks() {

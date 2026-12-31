@@ -298,7 +298,9 @@ pub(super) fn draw(title: &str, v: &View, c: &Settings) -> Canvas {
             .map(|n| n.name.chars().map(width).sum::<f64>())
             .fold(0., f64::max)
     };
-    let w = (tips_x + label_width + 10.).max(if compact { 370. } else { 430. });
+    let [extra0, extra1] = super::state_padding(c);
+    let shift = extra0 + extra1;
+    let w = (tips_x + label_width + 10.).max(if compact { 370. } else { 430. } + shift);
     let limit = (max_tpm(tree).ln_1p() / std::f64::consts::LN_2)
         .ceil()
         .max(1.);
@@ -325,18 +327,23 @@ pub(super) fn draw(title: &str, v: &View, c: &Settings) -> Canvas {
     // Shared trait colours, with marker shapes distinguishing the source.
     for (x, name, color) in [
         (10., c.state(0), &c.colors.trait_0),
-        (57., c.state(1), &c.colors.trait_1),
+        (57. + extra0, c.state(1), &c.colors.trait_1),
     ] {
         p.rect(x, 7., 6., 6., color);
         p.text(x + 10., 12.5, name, "start");
     }
     if compact {
-        p.text(111., 12.5, "P(1)", "start");
-        p.text(209., 12.5, &format!("{} tips", tree.tips.len()), "start");
-        gradient(&mut p, 132., 7., 66., |t| state_color(t, c));
-        p.text(132., 22., "0", "middle");
-        p.text(165., 22., "0.5", "middle");
-        p.text(198., 22., "1", "middle");
+        p.text(111. + shift, 12.5, "P(1)", "start");
+        p.text(
+            209. + shift,
+            12.5,
+            &format!("{} tips", tree.tips.len()),
+            "start",
+        );
+        gradient(&mut p, 132. + shift, 7., 66., |t| state_color(t, c));
+        p.text(132. + shift, 22., "0", "middle");
+        p.text(165. + shift, 22., "0.5", "middle");
+        p.text(198. + shift, 22., "1", "middle");
         p.vertical(trait_x + 2., 36., "Trait");
         if has_model {
             p.vertical(model_x + 7.5, 36., "Model")
@@ -347,17 +354,17 @@ pub(super) fn draw(title: &str, v: &View, c: &Settings) -> Canvas {
         }
         p.vertical(phylo_x + 7.5, 36., "ASR");
     } else {
-        split(&mut p, 108., 10., 0.55, c);
-        p.text(115., 12.5, "Ancestral state", "start");
+        split(&mut p, 108. + shift, 10., 0.55, c);
+        p.text(115. + shift, 12.5, "Ancestral state", "start");
         p.text(trait_x, 38., "Trait", "middle");
         if has_model {
-            p.circle(187., 10., 1.95, INK, true, 1.);
-            p.text(194., 12.5, "Held-out CV", "start");
-            p.diamond(246., 10., 3.3, &c.colors.accent);
-            p.text(253., 12.5, "Target", "start");
+            p.circle(187. + shift, 10., 1.95, INK, true, 1.);
+            p.text(194. + shift, 12.5, "Held-out CV", "start");
+            p.diamond(246. + shift, 10., 3.3, &c.colors.accent);
+            p.text(253. + shift, 12.5, "Target", "start");
             if has_ranges {
-                p.line(289., 10., 303., 10., INK);
-                p.text(307., 12.5, "Block-removal range", "start");
+                p.line(289. + shift, 10., 303. + shift, 10., INK);
+                p.text(307. + shift, 12.5, "Block-removal range", "start");
             }
             axis(&mut p, model_x, l.bottom, "Model P(1)");
         }

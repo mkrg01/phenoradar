@@ -64,8 +64,9 @@ impl<'a> Axis<'a> {
 }
 
 fn legend(p: &mut Canvas, x: f64, y: f64, c: &Settings) {
+    let [extra, _] = super::state_padding(c);
     for (i, color) in states(c).iter().enumerate() {
-        let x = x + i as f64 * 40.;
+        let x = x + i as f64 * (40. + extra);
         p.rect(x, y - 5., 6., 5., color);
         p.text(x + 9., y, c.state(i), "start");
     }
@@ -155,10 +156,6 @@ fn heatmap(title: &str, data: &Profiles, v: View, c: &Settings) -> Canvas {
         y += h + if aa { 3. } else { 1.4 };
     }
     let r = axis.right();
-    let mut p = Canvas::new(title, (r + 6.).max(336.), y + 17.);
-    if !diff {
-        legend(&mut p, 6., 12., c);
-    }
     let label = if aa {
         "Mean frequency"
     } else if diff {
@@ -170,7 +167,18 @@ fn heatmap(title: &str, data: &Profiles, v: View, c: &Settings) -> Canvas {
     } else {
         "Median log₂(TPM + 1)"
     };
-    let x = (r - 105.).max(212.);
+    let legend_end = if diff {
+        6.
+    } else {
+        82. + super::state_padding(c).iter().sum::<f64>()
+    };
+    let x = (r - 105.)
+        .max(212.)
+        .max(legend_end + 25. + label.chars().map(width).sum::<f64>());
+    let mut p = Canvas::new(title, (r + 6.).max(336.).max(x + 111.), y + 17.);
+    if !diff {
+        legend(&mut p, 6., 12., c);
+    }
     p.text(x - 20., 12., label, "end");
     let low = if diff { -max } else { 0. };
     gradient(&mut p, x, 7., 82., |u| color(low + (max - low) * u));

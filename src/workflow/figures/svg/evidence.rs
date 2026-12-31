@@ -19,7 +19,8 @@ pub(in crate::workflow::figures) fn individual(s: &Evidence, c: &Settings) -> St
     let rows: Vec<_> = s.terms.iter().map(|t| t.row.clone()).collect();
     let (label_width, _, _) = label_positions(&rows, 0.);
     let l = label_width.max(149.);
-    let r = l + 224.;
+    let [extra0, extra1] = state_padding(c);
+    let r = l + 224_f64.max(188. + extra0 + extra1);
     let subtitle = match s.state {
         Some(state) if s.group.is_some() => {
             let group = s.group.as_deref().unwrap();
@@ -114,7 +115,7 @@ pub(in crate::workflow::figures) fn individual(s: &Evidence, c: &Settings) -> St
         if train {
             for (offset, caption, ink) in [
                 (104., c.state(0), &c.colors.trait_0),
-                (147., c.state(1), &c.colors.trait_1),
+                (147. + extra0, c.state(1), &c.colors.trait_1),
             ] {
                 range(&mut p, l + offset, l + offset + 11., legend, ink);
                 p.line(

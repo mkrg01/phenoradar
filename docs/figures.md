@@ -16,7 +16,8 @@ The shared workflow writes editable SVGs in `figures/` for each condition.
 Open `figures/index.html` locally, filter by stage or type a sample ID,
 collection or plot name. Click a thumbnail for the original SVG. Numbers
 follow the data rows of `figures/index.tsv`. A redraw places both indexes
-directly in the directory specified by `--out`.
+directly in the directory specified by `--out`. For the command above,
+open `runs/redrawn/index.html`.
 
 ```yaml
 orthogroup_names: annotations/orthodb/orthogroups.tsv
@@ -32,11 +33,11 @@ figures:
     accent: "#11678D"
 ```
 
-Labels follow state order 0, 1. Use short labels and quote group IDs to
-preserve leading zeros. Group labels change only the display of split groups.
-Tables retain the original IDs. All keys are optional. Quote six-digit hex colors. The two trait colors
-encode observed states. The accent marks OG importance, enrichment and
-predictions without labels. Set `enabled: false` to skip automatic rendering.
+Labels follow state order 0, 1. Keep them short for multi-panel figures.
+Quote group IDs to preserve leading zeros. Group labels change only the
+display of split groups. Tables retain the original IDs. Quote six-digit
+hex colors. The accent marks OG importance, enrichment and unlabeled
+prediction distributions. Set `enabled: false` to skip automatic rendering.
 
 Use the matching ODB-mapper snapshot from phenoradar_prep. The TSV, TSV.gz or TSV.zst
 needs unique `orthogroup` keys and `orthodb_name`. Optional `taxid` and
@@ -57,14 +58,21 @@ For older results, use
 
 ## Model selection and learning curves
 
-For a search over multiple α values, open `model_selection_grid.svg`.
+With either default model, open `model_selection_curve.svg`. Each panel
+in `cv/` shows selection within an outer training set. The curve in
+`model/` uses the final training set. Points show inner CV means, bars
+show one standard error when available and the diamond marks the selected
+λ. A fixed penalty or a fallback for too few groups has no inner CV curve.
+
+For a [search over multiple α values](configuration.md#conditions-and-penalties),
+each α has its own curves. Only the winning α shows a diamond for a given
+fit. Open `model_selection_grid.svg` to compare all α values together.
 Each column is a tested λ or λ/λmax. White cells were never evaluated.
 In `cv/`, numbers count outer folds choosing each pair. A shaded cell
 without a number was evaluated but never selected. In `model/`, darker
 cells indicate better mean inner CV scores (lower log loss or higher
 balanced accuracy or MCC). The diamond marks the selected pair.
 
-`model_selection_curve.svg` shows the inner CV mean ± one standard error.
 The curve and final grid use a log scale for log loss when all means
 are positive and the largest is at least ten times the smallest. Curves stay
 linear if any error bar reaches or crosses zero. Error limits are computed
@@ -132,8 +140,13 @@ plot shows the median, interquartile range and range, up to 40 groups per SVG.
 
 ## Prediction figures
 
+In `confusion_matrix.svg`, rows are observed states and columns are
+predicted states. Percentages use the observed row total. A dash means
+that state has no observations. The matrix and probability plots count
+each held-out prediction, including repeated validations of one sample.
+
 Prediction dots run from low to high probability within each group. Each
-sample has its own rank, including ties and outliers. Boxes span the middle
+prediction has its own rank, including ties and outliers. Boxes span the middle
 50%, with a median line and whiskers to the furthest observations within
 1.5 interquartile ranges. Diamonds mark means and the dashed line marks 0.5.
 Fold panels omit the box for groups with fewer than three samples.
@@ -142,8 +155,8 @@ the same colors as the dots.
 
 CV panels use held-out group IDs when each identifies one fold, otherwise
 fold IDs. Macro ROC and precision–recall curves average folds containing
-both labels. Pooled curves use all labeled predictions together. Selection
-panels show inner CV means, available standard errors and the chosen setting.
+both labels. Pooled curves use all labeled predictions together.
+
 - `cv/loss_by_split_cv.tsv` pairs training and validation mean log loss for
   each selected outer fit. Each sample counts equally and penalties are excluded.
   Final training and test losses come from `model/metrics_final.tsv`.
@@ -176,8 +189,9 @@ percentage are calculated.
 Functional panels show up to 12 terms with positive members ordered by adjusted
 P, raw P and descending enrichment. All cell types are shown. Filled dots
 indicate adjusted P below 0.05. The vertical line marks enrichment of one.
-If the range includes zero and extends above three, the axis uses
-log₂(1 + ratio) spacing. Tick labels show the original ratios.
+Wide positive ranges use log₂ spacing. If the range includes zero and
+extends above three, the axis uses log₂(1 + ratio) spacing. Tick labels
+show the original ratios.
 The OG column counts distinct background OGs in the term. `Eff. OGs`
 measures how widely the observed signal is distributed. An asterisk flags
 a raw P at the permutation limit, even though the column shows adjusted P.

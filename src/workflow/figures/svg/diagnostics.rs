@@ -32,14 +32,18 @@ fn perfect_score_tolerates_roundoff_but_keeps_small_differences() {
 }
 
 pub(super) fn confusion(title: &str, cells: &[[usize; 2]; 2], c: &Settings) -> Canvas {
-    let mut p = Canvas::new(title, 204., 198.);
-    let (l, t, w) = (35., 9., 79.);
+    let [a, b] = state_padding(c);
+    let l = 35. + a.max(b);
+    let t = 9.;
+    let w = 79_f64.max(l);
+    let bottom = t + 2. * w;
+    let mut p = Canvas::new(title, l + 2. * w + 11., bottom + 31.);
     for (i, row) in cells.iter().enumerate() {
         let n = row[0] + row[1];
         let cy = t + (i as f64 + 0.5) * w;
         let label = c.state(i);
         p.text(l - 4., cy + 2., label, "end");
-        p.text(l + (i as f64 + 0.5) * w, t + 2. * w + 11., label, "middle");
+        p.text(l + (i as f64 + 0.5) * w, bottom + 11., label, "middle");
         for (j, &a) in row.iter().enumerate() {
             let x = l + j as f64 * w;
             let y = t + i as f64 * w;
@@ -60,7 +64,7 @@ pub(super) fn confusion(title: &str, cells: &[[usize; 2]; 2], c: &Settings) -> C
         }
     }
     p.vertical(8., t + w, "Observed trait");
-    p.text(l + w, 190., "Predicted trait", "middle");
+    p.text(l + w, bottom + 23., "Predicted trait", "middle");
     p
 }
 

@@ -161,7 +161,8 @@ pub(super) fn by_trait(title: &str, data: &Distribution, c: &Settings) -> Canvas
 pub(super) fn by_fold(title: &str, data: &Folds, c: &Settings) -> Canvas {
     let n = data.rows.len();
     let step = (478. / n as f64).clamp(20., 70.);
-    let r = L + (step * n as f64).max(142.);
+    let [extra0, extra1] = super::state_padding(c);
+    let r = L + (step * n as f64).max(142. + extra0 + extra1);
     let longest = data
         .rows
         .iter()
@@ -207,15 +208,17 @@ pub(super) fn by_fold(title: &str, data: &Folds, c: &Settings) -> Canvas {
             p.tick(x, B, label);
         }
     }
+    let start = mid - 55. - (extra0 + extra1) / 2.;
     for (x, color, s) in [
-        (mid - 55., &c.colors.trait_0, c.state(0)),
-        (mid - 15., &c.colors.trait_1, c.state(1)),
+        (start, &c.colors.trait_0, c.state(0)),
+        (start + 40. + extra0, &c.colors.trait_1, c.state(1)),
     ] {
         p.rect(x, 7., 7., 5., color);
         p.text(x + 10., 12., s, "start");
     }
-    p.diamond(mid + 29., 9.5, 2.6, INK);
-    p.text(mid + 35., 12., "Mean", "start");
+    let mean = start + 84. + extra0 + extra1;
+    p.diamond(mean, 9.5, 2.6, INK);
+    p.text(mean + 6., 12., "Mean", "start");
     let axis = c.held_out();
     for z in 0..2 {
         let yy = bottom + z as f64 * 9.;
