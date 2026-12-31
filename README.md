@@ -2,6 +2,12 @@
   <img src="docs/images/phenoradar-logo.svg" width="420" alt="PhenoRadar">
 </h1>
 
+<p align="center">
+  <a href="https://github.com/mkrg01/phenoradar/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush"><img src="https://github.com/mkrg01/phenoradar/actions/workflows/ci.yml/badge.svg?branch=main&amp;event=push" alt="CI on main"></a>
+  <a href="https://github.com/mkrg01/phenoradar/releases/latest"><img src="https://img.shields.io/github/v/release/mkrg01/phenoradar?label=Release&amp;color=34688C" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/mkrg01/phenoradar?label=License&amp;color=64748B" alt="License"></a>
+</p>
+
 **PhenoRadar** uses RNA-seq data to search for hidden phenotypes.
 
 <picture>
