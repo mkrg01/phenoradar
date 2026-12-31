@@ -1,11 +1,12 @@
 # Mapping amino-acid sites to protein structures
 
-Add the optional `structure` section from `examples/run_amino_acid.yml` to
-an amino-acid `full_run` or `final_fit`. To reuse a completed fit, put only
-that section in `structures.yml` and keep the original alignments available.
+Add the optional `structure` section from the [amino-acid template](../examples/run_amino_acid.yml)
+to a `full_run` or `final_fit`. To reuse a completed fit, put only that
+section in `structures.yml` and keep the original alignments available.
+The example uses the run directory from the [quickstart](quickstart.md).
 
 ```sh
-./target/release/phenoradar annotate-sites runs/amino_acid -c structures.yml --out runs/structures
+"$pr" annotate-sites runs/amino_acid -c structures.yml --out runs/structures
 ```
 
 Both detailed and compact site reports work. For each condition the default
@@ -17,7 +18,7 @@ Large OGs can require many requests. Keep the cache to reuse downloads and
 alignments, use a new directory to refresh them, or set `offline: true`
 to prevent requests.
 
-The bundled Rust MAFFT implementation adds each reference separately.
+PhenoRadar uses the bundled MAFFT implementation to add each reference separately.
 Choose the rows of the original alignment with `structure.mafft_backbone`.
 
 - `representatives` (default) keeps only final training samples with nonempty,

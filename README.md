@@ -2,36 +2,33 @@
   <img src="docs/images/phenoradar-logo.svg" width="420" alt="PhenoRadar">
 </h1>
 
-PhenoRadar predicts a binary trait across species from orthogroup expression
-or aligned amino-acid sequences. It evaluates predictions on held-out groups,
-fits a final model and reports which features contribute to each prediction.
+PhenoRadar predicts a binary trait across species from gene expression
+or aligned amino-acid sequences. It tests how well predictions generalize
+to held-out groups of species and identifies the orthogroups or amino-acid
+sites that contribute to a prediction.
 
-For the previous Python release, see [v0.10.0](https://github.com/mkrg01/phenoradar/tree/v0.10.0)
-and the [migration guide](docs/migration.md).
+Start with a sample table containing trait labels and group IDs. For
+each orthogroup, supply expression values in transcripts per million
+(TPM) or a protein sequence alignment. PhenoRadar can also
+[read a phenoradar_prep analysis](docs/input-format.md#read-a-phenoradar_prep-analysis).
 
 ## Example results
 
-The default models are Weighted Ridge for expression and Weighted LASSO
-for amino acids. Inner cross-validation selects λ separately for each model.
-The left panel shows held-out predictions and the right panel shows
-amino-acid frequencies at selected sites.
-
-| Expression | Amino acid |
+| Expression · Held-out predictions by trait | Amino acids · Residue frequencies at selected sites |
 | --- | --- |
 | ![Held-out probabilities by observed trait](docs/images/species_probability_by_trait.svg) | ![Residue frequencies by group and trait](docs/images/site_residue_by_group_trait.svg) |
 
-Open `figures/index.html` in a completed run to browse the editable SVGs.
-See [how to read the figures](docs/figures.md) and [use phenoradar_prep inputs](docs/input-format.md#read-a-phenoradar_prep-analysis).
-
 ## Prebuilt downloads
 
-Choose an archive and `SHA256SUMS` from the same [GitHub release](https://github.com/mkrg01/phenoradar/releases).
-Use the terminal in your download directory. Substitute your archive name.
+Download the archive for your system and `SHA256SUMS` from the same
+[GitHub release](https://github.com/mkrg01/phenoradar/releases).
 
-| System | Archive suffix | Contents |
-|---|---|---|
-| Linux x86-64 | `linux-x86_64.tar.gz` | Portable binary and optional AVX2 companion |
-| macOS, Apple Silicon or Intel | `macos-universal.tar.gz` | One universal binary |
+| System | Archive suffix |
+|---|---|
+| Linux x86-64 | `linux-x86_64.tar.gz` |
+| macOS, Apple Silicon or Intel | `macos-universal.tar.gz` |
+
+In your download directory, set `archive` to the filename you downloaded.
 
 ```sh
 archive=phenoradar-v0.11.0-linux-x86_64.tar.gz
@@ -41,49 +38,45 @@ pr=./phenoradar
 "$pr" --version
 ```
 
-On Linux you can also use `sha256sum -c -` for verification. Keep
-`phenoradar-avx2` beside `phenoradar` and start `phenoradar` on every CPU.
-The macOS binary is ad hoc signed and has no Apple notarization. macOS
-may request approval on first launch.
+On Linux, keep `phenoradar-avx2` beside `phenoradar` and run `phenoradar`.
+You can use `sha256sum -c -` for verification. On macOS, you may need to
+approve the first launch because the binary is ad hoc signed and unnotarized.
+Once the version appears, [try the example](#try-an-example).
 
-## Build and run
+## Build from source
 
-If building from source, use stable Rust and a C toolchain from the
-repository root. Some platforms also need CMake.
+For a source build, install stable Rust and a C toolchain. Some platforms
+also need CMake. Run these commands from the repository root.
 
 ```sh
 cargo build --release --locked
 pr=./target/release/phenoradar
 ```
 
-With either installation, run the bundled examples in the same shell.
-They need no Python, R or glmnet. PyMOL is optional for structure rendering.
+## Try an example
+
+In the same shell, check the bundled expression data, fit a model and
+display its cross-validation scores.
 
 ```sh
 "$pr" validate -c examples/run_expression.yml
-"$pr" run -c examples/run_expression.yml --out runs/expression
-"$pr" run -c examples/run_amino_acid.yml --out runs/amino_acid
-"$pr" inspect runs/expression --summary --verify
-"$pr" inspect runs/amino_acid --table cv/condition_metrics
+"$pr" run -c examples/run_expression.yml --out runs/demo
+"$pr" inspect runs/demo --table cv/condition_metrics
 ```
 
-Choose a new output directory for each run. To analyze your own data, create
-a template with `"$pr" config --feature-mode expression --out analysis.yml`
-or use `--feature-mode amino_acid`. Edit the paths and trait column, then
-validate the YAML before training.
+On this small dataset, you can expect a warning that the model selected
+the smallest λ in the [search range](docs/configuration.md#lambda-search).
+
+Open `runs/demo/figures/index.html` to browse the [plots](docs/figures.md).
+The confusion matrix shows how often the model predicted each trait
+state correctly. Choose a fresh output directory for each run.
 
 ## Documentation
 
-Start with the [quickstart](docs/quickstart.md) or browse the
-[user guide](docs/guide.md).
-
-- [Input formats and phenoradar_prep](docs/input-format.md)
-- [Training, fixed holdouts and model selection](docs/configuration.md)
-- [Results](docs/outputs.md) and [prediction on new samples](docs/prediction.md)
-- [Combining expression and amino-acid predictions](docs/combine.md)
-- [Statistical methods and reporting checklist](docs/methods.md)
-- [Figures](docs/figures.md), [enrichment](docs/enrichment.md),
-  [phylogeny](docs/phylogeny.md) and [protein structures](docs/structures.md)
+- [Run both examples and interpret the results](docs/quickstart.md)
+- [Prepare your inputs](docs/input-format.md) and [configure training](docs/configuration.md)
+- [Browse the user guide](docs/guide.md)
+- [Review the statistical methods and reporting checklist](docs/methods.md)
 
 [Companion data pipeline](https://github.com/mkrg01/phenoradar_prep) ·
 [License](LICENSE)

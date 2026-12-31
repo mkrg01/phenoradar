@@ -2,9 +2,10 @@
 
 Use `feature_mode: expression` for one value per sample and orthogroup
 (OG) or `feature_mode: amino_acid` for one aligned protein FASTA per OG.
-Provide sample-level metadata in both training modes. The sample ID
-includes the run accession. Resolve all paths relative to the YAML, except
-for paths inside `run.json`, which are relative to that manifest.
+Provide sample-level metadata in both modes. If a species has multiple
+runs, include the run accession in each sample ID. Set input paths relative
+to the [training YAML](quickstart.md#use-your-own-data). Paths inside
+`run.json` are relative to that manifest.
 
 ## Read a phenoradar_prep analysis
 
@@ -33,7 +34,8 @@ mode and the model's aggregation method must agree.
   OG-mapped total as their denominator and are read unchanged.
 - Amino acids use `orthogroups/alignments/{orthogroup}.faa.zst`.
   Copy weights come from the original target TPM in each FASTA header.
-- Use explicit paths for earlier exports, KO tables or custom files.
+- Use explicit paths for custom files, KO tables or datasets without a
+  version 2 manifest.
   TSV and FASTA readers stream plain, gzip (`.gz`) and Zstandard (`.zst`)
   inputs. Keep the run accession in every sample ID.
 
@@ -42,8 +44,8 @@ and split sizes before fitting. For example, with the YAML saved as
 `analysis.yml`, run the following commands.
 
 ```sh
-./target/release/phenoradar validate -c analysis.yml
-./target/release/phenoradar run -c analysis.yml --out runs/my-study
+"$pr" validate -c analysis.yml
+"$pr" run -c analysis.yml --out runs/my-study
 ```
 
 For Pair one, also set `training_subset_col: representative_pair_id` in
@@ -99,10 +101,11 @@ Plant_alpha_RUN2	OG001	1000000
 Plant_alpha_RUN2	OG002	0
 ```
 
-Use a long TSV of sample, OG and nonnegative TPM. Duplicate entries
-are summed. An explicit zero counts as observed. An absent sample–OG
-pair remains unobserved in coverage and profiles. Both have numeric value
-zero in the regression. Each sample needs at least one record.
+Use a long TSV with a sample ID, OG and nonnegative TPM in each row.
+When reshaping a wide matrix, keep explicit zeros and omit missing cells.
+Coverage and group profiles count a recorded zero as an observation.
+The regression uses zero for both cases. Duplicate sample–OG entries are
+summed. Each sample needs at least one record.
 
 Set `feature_weighting: cross` (default) or `none` on each expression
 condition. With `none`, every retained OG has weight one. Filtering, log
@@ -135,9 +138,10 @@ header-weighted mode.
   finite and nonnegative. Zero is valid. Only positive-weight copies with
   a canonical residue contribute at a site. No contributing copies means
   a missing observation.
-- For older inputs, set `dataset.amino_acid.sequence_tpm_path` explicitly.
-  This table takes precedence over tags and requires one `tpm` per matched
-  `species`, `sequence_id` pair. Omit `prep_run` in this case.
+- To supply copy weights in a [separate table](../examples/sequence_tpm.tsv),
+  set `dataset.amino_acid.sequence_tpm_path` and omit `prep_run`.
+  The table takes precedence over header tags and requires one `tpm` per
+  matched `species`, `sequence_id` pair.
 - `aa_frequency` gives each callable copy unit weight and ignores TPM.
   Gaps, stops and unknowns retain their positions.
 
@@ -148,7 +152,7 @@ after aggregation. Either aggregation works with `site_cross` or `none`.
 ## Prepare amino-acid inputs
 
 ```sh
-./target/release/phenoradar prepare-aa -c examples/amino_acid.yml --out runs/amino
+"$pr" prepare-aa -c examples/amino_acid.yml --out runs/amino
 ```
 
 You can also pass a generated training or target YAML with
@@ -168,9 +172,8 @@ model. The dedicated preparation format below also supports fold reports.
   External TPM tables use a separate cache for matched weights.
 - The amino-acid cache stores alignments and site compositions as
   Zstandard files (`.bin.zst`). Compression is automatic and independent
-  of `output_compression`. Existing uncompressed copies remain untouched.
-  When upgrading, allow space for both formats until older runs finish.
-  Matching TPM weights and projected training data can be reused.
+  of `output_compression`. Matching TPM weights and projected training
+  data can be reused.
 - `timing.tsv` includes composition cache hits. Unchanged OGs are reusable
   across profiles. Disabling the cache uses temporary disk space for this
   command only.
@@ -178,7 +181,7 @@ model. The dedicated preparation format below also supports fold reports.
 ### Check training and validation folds
 
 ```sh
-./target/release/phenoradar prepare-aa -c examples/amino_acid_folds.yml --out runs/aa-folds
+"$pr" prepare-aa -c examples/amino_acid_folds.yml --out runs/aa-folds
 ```
 
 Add `split`, `trait_state_col` and `split_group_col` as in the example.

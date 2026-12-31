@@ -1,10 +1,11 @@
 # Figures and group profiles
 
-Generate figures during training or redraw them from a saved run. From
-the repository root, use a new output directory for each redraw.
+Generate figures during training or redraw them from a saved run.
+This example uses the [quickstart](quickstart.md) expression run.
+Choose a new output directory for each redraw.
 
 ```sh
-./target/release/phenoradar plot runs/expression --out runs/redrawn
+"$pr" plot runs/expression --out runs/redrawn
 ```
 
 See [tree overlays](phylogeny.md#draw-a-tree-with-predictions) and
@@ -12,7 +13,7 @@ See [tree overlays](phylogeny.md#draw-a-tree-with-predictions) and
 
 ## Figure labels and colors
 
-The shared workflow writes editable SVGs in `figures/` for each condition.
+PhenoRadar writes editable SVGs in `figures/` for each condition.
 Open `figures/index.html` locally, filter by stage or type a sample ID,
 collection or plot name. Click a thumbnail for the original SVG. Numbers
 follow the data rows of `figures/index.tsv`. A redraw places both indexes
@@ -49,11 +50,10 @@ enrichment. Move this file with `model.prm` for automatic lookup in predict.
 To redraw a completed run, omit `-c` to reuse its settings. A partial YAML
 such as `figures: {colors: {accent: "#70529B"}}` changes only the accent.
 Supplying `group_labels` or a list replaces that entire mapping or list.
-For older results, use
-`--kegg-dir annotations/kegg` to fill missing KEGG term labels.
+Use `--kegg-dir annotations/kegg` to fill missing KEGG term labels.
 
 ```sh
-./target/release/phenoradar plot runs/expression -c colors.yml --out revised_figures
+"$pr" plot runs/expression -c colors.yml --out revised_figures
 ```
 
 ## Model selection and learning curves
@@ -222,8 +222,9 @@ colored lines and ticks show the middle 50% and median of individual training
 deltas within each trait. These empirical quartiles use each training sample
 once, before top-k filtering. The reference means use fitting weights.
 `cv/reference_distribution.tsv` uses the corresponding outer training fold.
-Final predictions use `model/reference_distribution.tsv`. Standalone prediction
-and older results without these tables omit the intervals.
+Final predictions use `model/reference_distribution.tsv`. The plot omits
+these intervals when the corresponding table is unavailable, including
+for standalone prediction.
 
 For unlabeled positives with complete refits, `candidate_sensitivity.svg`
 compares the minimum probability across the full and block-removal fits

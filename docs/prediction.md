@@ -1,16 +1,22 @@
 # Scoring new samples and interpreting predictions
 
-Use a Rust model from `full_run` or `final_fit`. Start with the
-[quickstart](quickstart.md) outputs. The training files are unnecessary
-for standalone scoring. Match the training mode and feature definitions.
+Use `model/model.prm` from a `full_run` or `final_fit` and a target YAML
+with the same feature mode and definitions. The saved model contains the
+training transformations. These commands use the [quickstart](quickstart.md)
+models.
 
 ```sh
-./target/release/phenoradar predict -c examples/targets_expression.yml --model runs/expression/model/model.prm --out runs/new
-./target/release/phenoradar predict -c examples/targets_amino_acid.yml --model runs/amino_acid/model/model.prm --out runs/new-aa
+"$pr" predict -c examples/targets_expression.yml --model runs/expression/model/model.prm --out runs/new-expression
+"$pr" predict -c examples/targets_amino_acid.yml --model runs/amino_acid/model/model.prm --out runs/new-aa
 ```
 
-For your own samples, generate a separate YAML with `config --feature-mode
-expression --execution-stage predict` or change the mode to `amino_acid`.
+For your own samples, generate a target template. Choose
+`--feature-mode amino_acid` for aligned proteins.
+
+```sh
+"$pr" config --feature-mode expression --execution-stage predict --out targets.yml
+```
+
 With explicit paths, expression targets use top-level `orthogroup_tpm`
 and optional `metadata`. Amino-acid targets use `dataset.metadata` and
 `dataset.amino_acid`. Both accept [`prep_run`](input-format.md).
@@ -35,8 +41,8 @@ predictions, especially for samples with no recorded model OGs. During
 ## Save and apply amino-acid models
 
 ```sh
-./target/release/phenoradar fit -c examples/amino_acid_final.yml --out runs/aa-final
-./target/release/phenoradar predict -c examples/amino_acid_predict.yml --model runs/aa-final/model/model.prm --out runs/aa-new
+"$pr" fit -c examples/amino_acid_final.yml --out runs/aa-final
+"$pr" predict -c examples/amino_acid_predict.yml --model runs/aa-final/model/model.prm --out runs/aa-new
 ```
 
 The final fit saves `model/model.prm` and scores eligible targets, including
@@ -96,7 +102,7 @@ Standalone `predict` uses only the full models stored in `model.prm`.
 
 ## Interpret predictions
 
-The shared CLI reports signed log-odds contributions for outer validation
+PhenoRadar reports signed log-odds contributions for outer validation
 (`cv/`), final training (`model/`) and targets (`prediction/`, files
 prefixed with `prediction_`). Only selected models enter these reports.
 
@@ -147,9 +153,7 @@ training set. For amino acids, first sum the sites within the OG.
   These are sensitivity checks with all other terms fixed. They do not
   impute inputs, renormalize rows or change predictions.
 
-New models store OG baselines even when training reports are disabled.
-Earlier model files still support ordinary predictions and raw contributions.
-Refit to obtain the two reference reports.
+The saved model stores OG baselines even when training reports are disabled.
 
 ### Held-out group contrasts
 
@@ -169,8 +173,8 @@ For learning curves, omitted contribution settings default
 to off. To extract compressed reports, use the standard table keys.
 
 ```sh
-./target/release/phenoradar inspect runs/expression --table cv/cv_contribution > contrasts.tsv
-./target/release/phenoradar inspect runs/amino_acid --table model/og_contribution > training.tsv
+"$pr" inspect runs/expression --table cv/cv_contribution > contrasts.tsv
+"$pr" inspect runs/amino_acid --table model/og_contribution > training.tsv
 ```
 
 See also [prediction figures](figures.md#prediction-figures) and

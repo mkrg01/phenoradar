@@ -20,7 +20,7 @@ dataset:
   amino_acid:
     alignment_dir: paired/alignments
     # Weighted aggregation reads tpm= from each FASTA header.
-    # For older inputs, an explicit table takes precedence over header tags.
+    # A separate copy-weight table takes precedence over header tags.
     # sequence_tpm_path: paired/sequence_tpm.tsv
     aggregation: tpm_weighted_frequency  # tpm_weighted_frequency (default) or aa_frequency
 
@@ -64,7 +64,6 @@ conditions:
 model_selection:
   cache_mib: 1536  # nonnegative integer MiB for inner CV, 0 disables this cache
   lambda_search: fixed  # fixed (default) or auto, applies to lambda grids and lists
-  # For the previous auto search, also set min: 0.0001 and max: 1.
   max_lambda_extensions: 3  # positive integer, decades per alpha in auto mode
   inner_cv_strategy: logo  # logo, group_kfold or stratified_group_kfold
   inner_cv_n_splits: 5  # integer >= 2 for k-fold methods

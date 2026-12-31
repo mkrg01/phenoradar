@@ -1,12 +1,14 @@
 # Combining expression and amino-acid predictions
 
-Pair two `full_run` directories for the same samples and trait. Use the
-same split plan and training subset.
+Use `combine` to compare expression, amino-acid and combined predictions
+on the same samples. The [combined probability](methods.md#combining-predictions)
+comes from averaging the two models' logits. Start with two `full_run`
+directories for the same trait, split plan and training subset.
 
 ## Try the bundled example
 
 Start with `pr` and `runs/amino_acid` from the
-[quickstart](quickstart.md#fit-the-bundled-examples). The companion
+[quickstart](quickstart.md). The companion
 [expression example](../examples/paired_expression.yml) uses the same
 six samples and three blocks. The main expression example uses different IDs.
 
@@ -24,8 +26,8 @@ This example has no prediction targets, so only CV metrics are available.
 ## Choose conditions
 
 With one condition per source, `combine` uses that pair automatically.
-The training defaults pair Weighted Ridge with Weighted LASSO, each with
-its own selected λ. Existing runs keep the models they were trained with.
+In the bundled example, the expression model uses Weighted Ridge and
+the amino-acid model uses Weighted LASSO. Each has its own selected λ.
 
 If a source contains multiple conditions, add `-c pair.yml` to `combine`
 and select one exact name per source. See the [example YAML](../examples/combine.yml).
@@ -61,6 +63,6 @@ in explicit plans. Learning-curve studies are unsupported.
 - Open `figures/index.html` and filter by condition, or redraw the
   [figures](figures.md) with `plot`.
 
-The [pooling rule](methods.md#combining-predictions) uses saved logits.
-There is no refit, in-sample loss estimate or combined model file. Keep
-both original runs for model reuse and for OG or site-level interpretation.
+Keep both original runs for model reuse and for OG or site-level
+interpretation. The comparison uses saved predictions and produces no
+combined model file.

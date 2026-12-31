@@ -1,9 +1,9 @@
 # Training and model selection
 
-Generate a complete commented template with the [quickstart](quickstart.md).
-The examples here are settings to edit within a training YAML. The current
-templates are [expression](../examples/run_expression.yml) and
-[amino acid](../examples/run_amino_acid.yml).
+Start with the [expression](../examples/run_expression.yml) or
+[amino-acid](../examples/run_amino_acid.yml) template. The
+[quickstart](quickstart.md#use-your-own-data) shows how to generate your
+own copy. Edit the corresponding sections in that file.
 
 ## Stages
 
@@ -39,18 +39,18 @@ Use `cv_only` for studies with explicit training sizes.
 | Training input reuse | `log_cache_mib: 256` | `input_cache_mib: 6144` |
 | `model_selection.cache_mib` | 512 | 1536 |
 
-Each template tunes λ for one model. Omitting `regularization` uses the
-mode default. Set `regularization: ridge` explicitly to replay an older
-amino-acid configuration that omitted the penalty.
-`conditions` is a list of separately reported models. Candidates within
-one condition compete for selection. To compare weighted and unweighted
-models, copy a condition, change its name and set `feature_weighting: none`.
-This keeps the sample loss weights and normalization method unchanged.
-Tune λ separately for each condition. If you used a fixed λ for unweighted
-amino-acid models before RMS scaling, retune it on the normalized design.
-With cross weighting, every training split (including inner CV) needs
-at least one group containing both states after subsetting. See
-[Methods](methods.md#cross-block-feature-weights).
+Each entry in `conditions` defines a model with its own results.
+PhenoRadar selects λ separately for each condition. If you omit
+`regularization`, the mode determines the default penalty.
+
+Both default models use [cross-block feature weights](methods.md#cross-block-feature-weights).
+Every training set, including each inner CV split, needs at least one
+group containing both states after subsetting.
+
+To measure the effect of feature weighting, copy a condition, give it a
+distinct name and set `feature_weighting: none`. Both conditions use the
+same sample weights and normalization method. Tune λ for each because
+feature weighting changes the scale of the predictors.
 
 ## Select groups
 
@@ -185,10 +185,6 @@ model_selection:
   This heuristic can miss a better minimum beyond the evaluated range.
   For explicit lists, extensions use three equal log intervals per decade.
 
-To reproduce the previous automatic search, use `lambda_search: auto`
-with `min: 0.0001`, `max: 1`, three intervals per decade and three extensions.
-Switching to `auto` alone starts from the configured grid.
-
 For each outer fold and final fit, PhenoRadar warns if the selected λ
 or ratio is the smallest or largest evaluated for the chosen α. This
 includes ties and `one_se` choices. A single λ has no boundary warning.
@@ -238,8 +234,8 @@ Run these examples on the same labels and groups. Each compares Block all,
 Pair all and Pair one with and without weighting for the three penalties.
 
 ```sh
-./target/release/phenoradar run -c examples/expression_study.yml --out runs/expr-study
-./target/release/phenoradar run -c examples/amino_acid_study.yml --out runs/aa-study
+"$pr" run -c examples/expression_study.yml --out runs/expr-study
+"$pr" run -c examples/amino_acid_study.yml --out runs/aa-study
 ```
 
 Use the same metadata, split, study sizes, seed and repeats. Check

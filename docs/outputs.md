@@ -1,19 +1,23 @@
 # Results and saved runs
 
-Paths are relative to one run. Start with the checks below after the
-[quickstart](quickstart.md). Omit the file extension when using a table key.
+Start with the expression run from the [quickstart](quickstart.md).
+Paths below are relative to the run directory. Use `inspect --table`
+with a table key to read a report as plain TSV, even when the file is
+compressed.
 
 ```sh
-./target/release/phenoradar inspect runs/expression --summary --verify
-./target/release/phenoradar inspect runs/expression --table cv/condition_metrics
-./target/release/phenoradar inspect runs/expression --table model/selection
+"$pr" inspect runs/expression --summary --verify
+"$pr" inspect runs/expression --table cv/condition_metrics
+"$pr" inspect runs/expression --table model/selection
 ```
 
 | Question | Start here |
 |---|---|
 | Which samples were used? | `cv/split_manifest`, `model/split_manifest` |
+| What did the model predict for each held-out sample? | `cv/prediction_cv` |
 | How well did held-out groups score? | `cv/condition_metrics`, `cv/metrics_by_validation_group` |
-| Which penalty won? | Rows with `selected=true` in `cv/selection` and `model/selection` |
+| Which penalty did each fit select? | Rows with `selected=true` in `cv/selection` and `model/selection` |
+| What did the final model predict for each target? | `prediction/prediction` and `prediction/targets` |
 | Which OGs mattered? | `model/feature_importance`, `cv/feature_stability` |
 | What supports one prediction? | [Contribution tables and block removal](prediction.md) |
 | How can I reuse this fit? | `model/model.prm` and [target inputs](prediction.md) |
@@ -58,11 +62,12 @@ time excludes the active step. The model step includes any automatic
 predictions. The summary shows up to five warnings. See `run_metadata.json`
 for all recorded warnings.
 
-To continue an interrupted or failed workflow, repeat the same command with
-the original output directory and add `--resume`.
+To continue an interrupted or failed run, repeat the same command with
+the original output directory and add `--resume`. For a completed run,
+use `inspect` to read the results or choose a new directory to rerun it.
 
 ```sh
-./target/release/phenoradar run -c analysis.yml --out runs/my-study --resume
+"$pr" run -c analysis.yml --out runs/my-study --resume
 ```
 
 Keep `.phenoradar/` in place. Resuming requires the same executable, YAML,
@@ -81,8 +86,8 @@ including compressed reports.
 
 ## Compress reports
 
-Analysis reports default to Zstandard compression, including when the setting
-is omitted. Look for `.tsv.zst` when a report is listed as `.tsv`. Index
+Analysis reports default to Zstandard compression. Look for `.tsv.zst`
+when a report is listed as `.tsv`. Index
 files such as `artifacts.tsv` remain plain.
 Set `output_compression: none` at the top level of the YAML to write plain
 TSV and retain gzip for the optional site-means audit.

@@ -1,7 +1,8 @@
 # PhenoRadar user guide
 
-Start with the [two runnable examples](quickstart.md). For an earlier
-Python analysis, follow the [v0.10.0 migration guide](migration.md).
+Follow the [quickstart](quickstart.md) to run the expression and amino-acid
+examples, or [create a configuration for your data](quickstart.md#use-your-own-data).
+Commands throughout the guides use [`"$pr"` for the executable](quickstart.md#set-up-the-command).
 
 | Task | Guide |
 |---|---|
@@ -16,9 +17,5 @@ Python analysis, follow the [v0.10.0 migration guide](migration.md).
 | Map sites to reference structures and draw them with PyMOL | [Protein structures](structures.md) |
 | Describe the analysis in a manuscript | [Statistical methods](methods.md) |
 | Choose solvers or manage memory and disk caches | [Implementation notes](implementation.md) |
-
-The templates tune λ for Weighted Ridge (expression) and Weighted LASSO
-(amino acids). To search over both α and λ, set `regularization: elastic_net`
-and supply an [α grid](configuration.md#conditions-and-penalties).
 
 [Project overview](../README.md)

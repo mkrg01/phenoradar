@@ -1,21 +1,35 @@
 # Run a complete analysis
 
-Run these examples from the extracted archive or the repository root.
-Training, prediction and SVG plots run without Python, R or glmnet.
-Rendering protein structures is an optional step that requires PyMOL.
+Use the bundled datasets to evaluate predictions on held-out groups,
+save a fitted model and score new samples.
+
+## Set up the command
+
+The guides use `"$pr"` to run PhenoRadar. For a [downloaded archive](../README.md#prebuilt-downloads),
+open a terminal in the extracted directory and set `pr` to the executable.
+
+```sh
+pr=./phenoradar
+```
+
+For a [source build](../README.md#build-from-source), use the repository
+root and the `pr` value from the build instructions.
+
+Run the commands below in the same shell. Choose a fresh output directory
+for each analysis. If your data are ready, you can go directly to
+[creating a training configuration](#use-your-own-data).
 
 ## Fit the bundled examples
 
-[Download the archive](../README.md#prebuilt-downloads) or
-[build from source](../README.md#build-and-run) first. Use the executable
-in your installation directory. If you downloaded the archive and are
-reading this guide on GitHub, set `pr=./phenoradar` instead.
+Each example uses three groups. PhenoRadar holds out one group at a time
+to evaluate predictions. Within the two training groups, a second round
+of cross-validation (CV) selects the penalty strength λ. The final model
+selects λ again using all three groups.
 
-```sh
-pr=./target/release/phenoradar
-```
-
-Use a fresh output directory for each analysis.
+| Example | Training data | Default model |
+|---|---|---|
+| [Expression](../examples/run_expression.yml) | 10 labeled samples with orthogroup TPMs | Weighted Ridge |
+| [Amino acid](../examples/run_amino_acid.yml) | 6 labeled samples with aligned protein sequences | Weighted LASSO |
 
 ```sh
 "$pr" validate -c examples/run_expression.yml
@@ -24,9 +38,14 @@ Use a fresh output directory for each analysis.
 "$pr" run -c examples/run_amino_acid.yml --out runs/amino_acid
 ```
 
-Each example holds out one of three groups at a time. For each training
-set, inner cross-validation selects λ. The final model repeats
-selection on all labeled groups. Check the saved outputs before reusing it.
+These small examples can trigger warnings about selecting the smallest
+λ on the grid. On your own data, check the [search limits](configuration.md#lambda-search)
+when this happens.
+
+## Check the results
+
+Verify the saved files, display the expression scores and export the
+amino-acid model selection table.
 
 ```sh
 "$pr" inspect runs/expression --summary --verify
@@ -35,25 +54,18 @@ selection on all labeled groups. Check the saved outputs before reusing it.
 "$pr" inspect runs/amino_acid --table model/selection > selection.tsv
 ```
 
-## Check the results
-
 1. Open `runs/expression/figures/index.html`. Search for `confusion matrix`
-   or select `cv` for all held-out results. The expression example has ten
-   validation samples across three groups. Its scores illustrate the workflow.
+   or select `cv` for all held-out results. The matrix shows observed
+   states in rows and predicted states in columns.
 2. Read `cv/condition_metrics`. The `macro` row averages fold scores and
    the `pooled` row scores all validation predictions together. They can
    differ when folds vary in size. Use outer CV to assess generalization.
-3. In `model/selection`, locate `selected=true` and check the final
+3. In `selection.tsv`, locate the row with `selected=true` and check the final
    [selection curve](figures.md#model-selection-and-learning-curves).
    Compare `lambda_value` with the selected rows in `cv/selection`.
    The final fit can choose a different λ from the outer folds.
 4. When present, `figures/evidence.tsv` links errors and unlabeled positive
    calls to individual plots. Search the gallery for a sample ID.
-
-On these small examples, warnings about selecting the smallest λ are
-expected. The run still completes. On your own data, review the
-[search limits](configuration.md#lambda-search) if a selected λ is at
-either end of the grid.
 
 To [combine both modes](combine.md), use the companion expression
 example with the same six samples as the amino-acid run. The two
@@ -61,9 +73,9 @@ independent examples above use different sample IDs.
 
 ## Score new samples
 
-Use a target YAML matching the training mode. The saved model contains
-the training transformations. Check the [coverage reports](prediction.md)
-before interpreting calls.
+Use the expression model saved in `runs/expression/model/model.prm`.
+The [target YAML](../examples/targets_expression.yml) points to the
+new samples. The model applies the transformations learned during training.
 
 ```sh
 "$pr" validate -c examples/targets_expression.yml --model runs/expression/model/model.prm
@@ -71,23 +83,24 @@ before interpreting calls.
 "$pr" inspect runs/new --table prediction/prediction
 ```
 
-See [amino-acid prediction](prediction.md#save-and-apply-amino-acid-models)
-for the alignment requirements.
+Check the [coverage reports](prediction.md) before interpreting calls.
+For [amino-acid prediction](prediction.md#save-and-apply-amino-acid-models),
+the new sequences must use the training alignment columns.
 
 ## Use your own data
 
-Generate editable templates. Choose `amino_acid` in both commands for
-alignments. With no `--out`, `config` prints the YAML and analyses create
-a unique directory under `runs/`.
+Generate a training template for your data. Use `--feature-mode amino_acid`
+for protein alignments. For prediction with a saved model, generate a
+[target configuration](prediction.md) separately.
 
 ```sh
 "$pr" config --feature-mode expression --out analysis.yml
-"$pr" config --feature-mode expression --execution-stage predict --out targets.yml
 ```
 
-1. Set [input paths](input-format.md) or use `prep_run` for phenoradar_prep
-   0.9.0. Paths in YAML are relative to its directory. Command-line paths
-   are relative to the working directory.
+1. In `analysis.yml`, set [input paths](input-format.md) or use
+   [`prep_run`](input-format.md#read-a-phenoradar_prep-analysis).
+   PhenoRadar resolves paths in the YAML relative to that file and
+   command-line paths relative to the working directory.
 2. Set the trait and group columns. Keep runs of one species together.
    Both default models need a block containing both states in every
    training set. Nested leave-one-group-out CV needs at least three

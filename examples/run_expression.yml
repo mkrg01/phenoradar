@@ -63,7 +63,6 @@ conditions:
 model_selection:
   cache_mib: 512  # nonnegative integer MiB for inner CV, 0 disables this cache
   lambda_search: fixed  # fixed (default) or auto, applies to lambda grids and lists
-  # For the previous auto search, also set min: 0.0001 and max: 1.
   max_lambda_extensions: 3  # positive integer, decades per alpha in auto mode
   inner_cv_strategy: logo  # logo, group_kfold or stratified_group_kfold
   inner_cv_n_splits: 5  # at least two for k-fold methods

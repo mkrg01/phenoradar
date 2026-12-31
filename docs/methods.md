@@ -1,8 +1,8 @@
 # Statistical methods
 
-These definitions describe the Rust implementation. Defaults below refer
-to the [training templates](configuration.md). Use the saved settings and
-selection tables when reporting an actual analysis.
+The [training templates](configuration.md#defaults-by-mode) define the
+defaults used here. To report your analysis, use the saved settings and
+selection tables with the [reporting checklist](#reporting-checklist).
 
 ## Samples and training weights
 

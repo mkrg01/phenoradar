@@ -22,9 +22,10 @@ Standard Cargo builds remain standalone.
 
 ## Elastic Net solver in both modes
 
-For 0 < α < 1, Elastic Net defaults to `dual_newton` in `run` and `fit`.
-Set `elastic_net: prox_newton` under `sparse_solver` to reproduce the
-previous solver choice.
+For 0 < α < 1, `sparse_solver.elastic_net` selects the solver for both
+tuning and refitting. Choose `dual_newton` (default) or `prox_newton`.
+LASSO uses proximal Newton. [Ridge](#ridge-solver-in-both-modes) has
+its own setting.
 
 ```yaml
 sparse_solver:
@@ -60,8 +61,7 @@ sparse_solver:
   Newton resumes from the last valid coefficients for the rest of that λ.
   The next λ can use the dual solver again.
 
-The choice applies to both tuning and refitting. LASSO always uses
-proximal Newton. Ridge has its own setting below. In fitted model tables,
+In fitted model tables,
 `solver` records `dual_newton` or `dual_newton_fallback` for the dual
 option. Both modes label proximal Newton fits `prox_newton`.
 

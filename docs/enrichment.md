@@ -1,8 +1,12 @@
 # Functional and cell-type enrichment
 
-Add a top-level `enrichment` section to either run template. To test a new
-source, method or draw count after fitting, use the same section in a separate
-YAML. Omit unused sources.
+Enrichment tests ask whether a functional term or cell type accounts for
+more feature importance than expected by chance. The units are orthogroups
+(OGs) for expression and alignment sites for amino acids.
+
+Add a top-level `enrichment` section to either training template. To run
+the tests after fitting, put the same section in a separate YAML. Omit
+unused sources.
 
 ```yaml
 enrichment:
@@ -19,10 +23,13 @@ fit 999,999. Set one positive integer (for example, `n_draws: 9999`) to use
 the same count in both stages. A mapping must include both positive counts.
 Cell types always use permutations, even with `method: hypergeometric`.
 
+To try enrichment on the [quickstart](quickstart.md) expression run,
+use the [bundled annotations and settings](../examples/enrichment.yml).
+
 ```sh
-./target/release/phenoradar enrich runs/expression -c examples/enrichment.yml --out runs/review
-./target/release/phenoradar inspect runs/review --table cv/enrichment_stability > stability.tsv
-./target/release/phenoradar plot runs/review --out revised_enrichment
+"$pr" enrich runs/expression -c examples/enrichment.yml --out runs/review
+"$pr" inspect runs/review --table cv/enrichment_stability > stability.tsv
+"$pr" plot runs/review --out revised_enrichment
 ```
 
 - `scope: auto` uses the stages of the run. Choose `cv`, `final` or `both`
@@ -34,10 +41,11 @@ Cell types always use permutations, even with `method: hypergeometric`.
   annotation sources. The standalone YAML also accepts `threads` (default 1),
   `figures` and `output_compression` (inherited from the run).
 - Expression CV needs `cv_importance: true`. Amino-acid fits use all rows
-  of `site_importance.tsv`. With `write_feature_reports: false`, the shared
-  workflow saves `site_scores.tsv` for final models and for ordinary CV with
-  `cv_importance: true`. Enabling CV enrichment sets that default. Earlier
-  amino-acid runs without site scores cannot be reconstructed from OG ranks.
+  of `site_importance.tsv`. With `write_feature_reports: false`, PhenoRadar
+  saves `site_scores.tsv` for final models and for ordinary CV with
+  `cv_importance: true`. Enabling CV enrichment sets that default.
+  Standalone amino-acid enrichment requires site scores. OG ranks alone
+  cannot recover them.
 - CV tests use only the selected outer fits. Each fold has its own retained
   background, including zero scores, and its own multiple-testing correction.
   See `cv/enrichment_by_fold.tsv` and `cv/enrichment_background.tsv`.
@@ -54,9 +62,9 @@ Cell types always use permutations, even with `method: hypergeometric`.
 
 ## Expression coefficient groups
 
-Set `enrichment.coefficient_groups` to `[all, positive, negative]` or any
-nonempty subset. The default `[all]` keeps the original tables and figures.
-Amino-acid models support only `[all]`.
+The default `enrichment.coefficient_groups: [all]` pools both coefficient
+signs. For expression, choose any nonempty subset of `[all, positive, negative]`
+to test signs separately. Amino-acid models support only `[all]`.
 
 Each fit uses its own coefficient signs. Positive coefficients increase the
 fitted log odds of class 1 as expression rises, conditional on the other

@@ -2,9 +2,10 @@
 
 ## Binary ancestral states and unknown tips
 
-Uncomment `phylogeny` in either template for `full_run`, `final_fit` or
-`predict`. The calculation runs once per tree in Rust. Omit the section
-to skip it. It never changes molecular training, selection or prediction.
+Use a rooted species tree and known trait states to estimate the states of
+ancestors and unlabeled tips. Enable `phylogeny` in either template for
+`full_run`, `final_fit` or `predict`. PhenoRadar computes the tree
+estimates separately and uses them only for comparison.
 
 ```yaml
 phylogeny:
@@ -29,11 +30,12 @@ and external tests, are references for this separate analysis. An enabled final 
 or `phylogeny.reference_traits` (TSV columns `leaf_name`, `state`). Use 0 or 1
 for known states and blank or NA for missing states. Shared labels must agree.
 
-To reconstruct a tree separately, optionally comparing existing predictions,
-use the following command. Omit `--run` for reconstruction alone.
+To compare tree estimates with the [quickstart](quickstart.md) expression
+predictions, supply a tree and a trait table with matching IDs.
+Omit `--run` for reconstruction alone.
 
 ```sh
-./target/release/phenoradar asr --tree species.nwk --traits traits.tsv --model ER --run runs/expression --out runs/tree
+"$pr" asr --tree species.nwk --traits traits.tsv --model ER --run runs/expression --out runs/tree
 ```
 
 Under `phylogeny/`, `model.tsv` gives the fitted rates and log likelihood.
@@ -87,7 +89,7 @@ Zooming keeps the full-tree estimates and expression scale.
 Set `top_features` before fitting to save up to that many OGs, or 0 to omit
 them. Plotting can show fewer. Keep `tree_feature_key.tsv` with `model.prm`
 for new targets. The saved `tree_features.tsv` under `model/` or `prediction/`
-provides the display values. Older runs and amino-acid fits with feature
-reports disabled can still display predictions without these columns.
+provides the display values. If this table is absent, the tree shows
+predictions without feature columns.
 
 [All guides](guide.md)

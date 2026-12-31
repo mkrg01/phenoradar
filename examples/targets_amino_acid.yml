@@ -19,7 +19,7 @@ dataset:
     alignment_dir: aa_targets/alignments
     aggregation: tpm_weighted_frequency  # tpm_weighted_frequency (default) or aa_frequency, match training
     # Weighted aggregation reads tpm= from each FASTA header.
-    # For older inputs, an explicit table takes precedence over header tags.
+    # A separate copy-weight table takes precedence over header tags.
     # sequence_tpm_path: aa_targets/sequence_tpm.tsv
 
 # Optional OrthoDB table from phenoradar_prep. Predict also checks next to model.prm.
