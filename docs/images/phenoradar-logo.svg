@@ -11,8 +11,8 @@
   </style>
   <defs>
     <linearGradient id="shoal" x2="0" y2="1">
-      <stop stop-color="#86aed1"/>
-      <stop offset="1" stop-color="#5d88b4"/>
+      <stop stop-color="#879eb1"/>
+      <stop offset="1" stop-color="#647583"/>
     </linearGradient>
     <linearGradient id="sweep" gradientUnits="userSpaceOnUse" x1="282" y1="260" x2="255" y2="199">
       <stop stop-color="#00f5ad" stop-opacity=".56"/>
@@ -41,7 +41,7 @@
   <circle cx="285" cy="264" r="183" fill="#01031e"/>
   <g fill="url(#shoal)">
     <!-- Female guppy -->
-    <path opacity=".7" d="M331 147 Q360 126 383 158 Q386 162 381 161 Q369 159 358 166Z
+    <path opacity=".75" d="M331 147 Q360 126 383 158 Q386 162 381 161 Q369 159 358 166Z
              M287 187 Q297 207 311 209 Q315 209 313 205 L306 190Z
              M325 194 Q333 212 352 216 Q357 217 354 212 L348 194Z
              M388 184 C410 204 432 199 437 212 Q444 231 426 254
@@ -51,7 +51,7 @@
              C283 209 243 165 234 132Z"/>
     <!-- Japanese lumpsucker -->
     <g transform="translate(134 289) rotate(-39)">
-      <path opacity=".7" d="M42 -31 C52 -59 78 -65 74 -27Z
+      <path opacity=".75" d="M42 -31 C52 -59 78 -65 74 -27Z
                M79 -20 Q100 -40 106 -7Z M76 18 Q98 31 106 5Z
                M102 -8 Q114 -8 129 -18 Q141 -23 142 -2 Q143 23 130 17
                Q115 8 102 7Z"/>
@@ -59,7 +59,7 @@
                Q114 -2 110 7 Q99 8 88 20 Q78 44 54 38 C24 42 1 28 0 0Z"/>
     </g>
     <!-- Three-spined stickleback -->
-    <path opacity=".68" d="M231 368 C249 357 258 332 267 337 Q272 340 276 356 L267 369Z
+    <path opacity=".73" d="M231 368 C249 357 258 332 267 337 Q272 340 276 356 L267 369Z
              M232 382 Q256 419 267 390 L250 373Z"/>
     <path d="M191 393 Q181 373 190 351 Q192 347 196 350
              C218 371 221 371 271 352 L271 342 L279 350
