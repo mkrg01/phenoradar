@@ -1,5 +1,5 @@
 <h1 align="center">
-  <img src="docs/images/phenoradar.svg" width="420" alt="PhenoRadar">
+  <img src="docs/images/phenoradar-logo.svg" width="420" alt="PhenoRadar">
 </h1>
 
 PhenoRadar predicts a binary trait across species from orthogroup expression
