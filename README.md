@@ -2,18 +2,21 @@
   <img src="docs/images/phenoradar-logo.svg" width="420" alt="PhenoRadar">
 </h1>
 
-**PhenoRadar** predicts binary traits across species from gene expression
-profiles or aligned protein sequences.
+**PhenoRadar** helps discover previously unrecognized occurrences of a
+trait across the tree of life.
 
-It uses [trait labels and phylogenetic groups](docs/input-format.md#metadata-and-training-subsets)
-to fit a regularized logistic regression model. By default, it compares
-related species with and without the trait, [giving more weight](docs/methods.md#cross-block-feature-weights)
-to differences that recur across lineages.
+The standard workflow uses [phenoradar_prep](https://github.com/mkrg01/phenoradar_prep)
+to prepare gene expression profiles or aligned protein sequences, together
+with [trait labels and phylogenetic groups](docs/input-format.md#metadata-and-training-subsets).
 
-PhenoRadar [ranks orthogroups or amino acid sites](docs/methods.md#importance-and-enrichment)
-by predictive importance. For species with unknown phenotypes, it estimates
-the probability that the trait is present and shows [which features
-contribute most to each prediction](docs/prediction.md#interpret-predictions).
+PhenoRadar learns from molecular differences between related species with
+and without the trait. Its [phylogenetically informed weighting scheme](docs/methods.md#cross-block-feature-weights)
+emphasizes differences that recur across lineages when fitting a
+regularized logistic regression model.
+
+The resulting model highlights [informative orthogroups or amino acid sites](docs/methods.md#importance-and-enrichment)
+and [predicts which species](docs/prediction.md#interpret-predictions)
+in unexplored lineages may share the trait.
 
 ## Get started
 
