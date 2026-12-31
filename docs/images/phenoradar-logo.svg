@@ -11,8 +11,8 @@
   </style>
   <defs>
     <linearGradient id="shoal" x2="0" y2="1">
-      <stop stop-color="#96b3ef"/>
-      <stop offset="1" stop-color="#81a2df"/>
+      <stop stop-color="#86aed1"/>
+      <stop offset="1" stop-color="#5d88b4"/>
     </linearGradient>
     <linearGradient id="sweep" gradientUnits="userSpaceOnUse" x1="282" y1="260" x2="255" y2="199">
       <stop stop-color="#00f5ad" stop-opacity=".56"/>
