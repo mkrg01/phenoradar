@@ -15,7 +15,7 @@ text{font-family:"Helvetica Neue",Helvetica,Arial,"Liberation Sans",sans-serif;t
 <text x="214" y="88.57" font-size="16" fill="var(--ink)" font-weight="535" style="text-anchor:middle" >Block ID</text>
 <text x="333" y="79.42" font-size="17" fill="var(--ink)" font-weight="535" style="text-anchor:middle" >Orthogroup</text>
 <text x="333" y="98.42" font-size="17" fill="var(--ink)" font-weight="535" style="text-anchor:middle" >expression</text>
-<text x="417" y="88.57" font-size="16" fill="var(--mut)" font-weight="420" style="text-anchor:middle" font-style="italic">or</text>
+<text x="415" y="88.57" font-size="16" fill="var(--mut)" font-weight="420" style="text-anchor:middle" font-style="italic">and/or</text>
 <text x="497" y="79.42" font-size="17" fill="var(--ink)" font-weight="535" style="text-anchor:middle" >Amino-acid</text>
 <text x="497" y="98.42" font-size="17" fill="var(--ink)" font-weight="535" style="text-anchor:middle" >alignment</text>
 <rect x="80" y="108" width="166" height="65" rx="3" fill="var(--band)" />

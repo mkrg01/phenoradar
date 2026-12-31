@@ -1,17 +1,20 @@
 # Input formats
 
-Use `feature_mode: expression` for one value per sample and orthogroup
-(OG) or `feature_mode: amino_acid` for one aligned protein FASTA per OG.
-Provide sample-level metadata in both modes. If a species has multiple
-runs, include the run accession in each sample ID. Set input paths relative
-to the [training YAML](quickstart.md#use-your-own-data). Paths inside
-`run.json` are relative to that manifest.
+Use [phenoradar_prep](https://github.com/mkrg01/phenoradar_prep) to
+process RNA-seq reads and [import the results](#read-a-phenoradar_prep-analysis).
+If you already have processed data, supply
+[sample metadata](#metadata-and-training-subsets) and either an
+[expression table](#expression) or [protein alignments](#amino-acid-alignments).
+Use one sample ID per run in every file. TSV and FASTA inputs can be
+plain, gzip (`.gz`) or Zstandard (`.zst`).
 
 ## Read a phenoradar_prep analysis
 
-For phenoradar_prep 0.9.0 (input version 2), replace the generated
-`dataset` block with the following settings. Keep `feature_mode`,
-`conditions` and other analysis options. Set the trait column for your data.
+In the [training YAML](quickstart.md#use-your-own-data), replace the
+example `dataset` block with the following settings for a
+[version 2 manifest](https://github.com/mkrg01/phenoradar_prep/blob/main/docs/guide/phenoradar.md)
+from `phenoradar_prep`. Keep `feature_mode`, `conditions` and the other
+analysis options. Replace `C4` with your binary trait column.
 
 ```yaml
 prep_run: path/to/analysis/run.json
@@ -21,64 +24,58 @@ dataset:
     split_group_col: phylogenetic_block_id
 ```
 
-`prep_run` also accepts the analysis directory. The manifest supplies
-the metadata, sample key and mode-specific file paths relative to
-`run.json`. The default split column is `phylogenetic_block_id`.
-Choose the correct suffixed column if several trees are available.
-Keep all runs of a species in the same validation group. For prediction,
-replace the explicit target inputs with `prep_run` alone. The selected
-mode and the model's aggregation method must agree.
+`prep_run` accepts the path to `run.json` or its directory. Paths in
+the YAML are relative to the YAML file. Paths in the manifest are
+relative to `run.json`. PhenoRadar reads `metadata/species_metadata.tsv`
+and matches samples by `species`, which includes the run accession.
 
-- Expression uses `orthogroups/expression/tpm.tsv.zst`. The long table
-  contains `species`, `orthogroup` and `tpm`. Values already use the
-  OG-mapped total as their denominator and are read unchanged.
-- Amino acids use `orthogroups/alignments/{orthogroup}.faa.zst`.
-  Copy weights come from the original target TPM in each FASTA header.
-- Use explicit paths for custom files, KO tables or datasets without a
-  version 2 manifest.
-  TSV and FASTA readers stream plain, gzip (`.gz`) and Zstandard (`.zst`)
-  inputs. Keep the run accession in every sample ID.
+| `feature_mode` | Input from the manifest | Values |
+|---|---|---|
+| `expression` | `orthogroups/expression/tpm.tsv.zst` | Orthogroup (OG) TPMs rescaled over mapped targets |
+| `amino_acid` | `orthogroups/alignments/{orthogroup}.faa.zst` | Aligned sequences with original per-copy TPMs in FASTA headers |
 
-After editing the template, validate the matched sample IDs, trait counts
-and split sizes before fitting. For example, with the YAML saved as
-`analysis.yml`, run the following commands.
-
-```sh
-"$pr" validate -c analysis.yml
-"$pr" run -c analysis.yml --out runs/my-study
-```
-
-For Pair one, also set `training_subset_col: representative_pair_id` in
-the condition if that is the representative column in your metadata.
+For custom data, KO tables or analyses without a version 2 manifest,
+set the input paths explicitly. To apply a saved model to another
+analysis, use a [prediction configuration](prediction.md#score-a-new-dataset).
 
 ## Metadata and training subsets
 
-In this tab-separated example, both runs of `Plant_alpha` belong to
-block A. Only RUN1 represents that species in Pair one.
+Set `trait_state_col` to the column containing the trait labels.
+Use `1` for presence and `0` for known absence. When reusing archived
+RNA-seq data, leave the label blank or use `NA` if the trait status
+is unknown.
 
 ```tsv
-species	C4	phylogenetic_block_id	representative_pair_id
-Plant_alpha_RUN1	0	A	A1
-Plant_alpha_RUN2	0	A	NA
-Plant_beta_RUN3	1	A	A1
-Plant_gamma_RUN4	0	B	B1
-Plant_delta_RUN5	1	B	B1
+species	C4	phylogenetic_block_id	contrast_pair_id	representative_pair_id
+Plant_alpha_RUN1	0	A	A	A
+Plant_alpha_RUN2	0	A	A	NA
+Plant_beta_RUN3	1	A	A	A
+Plant_gamma_RUN4	0	B	B	B
+Plant_delta_RUN5	1	B	B	B
+Plant_epsilon_RUN6	0	C	C	C
+Plant_zeta_RUN7	1	C	C	C
+Plant_eta_RUN8	0	C	NA	NA
+Plant_theta_RUN9	NA	NA	NA	NA
+Plant_iota_RUN10	1	NA	NA	NA
 ```
 
-This example illustrates column roles. The default nested
-leave-one-group-out analysis needs at least three usable groups.
+With the default split, the first eight samples enter grouped
+cross-validation. Both runs of `Plant_alpha` stay together. The final
+model scores `Plant_theta_RUN9` as an unlabeled candidate
+(`discovery_inference`) and `Plant_iota_RUN10` as a labeled
+`external_test` sample. Check the [sample pools](outputs.md#sample-pools)
+with `validate` before training.
 
-- Metadata is a TSV with unique sample IDs, a 0/1 trait and group IDs.
-  Training requires a label and a group. Blank and NA mean missing.
-  Group IDs must contain no whitespace. Quote numeric group IDs in YAML
-  to preserve their spelling.
-- A condition uses every training sample unless `training_subset_col` names
-  a column. Only rows with nonempty values other than NA qualify. For
-  Pair one, mark exactly one representative per block and state upstream.
-  All conditions validate on the same labeled members of each held-out group.
-  Each training group needs eligible rows. Both `cross` (expression) and
-  `site_cross` (amino acids) require at least one training group with both
-  labels in every fit, including inner CV.
+- Sample IDs must be unique. Keep all runs of a species in one group.
+  Group IDs cannot contain whitespace. Quote numeric IDs in YAML to
+  preserve their spelling.
+- `split_group_col` defaults to `phylogenetic_block_id` with `prep_run`.
+  If several trees are available, choose the [matching columns](https://github.com/mkrg01/phenoradar_prep/blob/main/docs/guide/phenoradar.md#validation-groups),
+  for example `phylogenetic_block_id_phenotyped` and `contrast_pair_id_phenotyped`.
+- The last two columns are optional. `Plant_eta_RUN8` belongs to block C
+  but lies outside its contrast pair. Both `Plant_alpha` runs belong to
+  pair A, but only RUN1 represents that side of the pair. See
+  [training subsets](configuration.md#select-groups) to compare these choices.
 
 In either mode, set `dataset.metadata.exclude_col: exclude` to use a TSV
 flag before splitting or scoring. For standalone expression prediction use
@@ -87,9 +84,8 @@ false, no, NA and blank retain it (case insensitive). Other flags fail.
 Keep unique IDs and valid input records, including sequence TPMs for
 excluded copies. Single-state blocks remain in the specified split.
 
-See [sample pools](outputs.md#sample-pools) for the roles of missing
-labels and group IDs. A summary column such as `family` can label plots
-independently of the split.
+A summary column such as `family` can label plots independently of
+the split.
 
 ## Expression
 

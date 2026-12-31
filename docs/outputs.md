@@ -17,10 +17,35 @@ compressed.
 | What did the model predict for each held-out sample? | `cv/prediction_cv` |
 | How well did held-out groups score? | `cv/condition_metrics`, `cv/metrics_by_validation_group` |
 | Which penalty did each fit select? | Rows with `selected=true` in `cv/selection` and `model/selection` |
-| What did the final model predict for each target? | `prediction/prediction` and `prediction/targets` |
-| Which OGs mattered? | `model/feature_importance`, `cv/feature_stability` |
-| What supports one prediction? | [Contribution tables and block removal](prediction.md) |
-| How can I reuse this fit? | `model/model.prm` and [target inputs](prediction.md) |
+| What did the final model predict for each target? | `prediction/prediction` and [sample pools](#sample-pools) |
+| Which OGs and amino-acid sites mattered across samples? | `model/feature_importance`, `model/site_importance` and [fold stability](#outer-fold-og-importance-in-both-modes) |
+| What supports one prediction? | [Contributions](prediction.md#interpret-predictions) and [sensitivity to block removal](prediction.md#sensitivity-to-individual-training-blocks) |
+| How can I reuse this fit? | `model/model.prm` and [target inputs](prediction.md#score-a-new-dataset) |
+
+## Feature weights, importance and contributions
+
+- **Weight** describes how consistently a feature distinguishes the two
+  trait states across training blocks. The default models use these
+  [weights](methods.md#cross-block-feature-weights) to scale predictors
+  before fitting.
+- **Importance** measures how much a feature's contribution varies across
+  training samples. Use the [normalized rankings](methods.md#importance-and-enrichment)
+  to identify influential OGs or sites. A high rank alone gives no direction.
+- **Contribution** shows how much a feature raises or lowers the log odds
+  of state 1 for one sample. A highly ranked feature can contribute very
+  little to an individual prediction.
+
+Compare the final rankings in the [bundled runs](quickstart.md#fit-the-bundled-examples).
+
+```sh
+"$pr" inspect runs/expression --table model/feature_importance
+"$pr" inspect runs/amino_acid --table model/site_importance
+```
+
+The expression model ranks `up` first. In the amino-acid model, the
+top site is position 1 of `OG1`. Positions refer to alignment columns,
+starting at 1. Use [structure mapping](structures.md) to locate a site
+in a reference protein.
 
 ## Reuse a result directory
 

@@ -1,9 +1,29 @@
 # Combining expression and amino-acid predictions
 
-Use `combine` to compare expression, amino-acid and combined predictions
-on the same samples. The [combined probability](methods.md#combining-predictions)
-comes from averaging the two models' logits. Start with two `full_run`
-directories for the same trait, split plan and training subset.
+Use `combine` to compare predictions from expression alone, amino acids
+alone and both together on the same samples. PhenoRadar averages the
+two models' log odds and converts the result to a
+[combined probability](methods.md#combining-predictions).
+
+## Use both inputs from one analysis
+
+[Create two training configurations](quickstart.md#use-your-own-data)
+with the same `prep_run`, trait, split plan and training subset.
+Set `feature_mode` to `expression` in one and `amino_acid` in the other.
+Keep `full_run` enabled for both. Leave unknown trait states blank in
+the shared metadata.
+
+```sh
+"$pr" run -c expression.yml --out runs/study-expression
+"$pr" run -c amino_acid.yml --out runs/study-amino-acid
+"$pr" combine runs/study-expression runs/study-amino-acid --out runs/study-combined
+"$pr" inspect runs/study-combined --table cv/condition_metrics
+```
+
+For paired targets, read `prediction/prediction` in the combined run.
+Compare the `Expression`, `Amino acid` and `Combined` rows for each
+`sample_id`. Check `disagree` in `prediction/logit_components` to find
+samples where the two models predict different states.
 
 ## Try the bundled example
 

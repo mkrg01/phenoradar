@@ -6,7 +6,7 @@
 
 <picture>
   <source media="(max-width: 600px)" srcset="docs/images/workflow-compact.svg">
-  <img src="docs/images/workflow.svg" alt="PhenoRadar learns which expression patterns or amino acid differences recur across lineages and uses them to predict trait probabilities for three species with unknown trait states.">
+  <img src="docs/images/workflow.svg" alt="PhenoRadar learns recurring patterns across lineages from gene expression, amino acid alignments, or both, then predicts trait probabilities for three species with unknown trait states.">
 </picture>
 
 Public archives hold RNA-seq data for many species. These data can be

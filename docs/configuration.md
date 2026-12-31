@@ -54,24 +54,32 @@ feature weighting changes the scale of the predictors.
 
 ## Select groups
 
-Set `dataset.metadata.split_group_col` to the column that defines the
-blocks, for example `phylogenetic_block_id`. A group stays together in
-every split. To change the training rows inside each group, set
-`training_subset_col` on the condition. The [study examples](#learning-curves)
-use the following columns.
+Set `dataset.metadata.split_group_col` to the column that defines a
+validation group. Keep it fixed when comparing training subsets so that
+the same labeled samples are held out in every condition.
 
-| Condition | `training_subset_col` | Training rows within each block |
-|---|---|---|
-| Block all | Omit | All eligible samples |
-| Pair all | `pair` | Samples with a pair ID |
-| Pair one | `representative` | Samples marked as representatives upstream |
+For example, use `phylogenetic_block_id` to split by
+[phylogenetic block](https://github.com/mkrg01/phenoradar_prep/blob/main/docs/methods/contrast_pairs.md#phylogenetic-blocks).
+Each block from `phenoradar_prep` contains one contrast pair and can
+include additional samples. Set `training_subset_col` on each condition
+to choose which samples train the model.
 
-Use the column names in your metadata. For Pair one, put an ID in the
-representative rows and leave other rows blank or `NA`. A value of `0`
-also counts as an ID. Pair IDs determine membership only. Splits and
-loss weights still use blocks. Inner CV applies the subset to both
-training and validation. Every condition scores the same labeled outer
-validation rows.
+| Training subset | `phenoradar_prep` column | [Study example](#learning-curves) column | Training rows |
+|---|---|---|---|
+| Block all | Omit | Omit | All eligible samples in the block |
+| Pair all | `contrast_pair_id` | `pair` | All members of the contrast pair |
+| Pair one | `representative_pair_id` | `representative` | One representative from each side of the pair |
+
+Use pair IDs from the same tree as the blocks. PhenoRadar keeps every
+eligible row with a nonempty value other than `NA`, including `0`.
+Select representatives upstream. A display flag such as
+`is_representative` can also mark unpaired samples.
+
+In the [metadata example](input-format.md#metadata-and-training-subsets),
+the final fits use 8, 7 and 6 samples, respectively. Outer CV evaluates
+the same 8 samples in all three conditions. Within inner CV the subset
+applies to both training and validation. Block IDs determine the splits
+and sample weights.
 
 Use `fixed_holdout` for explicit training and validation IDs, or
 `split: {strategy: plan, path: plan.tsv}` for multiple partitions.

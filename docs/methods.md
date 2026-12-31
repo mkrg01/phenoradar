@@ -33,6 +33,12 @@ block. These observation weights enter the loss even with
 
 ## Cross-block feature weights
 
+The default models give more weight to expression differences or
+residue shifts that recur in the same direction across blocks. For
+example, an orthogroup (OG) can receive a high weight if its expression
+is consistently **lower** in species with the trait. The fitted model
+determines the [direction and size of each contribution](prediction.md#interpret-predictions).
+
 For feature $j$ in block $b$, let $d_{bj}$ be the state-1 mean minus the
 state-0 mean. Use transformed expression for an OG and a vector of residue
 frequencies for a site. Average observations equally within each cell.
@@ -296,6 +302,11 @@ the source conditions and pooling rule before assessing an independent
 test set.
 
 ## Importance and enrichment
+
+Feature importance measures how much an OG or site's contribution to
+the predicted log odds varies across training samples. It is computed
+after fitting. See [the output tables](outputs.md#feature-weights-importance-and-contributions)
+to compare these rankings with the weights used during training.
 
 For a unit $j$, let $S_j$ be its set of predictor columns. Sum their
 contributions to the logit, $L_{ij}=\sum_{k\in S_j}x_{ik}\beta_k$.

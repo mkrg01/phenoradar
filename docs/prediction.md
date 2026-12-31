@@ -1,26 +1,65 @@
-# Scoring new samples and interpreting predictions
+# Predicting trait states
 
-Use `model/model.prm` from a `full_run` or `final_fit` and a target YAML
-with the same feature mode and definitions. The saved model contains the
-training transformations. These commands use the [quickstart](quickstart.md)
-models.
+PhenoRadar estimates the probability that each sample has the trait
+(state `1`). A high probability can point to a species in which the
+trait has yet to be documented. Confirming it requires independent
+observations.
+
+- **Samples included in the original inputs.** Leave unknown trait states
+  blank or use `NA`. By default, `full_run` and `final_fit` score these
+  samples after training and check [sensitivity to each training block](#sensitivity-to-individual-training-blocks).
+  See the [worked example](quickstart.md#follow-an-unlabeled-sample).
+- **Samples added later.** Run `predict` with a saved model and new
+  inputs. It scores the selected samples regardless of trait labels.
+  It uses the saved model without refitting.
+
+## Score a new dataset
+
+Use `model/model.prm` from a `full_run` or `final_fit`. It contains the
+transformations learned during training. These examples use the
+[quickstart models](quickstart.md#fit-the-bundled-examples).
 
 ```sh
 "$pr" predict -c examples/targets_expression.yml --model runs/expression/model/model.prm --out runs/new-expression
 "$pr" predict -c examples/targets_amino_acid.yml --model runs/amino_acid/model/model.prm --out runs/new-aa
 ```
 
-For your own samples, generate a target template. Choose
-`--feature-mode amino_acid` for aligned proteins.
+### Targets from phenoradar_prep
+
+For a new [phenoradar_prep analysis](input-format.md#read-a-phenoradar_prep-analysis),
+save the following as `targets.yml`. Match the feature mode and orthogroup
+(OG) identifiers used in training. For proteins, verify that the
+[alignment columns](#save-and-apply-amino-acid-models) still correspond.
+Independent alignments can differ even when they have the same length.
+
+```yaml
+feature_mode: expression
+runtime: {execution_stage: predict}
+prep_run: path/to/new-analysis/run.json
+```
+
+### Targets from custom files
+
+Generate a template and edit the paths. Use
+`--feature-mode amino_acid` for proteins.
 
 ```sh
 "$pr" config --feature-mode expression --execution-stage predict --out targets.yml
 ```
 
-With explicit paths, expression targets use top-level `orthogroup_tpm`
-and optional `metadata`. Amino-acid targets use `dataset.metadata` and
-`dataset.amino_acid`. Both accept [`prep_run`](input-format.md).
-Check the model and targets together with `validate -c targets.yml --model RUN/model/model.prm`.
+Expression targets use top-level `orthogroup_tpm` and optional `metadata`.
+Amino-acid targets use `dataset.metadata` and `dataset.amino_acid`.
+
+### Validate and predict
+
+For either input format, validate the targets against the saved model
+before scoring. These commands use the expression model.
+
+```sh
+"$pr" validate -c targets.yml --model runs/expression/model/model.prm
+"$pr" predict -c targets.yml --model runs/expression/model/model.prm --out runs/targets
+"$pr" inspect runs/targets --table prediction/prediction
+```
 
 ## Expression targets
 
@@ -33,10 +72,8 @@ and transforms share each normalized batch. Extra OGs are ignored.
 Missing OGs enter as zero before any optional clipping. Prediction stops
 if a nonempty model has no OGs in common with the entire target set.
 
-Both `predict` and `fit` write `prediction/prediction.tsv` and `prediction/coverage.tsv` when scoring.
-Explicit zeros count as observed. Check coverage before interpreting
-predictions, especially for samples with no recorded model OGs. During
-`fit`, join `targets.tsv` on `sample_id` for pool and known labels.
+Explicit zeros count as observed. Check the number of observed model OGs
+for each sample, especially when some OGs are missing.
 
 ## Save and apply amino-acid models
 
@@ -45,10 +82,8 @@ predictions, especially for samples with no recorded model OGs. During
 "$pr" predict -c examples/amino_acid_predict.yml --model runs/aa-final/model/model.prm --out runs/aa-new
 ```
 
-The final fit saves `model/model.prm` and scores eligible targets, including
-holdouts. See `prediction/targets.tsv` for their IDs and labels. Set
-`final_fit.predict: false` to skip target scoring. Use `cv_only` for
-evaluation without a saved model.
+The final fit saves `model/model.prm`. Set `final_fit.predict: false`
+to skip target scoring or use `cv_only` for evaluation without a saved model.
 
 The model file contains one final fit per condition, keyed by `model_id`
 from `amino_acid_models.tsv`. It stores training support, means and scaled
@@ -102,8 +137,29 @@ Standalone `predict` uses only the full models stored in `model.prm`.
 
 ## Interpret predictions
 
+Start with `prediction/prediction`. Each row gives `prob` and a call of
+`1` when `prob` is at least 0.5. For a training run, look up the sample
+in [`prediction/targets`](outputs.md#sample-pools) to see whether it has
+a known label. Use [`inspect --table`](outputs.md) to read compressed reports.
+
+1. **Check coverage.** Compare `observed_ogs` with `model_ogs` for expression
+   or `supported_sites` with `model_sites` for proteins. A high probability
+   with little input support warrants closer inspection.
+2. **Check stability.** If `prediction/prediction_robustness` is available,
+   check `status` and `n_refits` before interpreting `robust`. A blank value
+   means the check is incomplete or unavailable.
+3. **Identify the evidence.** Read `prediction/prediction_og_contribution`
+   for signed contributions to this prediction. To compare the sample with
+   training samples lacking the trait, use
+   [`prediction/prediction_reference_og`](#og-contributions-relative-to-training-negatives).
+
+To find features that matter across samples, see the
+[model-wide importance rankings](outputs.md#feature-weights-importance-and-contributions).
+
+### Contribution tables
+
 PhenoRadar reports signed log-odds contributions for outer validation
-(`cv/`), final training (`model/`) and targets (`prediction/`, files
+(`cv/`), final training (`model/`) and targets (`prediction/`, filenames
 prefixed with `prediction_`). Only selected models enter these reports.
 
 - `og_contribution.tsv` ranks nonzero contributions separately for each

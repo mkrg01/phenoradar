@@ -1,7 +1,9 @@
 # Run a complete analysis
 
-Use the bundled datasets to evaluate predictions on held-out groups,
-save a fitted model and score new samples.
+Train a model on samples with known trait states, test it on held-out
+groups and [follow a prediction](#follow-an-unlabeled-sample) for an
+unlabeled sample. To start with a `phenoradar_prep` run, go to
+[Use your own data](#use-your-own-data).
 
 ## Set up the command
 
@@ -16,8 +18,7 @@ For a [source build](install.md#build-from-source), use the repository
 root and the `pr` value from the build instructions.
 
 Run the commands below in the same shell. Choose a fresh output directory
-for each analysis. If your data are ready, you can go directly to
-[creating a training configuration](#use-your-own-data).
+for each analysis.
 
 ## Fit the bundled examples
 
@@ -64,18 +65,41 @@ amino-acid model selection table.
    [selection curve](figures.md#model-selection-and-learning-curves).
    Compare `lambda_value` with the selected rows in `cv/selection`.
    The final fit can choose a different λ from the outer folds.
-4. When present, `figures/evidence.tsv` links errors and unlabeled positive
-   calls to individual plots. Search the gallery for a sample ID.
 
 To [combine both modes](combine.md), use the companion expression
 example with the same six samples as the amino-acid run. The two
-independent examples above use different sample IDs.
+examples above use different sample IDs.
+
+## Follow an unlabeled sample
+
+In the [expression metadata](../examples/metadata.tsv), `unlabeled` has
+a block ID but no trait label. PhenoRadar leaves it out of training and
+validation, then scores it with the final model. Search for `unlabeled`
+in `runs/expression/figures/index.html` or inspect the tables directly.
+
+```sh
+"$pr" inspect runs/expression --table prediction/targets
+"$pr" inspect runs/expression --table prediction/prediction
+"$pr" inspect runs/expression --table prediction/prediction_og_contribution
+"$pr" inspect runs/expression --table prediction/prediction_robustness
+```
+
+- The sample belongs to `discovery_inference`. Both model orthogroups
+  (OGs) were observed, and the predicted state is `1` at the 0.5 threshold.
+- For this sample, `up` raises the log odds of state 1 and `down` lowers
+  them. To see how the OGs rank across training samples, inspect
+  [`model/feature_importance`](outputs.md#feature-weights-importance-and-contributions).
+- The call stays positive when each of the three training blocks is
+  left out in turn (`n_refits=3`, `robust=true`). This is a
+  [sensitivity check](prediction.md#sensitivity-to-individual-training-blocks).
+  The sample's true trait state remains unknown.
 
 ## Score new samples
 
-Use the expression model saved in `runs/expression/model/model.prm`.
-The [target YAML](../examples/targets_expression.yml) points to the
-new samples. The model applies the transformations learned during training.
+The [target configuration](../examples/targets_expression.yml) points to a
+[second TPM table](../examples/new_tpm.tsv) with the same `unlabeled`
+sample and an additional sample, `new_sample`. The saved model applies
+the transformations learned during training.
 
 ```sh
 "$pr" validate -c examples/targets_expression.yml --model runs/expression/model/model.prm
@@ -83,41 +107,60 @@ new samples. The model applies the transformations learned during training.
 "$pr" inspect runs/new --table prediction/prediction
 ```
 
-Check the [coverage reports](prediction.md) before interpreting calls.
+You should see the same probability for `unlabeled` and a prediction
+of state `0` for `new_sample`. Check [coverage](prediction.md#interpret-predictions)
+before interpreting calls.
 For [amino-acid prediction](prediction.md#save-and-apply-amino-acid-models),
 the new sequences must use the training alignment columns.
 
 ## Use your own data
 
 [Set up the command](#set-up-the-command) and generate a training template.
-Use `--feature-mode amino_acid` for protein alignments. To predict with
-a saved model, create a [target configuration](prediction.md) instead.
+Use `--feature-mode amino_acid` for protein alignments.
 
 ```sh
 "$pr" config --feature-mode expression --out analysis.yml
 ```
 
-1. If you used [phenoradar_prep](https://github.com/mkrg01/phenoradar_prep),
-   replace the example `dataset` block in `analysis.yml` with the
-   [`prep_run` settings](input-format.md#read-a-phenoradar_prep-analysis)
-   pointing to your `run.json`. Otherwise, edit the [input paths](input-format.md)
-   in `dataset`. Paths in the YAML are relative to that file. Command-line
-   paths are relative to the working directory.
-2. Set the trait and group columns. Keep runs of one species together.
-   Both default models need a block containing both states in every
-   training set. Nested leave-one-group-out CV needs at least three
-   blocks. See [splits and small training sets](configuration.md#select-groups).
-3. Resolve the settings, validate the inputs and run the analysis.
+1. For a [phenoradar_prep analysis](input-format.md#read-a-phenoradar_prep-analysis),
+   replace the example `dataset` block in `analysis.yml` with the settings
+   below. Substitute your path and column names. For [custom files](input-format.md),
+   edit the paths in `dataset` instead. YAML paths are relative to the
+   YAML file. Command-line paths are relative to the working directory.
+
+   ```yaml
+   prep_run: path/to/analysis/run.json
+   dataset:
+     metadata:
+       trait_state_col: C4
+       split_group_col: phylogenetic_block_id
+   ```
+
+2. Check the [metadata](input-format.md#metadata-and-training-subsets).
+   Keep runs of one species in the same group. Leave unknown trait
+   states blank. Both default models need a group
+   containing both states in every training set. Nested leave-one-group-out
+   CV needs at least three [groups](configuration.md#select-groups).
+3. Review the resolved settings and validate the inputs before fitting.
 
 ```sh
 "$pr" config -c analysis.yml --out resolved.yml
 "$pr" validate -c analysis.yml
-"$pr" run -c analysis.yml --out runs/my-study
 ```
 
-`validate` reads the inputs, checks IDs, labels, training subsets and
-split feasibility, and prints group and fold sizes. It may populate the
-amino-acid cache. It fits no models. Filtering and solver convergence
-are checked during training.
+Check the counts by group and trait state, especially `external_test`
+and `discovery_inference`. An unexpected count can indicate a missing
+group ID or trait label. `validate` checks split feasibility and may
+populate the amino-acid cache. Filtering and solver convergence are
+checked during training.
+
+```sh
+"$pr" run -c analysis.yml --out runs/my-study
+"$pr" inspect runs/my-study --summary --verify
+```
+
+Open `runs/my-study/figures/index.html` to review held-out performance
+and [interpret predictions](prediction.md#interpret-predictions).
+To score samples collected later, use the [saved model](prediction.md).
 
 [Results and saved runs](outputs.md) · [All guides](guide.md)
