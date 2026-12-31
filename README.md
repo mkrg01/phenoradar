@@ -15,8 +15,7 @@ emphasizes differences that recur across lineages when fitting a
 regularized logistic regression model.
 
 The resulting model highlights [informative orthogroups or amino acid sites](docs/methods.md#importance-and-enrichment)
-and [predicts which species](docs/prediction.md#interpret-predictions)
-in unexplored lineages may share the trait.
+and predicts [which species in unexplored lineages may share the trait](docs/prediction.md).
 
 ## Get started
 
