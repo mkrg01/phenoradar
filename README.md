@@ -1,4 +1,6 @@
-# PhenoRadar
+<h1 align="center">
+  <img src="docs/images/phenoradar.svg" width="420" alt="PhenoRadar">
+</h1>
 
 PhenoRadar predicts a binary trait across species from orthogroup expression
 or aligned amino-acid sequences. It evaluates predictions on held-out groups,
