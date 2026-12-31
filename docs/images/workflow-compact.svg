@@ -1,0 +1,310 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="588" height="706" viewBox="0 0 588 706" role="img" aria-labelledby="title desc">
+<title id="title">Learn from patterns that recur across lineages and predict trait probabilities</title>
+<desc id="desc">In this synthetic example, each block contains two species with different trait states. Outlines identify the same two expression columns and the same amino acid site in the training and prediction panels. Expression predictions for three new species are 6%, 94% and 29%. Sequence predictions are 8%, 92% and 8%.</desc>
+<style>svg{--ink:#08152a;--fg:#263e56;--mut:#49525b;--line:#bdc5cc;--paper:#ffffff;--accent:#007f70;--dim:#80888f;--band:#edf1f5;--wash:#edf1f5;--track:#e6ebee;--mark:#008875;--h0:#eaf1f7;--h1:#b3d1e2;--h2:#699ebf;--h3:#34688c;--h4:#122f50;--neutral:#f5f7f8;--ntext:#27333c;--pos:#d7e9fa;--ptxt:#154f83;--neg:#ffe0d4;--etxt:#973c20;--polar:#e1eee9;--stxt:#305f51;--siteframe:#008875;--one:#00796a;--high:#00796a;--block:#263e56;--off0:#eaf1f7;--off1:#b3d1e2;--off2:#699ebf;--off3:#34688c;--off4:#122f50}
+@media(prefers-color-scheme:dark){svg{--ink:#e9f0f8;--fg:#d1deeb;--mut:#bbcad5;--line:#435160;--paper:#0d1117;--accent:#51e7c5;--dim:#acb2b8;--band:#202b38;--wash:#202b38;--track:#263341;--mark:#54e3c1;--h0:#17283a;--h1:#284b69;--h2:#497fa2;--h3:#85bcd6;--h4:#cde9f9;--neutral:#1c2630;--ntext:#dbe4eb;--pos:#1a3654;--ptxt:#a4d8ff;--neg:#542e25;--etxt:#ffbb99;--polar:#1d3835;--stxt:#aae2ca;--siteframe:#54e3c1;--one:#55e4c4;--high:#55e4c4;--block:#d1deeb;--off0:#17283a;--off1:#284b69;--off2:#497fa2;--off3:#85bcd6;--off4:#cde9f9}}
+text{font-family:"Helvetica Neue",Helvetica,Arial,"Liberation Sans",sans-serif;text-anchor:middle;font-variant-numeric:tabular-nums}
+.aa{font-family:"SFMono-Regular",Menlo,Consolas,"Liberation Mono",monospace}</style>
+<rect fill="var(--paper)" width="588" height="706"/>
+<g id="training" >
+<text x="12" y="33.96" font-size="20" fill="var(--accent)" font-weight="700" style="text-anchor:start" class="aa">1</text>
+<text x="37" y="34.31" font-size="21" fill="var(--ink)" font-weight="650" style="text-anchor:start" letter-spacing="-.35">Learn from patterns that recur across lineages</text>
+<path d="M12 52 L576 52" stroke="var(--line)" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.25" fill="none" />
+<text x="66" y="88.92" font-size="17" fill="var(--ink)" font-weight="535" style="text-anchor:middle" >Species tree</text>
+<text x="145" y="88.92" font-size="17" fill="var(--ink)" font-weight="535" style="text-anchor:middle" >Trait</text>
+<text x="214" y="88.57" font-size="16" fill="var(--ink)" font-weight="535" style="text-anchor:middle" >Block ID</text>
+<text x="333" y="79.42" font-size="17" fill="var(--ink)" font-weight="535" style="text-anchor:middle" >Orthogroup</text>
+<text x="333" y="98.42" font-size="17" fill="var(--ink)" font-weight="535" style="text-anchor:middle" >expression</text>
+<text x="417" y="88.57" font-size="16" fill="var(--mut)" font-weight="420" style="text-anchor:middle" font-style="italic">or</text>
+<text x="497" y="79.42" font-size="17" fill="var(--ink)" font-weight="535" style="text-anchor:middle" >Amino-acid</text>
+<text x="497" y="98.42" font-size="17" fill="var(--ink)" font-weight="535" style="text-anchor:middle" >alignment</text>
+<rect x="80" y="108" width="166" height="65" rx="3" fill="var(--band)" />
+<rect x="80" y="187" width="166" height="65" rx="3" fill="var(--wash)" />
+<rect x="80" y="266" width="166" height="65" rx="3" fill="var(--band)" />
+<path d="M12 199.75 L24 199.75" stroke="var(--fg)" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.05" fill="none" />
+<path d="M98 140.5H24V259H56" stroke="var(--fg)" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.05" fill="none" />
+<path d="M98 219.5H56V298.5H98" stroke="var(--fg)" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.05" fill="none" />
+<path d="M134 124H98V157H134" stroke="var(--fg)" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.05" fill="none" />
+<path d="M134 203H98V236H134" stroke="var(--fg)" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.05" fill="none" />
+<path d="M134 282H98V315H134" stroke="var(--fg)" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.05" fill="none" />
+<circle cx="145" cy="124" r="11" fill="none" stroke="var(--fg)" stroke-width="1.95" />
+<text x="145" y="129.36" font-size="15.399999999999999" fill="var(--ink)" font-weight="650" style="text-anchor:middle" >0</text>
+<text x="214" y="130.26" font-size="18" fill="var(--fg)" font-weight="550" style="text-anchor:middle" >1</text>
+<circle cx="145" cy="157" r="11" fill="var(--one)" stroke="var(--one)" stroke-width="1.95" />
+<text x="145" y="162.36" font-size="15.399999999999999" fill="var(--paper)" font-weight="650" style="text-anchor:middle" >1</text>
+<text x="214" y="163.26" font-size="18" fill="var(--fg)" font-weight="550" style="text-anchor:middle" >1</text>
+<circle cx="145" cy="203" r="11" fill="none" stroke="var(--fg)" stroke-width="1.95" />
+<text x="145" y="208.36" font-size="15.399999999999999" fill="var(--ink)" font-weight="650" style="text-anchor:middle" >0</text>
+<text x="214" y="209.26" font-size="18" fill="var(--block)" font-weight="550" style="text-anchor:middle" >2</text>
+<circle cx="145" cy="236" r="11" fill="var(--one)" stroke="var(--one)" stroke-width="1.95" />
+<text x="145" y="241.36" font-size="15.399999999999999" fill="var(--paper)" font-weight="650" style="text-anchor:middle" >1</text>
+<text x="214" y="242.26" font-size="18" fill="var(--block)" font-weight="550" style="text-anchor:middle" >2</text>
+<circle cx="145" cy="282" r="11" fill="none" stroke="var(--fg)" stroke-width="1.95" />
+<text x="145" y="287.36" font-size="15.399999999999999" fill="var(--ink)" font-weight="650" style="text-anchor:middle" >0</text>
+<text x="214" y="288.26" font-size="18" fill="var(--fg)" font-weight="550" style="text-anchor:middle" >3</text>
+<circle cx="145" cy="315" r="11" fill="var(--one)" stroke="var(--one)" stroke-width="1.95" />
+<text x="145" y="320.36" font-size="15.399999999999999" fill="var(--paper)" font-weight="650" style="text-anchor:middle" >1</text>
+<text x="214" y="321.26" font-size="18" fill="var(--fg)" font-weight="550" style="text-anchor:middle" >3</text>
+<rect x="259" y="109.5" width="20" height="29" rx="1.7" fill="var(--off0)" />
+<rect x="259" y="142.5" width="20" height="29" rx="1.7" fill="var(--off0)" />
+<rect x="259" y="188.5" width="20" height="29" rx="1.7" fill="var(--off0)" />
+<rect x="259" y="221.5" width="20" height="29" rx="1.7" fill="var(--off0)" />
+<rect x="259" y="267.5" width="20" height="29" rx="1.7" fill="var(--off0)" />
+<rect x="259" y="300.5" width="20" height="29" rx="1.7" fill="var(--off0)" />
+<rect x="284" y="109.5" width="20" height="29" rx="1.7" fill="var(--h0)" />
+<rect x="284" y="142.5" width="20" height="29" rx="1.7" fill="var(--h2)" />
+<rect x="284" y="188.5" width="20" height="29" rx="1.7" fill="var(--h2)" />
+<rect x="284" y="221.5" width="20" height="29" rx="1.7" fill="var(--h3)" />
+<rect x="284" y="267.5" width="20" height="29" rx="1.7" fill="var(--h0)" />
+<rect x="284" y="300.5" width="20" height="29" rx="1.7" fill="var(--h2)" />
+<rect x="281.5" y="107" width="25" height="225" rx="2.8" fill="none" stroke="var(--mark)" stroke-width="1.8"/>
+<rect x="309" y="109.5" width="20" height="29" rx="1.7" fill="var(--off4)" />
+<rect x="309" y="142.5" width="20" height="29" rx="1.7" fill="var(--off0)" />
+<rect x="309" y="188.5" width="20" height="29" rx="1.7" fill="var(--off0)" />
+<rect x="309" y="221.5" width="20" height="29" rx="1.7" fill="var(--off0)" />
+<rect x="309" y="267.5" width="20" height="29" rx="1.7" fill="var(--off0)" />
+<rect x="309" y="300.5" width="20" height="29" rx="1.7" fill="var(--off0)" />
+<rect x="334" y="109.5" width="20" height="29" rx="1.7" fill="var(--off4)" />
+<rect x="334" y="142.5" width="20" height="29" rx="1.7" fill="var(--off4)" />
+<rect x="334" y="188.5" width="20" height="29" rx="1.7" fill="var(--off4)" />
+<rect x="334" y="221.5" width="20" height="29" rx="1.7" fill="var(--off4)" />
+<rect x="334" y="267.5" width="20" height="29" rx="1.7" fill="var(--off4)" />
+<rect x="334" y="300.5" width="20" height="29" rx="1.7" fill="var(--off4)" />
+<rect x="359" y="109.5" width="20" height="29" rx="1.7" fill="var(--h2)" />
+<rect x="359" y="142.5" width="20" height="29" rx="1.7" fill="var(--h0)" />
+<rect x="359" y="188.5" width="20" height="29" rx="1.7" fill="var(--h3)" />
+<rect x="359" y="221.5" width="20" height="29" rx="1.7" fill="var(--h2)" />
+<rect x="359" y="267.5" width="20" height="29" rx="1.7" fill="var(--h2)" />
+<rect x="359" y="300.5" width="20" height="29" rx="1.7" fill="var(--h0)" />
+<rect x="356.5" y="107" width="25" height="225" rx="2.8" fill="none" stroke="var(--mark)" stroke-width="1.8"/>
+<rect x="384" y="109.5" width="20" height="29" rx="1.7" fill="var(--off0)" />
+<rect x="384" y="142.5" width="20" height="29" rx="1.7" fill="var(--off4)" />
+<rect x="384" y="188.5" width="20" height="29" rx="1.7" fill="var(--off2)" />
+<rect x="384" y="221.5" width="20" height="29" rx="1.7" fill="var(--off2)" />
+<rect x="384" y="267.5" width="20" height="29" rx="1.7" fill="var(--off0)" />
+<rect x="384" y="300.5" width="20" height="29" rx="1.7" fill="var(--off0)" />
+<rect x="433.25" y="109.5" width="17.5" height="29" rx="1.8" fill="var(--neutral)" />
+<text x="442" y="130.26" font-size="18" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">M</text>
+<rect x="433.25" y="142.5" width="17.5" height="29" rx="1.8" fill="var(--neutral)" />
+<text x="442" y="163.26" font-size="18" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">M</text>
+<rect x="433.25" y="188.5" width="17.5" height="29" rx="1.8" fill="var(--neutral)" />
+<text x="442" y="209.26" font-size="18" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">M</text>
+<rect x="433.25" y="221.5" width="17.5" height="29" rx="1.8" fill="var(--neutral)" />
+<text x="442" y="242.26" font-size="18" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">M</text>
+<rect x="433.25" y="267.5" width="17.5" height="29" rx="1.8" fill="var(--neutral)" />
+<text x="442" y="288.26" font-size="18" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">M</text>
+<rect x="433.25" y="300.5" width="17.5" height="29" rx="1.8" fill="var(--neutral)" />
+<text x="442" y="321.26" font-size="18" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">M</text>
+<rect x="455.75" y="109.5" width="17.5" height="29" rx="1.8" fill="var(--neutral)" />
+<text x="464.5" y="130.26" font-size="18" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">V</text>
+<rect x="455.75" y="142.5" width="17.5" height="29" rx="1.8" fill="var(--neutral)" />
+<text x="464.5" y="163.26" font-size="18" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">V</text>
+<rect x="455.75" y="188.5" width="17.5" height="29" rx="1.8" fill="var(--neutral)" />
+<text x="464.5" y="209.26" font-size="18" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">V</text>
+<rect x="455.75" y="221.5" width="17.5" height="29" rx="1.8" fill="var(--neutral)" />
+<text x="464.5" y="242.26" font-size="18" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">V</text>
+<rect x="455.75" y="267.5" width="17.5" height="29" rx="1.8" fill="var(--neutral)" />
+<text x="464.5" y="288.26" font-size="18" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">V</text>
+<rect x="455.75" y="300.5" width="17.5" height="29" rx="1.8" fill="var(--neutral)" />
+<text x="464.5" y="321.26" font-size="18" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">V</text>
+<rect x="478.25" y="109.5" width="17.5" height="29" rx="1.8" fill="var(--pos)" />
+<text x="487" y="130.26" font-size="18" fill="var(--ptxt)" font-weight="690" style="text-anchor:middle" class="aa">K</text>
+<rect x="478.25" y="142.5" width="17.5" height="29" rx="1.8" fill="var(--neg)" />
+<text x="487" y="163.26" font-size="18" fill="var(--etxt)" font-weight="690" style="text-anchor:middle" class="aa">E</text>
+<rect x="478.25" y="188.5" width="17.5" height="29" rx="1.8" fill="var(--pos)" />
+<text x="487" y="209.26" font-size="18" fill="var(--ptxt)" font-weight="690" style="text-anchor:middle" class="aa">K</text>
+<rect x="478.25" y="221.5" width="17.5" height="29" rx="1.8" fill="var(--neg)" />
+<text x="487" y="242.26" font-size="18" fill="var(--etxt)" font-weight="690" style="text-anchor:middle" class="aa">E</text>
+<rect x="478.25" y="267.5" width="17.5" height="29" rx="1.8" fill="var(--pos)" />
+<text x="487" y="288.26" font-size="18" fill="var(--ptxt)" font-weight="690" style="text-anchor:middle" class="aa">K</text>
+<rect x="478.25" y="300.5" width="17.5" height="29" rx="1.8" fill="var(--neg)" />
+<text x="487" y="321.26" font-size="18" fill="var(--etxt)" font-weight="690" style="text-anchor:middle" class="aa">E</text>
+<rect x="475.75" y="107" width="22.5" height="225" rx="2.8" fill="none" stroke="var(--siteframe)" stroke-width="1.8"/>
+<rect x="500.75" y="109.5" width="17.5" height="29" rx="1.8" fill="var(--neutral)" />
+<text x="509.5" y="130.26" font-size="18" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">I</text>
+<rect x="500.75" y="142.5" width="17.5" height="29" rx="1.8" fill="var(--neutral)" />
+<text x="509.5" y="163.26" font-size="18" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">I</text>
+<rect x="500.75" y="188.5" width="17.5" height="29" rx="1.8" fill="var(--neutral)" />
+<text x="509.5" y="209.26" font-size="18" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">I</text>
+<rect x="500.75" y="221.5" width="17.5" height="29" rx="1.8" fill="var(--neutral)" />
+<text x="509.5" y="242.26" font-size="18" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">I</text>
+<rect x="500.75" y="267.5" width="17.5" height="29" rx="1.8" fill="var(--neutral)" />
+<text x="509.5" y="288.26" font-size="18" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">I</text>
+<rect x="500.75" y="300.5" width="17.5" height="29" rx="1.8" fill="var(--neutral)" />
+<text x="509.5" y="321.26" font-size="18" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">I</text>
+<rect x="523.25" y="109.5" width="17.5" height="29" rx="1.8" fill="var(--polar)" />
+<text x="532" y="130.26" font-size="18" fill="var(--stxt)" font-weight="690" style="text-anchor:middle" class="aa">S</text>
+<rect x="523.25" y="142.5" width="17.5" height="29" rx="1.8" fill="var(--polar)" />
+<text x="532" y="163.26" font-size="18" fill="var(--stxt)" font-weight="690" style="text-anchor:middle" class="aa">T</text>
+<rect x="523.25" y="188.5" width="17.5" height="29" rx="1.8" fill="var(--polar)" />
+<text x="532" y="209.26" font-size="18" fill="var(--stxt)" font-weight="690" style="text-anchor:middle" class="aa">S</text>
+<rect x="523.25" y="221.5" width="17.5" height="29" rx="1.8" fill="var(--polar)" />
+<text x="532" y="242.26" font-size="18" fill="var(--stxt)" font-weight="690" style="text-anchor:middle" class="aa">T</text>
+<rect x="523.25" y="267.5" width="17.5" height="29" rx="1.8" fill="var(--polar)" />
+<text x="532" y="288.26" font-size="18" fill="var(--stxt)" font-weight="690" style="text-anchor:middle" class="aa">S</text>
+<rect x="523.25" y="300.5" width="17.5" height="29" rx="1.8" fill="var(--polar)" />
+<text x="532" y="321.26" font-size="18" fill="var(--stxt)" font-weight="690" style="text-anchor:middle" class="aa">S</text>
+<rect x="545.75" y="109.5" width="17.5" height="29" rx="1.8" fill="var(--neutral)" />
+<text x="554.5" y="130.26" font-size="18" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">I</text>
+<rect x="545.75" y="142.5" width="17.5" height="29" rx="1.8" fill="var(--neutral)" />
+<text x="554.5" y="163.26" font-size="18" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">L</text>
+<rect x="545.75" y="188.5" width="17.5" height="29" rx="1.8" fill="var(--neutral)" />
+<text x="554.5" y="209.26" font-size="18" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">L</text>
+<rect x="545.75" y="221.5" width="17.5" height="29" rx="1.8" fill="var(--neutral)" />
+<text x="554.5" y="242.26" font-size="18" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">I</text>
+<rect x="545.75" y="267.5" width="17.5" height="29" rx="1.8" fill="var(--neutral)" />
+<text x="554.5" y="288.26" font-size="18" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">I</text>
+<rect x="545.75" y="300.5" width="17.5" height="29" rx="1.8" fill="var(--neutral)" />
+<text x="554.5" y="321.26" font-size="18" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">L</text>
+</g>
+<g id="prediction" transform="translate(-594 353)">
+<text x="606" y="33.96" font-size="20" fill="var(--accent)" font-weight="700" style="text-anchor:start" class="aa">2</text>
+<text x="631" y="34.31" font-size="21" fill="var(--ink)" font-weight="650" style="text-anchor:start" letter-spacing="-.35">Predict trait probabilities</text>
+<path d="M606 52 L1170 52" stroke="var(--line)" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.25" fill="none" />
+<g transform="translate(111 0)">
+<text x="663" y="88.92" font-size="17" fill="var(--ink)" font-weight="535" style="text-anchor:middle" >Trait</text>
+<text x="754" y="88.92" font-size="17" fill="var(--ink)" font-weight="535" style="text-anchor:middle" >New data</text>
+<text x="890" y="88.92" font-size="17" fill="var(--ink)" font-weight="535" style="text-anchor:middle" >Probability</text>
+<g transform="translate(627 140) scale(0.4)" fill="var(--dim)"><path d="M-18 -11 Q-11 -23 -4 -24 L11 -8 M-18 11 L-11 18 L-9 12 M6 7 Q10 14 21 12 L15 6" opacity=".83"/><path d="M-51 -1 C-38 -9 -29 -14 -14 -13 C7 -13 20 -3 30 -4 Q38 -4 49 -14 L46 -2 L50 15 C43 12 38 5 30 4 C13 4 4 14 -14 13 Q-35 13 -49 2 L-45 1Z"/><circle cx="-38" cy="-3.6" r="3.05" fill="#101921"/></g>
+<circle cx="663" cy="140" r="10.5" fill="none" stroke="var(--mut)" stroke-width="1.95" stroke-dasharray="3 3"/>
+<text x="663" y="145.12" font-size="14.7" fill="var(--ink)" font-weight="650" style="text-anchor:middle" >?</text>
+<g opacity=".38">
+<rect x="684.5" y="112" width="19" height="23" rx="1.7" fill="var(--off0)" />
+</g>
+<rect x="708.5" y="112" width="19" height="23" rx="1.7" fill="var(--h0)" />
+<rect x="706" y="109.5" width="24" height="28" rx="2.45" fill="none" stroke="var(--mark)" stroke-width="1.8"/>
+<g opacity=".38">
+<rect x="732.5" y="112" width="19" height="23" rx="1.7" fill="var(--off0)" />
+</g>
+<g opacity=".38">
+<rect x="756.5" y="112" width="19" height="23" rx="1.7" fill="var(--off4)" />
+</g>
+<rect x="780.5" y="112" width="19" height="23" rx="1.7" fill="var(--h3)" />
+<rect x="778" y="109.5" width="24" height="28" rx="2.45" fill="none" stroke="var(--mark)" stroke-width="1.8"/>
+<g opacity=".38">
+<rect x="804.5" y="112" width="19" height="23" rx="1.7" fill="var(--off0)" />
+</g>
+<path d="M842 123.5L879 123.5M874.33 119.73 L879 123.5 874.33 127.27" stroke="var(--mut)" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" fill="none" />
+<text x="919" y="130.11" font-size="19" fill="var(--fg)" font-weight="500" style="text-anchor:middle" >6%</text>
+<g opacity=".38">
+<rect x="684.5" y="145" width="19" height="23" rx="1.8" fill="var(--neutral)" />
+<text x="694" y="162.24" font-size="16.5" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">M</text>
+</g>
+<g opacity=".38">
+<rect x="708.5" y="145" width="19" height="23" rx="1.8" fill="var(--neutral)" />
+<text x="718" y="162.24" font-size="16.5" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">V</text>
+</g>
+<rect x="732.5" y="145" width="19" height="23" rx="1.8" fill="var(--pos)" />
+<text x="742" y="162.24" font-size="16.5" fill="var(--ptxt)" font-weight="690" style="text-anchor:middle" class="aa">K</text>
+<rect x="730" y="142.5" width="24" height="28" rx="2.45" fill="none" stroke="var(--siteframe)" stroke-width="1.8"/>
+<g opacity=".38">
+<rect x="756.5" y="145" width="19" height="23" rx="1.8" fill="var(--neutral)" />
+<text x="766" y="162.24" font-size="16.5" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">I</text>
+</g>
+<g opacity=".38">
+<rect x="780.5" y="145" width="19" height="23" rx="1.8" fill="var(--polar)" />
+<text x="790" y="162.24" font-size="16.5" fill="var(--stxt)" font-weight="690" style="text-anchor:middle" class="aa">S</text>
+</g>
+<g opacity=".38">
+<rect x="804.5" y="145" width="19" height="23" rx="1.8" fill="var(--neutral)" />
+<text x="814" y="162.24" font-size="16.5" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">L</text>
+</g>
+<path d="M842 156.5L879 156.5M874.33 152.73 L879 156.5 874.33 160.27" stroke="var(--mut)" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" fill="none" />
+<text x="919" y="163.11" font-size="19" fill="var(--fg)" font-weight="500" style="text-anchor:middle" >8%</text>
+<path d="M607 179.5 L947 179.5" stroke="var(--line)" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.1" fill="none" />
+<g transform="translate(627 219) scale(0.4)" fill="var(--dim)"><path d="M-19 -13 L-14 -22 L-12 -17 L-8 -24 L-6 -18 Q8 -25 23 -5Z M-13 11 Q-14 19 -1 23 L-1 12 M6 12 Q18 21 21 9 L24 3" opacity=".83"/><path d="M-50 -3 Q-31 -20 -11 -18 Q2 -18 15 -10 C25 -3 29 -1 37 -6 L48 -16 Q54 1 49 15 Q39 6 29 6 C19 7 10 18 -8 18 C-27 19 -39 11 -50 0 L-45 -1Z"/><circle cx="-39" cy="-6" r="3.05" fill="#101921"/></g>
+<circle cx="663" cy="219" r="10.5" fill="none" stroke="var(--mut)" stroke-width="1.95" stroke-dasharray="3 3"/>
+<text x="663" y="224.12" font-size="14.7" fill="var(--ink)" font-weight="650" style="text-anchor:middle" >?</text>
+<g opacity=".38">
+<rect x="684.5" y="191" width="19" height="23" rx="1.7" fill="var(--off0)" />
+</g>
+<rect x="708.5" y="191" width="19" height="23" rx="1.7" fill="var(--h3)" />
+<rect x="706" y="188.5" width="24" height="28" rx="2.45" fill="none" stroke="var(--mark)" stroke-width="1.8"/>
+<g opacity=".38">
+<rect x="732.5" y="191" width="19" height="23" rx="1.7" fill="var(--off0)" />
+</g>
+<g opacity=".38">
+<rect x="756.5" y="191" width="19" height="23" rx="1.7" fill="var(--off4)" />
+</g>
+<rect x="780.5" y="191" width="19" height="23" rx="1.7" fill="var(--h0)" />
+<rect x="778" y="188.5" width="24" height="28" rx="2.45" fill="none" stroke="var(--mark)" stroke-width="1.8"/>
+<g opacity=".38">
+<rect x="804.5" y="191" width="19" height="23" rx="1.7" fill="var(--off3)" />
+</g>
+<path d="M842 202.5L879 202.5M874.33 198.73 L879 202.5 874.33 206.27" stroke="var(--mut)" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" fill="none" />
+<text x="919" y="209.46" font-size="20" fill="var(--high)" font-weight="700" style="text-anchor:middle" >94%</text>
+<g opacity=".38">
+<rect x="684.5" y="224" width="19" height="23" rx="1.8" fill="var(--neutral)" />
+<text x="694" y="241.24" font-size="16.5" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">M</text>
+</g>
+<g opacity=".38">
+<rect x="708.5" y="224" width="19" height="23" rx="1.8" fill="var(--neutral)" />
+<text x="718" y="241.24" font-size="16.5" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">V</text>
+</g>
+<rect x="732.5" y="224" width="19" height="23" rx="1.8" fill="var(--neg)" />
+<text x="742" y="241.24" font-size="16.5" fill="var(--etxt)" font-weight="690" style="text-anchor:middle" class="aa">E</text>
+<rect x="730" y="221.5" width="24" height="28" rx="2.45" fill="none" stroke="var(--siteframe)" stroke-width="1.8"/>
+<g opacity=".38">
+<rect x="756.5" y="224" width="19" height="23" rx="1.8" fill="var(--neutral)" />
+<text x="766" y="241.24" font-size="16.5" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">I</text>
+</g>
+<g opacity=".38">
+<rect x="780.5" y="224" width="19" height="23" rx="1.8" fill="var(--polar)" />
+<text x="790" y="241.24" font-size="16.5" fill="var(--stxt)" font-weight="690" style="text-anchor:middle" class="aa">S</text>
+</g>
+<g opacity=".38">
+<rect x="804.5" y="224" width="19" height="23" rx="1.8" fill="var(--neutral)" />
+<text x="814" y="241.24" font-size="16.5" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">I</text>
+</g>
+<path d="M842 235.5L879 235.5M874.33 231.73 L879 235.5 874.33 239.27" stroke="var(--mut)" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" fill="none" />
+<text x="919" y="242.46" font-size="20" fill="var(--high)" font-weight="700" style="text-anchor:middle" >92%</text>
+<path d="M607 258.5 L947 258.5" stroke="var(--line)" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.1" fill="none" />
+<g transform="translate(627 298) scale(0.4)" fill="var(--dim)"><path d="M-3 -7 L2 -17 Q4 -13 15 -5 M-16 9 L-9 14 L-11 8 M6 7 L20 11 L23 3" opacity=".83"/><path d="M-49 -1 Q-32 -12 -15 -10 C4 -9 19 -3 31 -3 Q38 -3 50 -12 L45 0 L50 12 Q38 2 31 3 C9 4 4 10 -16 10 C-30 10 -42 5 -49 2 L-45 1Z"/><circle cx="-36" cy="-3.5" r="3.05" fill="#101921"/></g>
+<circle cx="663" cy="298" r="10.5" fill="none" stroke="var(--mut)" stroke-width="1.95" stroke-dasharray="3 3"/>
+<text x="663" y="303.12" font-size="14.7" fill="var(--ink)" font-weight="650" style="text-anchor:middle" >?</text>
+<g opacity=".38">
+<rect x="684.5" y="270" width="19" height="23" rx="1.7" fill="var(--off0)" />
+</g>
+<rect x="708.5" y="270" width="19" height="23" rx="1.7" fill="var(--h1)" />
+<rect x="706" y="267.5" width="24" height="28" rx="2.45" fill="none" stroke="var(--mark)" stroke-width="1.8"/>
+<g opacity=".38">
+<rect x="732.5" y="270" width="19" height="23" rx="1.7" fill="var(--off0)" />
+</g>
+<g opacity=".38">
+<rect x="756.5" y="270" width="19" height="23" rx="1.7" fill="var(--off4)" />
+</g>
+<rect x="780.5" y="270" width="19" height="23" rx="1.7" fill="var(--h2)" />
+<rect x="778" y="267.5" width="24" height="28" rx="2.45" fill="none" stroke="var(--mark)" stroke-width="1.8"/>
+<g opacity=".38">
+<rect x="804.5" y="270" width="19" height="23" rx="1.7" fill="var(--off4)" />
+</g>
+<path d="M842 281.5L879 281.5M874.33 277.73 L879 281.5 874.33 285.27" stroke="var(--mut)" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" fill="none" />
+<text x="919" y="288.11" font-size="19" fill="var(--fg)" font-weight="500" style="text-anchor:middle" >29%</text>
+<g opacity=".38">
+<rect x="684.5" y="303" width="19" height="23" rx="1.8" fill="var(--neutral)" />
+<text x="694" y="320.24" font-size="16.5" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">M</text>
+</g>
+<g opacity=".38">
+<rect x="708.5" y="303" width="19" height="23" rx="1.8" fill="var(--neutral)" />
+<text x="718" y="320.24" font-size="16.5" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">V</text>
+</g>
+<rect x="732.5" y="303" width="19" height="23" rx="1.8" fill="var(--pos)" />
+<text x="742" y="320.24" font-size="16.5" fill="var(--ptxt)" font-weight="690" style="text-anchor:middle" class="aa">K</text>
+<rect x="730" y="300.5" width="24" height="28" rx="2.45" fill="none" stroke="var(--siteframe)" stroke-width="1.8"/>
+<g opacity=".38">
+<rect x="756.5" y="303" width="19" height="23" rx="1.8" fill="var(--neutral)" />
+<text x="766" y="320.24" font-size="16.5" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">I</text>
+</g>
+<g opacity=".38">
+<rect x="780.5" y="303" width="19" height="23" rx="1.8" fill="var(--polar)" />
+<text x="790" y="320.24" font-size="16.5" fill="var(--stxt)" font-weight="690" style="text-anchor:middle" class="aa">T</text>
+</g>
+<g opacity=".38">
+<rect x="804.5" y="303" width="19" height="23" rx="1.8" fill="var(--neutral)" />
+<text x="814" y="320.24" font-size="16.5" fill="var(--ntext)" font-weight="690" style="text-anchor:middle" class="aa">I</text>
+</g>
+<path d="M842 314.5L879 314.5M874.33 310.73 L879 314.5 874.33 318.27" stroke="var(--mut)" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" fill="none" />
+<text x="919" y="321.11" font-size="19" fill="var(--fg)" font-weight="500" style="text-anchor:middle" >8%</text>
+</g>
+</g>
+</svg>

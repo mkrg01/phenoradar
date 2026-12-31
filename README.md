@@ -2,27 +2,35 @@
   <img src="docs/images/phenoradar-logo.svg" width="420" alt="PhenoRadar">
 </h1>
 
-**PhenoRadar** helps discover previously unrecognized occurrences of a
-trait across the tree of life.
+**PhenoRadar** uses RNA-seq data to search for hidden phenotypes.
 
-The standard workflow uses [phenoradar_prep](https://github.com/mkrg01/phenoradar_prep)
-to prepare gene expression profiles or aligned protein sequences, together
-with [trait labels and phylogenetic groups](docs/input-format.md#metadata-and-training-subsets).
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/images/workflow-compact.svg">
+  <img src="docs/images/workflow.svg" alt="PhenoRadar learns which expression patterns or amino acid differences recur across lineages and uses them to predict trait probabilities for three species with unknown trait states.">
+</picture>
 
-PhenoRadar learns from molecular differences between related species with
-and without the trait. Its [phylogenetically informed weighting scheme](docs/methods.md#cross-block-feature-weights)
-emphasizes differences that recur across lineages when fitting a
-regularized logistic regression model.
+Public archives hold RNA-seq data for many species. These data can be
+reused to investigate traits that the original studies did not examine.
+[phenoradar_prep](https://github.com/mkrg01/phenoradar_prep) converts
+archived RNA-seq reads into gene expression profiles and aligned protein
+sequences. PhenoRadar can use these inputs [separately or together](docs/combine.md).
 
-The resulting model highlights [informative orthogroups or amino acid sites](docs/methods.md#importance-and-enrichment)
-and predicts [which species in unexplored lineages may share the trait](docs/prediction.md).
+Within each phylogenetic group, PhenoRadar compares species with and
+without the trait. It fits a regularized logistic regression model using
+a [weighting scheme](docs/methods.md#cross-block-feature-weights) that
+emphasizes molecular differences that recur across lineages.
 
-## Get started
+The model ranks [orthogroups or amino acid sites by their predictive importance](docs/methods.md#importance-and-enrichment).
+For each species, it [estimates the probability that the trait is present](docs/prediction.md),
+even in lineages where the trait has not yet been reported.
 
-1. [Install PhenoRadar](docs/install.md) on Linux or macOS.
-2. Use **[phenoradar_prep](https://github.com/mkrg01/phenoradar_prep)**
-   to prepare sample metadata, orthogroup expression tables and protein
-   alignments from RNA-seq data.
+## Getting started
+
+1. Use **[phenoradar_prep](https://github.com/mkrg01/phenoradar_prep)**
+   to prepare orthogroup expression tables, protein alignments and
+   [sample metadata](docs/input-format.md#metadata-and-training-subsets)
+   with known trait labels and phylogenetic groups.
+2. [Install PhenoRadar](docs/install.md) on Linux or macOS.
 3. [Configure and run your analysis](docs/quickstart.md#use-your-own-data)
    with the resulting [`run.json`](docs/input-format.md#read-a-phenoradar_prep-analysis)
    or [your own input files](docs/input-format.md).
