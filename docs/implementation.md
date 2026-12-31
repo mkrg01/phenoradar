@@ -368,9 +368,10 @@ uses bit counts. Filters, OG weights and scalers are fitted on training
 rows for each distinct fit. Changing labels or model settings does not
 invalidate a raw matrix with the same samples.
 
-Block robustness uses up to four concurrent expression refits. The
-thread count and a bound on the number of OGs passing the prevalence\nfilter after any single omission limit concurrency. Results
-are written in block order, including ties between omitted blocks.
+Block robustness runs up to four expression refits at once. Concurrency
+depends on the thread count and an upper bound on the number of OGs that
+can pass the prevalence filter after omitting one block. Results are
+written in block order, including ties between omitted blocks.
 
 Expression enrichment visits drawn OGs in order when fewer than one in
 six has positive importance. Otherwise it scores 16 permutations together.

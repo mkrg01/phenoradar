@@ -66,14 +66,17 @@ use the following columns.
 | Pair all | `pair` | Samples with a pair ID |
 | Pair one | `representative` | Samples marked as representatives upstream |
 
-Use the corresponding column names in your metadata. Pair IDs determine
-membership only. They do not replace the block ID for splitting or loss
-weights. Apply the subset to both training and validation rows in inner
-CV. Every condition scores the same labeled outer validation rows.
+Use the column names in your metadata. For Pair one, put an ID in the
+representative rows and leave other rows blank or `NA`. A value of `0`
+also counts as an ID. Pair IDs determine membership only. Splits and
+loss weights still use blocks. Inner CV applies the subset to both
+training and validation. Every condition scores the same labeled outer
+validation rows.
 
 Use `fixed_holdout` for explicit training and validation IDs, or
 `split: {strategy: plan, path: plan.tsv}` for multiple partitions.
-See `examples/plan.tsv` for the required columns and disjoint group lists.
+See [plan.tsv](../examples/plan.tsv) for the required columns. Training
+and validation groups must be disjoint within each fold.
 Automatic splits use all labeled groups.
 
 - `logo` holds out one group at a time, in lexical ID order.
@@ -92,6 +95,12 @@ split:
 
 Use the exact metadata IDs, including leading zeros. A fixed holdout fixes
 the **outer** partition. A grid still requires inner selection.
+
+The bundled examples have three blocks. With three outer folds, two
+blocks remain for inner leave-one-group-out CV. With two outer folds, or
+in fold 2 of `plan.tsv`, only one block remains in one training set.
+For the default λ grid, uncomment `model_selection.insufficient_groups_lambda`
+to specify λ for that fit. Other fits still select λ by inner CV.
 
 ## Conditions and penalties
 

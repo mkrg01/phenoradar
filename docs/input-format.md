@@ -74,8 +74,9 @@ leave-one-group-out analysis needs at least three usable groups.
   a column. Only rows with nonempty values other than NA qualify. For
   Pair one, mark exactly one representative per block and state upstream.
   All conditions validate on the same labeled members of each held-out group.
-  Each training group needs eligible rows. Expression `cross` requires
-  at least one training group with both labels.
+  Each training group needs eligible rows. Both `cross` (expression) and
+  `site_cross` (amino acids) require at least one training group with both
+  labels in every fit, including inner CV.
 
 In either mode, set `dataset.metadata.exclude_col: exclude` to use a TSV
 flag before splitting or scoring. For standalone expression prediction use
@@ -106,9 +107,8 @@ zero in the regression. Each sample needs at least one record.
 Set `feature_weighting: cross` (default) or `none` on each expression
 condition. With `none`, every retained OG has weight one. Filtering, log
 transformation, row L2 normalization and sample weights are unchanged.
-Every training split needs both labels. With `cross` or `site_cross`, at
-least one training group must contain both labels after subsetting.
-With `none`, the two labels can occur in separate groups.
+Every training split needs both labels. With `none`, the two labels can
+occur in separate groups.
 See [expression preprocessing](methods.md#expression-predictors) for the
 pseudocount, prevalence filter and optional clipping.
 

@@ -45,7 +45,8 @@ selection on all labeled groups. Check the saved outputs before reusing it.
    differ when folds vary in size. Use outer CV to assess generalization.
 3. In `model/selection`, locate `selected=true` and check the final
    [selection curve](figures.md#model-selection-and-learning-curves).
-   The selected λ can differ from those of the outer folds.
+   Compare `lambda_value` with the selected rows in `cv/selection`.
+   The final fit can choose a different λ from the outer folds.
 4. When present, `figures/evidence.tsv` links errors and unlabeled positive
    calls to individual plots. Search the gallery for a sample ID.
 
@@ -87,8 +88,10 @@ a unique directory under `runs/`.
 1. Set [input paths](input-format.md) or use `prep_run` for phenoradar_prep
    0.9.0. Paths in YAML are relative to its directory. Command-line paths
    are relative to the working directory.
-2. Set the trait and group columns. Keep related runs together. Choose
-   [splits, training subsets and penalties](configuration.md).
+2. Set the trait and group columns. Keep runs of one species together.
+   Both default models need a block containing both states in every
+   training set. Nested leave-one-group-out CV needs at least three
+   blocks. See [splits and small training sets](configuration.md#select-groups).
 3. Resolve the settings, validate the inputs and run the analysis.
 
 ```sh
