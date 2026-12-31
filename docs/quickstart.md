@@ -5,14 +5,14 @@ save a fitted model and score new samples.
 
 ## Set up the command
 
-The guides use `"$pr"` to run PhenoRadar. For a [downloaded archive](../README.md#prebuilt-downloads),
+The guides use `"$pr"` to run PhenoRadar. For a [downloaded archive](install.md#prebuilt-downloads),
 open a terminal in the extracted directory and set `pr` to the executable.
 
 ```sh
 pr=./phenoradar
 ```
 
-For a [source build](../README.md#build-from-source), use the repository
+For a [source build](install.md#build-from-source), use the repository
 root and the `pr` value from the build instructions.
 
 Run the commands below in the same shell. Choose a fresh output directory
@@ -89,18 +89,20 @@ the new sequences must use the training alignment columns.
 
 ## Use your own data
 
-Generate a training template for your data. Use `--feature-mode amino_acid`
-for protein alignments. For prediction with a saved model, generate a
-[target configuration](prediction.md) separately.
+[Set up the command](#set-up-the-command) and generate a training template.
+Use `--feature-mode amino_acid` for protein alignments. To predict with
+a saved model, create a [target configuration](prediction.md) instead.
 
 ```sh
 "$pr" config --feature-mode expression --out analysis.yml
 ```
 
-1. In `analysis.yml`, set [input paths](input-format.md) or use
-   [`prep_run`](input-format.md#read-a-phenoradar_prep-analysis).
-   PhenoRadar resolves paths in the YAML relative to that file and
-   command-line paths relative to the working directory.
+1. If you used [phenoradar_prep](https://github.com/mkrg01/phenoradar_prep),
+   replace the example `dataset` block in `analysis.yml` with the
+   [`prep_run` settings](input-format.md#read-a-phenoradar_prep-analysis)
+   pointing to your `run.json`. Otherwise, edit the [input paths](input-format.md)
+   in `dataset`. Paths in the YAML are relative to that file. Command-line
+   paths are relative to the working directory.
 2. Set the trait and group columns. Keep runs of one species together.
    Both default models need a block containing both states in every
    training set. Nested leave-one-group-out CV needs at least three

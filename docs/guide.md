@@ -1,7 +1,7 @@
 # PhenoRadar user guide
 
-Follow the [quickstart](quickstart.md) to run the expression and amino-acid
-examples, or [create a configuration for your data](quickstart.md#use-your-own-data).
+[Install PhenoRadar](install.md), then [run the examples](quickstart.md)
+or [configure an analysis for your data](quickstart.md#use-your-own-data).
 Commands throughout the guides use [`"$pr"` for the executable](quickstart.md#set-up-the-command).
 
 | Task | Guide |
