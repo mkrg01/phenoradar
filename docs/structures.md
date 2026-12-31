@@ -1,16 +1,30 @@
 # Mapping amino-acid sites to protein structures
 
-Add the optional `structure` section from the [amino-acid template](../examples/run_amino_acid.yml)
-to a `full_run` or `final_fit`. To reuse a completed fit, put only that
-section in `structures.yml` and keep the original alignments available.
-The example uses the run directory from the [quickstart](quickstart.md).
+For automatic structure lookup, use OrthoDB orthogroup IDs and specify
+the exact release used to assign them. The [quickstart](quickstart.md)
+uses synthetic IDs. For custom IDs, supply a [local reference catalog](#local-reference-catalog).
+
+Add `structure` to an [amino-acid training configuration](../examples/run_amino_acid.yml)
+for `full_run` or `final_fit`. The default alignment uses representatives
+marked in `representative_pair_id`. If your metadata lacks that column,
+use all training samples as in this example.
+
+```yaml
+structure:
+  orthodb_release: v12.2
+  mafft_backbone: training
+```
+
+To annotate a completed fit, save just the `structure` section as
+`structures.yml`. Keep the original alignments available and replace
+`runs/amino_acid` with your run directory.
 
 ```sh
 "$pr" annotate-sites runs/amino_acid -c structures.yml --out runs/structures
 ```
 
 Both detailed and compact site reports work. For each condition the default
-is the top 20 positive-importance OGs. Pin the exact OrthoDB release.
+is the top 20 positive-importance OGs.
 By default the command queries OrthoDB and UniProt for non-fragment
 references with identical member sequences, then PDBe, PDB, SIFTS and
 AlphaFold DB for available structures. These requests use public IDs.
