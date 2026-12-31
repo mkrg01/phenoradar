@@ -10,7 +10,7 @@
 </picture>
 
 Public archives hold RNA-seq data for many species. These data can be
-reused to investigate traits that the original studies did not examine.
+reused to investigate traits that were not the focus of the original studies.
 [phenoradar_prep](https://github.com/mkrg01/phenoradar_prep) converts
 archived RNA-seq reads into gene expression profiles and aligned protein
 sequences. PhenoRadar can use these inputs [separately or together](docs/combine.md).
