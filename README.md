@@ -2,19 +2,14 @@
   <img src="docs/images/phenoradar-logo.svg" width="420" alt="PhenoRadar">
 </h1>
 
-**PhenoRadar** uses gene expression or aligned protein sequences to predict
-the presence or absence of a trait across species. The predictions can help
-you decide which species to phenotype next.
+**PhenoRadar** predicts binary traits across species using gene expression
+profiles or aligned protein sequences. It can also identify which orthogroups
+or amino acid sites [contribute most to each prediction](docs/prediction.md#interpret-predictions).
 
-During **training**, PhenoRadar compares related species with and without
-the trait. By default, it gives [more weight](docs/methods.md#cross-block-feature-weights)
-to differences that recur across lineages. It holds out one lineage at a
-time to test how well the model generalizes.
-
-For **prediction**, supply the same type of data for species with unknown
-trait states. The model estimates the probability that each species has
-the trait. You can [inspect the contributions](docs/prediction.md#interpret-predictions)
-of individual orthogroups and, optionally, amino acid sites.
+During training, PhenoRadar compares related species with and without the
+trait. By default, it [gives more weight](docs/methods.md#cross-block-feature-weights)
+to differences that recur across lineages. For species with unknown
+phenotypes, the model estimates the probability that the trait is present.
 
 ## Get started
 
