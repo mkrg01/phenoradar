@@ -1,0 +1,22 @@
+# Reanalyse a completed run with phenoradar enrich RUN -c enrichment.yml --out NEW
+threads: 2  # positive integer
+# output_compression: zstd  # zstd or none, defaults to the source run
+# figures: {enabled: true}  # true or false, defaults to source run settings
+enrichment:
+  scope: auto  # auto (all stages present), cv, final or both
+  # coefficient_groups: [all]  # expression only, choose any of all, positive, negative
+  annotations: annotations.tsv  # custom mapping, optional
+  cell_type_cpm: cell_type_cpm.tsv  # optional OG by cell type, long format
+  method: random_set  # random_set or hypergeometric for functional terms
+  n_draws: {cv: 199999, final: 999999}  # or one positive integer for both stages
+  seed: 42  # unsigned 32-bit integer
+  # go:
+  #   orthodb_release: v12.2  # exact vMAJOR.MINOR matching the OG IDs
+  #   ontology_release: "2026-12-14"  # YYYY-MM-DD
+  #   aspects: [BP, MF, CC]  # nonempty subset of BP, MF, CC
+  #   cache_dir: .phenoradar-cache/annotations
+  #   # xrefs: odb12v2_OG_xrefs.tab.gz  # local archive
+  #   # ontology: go-basic.obo  # local file
+  # kegg_dir: annotations/kegg
+  # mapman_dir: annotations/mapman/mercator_v9
+  # bin_depth: 2  # positive integer

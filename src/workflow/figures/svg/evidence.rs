@@ -1,0 +1,267 @@
+//! Individual held-out predictions and validation-group contrasts.
+use super::super::tables::{Contrasts, Evidence};
+use super::models::{label, label_positions, limit};
+use super::*;
+
+mod profiles;
+mod waterfall;
+pub(in crate::workflow::figures) use waterfall::individual;
+
+pub(super) fn probability(x: f64) -> String {
+    if x > 0. && x < 0.001 {
+        "<0.001".into()
+    } else if x > 0.999 && x < 1. {
+        ">0.999".into()
+    } else {
+        format!("{x:.3}")
+    }
+}
+// Only format unambiguous taxon names. Keep unknown identifiers intact.
+pub(super) fn sample_title(id: &str) -> Option<(String, String)> {
+    let (taxon, run) = id.rsplit_once('_')?;
+    if !["SRR", "DRR", "ERR"].iter().any(|prefix| {
+        run.strip_prefix(prefix)
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    }) {
+        return None;
+    }
+    Some((taxon_title(taxon)?, run.to_string()))
+}
+
+pub(super) fn taxon_title(taxon: &str) -> Option<String> {
+    let words: Vec<_> = taxon.split(['_', ' ']).collect();
+    let epithet = |w: &str| {
+        !w.is_empty()
+            && w.starts_with(|c: char| c.is_ascii_lowercase())
+            && w.chars().all(|c| c.is_ascii_lowercase() || c == '-')
+    };
+    let [genus, species, rest @ ..] = words.as_slice() else {
+        return None;
+    };
+    if !genus.starts_with(|c: char| c.is_ascii_uppercase())
+        || !epithet(&genus[1..])
+        || !epithet(species)
+        || matches!(*species, "sp" | "spp" | "cf")
+    {
+        return None;
+    }
+    let suffix = match rest {
+        [] => String::new(),
+        [rank, sub] if matches!(*rank, "subsp." | "var." | "ssp.") && epithet(sub) => {
+            format!(r#" <tspan font-style="normal">{rank}</tspan> {sub}"#)
+        }
+        [sub] if epithet(sub) => format!(" {sub}"),
+        _ => return None,
+    };
+    Some(format!("{genus} {species}{suffix}"))
+}
+
+fn header(p: &mut Canvas, s: &Evidence, c: &Settings, right: f64) -> f64 {
+    let left = 7.;
+    let subtitle = match s.state {
+        Some(state) if s.group.is_some() => {
+            let group = s.group.as_deref().unwrap();
+            let display = if c.group_labels.contains_key(group) {
+                c.group(group).to_string()
+            } else {
+                format!("{} {}", c.group_display_name, group)
+            };
+            format!("{}  ·  {display}", c.state(state))
+        }
+        Some(state) if !s.fold.is_empty() => format!("{}  ·  Fold {}", c.state(state), s.fold),
+        Some(state) => c.state(state).to_owned(),
+        None if s.outer.is_some() => String::new(),
+        None => "Unlabeled".into(),
+    };
+    let room = right - left - 15. - subtitle.chars().map(width).sum::<f64>();
+    let mut y = 12.;
+    if let Some((name, run)) = sample_title(&s.sample)
+        && s.sample.chars().map(width).sum::<f64>() * 1.3 + 12. <= room
+    {
+        writeln!(p.0,r##"<text x="{left}" y="12"><tspan font-style="italic" font-size="9">{name}</tspan><tspan dx="8" fill="#59636D">{run}</tspan></text>"##).unwrap();
+    } else {
+        for line in wrap(&s.sample, right - left - 7.) {
+            p.text(left, y, &line, "start");
+            y += 9.;
+        }
+        if s.sample.chars().map(width).sum::<f64>() <= room {
+            y -= 9.;
+        }
+    }
+    if !subtitle.is_empty() {
+        p.text(right, y, &subtitle, "end");
+    }
+    if s.outer.is_none() {
+        p.line(7., y + 5., right, y + 5., GRID);
+    }
+    y
+}
+
+pub(super) fn contrasts(title: &str, v: &Contrasts, c: &Settings) -> Canvas {
+    let n = v.groups.len();
+    let top = 30.;
+    let (l, positions, b) = label_positions(&v.rows, top);
+    let step = (220. / n as f64).max(8.);
+    let r = l + step * n as f64;
+    let longest = v
+        .groups
+        .iter()
+        .map(|s| c.group(s).chars().map(width).sum::<f64>())
+        .fold(0., f64::max);
+    let rotated = longest > step - 1.;
+    let end = if rotated { b + longest + 19. } else { b + 23. };
+    let mut p = Canvas::new(title, r + 92., end + 6.);
+    let bound = limit(
+        v.values
+            .iter()
+            .flatten()
+            .flatten()
+            .map(|x| x.abs())
+            .fold(0., f64::max),
+    );
+    p.text(l, 12., "Contribution to separation (log odds)", "start");
+    writeln!(p.0,r##"<defs><linearGradient id="sign"><stop stop-color="{}"/><stop offset="0.5" stop-color="#FFFFFF"/><stop offset="1" stop-color="{}"/></linearGradient></defs>"##,c.colors.trait_0,c.colors.trait_1).unwrap();
+    p.rect(r - 77., 6., 64., 6., "url(#sign)");
+    p.text(r - 80., 12., &number(-bound), "end");
+    p.text(r - 45., 21., "0", "middle");
+    p.text(r - 10., 12., &number(bound), "start");
+    p.text(r + 22., 23., "Mean", "middle");
+    p.text(r + 64., 23., "Positive (%)", "middle");
+    let mut start = top;
+    for ((row, &y), vals) in v.rows.iter().zip(&positions).zip(&v.values) {
+        label(&mut p, &row.label, l, y);
+        let h = 2. * (y - start);
+        let mut count = 0;
+        let mut positive = 0;
+        let mut total = 0.;
+        for (j, a) in vals.iter().enumerate() {
+            let x = l + j as f64 * step;
+            if let Some(a) = a {
+                count += 1;
+                positive += usize::from(*a > 0.);
+                total += a;
+                let fill = if *a >= 0. {
+                    &c.colors.trait_1
+                } else {
+                    &c.colors.trait_0
+                };
+                writeln!(p.0,r#"<rect x="{x:.3}" y="{start:.3}" width="{:.3}" height="{:.3}" fill="{fill}" fill-opacity="{:.6}"><title>{} · {} · {:.6}</title></rect>"#,step-0.3,h-0.3,a.abs()/bound,xml(&row.id),xml(c.group(&v.groups[j])),a).unwrap();
+            } else {
+                p.text(x + step / 2., y + 2.35, "–", "middle");
+            }
+        }
+        if count > 0 {
+            p.text(r + 22., y + 2.35, &number(total / count as f64), "middle");
+            p.text(
+                r + 64.,
+                y + 2.35,
+                &format!("{:.1}", 100. * positive as f64 / count as f64),
+                "middle",
+            );
+        } else {
+            for x in [r + 22., r + 64.] {
+                p.text(x, y + 2.35, "–", "middle");
+            }
+        }
+        start += h;
+    }
+    for (i, g) in v.groups.iter().enumerate() {
+        let g = c.group(g);
+        let x = l + step * (i as f64 + 0.5);
+        if rotated {
+            writeln!(
+                p.0,
+                r#"<g transform="translate({x} {}) rotate(-90)">"#,
+                b + 5.
+            )
+            .unwrap();
+            p.text(0., 2., g, "end");
+            p.0.push_str("</g>");
+        } else {
+            p.text(x, b + 10., g, "middle");
+        }
+    }
+    p.line(l, b, r, b, INK);
+    p.line(l, top, l, b, INK);
+    p.text((l + r) / 2., end, &c.held_out(), "middle");
+    p
+}
+
+// For a positive prediction the lower endpoint determines robustness.
+// Include the original probability so an exact 0.5 tie is never called stable.
+pub(super) fn sensitivity(title: &str, points: &[(String, f64, f64)], c: &Settings) -> Canvas {
+    let mut p = Canvas::new(title, 268., 264.);
+    let x = |v: f64| 32. + 226. * v;
+    let y = |v: f64| 236. - 226. * v;
+    for q in [0., 0.25, 0.5, 0.75, 1.] {
+        p.tick(x(q), 236., &number(q));
+        p.line(29., y(q), 32., y(q), INK);
+        p.text(26., y(q) + 2.35, &number(q), "end");
+    }
+    p.line(32., 10., 32., 236., INK);
+    p.line(32., 236., 258., 236., INK);
+    p.dashed(x(0.5), 10., x(0.5), 236.);
+    p.dashed(32., y(0.5), 258., y(0.5));
+    p.vertical(9., 123., "Probability with unmatched OGs at baseline");
+    p.text(
+        145.,
+        258.,
+        "Minimum probability across full and block-removal fits",
+        "middle",
+    );
+    for (id, lo, adj) in points {
+        let pass = *lo > 0.5 && *adj >= 0.5;
+        writeln!(p.0, "<g><title>{} · {:.6}, {:.6}</title>", xml(id), lo, adj).unwrap();
+        let color = if pass {
+            &c.colors.trait_1
+        } else {
+            &c.colors.trait_0
+        };
+        p.circle(x(*lo), y(*adj), 2., color, pass, 0.8);
+        p.0.push_str("</g>");
+    }
+    p
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn italicize_only_recognizable_taxa_and_keep_the_accession_separate() {
+        assert_eq!(
+            sample_title("Catalpa_bungei_DRR762211"),
+            Some(("Catalpa bungei".to_owned(), "DRR762211".to_owned()))
+        );
+        let (name, run) = sample_title("Oryza_sativa_subsp._japonica_SRR12").unwrap();
+        assert!(name.contains(r#"<tspan font-style="normal">subsp.</tspan>"#));
+        assert_eq!(run, "SRR12");
+        for id in [
+            "g",
+            "Sample_42_SRR123",
+            "A&B_test_SRR12",
+            "Populus_sp_ERR1",
+            "Custom_ID_v2",
+        ] {
+            assert!(sample_title(id).is_none());
+        }
+    }
+
+    #[test]
+    fn common_og_pitch_is_not_a_function_of_each_label() {
+        let rows = [
+            "short".to_owned(),
+            "a long label ".repeat(9),
+            "other".to_owned(),
+        ]
+        .map(|label| crate::workflow::figures::tables::Row {
+            id: String::new(),
+            label,
+            coefficient: None,
+        });
+        let (_, centers, bottom) = label_positions(&rows, 30.);
+        let h = (bottom - 30.) / 3.;
+        assert!(h > 12.);
+        assert_eq!(centers, [30. + 0.5 * h, 30. + 1.5 * h, 30. + 2.5 * h]);
+    }
+}

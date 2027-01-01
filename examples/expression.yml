@@ -1,0 +1,59 @@
+dataset:
+  metadata:
+    path: metadata.tsv
+    sample_id_col: species
+    trait_state_col: trait
+    split_group_col: block
+  orthogroup_tpm:
+    path: tpm.tsv
+    sample_id_col: species
+    orthogroup_col: orthogroup
+    value_col: tpm
+
+# Other split strategies are shown in study.yml.
+split:
+  strategy: fixed_holdout
+  training_group_ids: [A, B]
+  validation_group_ids: [C]
+
+preprocess:
+  min_nonzero_fraction: 0.8
+  pseudocount: auto  # auto or a fixed positive number, e.g. 50
+  clip_to_training_range: false  # true or false
+
+# Only for fit. Predict holdouts, labeled ungrouped samples and unknowns.
+final_fit:
+  predict: true  # true or false
+  block_robustness: true  # true or false, refit without each training block for external and discovery samples
+  # enrichment:  # optional final-fit report, enable at least one source
+  #   method: random_set  # random_set or hypergeometric for functional terms
+  #   n_draws: {cv: 199999, final: 999999}  # or one positive integer for both stages
+  #   seed: 42  # unsigned 32-bit integer
+  #   annotations: annotations.tsv  # custom OG, collection and term mapping
+  #   cell_type_cpm: cell_type_cpm.tsv  # OG by cell type, long format
+  #   kegg_dir: annotations/kegg  # optional phenoradar_prep KEGG files
+  #   mapman_dir: annotations/mapman/mercator_v9  # optional MapMan files
+  #   bin_depth: 2  # positive integer, MapMan only
+
+# Per condition, regularization defaults to ridge. See sparse.yml for other choices.
+# feature_weighting: cross (default) or none, both use row L2
+# lambda_scale: absolute (default) or ratio (0, 1] if every alpha > 0
+conditions:
+  - name: Block all
+    lambda: 0.01
+  - name: Pair all
+    training_subset_col: pair
+    lambda: 0.01
+  - name: Pair one
+    training_subset_col: representative
+    lambda: 0.01
+# Relative paths are resolved from the configuration file.
+cache:
+  enabled: true  # true or false
+  directory: .phenoradar-cache
+log_cache_mib: 256  # MiB shared across training sets, 0 disables in-memory TPM and log reuse
+# cv_importance: true  # true or false, outer-fold OG reports
+output_compression: zstd  # zstd (.tsv.zst, default) or none (.tsv)
+ridge_solver:
+  method: auto  # auto, cholesky, projected_cg
+threads: 2  # 1 for serial processing, 2 or more to overlap gzip and parsing

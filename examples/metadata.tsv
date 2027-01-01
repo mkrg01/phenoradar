@@ -1,0 +1,12 @@
+species	trait	block	pair	representative
+a0	0	A	p1	p1
+a1	1	A	p1	p1
+a2	0	A	NA	NA
+b0	0	B	p2	p2
+b1	1	B	p2	p2
+b2	0	B	p3	NA
+b3	1	B	p3	NA
+c0	0	C	p4	p4
+c1	1	C	p4	p4
+c2	1	C	NA	NA
+unlabeled		C	NA	NA

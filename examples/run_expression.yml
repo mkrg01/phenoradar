@@ -1,0 +1,147 @@
+feature_mode: expression  # expression or amino_acid
+runtime:
+  execution_stage: full_run  # cv_only, full_run or final_fit
+  threads: 2  # positive integer
+  hash_inputs: false  # true or false, also hash large TPM and alignment inputs
+
+# Paths are relative to this YAML. For phenoradar_prep output, replace
+# the dataset block below with these lines (set your own trait and block columns).
+# prep_run: analysis/run.json  # or the analysis directory
+# dataset:
+#   metadata: {trait_state_col: C4}  # split_group_col defaults to phylogenetic_block_id with prep_run
+dataset:
+  metadata:
+    path: metadata.tsv
+    sample_id_col: species
+    trait_state_col: trait
+    split_group_col: block
+    # exclude_col: exclude  # optional, 1/true/yes exclude, 0/false/no/NA/blank keep
+    # summary_group_col: family  # optional reporting column, independent of splits
+  orthogroup_tpm:
+    path: tpm.tsv
+    sample_id_col: species
+    orthogroup_col: orthogroup
+    value_col: tpm
+
+preprocess:
+  min_nonzero_fraction: 0.8  # fraction from 0 to 1
+  pseudocount: auto  # auto or a fixed positive number, e.g. 50
+  clip_to_training_range: false  # true or false
+
+split:
+  strategy: logo  # logo, group_kfold, stratified_group_kfold, fixed_holdout or plan
+
+# Replace the split above to use one of these alternatives.
+# split: {strategy: group_kfold, n_splits: 3}
+# split: {strategy: stratified_group_kfold, n_splits: 3, seed: 42}
+# split: {strategy: fixed_holdout, training_group_ids: [A, B], validation_group_ids: [C]}
+# Fold 2 of the bundled plan trains on one group. Also uncomment insufficient_groups_lambda below.
+# split: {strategy: plan, path: plan.tsv}
+
+# Use a study with cv_only. Set the fallbacks below for one-block training.
+# study: {training_group_counts: [1, 2], repeats: 3, seed: 42}
+
+# Inner CV selects lambda per condition, and alpha for Elastic Net grids.
+# regularization: ridge (default), lasso or elastic_net. Set alpha only for elastic_net.
+# alpha: one number or distinct values in [0, 1]. 0 = Ridge, 1 = LASSO.
+# lambda: a log grid, a list of distinct positive values, or a fixed positive number.
+# Choose 0 < min < max spanning a whole number of intervals. intervals_per_decade: positive integer.
+# lambda_scale: absolute or ratio (0, 1]. Ratios and sign constraints require every alpha > 0.
+conditions:
+  - name: Weighted Ridge
+    # training_subset_col: representative  # nonmissing IDs only, e.g. representative_pair_id in prep metadata
+    feature_weighting: cross  # cross (default) or none, both use row L2
+    regularization: ridge
+    # alpha: [0, 0.1, 0.5, 0.9, 1]  # optional example for regularization: elastic_net only
+    lambda_scale: absolute
+    lambda:
+      min: 0.0000001
+      max: 1000
+      intervals_per_decade: 3
+    coefficient_constraint: none  # none (default), nonnegative or nonpositive
+
+model_selection:
+  cache_mib: 512  # nonnegative integer MiB for inner CV, 0 disables this cache
+  lambda_search: fixed  # fixed (default) or auto, applies to lambda grids and lists
+  max_lambda_extensions: 3  # positive integer, decades per alpha in auto mode
+  inner_cv_strategy: logo  # logo, group_kfold or stratified_group_kfold
+  inner_cv_n_splits: 5  # at least two for k-fold methods
+  seed: 42  # stratified_group_kfold
+  selection_metric: log_loss  # log_loss, balanced_accuracy or mcc
+  selection_rule: best  # best or one_se
+  # Optional fallbacks when there are too few groups for inner CV.
+  # insufficient_groups_lambda: 0.01  # positive, absolute or ratio as in each condition
+  # insufficient_groups_alpha: 0.5  # in [0, 1] for Elastic Net grids
+
+# Used by final_fit and full_run.
+final_fit:
+  predict: true  # true or false
+  block_robustness: true  # true or false, refit without each training block for external and discovery samples
+
+# Optional OrthoDB table from phenoradar_prep. Predict also checks next to model.prm.
+# orthogroup_names: annotations/orthodb/orthogroups.tsv
+
+# Optional in cv_only, final_fit and full_run. Uncomment at least one source.
+# enrichment:
+#   scope: auto  # auto (all stages present), cv, final or both
+#   coefficient_groups: [all]  # expression only, choose any of all, positive, negative
+#   method: random_set  # random_set or hypergeometric for functional terms
+#   n_draws: {cv: 199999, final: 999999}  # or one positive integer for both stages
+#   seed: 42  # unsigned 32-bit integer
+#   annotations: annotations.tsv  # custom OG, collection and term mapping
+#   cell_type_cpm: cell_type_cpm.tsv  # OG by cell type, long format
+#   go:  # optional GO enrichment from pinned releases
+#     orthodb_release: v12.2  # exact vMAJOR.MINOR used to assign the OG IDs
+#     ontology_release: "2026-12-14"  # YYYY-MM-DD of go-basic.obo
+#     aspects: [BP, MF, CC]  # nonempty subset of BP, MF, CC
+#     cache_dir: .phenoradar-cache/annotations  # downloaded references
+#     # xrefs: odb12v2_OG_xrefs.tab.gz  # optional local archive instead of downloading
+#     # ontology: go-basic.obo  # optional local file instead of downloading
+#   kegg_dir: annotations/kegg  # optional phenoradar_prep KEGG files
+#   mapman_dir: annotations/mapman/mercator_v9  # optional MapMan files
+#   bin_depth: 2  # positive integer, MapMan only
+
+# Optional tree-only comparison. Uses known metadata states during final_fit and full_run. Skipped in cv_only.
+# phylogeny:
+#   tree_path: species.nwk  # rooted Newick, tip names match sample IDs
+#   model: ER  # ER or ARD
+#   root_prior: equal  # equal or empirical
+#   branch_length_mode: input  # input or unit
+#   reference_traits: traits.tsv  # optional additional leaf_name and state (0 or 1) columns
+
+# Reports and figures
+output_compression: zstd  # zstd (.tsv.zst, default) or none (.tsv)
+# cv_importance: true  # true or false, outer-fold OG reports, required for CV enrichment
+# cv_contribution: true  # true or false, OG contrasts per held-out group
+# contribution_top_k: 20  # nonnegative, per direction per sample, 0 disables OG rows
+
+figures:
+  trait_state_labels: ["Trait 0", "Trait 1"]  # two labels in state order, e.g. ["C₃", "C₄"]
+  group_display_name: Group  # split group axis title
+  group_labels: {}  # optional ID to display label, e.g. {"01": "Poales"}
+  enabled: true  # true or false, SVG figures for each condition
+  profile_top_features: 6  # nonnegative integer, 0 skips group profiles and their tables
+  tree:  # requires phylogeny above
+    enabled: true  # true or false
+    top_features: 6  # nonnegative integer, 0 hides TPM of top final-fit OGs
+    clades: []  # optional list, replace [] with entries like those below
+    #   - {name: subset, branch_id: 12}  # internal ID from phylogeny/asr.tsv
+    #   - {name: relatives, tips: [sample_a, sample_b]}  # two or more distinct tip IDs
+  colors:  # quoted "#RRGGBB", omit individual entries to use defaults
+    trait_0: "#252B37"  # observed state 0
+    trait_1: "#00A878"  # observed state 1
+    accent: "#11678D"  # importance, enrichment and unlabeled predictions
+
+# Resource limits and solvers
+cache:
+  enabled: true  # true or false
+  directory: .phenoradar-cache
+log_cache_mib: 256  # MiB shared across training sets, 0 disables in-memory TPM and log reuse
+
+ridge_solver:
+  method: auto  # auto, cholesky, projected_cg
+sparse_solver:
+  elastic_net: dual_newton  # dual_newton (default) or prox_newton
+  thresh: 1.0e-11  # positive absolute gap tolerance per unit training weight
+  relative_thresh: 1e-8  # positive gap tolerance relative to the primal objective
+  maxit: 2000000  # positive limit on coordinate sweeps + dual steps per path

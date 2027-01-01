@@ -10,8 +10,8 @@
 - Push development commits to `dev` and open a PR from `dev` to `main` at a
   checkpoint. Preserve Conventional Commit subjects when merging into `main`.
 - Let Release Please determine and update the release version from Conventional
-  Commits on `main`. Do not manually bump package versions on `dev`. Keep
-  `pyproject.toml` and `uv.lock` consistent with the latest released version.
+  Commits on `main`. Do not manually bump package versions on `dev`. Keep the
+  package version in `Cargo.toml` and `Cargo.lock` in sync.
 - Release Please uses those commits to publish notes in GitHub Releases.
 
 ## Configuration

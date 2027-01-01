@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     viewBox="90 68 1370 392" width="1370" height="392" role="img" aria-labelledby="title">
+  <title id="title">PhenoRadar</title>
+  <style>
+    #pheno { fill: #08152a; }
+    #radar { fill: #007f70; }
+    @media (prefers-color-scheme: dark) {
+      #pheno { fill: #fff; }
+      #radar { fill: #00e6c2; }
+    }
+  </style>
+  <defs>
+    <linearGradient id="shoal" x2="0" y2="1">
+      <stop stop-color="#879eb1"/>
+      <stop offset="1" stop-color="#647583"/>
+    </linearGradient>
+    <linearGradient id="sweep" gradientUnits="userSpaceOnUse" x1="282" y1="260" x2="255" y2="199">
+      <stop stop-color="#00f5ad" stop-opacity=".56"/>
+      <stop offset=".18" stop-color="#00f5ad" stop-opacity=".32"/>
+      <stop offset="1" stop-color="#00f5ad" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="fade" x2=".54">
+      <stop stop-color="#fff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#fff"/>
+    </linearGradient>
+    <mask id="beam">
+      <path fill="url(#fade)" d="M282 260 452 186 A184 184 0 0 0 342 90Z"/>
+    </mask>
+    <radialGradient id="halo">
+      <stop stop-color="#adfff0"/>
+      <stop offset=".35" stop-color="#48ffdc" stop-opacity=".84"/>
+      <stop offset=".65" stop-color="#00ffc8" stop-opacity=".29"/>
+      <stop offset="1" stop-color="#00ffc8" stop-opacity="0"/>
+    </radialGradient>
+    <g id="spot">
+      <circle r="23" fill="url(#halo)"/>
+      <circle r="8.5" fill="#fff"/>
+    </g>
+  </defs>
+
+  <circle cx="285" cy="264" r="183" fill="#01031e"/>
+  <g fill="url(#shoal)">
+    <!-- Female guppy -->
+    <path opacity=".75" d="M331 147 Q360 126 383 158 Q386 162 381 161 Q369 159 358 166Z
+             M287 187 Q297 207 311 209 Q315 209 313 205 L306 190Z
+             M325 194 Q333 212 352 216 Q357 217 354 212 L348 194Z
+             M388 184 C410 204 432 199 437 212 Q444 231 426 254
+             Q419 261 415 252 Q411 230 384 211Z"/>
+    <path d="M234 132 C236 118 297 122 339 146 Q376 165 402 195
+             Q401 208 392 217 C367 201 348 198 322 203
+             C283 209 243 165 234 132Z"/>
+    <!-- Japanese lumpsucker -->
+    <g transform="translate(134 289) rotate(-39)">
+      <path opacity=".75" d="M42 -31 C52 -59 78 -65 74 -27Z
+               M79 -20 Q100 -40 106 -7Z M76 18 Q98 31 106 5Z
+               M102 -8 Q114 -8 129 -18 Q141 -23 142 -2 Q143 23 130 17
+               Q115 8 102 7Z"/>
+      <path d="M0 0 C1 -32 31 -49 62 -38 C84 -30 91 -12 110 -10
+               Q114 -2 110 7 Q99 8 88 20 Q78 44 54 38 C24 42 1 28 0 0Z"/>
+    </g>
+    <!-- Three-spined stickleback -->
+    <path opacity=".73" d="M231 368 C249 357 258 332 267 337 Q272 340 276 356 L267 369Z
+             M232 382 Q256 419 267 390 L250 373Z"/>
+    <path d="M191 393 Q181 373 190 351 Q192 347 196 350
+             C218 371 221 371 271 352 L271 342 L279 350
+             Q294 345 306 342 L291 324 Q304 330 315 340
+             Q325 338 332 337 L318 317 Q333 326 341 336
+             C366 333 398 341 398 346 C398 353 365 375 337 383
+             L311 398 L319 389 C253 411 235 361 196 394 Q193 396 191 393Z"/>
+  </g>
+  <g fill="#01031e">
+    <circle cx="255" cy="142" r="6.6"/>
+    <circle cx="146" cy="271" r="6.6"/>
+    <circle cx="374" cy="350" r="6.5"/>
+  </g>
+  <rect x="282" y="90" width="170" height="170" fill="url(#sweep)" mask="url(#beam)"/>
+  <path stroke="#00efd0" stroke-width="4.5" d="M282 260 452 186"/>
+  <circle cx="285" cy="264" r="183" fill="none" stroke="#00eec6" stroke-width="8"/>
+  <use xlink:href="#spot" transform="translate(282 260) scale(.9)"/>
+  <use xlink:href="#spot" x="335" y="174"/>
+  <use xlink:href="#spot" x="364" y="185"/>
+  <use xlink:href="#spot" x="389" y="200"/>
+
+  <!-- Outlined lettering keeps the wordmark independent of installed fonts. -->
+  <g transform="translate(0 5)" fill-rule="evenodd">
+    <g id="pheno">
+      <path d="M524 194H570C598 194 617 211 617 236S598 278 570 278H551V319H524Z
+               M551 219V254H569C581 254 589 247 589 236S581 219 569 219Z"/>
+      <path d="M627 194H652V242C657 234 667 230 678 230
+               C699 230 711 244 711 266V319H685V271C685 259 680 254 669 254
+               C659 254 652 262 652 274V319H627Z"/>
+      <path d="M806 281H745C749 302 776 307 787 289L805 302
+               C797 315 784 322 765 322C738 322 720 303 720 276
+               C720 250 739 230 765 230C793 230 810 252 806 281Z
+               M745 266H782C779 245 750 245 745 266Z"/>
+      <path d="M817 232H841V243C847 234 857 230 867 230
+               C888 230 899 244 899 266V319H874V271C874 259 869 254 859 254
+               C849 254 842 262 842 274V319H817Z"/>
+      <path d="M910 276a45.5 46 0 1 0 91 0a45.5 46 0 1 0-91 0
+               M935 276a20.5 22 0 1 0 41 0a20.5 22 0 1 0-41 0"/>
+    </g>
+    <g id="radar">
+      <path d="M1012 194H1057C1085 194 1104 210 1104 235
+               C1104 251 1094 265 1078 272L1109 319H1077L1050 276H1038V319H1012Z
+               M1038 219V253H1056C1069 253 1077 247 1077 236S1069 219 1056 219Z"/>
+      <path id="a" d="M1115 244C1125 235 1139 230 1153 230
+               C1177 230 1191 243 1191 266V319H1167V307
+               C1161 317 1151 322 1140 322C1122 322 1110 311 1110 294
+               C1110 273 1131 263 1166 267C1166 250 1146 244 1129 260Z
+               M1166 282C1146 279 1134 283 1134 293
+               C1134 308 1166 305 1166 282Z"/>
+      <path d="M1264 194H1289V319H1265V308C1259 317 1249 322 1238 322
+               C1215 322 1199 302 1199 276S1215 230 1238 230
+               C1249 230 1259 235 1264 243Z
+               M1224 276a20.5 22 0 1 0 41 0a20.5 22 0 1 0-41 0"/>
+      <use xlink:href="#a" x="188"/>
+      <path d="M1394 232H1418V245C1425 233 1437 228 1450 231V255
+               C1431 250 1419 261 1419 279V319H1394Z"/>
+    </g>
+  </g>
+</svg>

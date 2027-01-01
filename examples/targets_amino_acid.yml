@@ -1,0 +1,57 @@
+feature_mode: amino_acid  # expression or amino_acid
+runtime:
+  execution_stage: predict  # use with --model
+  threads: 2  # positive integer
+  hash_inputs: false  # true or false, also hash large TPM and alignment inputs
+
+# Paths are relative to this YAML. For phenoradar_prep output, replace
+# the explicit input paths and columns below with this setting.
+# prep_run: analysis/run.json  # or the analysis directory
+# Target sequences use the original alignment columns and OG names.
+dataset:
+  metadata:
+    path: aa_targets/samples.tsv
+    sample_id_col: species
+    # exclude_col: exclude  # optional, 1/true/yes exclude, 0/false/no/NA/blank keep
+    # summary_group_col: family  # optional reporting column, independent of splits
+    # trait_state_col: trait  # optional phylogenetic references, 0, 1, NA or blank
+  amino_acid:
+    alignment_dir: aa_targets/alignments
+    aggregation: tpm_weighted_frequency  # tpm_weighted_frequency (default) or aa_frequency, match training
+    # Weighted aggregation reads tpm= from each FASTA header.
+    # A separate copy-weight table takes precedence over header tags.
+    # sequence_tpm_path: aa_targets/sequence_tpm.tsv
+
+# Optional OrthoDB table from phenoradar_prep. Predict also checks next to model.prm.
+# orthogroup_names: annotations/orthodb/orthogroups.tsv
+
+# Optional tree-only comparison. Use saved reference states next to model.prm, or supply reference_traits.
+# phylogeny:
+#   tree_path: species.nwk  # rooted Newick, tip names match sample IDs
+#   model: ER  # ER or ARD
+#   root_prior: equal  # equal or empirical
+#   branch_length_mode: input  # input or unit
+#   reference_traits: traits.tsv  # optional additional leaf_name and state (0 or 1) columns
+
+figures:
+  trait_state_labels: ["Trait 0", "Trait 1"]  # two labels in state order, e.g. ["C₃", "C₄"]
+  group_display_name: Group  # split group axis title
+  group_labels: {}  # optional ID to display label, e.g. {"01": "Poales"}
+  enabled: true  # true or false, SVG figures for each condition
+  tree:  # requires phylogeny above
+    enabled: true  # true or false
+    top_features: 6  # nonnegative integer, 0 hides highest-importance site in each top OG from tree_feature_key.tsv
+    clades: []  # optional list, replace [] with entries like those below
+    #   - {name: subset, branch_id: 12}  # internal ID from phylogeny/asr.tsv
+    #   - {name: relatives, tips: [sample_a, sample_b]}  # two or more distinct tip IDs
+  colors:  # quoted "#RRGGBB", omit individual entries to use defaults
+    trait_0: "#252B37"  # observed state 0
+    trait_1: "#00A878"  # observed state 1
+    accent: "#11678D"  # importance, enrichment and unlabeled predictions
+
+output_compression: zstd  # zstd or none
+
+contribution_top_k: 20  # nonnegative, per direction per sample, 0 disables OG rows
+site_contribution_top_k: 0  # nonnegative, per direction per sample, 0 disables site rows
+
+cache: {enabled: true, directory: .phenoradar-cache}  # true or false

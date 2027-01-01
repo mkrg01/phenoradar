@@ -1,0 +1,67 @@
+dataset:
+  metadata:
+    path: aa_labeled.tsv
+    sample_id_col: species
+    trait_state_col: trait
+    split_group_col: block
+  amino_acid:
+    alignment_dir: alignments
+    aggregation: tpm_weighted_frequency  # tpm_weighted_frequency or aa_frequency
+    sequence_tpm_path: sequence_tpm.tsv  # optional external table, overrides FASTA tpm= tags
+
+# Each training group has only one state. Use fixed penalties for this tiny example.
+split: {strategy: fixed_holdout, training_group_ids: [A, B], validation_group_ids: [C]}
+conditions:
+  - name: Ridge
+    regularization: ridge  # lasso (default), ridge or elastic_net
+    feature_weighting: none  # none or site_cross
+    lambda: 0.1  # positive number or list of distinct positive numbers
+  - name: LASSO
+    # training_subset_col: representative_pair_id  # nonmissing membership, training only
+    regularization: lasso
+    feature_weighting: none  # none or site_cross
+    lambda_scale: absolute  # absolute or ratio (fractions of training lambda_max)
+    lambda: 0.1  # positive numbers, at most 1 for ratio
+    coefficient_constraint: none  # none, nonnegative or nonpositive
+  - name: Elastic Net
+    regularization: elastic_net
+    alpha: 0.5  # elastic_net only, number or list of distinct numbers in [0, 1]
+    # With alpha=0 use absolute lambda and coefficient_constraint: none.
+    feature_weighting: none  # none or site_cross
+    lambda_scale: absolute  # absolute or ratio
+    lambda: 0.01  # positive number or distinct list, at most 1 for ratio
+    coefficient_constraint: none  # none, nonnegative or nonpositive
+preprocess:
+  site_filter:
+    min_sample_fraction: 0.8  # greater than 0 and at most 1
+    min_residue_states: 2  # integer from 2 through 20
+ridge_solver:
+  method: auto  # auto, cholesky, projected_cg
+sparse_solver:
+  elastic_net: dual_newton  # dual_newton (default) or prox_newton
+  thresh: 1e-11  # positive absolute gap tolerance per unit training weight
+  relative_thresh: 1e-8  # positive gap tolerance relative to the primal objective
+  maxit: 2000000  # positive limit on coordinate sweeps + dual steps per path
+output_compression: zstd  # zstd (.tsv.zst, default) or none (.tsv)
+threads: 2  # positive integer
+# output:
+#   residue_tables: final  # none, final (default) or all (includes CV)
+# final_fit:  # used in full_run or final_fit
+#   predict: false  # true or false
+#   block_robustness: true  # true or false, refit without each training block for external and discovery samples
+  # enrichment:  # optional final-fit report, enable at least one source
+  #   method: random_set  # random_set or hypergeometric for functional terms
+  #   n_draws: {cv: 199999, final: 999999}  # or one positive integer for both stages
+  #   seed: 42  # unsigned 32-bit integer
+  #   annotations: annotations.tsv  # custom OG, collection and term mapping
+  #   cell_type_cpm: cell_type_cpm.tsv  # OG by cell type, long format
+  #   kegg_dir: annotations/kegg  # optional phenoradar_prep KEGG files
+  #   mapman_dir: annotations/mapman/mercator_v9  # optional MapMan files
+  #   bin_depth: 2  # positive integer, MapMan only
+# cv_importance: true  # true or false, requires one model per condition and fold
+# write_feature_reports: true  # true or false, defaults to false for study
+# See amino_acid_study.yml for training group counts, repeats and seed.
+input_cache_mib: 6144  # MiB shared by inputs and block summaries, 0 for disk only
+cache:
+  enabled: true  # true or false
+  directory: .phenoradar-cache

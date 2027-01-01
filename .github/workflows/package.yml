@@ -1,0 +1,85 @@
+name: Package PhenoRadar
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      sha:
+        type: string
+        required: true
+      tag:
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux-x86_64
+          - os: macos-15
+            platform: macos-universal
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.sha || github.sha }}
+          persist-credentials: false
+      - name: Prepare toolchains
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          fi
+      - name: Build and test the extracted archive
+        env:
+          TAG: ${{ inputs.tag }}
+          REVISION: ${{ inputs.sha || github.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          python3 tools/package.py ${TAG:+--tag "$TAG"}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: phenoradar-${{ matrix.platform }}
+          path: |
+            dist/*.tar.gz
+            dist/*.tar.gz.sha256
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  intel:
+    needs: package
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: phenoradar-macos-universal
+          path: dist
+      - name: Run the same macOS archive on Intel
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          test "$(uname -m)" = x86_64
+          revision=$(git rev-parse HEAD)
+          label=${TAG:-${revision:0:12}}
+          name="phenoradar-$label-macos-universal"
+          cd dist
+          shasum -a 256 -c "$name.tar.gz.sha256"
+          tar -xzf "$name.tar.gz"
+          cd "$name"
+          test "$(cat REVISION)" = "$revision"
+          sh ../../tools/test-package.sh "$label"

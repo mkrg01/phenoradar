@@ -1,37 +1,44 @@
-# PhenoRadar
+<h1 align="center">
+  <img src="docs/images/phenoradar-logo.svg" width="420" alt="PhenoRadar">
+</h1>
 
-[![PyPI](https://img.shields.io/pypi/v/phenoradar.svg)](https://pypi.org/project/phenoradar/) [![CI](https://github.com/mkrg01/phenoradar/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mkrg01/phenoradar/actions/workflows/ci.yml)
+<p align="center">
+  <a href="https://github.com/mkrg01/phenoradar/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush"><img src="https://github.com/mkrg01/phenoradar/actions/workflows/ci.yml/badge.svg?branch=main&amp;event=push" alt="CI on main"></a>
+  <a href="https://github.com/mkrg01/phenoradar/releases/latest"><img src="https://img.shields.io/github/v/release/mkrg01/phenoradar?label=Release&amp;color=34688C" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/mkrg01/phenoradar?label=License&amp;color=64748B" alt="License"></a>
+</p>
 
-PhenoRadar identifies trait-associated molecular signatures in RNA-seq data
-from species with known trait states and uses them to predict the trait in
-species with or without annotations.
-The companion pipeline
-[`phenoradar_prep`](https://github.com/mkrg01/phenoradar_prep) prepares the
-input datasets.
+**PhenoRadar** uses RNA-seq data to search for hidden phenotypes.
 
-## Example
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/images/workflow-compact.svg">
+  <img src="docs/images/workflow.svg" alt="PhenoRadar learns recurring patterns across lineages from gene expression, amino acid alignments, or both, then predicts trait probabilities for three species with unknown trait states.">
+</picture>
 
-With Python 3.12 or later, run the example in an empty directory. It generates
-synthetic expression data, evaluates the model on held-out blocks, and predicts
-trait states for unlabeled samples.
+Public archives hold RNA-seq data for many species. These data can be
+reused to investigate traits that were not the focus of the original studies.
+[phenoradar_prep](https://github.com/mkrg01/phenoradar_prep) converts
+archived RNA-seq reads into gene expression profiles and aligned protein
+sequences. PhenoRadar can use these inputs [separately or together](docs/combine.md).
 
-```bash
-python -m pip install phenoradar
-phenoradar dataset
-cd demo
-phenoradar run -c config.yml --execution-stage full_run
-```
+Within each phylogenetic group, PhenoRadar compares species with and
+without the trait. It fits a regularized logistic regression model using
+a [weighting scheme](docs/methods.md#cross-block-feature-weights) that
+emphasizes molecular differences that recur across lineages.
 
-Results are saved to a new directory under `runs/`.
+The model ranks [orthogroups or amino acid sites by their predictive importance](docs/methods.md#importance-and-enrichment).
+For each species, it [estimates the probability that the trait is present](docs/prediction.md),
+even in lineages where the trait has not yet been reported.
 
-## Documentation
+## Getting started
 
-- [Training and prediction](docs/quickstart.md)
-- [Input formats](docs/data-format.md)
-- [Amino-acid alignments and combined models](docs/amino-acid.md)
-- [Configuration](docs/configuration.md)
-- [Results](docs/output-artifacts.md)
-- [Methods](docs/pipeline-details.md)
-- [Prediction from phylogeny](docs/phylogenetic-imputation.md)
+1. Use **[phenoradar_prep](https://github.com/mkrg01/phenoradar_prep)**
+   to prepare orthogroup expression tables, protein alignments and
+   [sample metadata](docs/input-format.md#metadata-and-training-subsets)
+   with known trait labels and phylogenetic groups.
+2. [Install PhenoRadar](docs/install.md) on Linux or macOS.
+3. [Configure and run your analysis](docs/quickstart.md#use-your-own-data)
+   with the resulting [`run.json`](docs/input-format.md#read-a-phenoradar_prep-analysis)
+   or [your own input files](docs/input-format.md).
 
-[Release notes](https://github.com/mkrg01/phenoradar/releases) · [License](LICENSE)
+[Run the examples](docs/quickstart.md) · [User guide](docs/guide.md) · [Methods](docs/methods.md) · [License](LICENSE)

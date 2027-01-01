@@ -1,0 +1,16 @@
+dataset:
+  metadata:
+    path: aa_samples.tsv
+    sample_id_col: species
+  amino_acid:
+    alignment_dir: alignments
+    aggregation: tpm_weighted_frequency  # tpm_weighted_frequency or aa_frequency
+    sequence_tpm_path: sequence_tpm.tsv  # optional external table, overrides FASTA tpm= tags
+
+# Optional TSV with the same sample ID column. Only affects summary counts.
+# profile_samples: subset.tsv
+output_compression: zstd  # zstd (.tsv.zst, default) or none (.tsv)
+threads: 2  # positive integer
+cache:
+  enabled: true  # true or false
+  directory: .phenoradar-cache

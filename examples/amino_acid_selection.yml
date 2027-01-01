@@ -1,0 +1,57 @@
+dataset:
+  metadata: {path: paired/samples.tsv, sample_id_col: species, trait_state_col: trait, split_group_col: block}
+  amino_acid:
+    alignment_dir: paired/alignments
+    aggregation: aa_frequency  # aa_frequency or tpm_weighted_frequency
+# Use phenoradar fit for final selection on all labeled groups without outer CV.
+# Outer choices: logo, group_kfold, stratified_group_kfold, fixed_holdout or plan.
+split: {strategy: logo}
+model_selection:
+  cache_mib: 1536  # nonnegative integer MiB for inner CV, 0 disables this cache
+  lambda_search: fixed  # fixed (default) or auto, applies to grids and lists
+  max_lambda_extensions: 3  # positive integer, decades per alpha in auto mode
+  inner_cv_strategy: logo  # logo, group_kfold or stratified_group_kfold
+  inner_cv_n_splits: 2  # integer >= 2 for k-fold methods
+  seed: 42  # unsigned integer for stratified_group_kfold
+  selection_metric: log_loss  # log_loss, balanced_accuracy or mcc
+  selection_rule: best  # best or one_se
+  # Optional fallbacks when there are too few groups for inner CV.
+  # insufficient_groups_lambda: 0.1  # absolute or ratio as in each condition
+  # insufficient_groups_alpha: 0.5   # in [0, 1] for Elastic Net grids
+preprocess:
+  site_filter: {min_sample_fraction: 0.8, min_residue_states: 2}
+
+# lambda: a log grid, a list of positive values or a fixed positive number.
+# Use 0 < min < max, a positive integer intervals_per_decade and whole intervals.
+# Each condition accepts site_cross (default) or none.
+# Use absolute lambda for any alpha or ratio in (0, 1] if every alpha > 0.
+# Elastic Net alpha is a number or list of distinct numbers in [0, 1].
+conditions:
+  - name: Ridge
+    feature_weighting: site_cross
+    regularization: ridge
+    lambda: {min: 0.0000001, max: 1000, intervals_per_decade: 3}
+  - name: Elastic Net
+    feature_weighting: site_cross
+    regularization: elastic_net
+    alpha: [0.1, 0.5, 0.9]
+    lambda_scale: ratio
+    lambda: {min: 0.0001, max: 1, intervals_per_decade: 3}
+  - name: LASSO
+    feature_weighting: site_cross
+    regularization: lasso
+    lambda_scale: ratio
+    lambda: {min: 0.0001, max: 1, intervals_per_decade: 3}
+# cv_importance: true  # true or false, outer-fold OG reports
+output_compression: zstd  # zstd (.tsv.zst, default) or none (.tsv)
+ridge_solver:
+  method: auto  # auto, cholesky, projected_cg
+sparse_solver:
+  elastic_net: dual_newton  # dual_newton (default) or prox_newton
+  thresh: 1e-11  # positive absolute gap tolerance per unit training weight
+  relative_thresh: 1e-8  # positive gap tolerance relative to the primal objective
+  maxit: 2000000  # positive limit on coordinate sweeps + dual steps per path
+threads: 2
+# write_feature_reports: true  # true or false, defaults to false for study
+# See amino_acid_study.yml for training group counts, repeats and seed.
+input_cache_mib: 6144  # MiB shared by inputs and block summaries, 0 for disk only

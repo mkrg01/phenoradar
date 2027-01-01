@@ -1,0 +1,38 @@
+# All labeled groups participate in the final fit.
+dataset:
+  metadata: {path: paired/samples.tsv, sample_id_col: species, trait_state_col: trait, split_group_col: block}
+  amino_acid:
+    alignment_dir: paired/alignments
+    aggregation: aa_frequency  # aa_frequency or tpm_weighted_frequency
+    # sequence_tpm_path: sequence_tpm.tsv  # optional external table, overrides FASTA tpm= tags
+input_cache_mib: 6144  # inputs and block summaries, 0 for disk only
+model_selection:
+  cache_mib: 1536  # nonnegative integer MiB for inner CV, 0 disables this cache
+  lambda_search: fixed  # fixed (default) or auto, applies to grids and lists
+  max_lambda_extensions: 3  # positive integer, decades per alpha in auto mode
+  inner_cv_strategy: logo  # logo, group_kfold or stratified_group_kfold
+  selection_metric: log_loss  # log_loss, balanced_accuracy or mcc
+  selection_rule: best  # best or one_se
+conditions:
+  - name: Weighted LASSO
+    regularization: lasso  # ridge, elastic_net or lasso
+    feature_weighting: site_cross  # none or site_cross
+    # lambda: log grid, list of distinct positive values or a fixed positive value.
+    # Use 0 < min < max, a positive integer intervals_per_decade and whole intervals.
+    lambda: {min: 0.0000001, max: 1000, intervals_per_decade: 3}
+runtime: {execution_stage: final_fit}  # final_fit or full_run
+final_fit:
+  predict: true  # true or false
+  block_robustness: true  # true or false, refit without each training block for external and discovery samples
+  # enrichment:  # optional final-fit report, enable at least one source
+  #   method: random_set  # random_set or hypergeometric for functional terms
+  #   n_draws: {cv: 199999, final: 999999}  # or one positive integer for both stages
+  #   seed: 42  # unsigned 32-bit integer
+  #   annotations: annotations.tsv  # custom OG, collection and term mapping
+  #   cell_type_cpm: cell_type_cpm.tsv  # OG by cell type, long format
+  #   kegg_dir: annotations/kegg  # optional phenoradar_prep KEGG files
+  #   mapman_dir: annotations/mapman/mercator_v9  # optional MapMan files
+  #   bin_depth: 2  # positive integer, MapMan only
+write_feature_reports: true  # true or false
+threads: 2  # positive integer
+output_compression: zstd  # zstd or none

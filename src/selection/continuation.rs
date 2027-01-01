@@ -1,0 +1,241 @@
+//! Certified endpoints for descending Elastic Net tuning paths. One store
+//! belongs to exactly one training set, including its eligibility mask.
+use super::{
+    cache::{Budget, Saved, allocation},
+    search::Request,
+};
+use crate::{
+    config::{Condition, LambdaSearch, Regularization, Selection},
+    matrix::ColumnDesign,
+    sparse::{SparseModel, SparsePath},
+};
+use anyhow::{Context, Result, ensure};
+use std::{
+    collections::BTreeMap,
+    fs::File,
+    io::{BufReader, BufWriter, Read, Write},
+    sync::Mutex,
+};
+use tempfile::{NamedTempFile, TempPath};
+
+// Different initial grids can eventually request the same extension values.
+// Include their lineage in the path registry so they don't share iterates.
+// Coalesce duplicate conditions, independent of their display names.
+pub(crate) fn chain<W: PartialEq>(
+    req: Request,
+    arms: &[Condition<W>],
+    opt: &Selection,
+) -> Option<Request> {
+    let a = &arms[req.arm];
+    if a.kind(req.ai) != Regularization::ElasticNet
+        || opt.lambda_search != LambdaSearch::Auto
+        || req.step > 0
+        || a.lambdas().len() < 2
+        || opt.max_lambda_extensions == 0
+    {
+        return None;
+    }
+    let arm = arms[..req.arm]
+        .iter()
+        .position(|b| {
+            b.regularization == a.regularization
+                && b.feature_weighting == a.feature_weighting
+                && b.training_subset_col == a.training_subset_col
+                && b.coefficient_constraint == a.coefficient_constraint
+                && b.lambda_scale == a.lambda_scale
+                && b.alphas() == a.alphas()
+                && b.lambda.intervals_per_decade() == a.lambda.intervals_per_decade()
+                && b.lambdas() == a.lambdas()
+        })
+        .unwrap_or(req.arm);
+    Some(Request { arm, ..req })
+}
+
+type Slopes = Vec<(usize, f64)>;
+
+enum Endpoint<'b> {
+    Memory(Saved<'b, (f64, Slopes)>),
+    // Keep the same floating-point path even when cache_mib is zero.
+    // Close the file between rounds and unlink it on consume or drop.
+    Disk(f64, usize, TempPath),
+}
+impl<'b> Endpoint<'b> {
+    fn new(budget: &'b Budget, model: &SparseModel) -> Result<Self> {
+        let b = model.intercept;
+        let slopes = &model.coefficients;
+        let bytes = allocation(slopes);
+        if bytes <= budget.available()
+            && let Some(saved) = budget.save((b, slopes.clone()), bytes)
+        {
+            return Ok(Self::Memory(saved));
+        }
+        let mut tmp = NamedTempFile::new().context("create temporary Elastic Net checkpoint")?;
+        let mut out = BufWriter::new(&mut tmp);
+        for &(j, v) in slopes {
+            out.write_all(&j.to_ne_bytes())?;
+            out.write_all(&v.to_ne_bytes())?;
+        }
+        out.flush()?;
+        drop(out);
+        Ok(Self::Disk(b, slopes.len(), tmp.into_temp_path()))
+    }
+
+    fn resume(&self, path: &mut SparsePath<'_, impl ColumnDesign>) -> Result<()> {
+        match self {
+            Self::Memory(saved) => path.resume(saved.value.0, &saved.value.1),
+            Self::Disk(b, n, file) => {
+                let mut input = BufReader::new(File::open(file)?);
+                let mut slopes = Vec::with_capacity(*n);
+                for _ in 0..*n {
+                    let mut j = [0; size_of::<usize>()];
+                    let mut v = [0; size_of::<f64>()];
+                    input.read_exact(&mut j)?;
+                    input.read_exact(&mut v)?;
+                    slopes.push((usize::from_ne_bytes(j), f64::from_ne_bytes(v)));
+                }
+                path.resume(*b, &slopes)
+            }
+        }
+    }
+}
+
+pub(crate) struct Checkpoints<'b> {
+    budget: &'b Budget,
+    next: Mutex<BTreeMap<Request, Endpoint<'b>>>,
+}
+impl<'b> Checkpoints<'b> {
+    pub fn new(budget: &'b Budget) -> Self {
+        Self {
+            budget,
+            next: Mutex::default(),
+        }
+    }
+    pub fn link(&self, request: Option<Request>, limit: usize) -> Link<'_, 'b> {
+        Link {
+            store: self,
+            limit,
+            request,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Link<'a, 'b> {
+    store: &'a Checkpoints<'b>,
+    limit: usize,
+    request: Option<Request>,
+}
+impl Link<'_, '_> {
+    pub(crate) fn budget(&self) -> &Budget {
+        self.store.budget
+    }
+
+    pub fn at_alpha(mut self, ai: usize) -> Self {
+        if let Some(req) = &mut self.request {
+            req.ai = ai;
+        }
+        self
+    }
+
+    pub fn prepare(self, path: &mut SparsePath<'_, impl ColumnDesign>) -> Result<bool> {
+        path.tune();
+        let Some(req) = self.request.filter(|r| r.step < 0) else {
+            return Ok(false);
+        };
+        let endpoint = self
+            .store
+            .next
+            .lock()
+            .unwrap()
+            .remove(&req)
+            .context("missing previous Elastic Net tuning endpoint")?;
+        endpoint.resume(path)?;
+        Ok(true)
+    }
+
+    pub fn save(self, model: &SparseModel) -> Result<()> {
+        if let Some(mut next) = self.request
+            && (next.step.unsigned_abs() as usize) < self.limit
+        {
+            next.step -= 1;
+            let endpoint = Endpoint::new(self.store.budget, model)?;
+            let old = self.store.next.lock().unwrap().insert(next, endpoint);
+            ensure!(old.is_none(), "duplicate Elastic Net tuning endpoint");
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Constraint;
+    use faer::Mat;
+
+    #[test]
+    fn extensions_consume_the_right_endpoint_in_memory_or_on_disk() -> Result<()> {
+        let x = Mat::from_fn(6, 3, |i, j| {
+            if i / 2 == j {
+                (i % 2) as f64 * 2. - 1.
+            } else {
+                0.
+            }
+        });
+        let make = || {
+            SparsePath::new(
+                &x,
+                &[false, true, false, true, false, true],
+                &[1., 2., 2., 3., 3., 4.],
+                0.5,
+                Constraint::None,
+                Default::default(),
+            )
+        };
+        let run = |bytes| -> Result<_> {
+            let budget = Budget::new(bytes);
+            let store = Checkpoints::new(&budget);
+            let at = |step| {
+                store.link(
+                    Some(Request {
+                        arm: 3,
+                        ai: 0,
+                        step,
+                    }),
+                    1,
+                )
+            };
+            let mut first = make()?;
+            assert!(!at(0).prepare(&mut first)?);
+            let m = first.solve_sparse(0.5)?;
+            assert!(!m.coefficients.is_empty());
+            at(0).save(&m)?;
+            let tmp = {
+                let held = store.next.lock().unwrap();
+                match held.values().next().unwrap() {
+                    Endpoint::Memory(_) => {
+                        assert!(budget.available() < bytes);
+                        None
+                    }
+                    Endpoint::Disk(_, _, p) => {
+                        assert_eq!(bytes, 0);
+                        assert!(p.exists());
+                        Some(p.to_path_buf())
+                    }
+                }
+            };
+            assert!(at(-1).at_alpha(1).prepare(&mut make()?).is_err());
+            let mut continued = make()?;
+            assert!(at(-1).prepare(&mut continued)?);
+            assert_eq!(first.training_logits(), continued.training_logits());
+            assert_eq!(budget.available(), bytes);
+            assert!(tmp.is_none_or(|p| !p.exists()));
+            let fit = continued.solve_sparse(0.25)?;
+            assert!(fit.certificate.kkt_max <= 1e-9 && fit.certificate.dual_gap <= 1e-11);
+            at(-1).save(&fit)?;
+            assert!(store.next.lock().unwrap().is_empty());
+            Ok((fit.intercept, fit.coefficients))
+        };
+        assert_eq!(run(4096)?, run(0)?);
+        Ok(())
+    }
+}
