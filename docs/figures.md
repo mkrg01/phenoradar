@@ -221,20 +221,17 @@ ID. Hover over a cell to see the probability.
 ## Individual prediction figures
 
 With OG reports enabled, `figures/evidence.tsv` links each misclassification
-and each unlabeled positive call to its SVG. The upper panel shows the
-prediction and, when available, its range across block-removal refits
-with the final penalty settings held fixed.
+and each unlabeled positive call to its SVG. For targets scored during CV,
+each black dot shows the probability from one outer model. The diamond
+and its value show the final fit. The dashed line marks 0.5. The OG panel
+explains the final fit.
 
-For targets scored during CV, each dot below the summary shows one outer
-model's probability. The diamond shows the final fit. The count at the
-right includes only outer models with probability ≥ 0.5. The OG panels
-explain the final fit. A standalone `predict` or `final_fit` has no outer
-models to display.
-
-The second probability in the upper panel is a sensitivity check. It resets
-the contributions of **all** OGs without observation support to their weighted means among
-training samples with trait 0. The model and its reported prediction stay
-unchanged. Open circles identify those OGs.
+For samples without outer target predictions, the upper panel shows the
+prediction and a sensitivity check. This check resets the contributions of
+OGs without observation support to their weighted means among trait-0
+training samples. Open circles identify these OGs. The sensitivity result
+and any [block-removal range](prediction.md#sensitivity-to-individual-training-blocks)
+are also available in `figures/evidence.tsv`.
 
 - In expression mode, a missing sample–OG record has no support.
   A recorded TPM of zero has support. The expression panel shows

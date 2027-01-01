@@ -16,7 +16,7 @@ pub(super) fn probability(x: f64) -> String {
     }
 }
 // Only format unambiguous taxon names. Keep unknown identifiers intact.
-fn sample_title(id: &str) -> Option<(String, String)> {
+pub(super) fn sample_title(id: &str) -> Option<(String, String)> {
     let (taxon, run) = id.rsplit_once('_')?;
     if !["SRR", "DRR", "ERR"].iter().any(|prefix| {
         run.strip_prefix(prefix)
@@ -24,7 +24,11 @@ fn sample_title(id: &str) -> Option<(String, String)> {
     }) {
         return None;
     }
-    let words: Vec<_> = taxon.split('_').collect();
+    Some((taxon_title(taxon)?, run.to_string()))
+}
+
+pub(super) fn taxon_title(taxon: &str) -> Option<String> {
+    let words: Vec<_> = taxon.split(['_', ' ']).collect();
     let epithet = |w: &str| {
         !w.is_empty()
             && w.starts_with(|c: char| c.is_ascii_lowercase())
@@ -48,10 +52,11 @@ fn sample_title(id: &str) -> Option<(String, String)> {
         [sub] if epithet(sub) => format!(" {sub}"),
         _ => return None,
     };
-    Some((format!("{genus} {species}{suffix}"), run.to_string()))
+    Some(format!("{genus} {species}{suffix}"))
 }
 
 fn header(p: &mut Canvas, s: &Evidence, c: &Settings, right: f64) -> f64 {
+    let left = 7.;
     let subtitle = match s.state {
         Some(state) if s.group.is_some() => {
             let group = s.group.as_deref().unwrap();
@@ -64,25 +69,30 @@ fn header(p: &mut Canvas, s: &Evidence, c: &Settings, right: f64) -> f64 {
         }
         Some(state) if !s.fold.is_empty() => format!("{}  ·  Fold {}", c.state(state), s.fold),
         Some(state) => c.state(state).to_owned(),
+        None if s.outer.is_some() => String::new(),
         None => "Unlabeled".into(),
     };
-    let room = right - 22. - subtitle.chars().map(width).sum::<f64>();
+    let room = right - left - 15. - subtitle.chars().map(width).sum::<f64>();
     let mut y = 12.;
     if let Some((name, run)) = sample_title(&s.sample)
         && s.sample.chars().map(width).sum::<f64>() * 1.3 + 12. <= room
     {
-        writeln!(p.0,r##"<text x="7" y="12"><tspan font-style="italic" font-size="9">{name}</tspan><tspan dx="8" fill="#59636D">{run}</tspan></text>"##).unwrap();
+        writeln!(p.0,r##"<text x="{left}" y="12"><tspan font-style="italic" font-size="9">{name}</tspan><tspan dx="8" fill="#59636D">{run}</tspan></text>"##).unwrap();
     } else {
-        for line in wrap(&s.sample, right - 14.) {
-            p.text(7., y, &line, "start");
+        for line in wrap(&s.sample, right - left - 7.) {
+            p.text(left, y, &line, "start");
             y += 9.;
         }
         if s.sample.chars().map(width).sum::<f64>() <= room {
             y -= 9.;
         }
     }
-    p.text(right, y, &subtitle, "end");
-    p.line(7., y + 5., right, y + 5., GRID);
+    if !subtitle.is_empty() {
+        p.text(right, y, &subtitle, "end");
+    }
+    if s.outer.is_none() {
+        p.line(7., y + 5., right, y + 5., GRID);
+    }
     y
 }
 
@@ -228,10 +238,10 @@ pub(in crate::workflow::figures) fn individual(s: &Evidence, c: &Settings) -> St
     );
     let mut p = Canvas(String::new());
     let y = header(&mut p, s, c, r);
-    summary(&mut p, s, c, y + 17., r);
     let legend = if let Some(scores) = &s.outer {
-        super::probability::outer_points(&mut p, scores, c, y + 61., r) + 16.
+        super::probability::outer_points(&mut p, scores, c, y + 18., r) + 16.
     } else {
+        summary(&mut p, s, c, y + 17., r);
         y + 60.
     };
     let top = legend + 20.;
@@ -414,15 +424,35 @@ pub(in crate::workflow::figures) fn individual(s: &Evidence, c: &Settings) -> St
             );
             p.text(r, b + 20., &format!("{:.1}", s.totals.share(other)), "end");
         }
-        p.text(
-            7.,
-            b + 32.,
-            &format!(
-                "Δ relative to the training {} mean   ·   Share of total absolute contribution",
-                c.inline_state(0)
-            ),
-            "start",
-        );
+        if s.outer.is_some() {
+            let t = s.totals;
+            for (i, (name, value)) in [
+                ("Baseline", t.baseline),
+                ("Positive Δ", t.positive),
+                ("Negative Δ", t.negative),
+                ("Log odds", t.logit),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                p.text(
+                    7. + i as f64 * (r - 7.) / 4.,
+                    b + 32.,
+                    &format!("{name}   {}", signed(value)),
+                    "start",
+                );
+            }
+        } else {
+            p.text(
+                7.,
+                b + 32.,
+                &format!(
+                    "Δ relative to the training {} mean   ·   Share of total absolute contribution",
+                    c.inline_state(0)
+                ),
+                "start",
+            );
+        }
     }
     svg.0.push_str(&p.0);
     svg.0.push_str("</svg>\n");

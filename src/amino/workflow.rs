@@ -120,14 +120,14 @@ impl Analysis {
         super::prepare_inputs(&self.0, out, |_| Ok(None))
     }
 
-    pub(crate) fn trait_source(&self) -> Option<(&Path, &str, &str, Option<&str>)> {
+    pub(crate) fn trait_source(&self) -> (&Path, &str, Option<&str>, Option<&str>) {
         let m = &self.0.dataset.metadata;
-        Some((
+        (
             &m.path,
             &m.sample_id_col,
-            m.trait_state_col.as_deref()?,
+            m.trait_state_col.as_deref(),
             m.exclude_col.as_deref(),
-        ))
+        )
     }
 
     pub(crate) fn summary_source(&self) -> Option<(&Path, &str, &str)> {

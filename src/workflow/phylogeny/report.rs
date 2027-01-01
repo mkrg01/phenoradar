@@ -6,7 +6,7 @@ use crate::{
 use anyhow::{Result, ensure};
 use serde::Deserialize;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fs,
     path::Path,
 };
@@ -208,6 +208,7 @@ impl Reconstruction<'_> {
             .filter(|(_, n)| n.children.is_empty())
             .map(|(i, n)| (n.name.as_str(), self.fit.posterior[i][1]))
             .collect();
+        let mut labels = BTreeMap::new();
         let mut all = reports.writer("phylogenetic_comparison.tsv")?;
         let mut candidates = reports.writer("phylogenetic_positive_candidates.tsv")?;
         for w in [&mut all, &mut candidates] {
@@ -229,6 +230,9 @@ impl Reconstruction<'_> {
                 (0.0..=1.0).contains(&p.prob),
                 "invalid molecular probability"
             );
+            if let Some(label) = self.names.get(&p.sample_id) {
+                labels.insert(p.sample_id.clone(), label);
+            }
             let phylo = scores.get(p.sample_id.as_str()).copied();
             let status = if phylo.is_some() {
                 "ok"
@@ -254,6 +258,14 @@ impl Reconstruction<'_> {
         ensure!(found, "--run needs prediction/prediction.tsv or .tsv.zst");
         all.flush()?;
         candidates.flush()?;
+        if !labels.is_empty() {
+            let mut w = reports.writer("species_names.tsv")?;
+            w.write_record(["sample_id", "name"])?;
+            for row in labels {
+                w.serialize(row)?;
+            }
+            w.flush()?;
+        }
         Ok(())
     }
 }

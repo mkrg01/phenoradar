@@ -45,6 +45,8 @@ pub(super) struct Comparison {
     pub prob: f64,
     pub phylo_prob: Option<f64>,
     pub positive_candidate: Option<bool>,
+    #[serde(skip)]
+    pub name: Option<String>,
 }
 
 pub(super) enum Panel {
@@ -58,7 +60,9 @@ pub(super) enum Panel {
     Stability(Vec<enrichment::Stability>),
     Matrix(enrichment::Matrix),
     Probabilities(Distribution),
-    Phylogeny(Vec<Comparison>, bool),
+    ProbabilityScatter(Vec<Comparison>),
+    CandidateScatter(Vec<Comparison>),
+    CandidateDifferences(Vec<Comparison>),
     ByFold(Folds),
     TargetFolds(Vec<std::rc::Rc<TargetScores>>),
     Contrasts(Contrasts),
@@ -240,6 +244,11 @@ impl Data {
             }
             Ok(())
         })?;
+        let mut species = BTreeMap::new();
+        dir.read("phylogeny/species_names", |(id, name): (String, String)| {
+            species.insert(id, name);
+            Ok(())
+        })?;
         for (condition, rows) in comparisons {
             let key = |kind| Key {
                 coefficient_group: None,
@@ -255,19 +264,25 @@ impl Data {
                 .collect();
             data.panels.insert(
                 key("model_vs_phylogenetic_probability"),
-                Panel::Phylogeny(rows, false),
+                Panel::ProbabilityScatter(rows),
             );
             if !candidates.is_empty() {
+                for r in &mut candidates {
+                    r.name = species.get(&r.sample_id).cloned();
+                }
                 let gap = |x: &Comparison| x.prob - x.phylo_prob.unwrap();
                 candidates.sort_by(|a, b| {
                     gap(b)
                         .total_cmp(&gap(a))
                         .then(a.sample_id.cmp(&b.sample_id))
                 });
-                candidates.truncate(20);
                 data.panels.insert(
                     key("phylogenetic_positive_candidates"),
-                    Panel::Phylogeny(candidates, true),
+                    Panel::CandidateDifferences(candidates.iter().take(20).cloned().collect()),
+                );
+                data.panels.insert(
+                    key("phylogenetic_positive_candidates_scatter"),
+                    Panel::CandidateScatter(candidates),
                 );
             }
         }

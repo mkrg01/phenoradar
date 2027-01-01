@@ -1672,7 +1672,30 @@ fn evidence_uses_the_matching_training_fold_and_replots_without_inputs() {
         assert!(!candidate["refit_prob_min"].is_empty());
         let svg = read(&root.join("figures"), &candidate["path"]);
         assert_eq!(svg.matches("class=\"outer-probability\"").count(), 2);
-        assert!(svg.contains("Outer CV fold") && svg.contains(">Final<"));
+        assert!(svg.contains("Held-out fold"));
+        assert_eq!(svg.matches(">Final<").count(), 1);
+        assert!(!svg.contains(">a</text>") && !svg.contains(">b</text>"));
+        assert!(!svg.contains("Outer CV") && !svg.contains("≥ 0.5 in"));
+        assert!(!svg.contains("Block-removal range") && !svg.contains("at trait 0 baseline"));
+        let doc = roxmltree::Document::parse(&svg).unwrap();
+        let colors: Vec<_> = doc
+            .descendants()
+            .filter(|n| n.attribute("class") == Some("outer-probability"))
+            .map(|n| {
+                n.children()
+                    .find(|n| n.has_tag_name("circle"))
+                    .unwrap()
+                    .attribute("fill")
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(colors.len(), 2);
+        assert!(colors.iter().all(|&c| c == colors[0] && c != "#FFFFFF"));
+        let diamond = doc
+            .descendants()
+            .find(|n| n.has_tag_name("polygon"))
+            .unwrap();
+        assert_eq!(diamond.attribute("fill"), Some(colors[0]));
         let rows = records(&root, "cv/target_predictions_by_fold");
         for row in rows
             .iter()
@@ -1845,7 +1868,7 @@ fn standalone_asr_excludes_observations_and_marks_missing_tips() {
     let d = tmp.path();
     fs::write(
         d.join("traits.tsv"),
-        "leaf_name\tstate\na\t0\nb\t1\nc\tNA\nd\t1\n",
+        "leaf_name\tstate\tscientific_name\tspecies_id\na\t0\t\t\nb\t1\t\t\nc\tNA\tMagnolia denudata\tother\nd\t1\t\t\n",
     )
     .unwrap();
     fs::write(d.join("tree.nwk"), "(a:0,b:1,c:0)root;").unwrap();
@@ -1909,6 +1932,68 @@ fn standalone_asr_excludes_observations_and_marks_missing_tips() {
         r.join("figures/condition_01/phylogeny/phylogenetic_positive_candidates.svg")
             .is_file()
     );
+    let path = "condition_01/phylogeny/phylogenetic_positive_candidates_scatter.svg";
+    let svg = read(&r.join("figures"), path);
+    assert_eq!(svg.matches(r#"class="candidate-name""#).count(), 1);
+    assert!(svg.contains(r#"font-style="italic">Magnolia denudata</tspan>"#));
+    fs::rename(d.join("traits.tsv"), d.join("before.tsv")).unwrap();
+    cli(d, &["plot", "out", "--out", "redrawn"], true);
+    assert_eq!(svg, read(&d.join("redrawn"), path));
+}
+
+#[test]
+fn candidate_scatter_labels_all_runs_and_keeps_overlapping_points_in_place() {
+    let tmp = tempdir().unwrap();
+    let d = tmp.path();
+    fs::create_dir_all(d.join("source/phylogeny")).unwrap();
+    fs::write(
+        d.join("source/asr_metadata.json"),
+        r#"{"status":"complete"}"#,
+    )
+    .unwrap();
+    let mut rows = String::from("condition\tsample_id\tprob\tphylo_prob\tpositive_candidate\n");
+    for i in 1..=24 {
+        rows.push_str(&format!("A\tOryza_sativa_SRR{i}\t1\t0\ttrue\n"));
+    }
+    rows.push_str("A\tQ&X\t0.5\t0.49\ttrue\nA\tabc\t0.5\t0.5\tfalse\nB\txyz\t0.1\t0.2\tfalse\n");
+    fs::write(d.join("source/phylogeny/phylogenetic_comparison.tsv"), rows).unwrap();
+    cli(d, &["plot", "source", "--out", "plots"], true);
+    let path = "phylogeny/phylogenetic_positive_candidates_scatter.svg";
+    assert!(!d.join("plots/condition_02").join(path).exists());
+    let plot = d.join("plots/condition_01");
+    let svg = read(&plot, path);
+    let doc = roxmltree::Document::parse(&svg).unwrap();
+    let ys: Vec<_> = doc
+        .descendants()
+        .filter(|n| n.attribute("class") == Some("candidate-name"))
+        .map(|n| n.attribute("y").unwrap().parse::<f64>().unwrap())
+        .collect();
+    assert_eq!(ys.len(), 25);
+    assert!(ys.windows(2).all(|w| w[1] - w[0] >= 10.));
+    assert_eq!(svg.matches(r#"class="candidate-point""#).count(), 25);
+    assert_eq!(svg.matches("Oryza sativa").count(), 24);
+    let coords: Vec<_> = doc
+        .descendants()
+        .filter(|n| n.has_tag_name("circle"))
+        .map(|n| (n.attribute("cx"), n.attribute("cy")))
+        .collect();
+    assert_eq!(coords.len(), 25);
+    for (name, &(cx, _)) in doc
+        .descendants()
+        .filter(|n| n.attribute("class") == Some("candidate-name"))
+        .zip(&coords)
+    {
+        let offset = name.attribute("x").unwrap().parse::<f64>().unwrap()
+            - cx.unwrap().parse::<f64>().unwrap();
+        assert!((3.0..=7.0).contains(&offset));
+    }
+    assert!(coords[..24].iter().all(|v| v == &coords[0]));
+    for i in 1..=24 {
+        assert!(svg.contains(&format!(">SRR{i}</tspan>")));
+    }
+    assert!(svg.contains(">Q&amp;X</text>") && !svg.contains("abc"));
+    let ranked = read(&plot, "phylogeny/phylogenetic_positive_candidates.svg");
+    assert_eq!(ranked.matches("Oryza_sativa_SRR").count(), 20);
 }
 
 #[test]

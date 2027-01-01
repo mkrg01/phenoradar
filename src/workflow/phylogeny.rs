@@ -96,17 +96,21 @@ impl Asr {
             );
         }
         let mut refs = References::new();
+        let mut names = BTreeMap::new();
         add_traits(
             &mut refs,
+            &mut names,
             self.settings
                 .reference_traits
                 .as_deref()
                 .context("missing --traits")?,
             "leaf_name",
-            "state",
+            Some("state"),
             None,
         )?;
-        let a = self.settings.reconstruct(refs, OutputCompression::None)?;
+        let a = self
+            .settings
+            .reconstruct(refs, names, OutputCompression::None)?;
         if let Some(parent) = self.out.parent() {
             fs::create_dir_all(parent)?
         }
@@ -116,6 +120,15 @@ impl Asr {
         // later plot does not need the original molecular run or inputs.
         let dir = self.out.join("phylogeny");
         if let Some(root) = &self.run {
+            if !dir.join("species_names.tsv").exists() {
+                for file in ["species_names.tsv", "species_names.tsv.zst"] {
+                    let source = root.join("phylogeny").join(file);
+                    if source.try_exists()? {
+                        fs::copy(&source, dir.join(file))?;
+                        break;
+                    }
+                }
+            }
             for file in [
                 "tree_features.tsv",
                 "tree_features.tsv.zst",
@@ -145,16 +158,22 @@ type References = BTreeMap<String, u8>;
 const SAVED: &str = "phylogenetic_references.tsv";
 fn add_traits(
     refs: &mut References,
+    names: &mut BTreeMap<String, String>,
     path: &Path,
     id: &str,
-    state: &str,
+    state: Option<&str>,
     flag: Option<&str>,
 ) -> Result<()> {
     let excluded = crate::data::exclusions(path, id, flag)?;
     let mut reader = metadata_reader(path)?;
     let id = col(reader.headers()?, id)?;
-    let state = col(reader.headers()?, state)?;
-    ensure!(id != state, "sample ID and state columns must differ");
+    let header = reader.headers()?;
+    let state = state.map(|key| col(header, key)).transpose()?;
+    ensure!(Some(id) != state, "sample ID and state columns must differ");
+    let display = ["scientific_name", "species_id"].map(|key| header.iter().position(|h| h == key));
+    if state.is_none() && display.iter().all(Option::is_none) {
+        return Ok(());
+    }
     let mut seen = HashSet::new();
     for record in reader.records() {
         let row = record?;
@@ -167,6 +186,17 @@ fn add_traits(
         if excluded.contains(name) {
             continue;
         }
+        if let Some(label) = display
+            .into_iter()
+            .flatten()
+            .map(|i| row[i].trim())
+            .find(|&s| !matches!(s, "" | "NA") && s != name)
+        {
+            names
+                .entry(name.to_owned())
+                .or_insert_with(|| label.to_owned());
+        }
+        let Some(state) = state else { continue };
         let value = match row[state].trim() {
             "" | "NA" => continue,
             "0" => 0,
@@ -201,28 +231,29 @@ impl Plan {
                     Some((
                         m.path.as_path(),
                         m.sample_id_col.as_str(),
-                        m.trait_state_col.as_str(),
+                        Some(m.trait_state_col.as_str()),
                         m.exclude_col.as_deref(),
                     )),
                     c.output_compression,
                 )
             }
             AnalysisKind::Targets(c) => (
-                c.metadata.as_ref().and_then(|m| {
-                    Some((
+                c.metadata.as_ref().map(|m| {
+                    (
                         m.path.as_path(),
                         m.sample_id_col.as_str(),
-                        m.trait_state_col.as_deref()?,
+                        m.trait_state_col.as_deref(),
                         m.exclude_col.as_deref(),
-                    ))
+                    )
                 }),
                 c.output_compression,
             ),
-            AnalysisKind::Amino(c) => (c.trait_source(), c.compression()),
+            AnalysisKind::Amino(c) => (Some(c.trait_source()), c.compression()),
         };
         let mut refs = References::new();
+        let mut names = BTreeMap::new();
         if let Some((path, id, state, flag)) = source {
-            add_traits(&mut refs, path, id, state, flag)?;
+            add_traits(&mut refs, &mut names, path, id, state, flag)?;
         }
         let mut sources = vec![];
         if let Some(p) = model
@@ -237,11 +268,11 @@ impl Plan {
             sources.push(p.clone())
         }
         for p in sources {
-            add_traits(&mut refs, &p, "leaf_name", "state", None)?;
+            add_traits(&mut refs, &mut names, &p, "leaf_name", Some("state"), None)?;
             inputs.push(Input::new("reference_traits", &p));
         }
         inputs.push(Input::new("tree", &opts.tree_path));
-        Ok(Some(opts.reconstruct(refs, compression)?))
+        Ok(Some(opts.reconstruct(refs, names, compression)?))
     }
 }
 
@@ -250,6 +281,7 @@ pub(super) struct Reconstruction<'a> {
     text: String,
     tree: Vec<tree::Node>,
     refs: References,
+    names: BTreeMap<String, String>,
     obs: Vec<Option<u8>>,
     counts: [usize; 2],
     prior: [f64; 2],
@@ -260,6 +292,7 @@ impl Settings {
     fn reconstruct(
         &self,
         refs: References,
+        names: BTreeMap<String, String>,
         compression: OutputCompression,
     ) -> Result<Reconstruction<'_>> {
         let text = fs::read_to_string(&self.tree_path)
@@ -303,6 +336,7 @@ impl Settings {
             text,
             tree,
             refs,
+            names,
             obs,
             counts,
             prior,

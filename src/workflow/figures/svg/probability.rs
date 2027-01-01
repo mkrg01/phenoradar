@@ -273,7 +273,7 @@ fn outer_axis(scores: &TargetScores, c: &Settings) -> String {
     if scores.groups {
         c.held_out()
     } else {
-        "Outer CV fold".into()
+        "Held-out fold".into()
     }
 }
 
@@ -295,17 +295,11 @@ pub(super) fn outer_points(
     right: f64,
 ) -> f64 {
     let left = 34.;
-    let bottom = top + 43.;
-    let end = right - 42.;
+    let height = 57.;
+    let bottom = top + height;
+    let end = right - 60.;
     let step = (end - left) / scores.probs.len() as f64;
-    let y = |v: f64| bottom - 43. * v;
-    let color = |v: f64| {
-        if v >= 0.5 {
-            &c.colors.trait_1
-        } else {
-            &c.colors.trait_0
-        }
-    };
+    let y = |v: f64| bottom - height * v;
     let labels = fold_width(scores, c);
     let rotate = labels + 4. > step;
     let stride = (9. / step).ceil() as usize;
@@ -316,10 +310,19 @@ pub(super) fn outer_points(
         if v == 0.5 {
             p.dashed(left, y(v), right, y(v))
         } else {
-            p.line(left, y(v), right, y(v), GRID)
+            p.line(left, y(v), right, y(v), if v == 0. { INK } else { GRID })
         }
     }
-    p.vertical(10., top + 21.5, "Probability");
+    let title = format!("P({})", c.inline_state(1));
+    p.vertical(
+        10.,
+        top + height / 2.,
+        if title.chars().map(width).sum::<f64>() <= height {
+            &title
+        } else {
+            "Probability"
+        },
+    );
     for (i, (id, &v)) in scores.labels.iter().zip(&scores.probs).enumerate() {
         let xx = left + (i as f64 + 0.5) * step;
         let label = c.fold(id, scores.groups);
@@ -330,33 +333,21 @@ pub(super) fn outer_points(
             v
         )
         .unwrap();
-        p.circle(xx, y(v), 2.1_f64.min(step * 0.4), color(v), true, 1.);
+        p.circle(xx, y(v), 2.1_f64.min(step * 0.4), INK, true, 1.);
         if i % stride == 0 {
             fold_tick(p, xx, bottom, label, rotate);
         }
         p.0.push_str("</g>");
     }
     p.line(end, top - 3., end, bottom + 3., GRID);
-    p.diamond(
-        end + 21.,
-        y(scores.final_prob),
-        3.4,
-        color(scores.final_prob),
-    );
-    p.text(end + 21., bottom + 10., "Final", "middle");
-    let positive = scores.probs.iter().filter(|&&v| v >= 0.5).count();
-    let heading = if scores.groups {
-        format!("Outer CV · {}", outer_axis(scores, c))
-    } else {
-        outer_axis(scores, c)
-    };
-    p.text((left + end) / 2., axis_y, &heading, "middle");
-    p.text(
-        right,
-        axis_y,
-        &format!("≥ 0.5 in {positive}/{}", scores.probs.len()),
-        "end",
-    );
+    let cx = (end + right) / 2.;
+    let cy = y(scores.final_prob);
+    p.diamond(cx, cy, 4., INK);
+    let value = xml(&super::evidence::probability(scores.final_prob));
+    let label_y = cy + if cy < top + 15. { 13. } else { -7. };
+    writeln!(p.0, r##"<text x="{cx}" y="{label_y}" text-anchor="middle" font-weight="bold" stroke="#FFFFFF" stroke-width="2" paint-order="stroke">{value}</text>"##).unwrap();
+    p.text(cx, bottom + 10., "Final", "middle");
+    p.text((left + end) / 2., axis_y, &outer_axis(scores, c), "middle");
     axis_y
 }
 
