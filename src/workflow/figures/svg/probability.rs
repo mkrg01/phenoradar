@@ -1,4 +1,4 @@
-use super::super::tables::{Distribution, Folds, Interval};
+use super::super::tables::{Distribution, Folds, Interval, TargetScores};
 use super::{Canvas, GRID, INK, Settings, number, width, xml};
 use std::fmt::Write;
 
@@ -266,6 +266,177 @@ pub(super) fn histogram(title: &str, bins: &[usize; 10], c: &Settings) -> Canvas
         &format!("Predicted probability of {}", c.inline_state(1)),
         "middle",
     );
+    p
+}
+
+fn outer_axis(scores: &TargetScores, c: &Settings) -> String {
+    if scores.groups {
+        c.held_out()
+    } else {
+        "Outer CV fold".into()
+    }
+}
+
+fn fold_width(scores: &TargetScores, c: &Settings) -> f64 {
+    scores
+        .labels
+        .iter()
+        .map(|id| c.fold(id, scores.groups).chars().map(width).sum::<f64>())
+        .fold(0., f64::max)
+}
+
+// Keep the final fit separate. Neither within-fold selection nor a fixed-penalty
+// block deletion is an additional point in this series.
+pub(super) fn outer_points(
+    p: &mut Canvas,
+    scores: &TargetScores,
+    c: &Settings,
+    top: f64,
+    right: f64,
+) -> f64 {
+    let left = 34.;
+    let bottom = top + 43.;
+    let end = right - 42.;
+    let step = (end - left) / scores.probs.len() as f64;
+    let y = |v: f64| bottom - 43. * v;
+    let color = |v: f64| {
+        if v >= 0.5 {
+            &c.colors.trait_1
+        } else {
+            &c.colors.trait_0
+        }
+    };
+    let labels = fold_width(scores, c);
+    let rotate = labels + 4. > step;
+    let stride = (9. / step).ceil() as usize;
+    let axis_y = bottom + if rotate { labels + 16. } else { 22. };
+    p.line(left, top, left, bottom, INK);
+    for v in [0., 0.5, 1.] {
+        p.text(left - 4., y(v) + 2.3, &number(v), "end");
+        if v == 0.5 {
+            p.dashed(left, y(v), right, y(v))
+        } else {
+            p.line(left, y(v), right, y(v), GRID)
+        }
+    }
+    p.vertical(10., top + 21.5, "Probability");
+    for (i, (id, &v)) in scores.labels.iter().zip(&scores.probs).enumerate() {
+        let xx = left + (i as f64 + 0.5) * step;
+        let label = c.fold(id, scores.groups);
+        write!(
+            p.0,
+            r#"<g class="outer-probability"><title>{} · {:.6}</title>"#,
+            xml(label),
+            v
+        )
+        .unwrap();
+        p.circle(xx, y(v), 2.1_f64.min(step * 0.4), color(v), true, 1.);
+        if i % stride == 0 {
+            fold_tick(p, xx, bottom, label, rotate);
+        }
+        p.0.push_str("</g>");
+    }
+    p.line(end, top - 3., end, bottom + 3., GRID);
+    p.diamond(
+        end + 21.,
+        y(scores.final_prob),
+        3.4,
+        color(scores.final_prob),
+    );
+    p.text(end + 21., bottom + 10., "Final", "middle");
+    let positive = scores.probs.iter().filter(|&&v| v >= 0.5).count();
+    let heading = if scores.groups {
+        format!("Outer CV · {}", outer_axis(scores, c))
+    } else {
+        outer_axis(scores, c)
+    };
+    p.text((left + end) / 2., axis_y, &heading, "middle");
+    p.text(
+        right,
+        axis_y,
+        &format!("≥ 0.5 in {positive}/{}", scores.probs.len()),
+        "end",
+    );
+    axis_y
+}
+
+fn fold_tick(p: &mut Canvas, x: f64, bottom: f64, label: &str, rotate: bool) {
+    if rotate {
+        write!(
+            p.0,
+            r#"<g transform="translate({} {}) rotate(-90)">"#,
+            x + 2.35,
+            bottom + 4.
+        )
+        .unwrap();
+        p.text(0., 0., label, "end");
+        p.0.push_str("</g>");
+    } else {
+        p.text(x, bottom + 10., label, "middle");
+    }
+}
+
+pub(super) fn targets(title: &str, rows: &[std::rc::Rc<TargetScores>], c: &Settings) -> Canvas {
+    let scores = &rows[0];
+    let text_width = |s: &str| s.chars().map(width).sum::<f64>();
+    let legend = format!("Probability of {}", c.inline_state(1));
+    let left = rows
+        .iter()
+        .map(|r| text_width(&r.sample))
+        .fold(text_width(&legend) + 93., f64::max)
+        + 13.;
+    let step = (165. / scores.probs.len() as f64).clamp(10., 32.);
+    let end = left + step * scores.probs.len() as f64;
+    let top = 25.;
+    let bottom = top + rows.len() as f64 * 10.;
+    let labels = fold_width(scores, c);
+    let rotate = labels + 2. > step;
+    let axis = bottom + if rotate { labels + 16. } else { 23. };
+    let mut p = Canvas::new(title, end + 53., axis + 6.);
+
+    p.text(6., 11., &legend, "start");
+    let x = 16. + text_width(&legend);
+    super::tree::gradient(&mut p, x, 6., 72., |v| super::tree::state_color(v, c));
+    for v in [0., 0.5, 1.] {
+        p.text(x + 72. * v, 19., &number(v), "middle");
+    }
+    p.text((left + end) / 2., 16., "Outer CV", "middle");
+    p.text(end + 26., 16., "Final", "middle");
+    for (i, row) in rows.iter().enumerate() {
+        let y = top + i as f64 * 10.;
+        p.text(left - 6., y + 7.3, &row.sample, "end");
+        for (j, (id, &v)) in row.labels.iter().zip(&row.probs).enumerate() {
+            let label = c.fold(id, row.groups);
+            let x = left + j as f64 * step;
+            write!(
+                p.0,
+                "<g><title>{} · {} · {:.6}</title>",
+                xml(&row.sample),
+                xml(label),
+                v
+            )
+            .unwrap();
+            p.rect(x, y, step - 0.45, 9.55, &super::tree::state_color(v, c));
+            p.0.push_str("</g>");
+            if i == 0 {
+                fold_tick(&mut p, x + step / 2., bottom, label, rotate);
+            }
+        }
+        p.rect(
+            end + 6.,
+            y,
+            10.,
+            9.55,
+            &super::tree::state_color(row.final_prob, c),
+        );
+        p.text(
+            end + 45.,
+            y + 7.3,
+            &super::evidence::probability(row.final_prob),
+            "end",
+        );
+    }
+    p.text((left + end) / 2., axis, &outer_axis(scores, c), "middle");
     p
 }
 

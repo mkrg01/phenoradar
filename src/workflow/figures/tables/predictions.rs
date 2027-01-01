@@ -1,4 +1,5 @@
 use super::*;
+use std::rc::Rc;
 
 #[derive(Deserialize)]
 struct Target {
@@ -26,6 +27,64 @@ struct Audit {
     refit_prob_max: Option<f64>,
     robust: Option<bool>,
 }
+pub struct TargetScores {
+    pub sample: String,
+    pub final_prob: f64,
+    pub groups: bool,
+    pub labels: Rc<Vec<String>>,
+    pub probs: Vec<f64>,
+}
+
+// Keep these scores outside the held-out evaluation. Older runs and
+// final-only fits have no outer target table.
+fn outer_scores(
+    dir: &Reports,
+    order: &FoldOrder,
+) -> Result<BTreeMap<(String, String), TargetScores>> {
+    let mut folds = order.labels.iter().collect::<Vec<_>>();
+    folds.sort_by(|a, b| compare(a.1, b.1));
+    let labels = Rc::new(
+        folds
+            .iter()
+            .map(|(_, label)| (*label).clone())
+            .collect::<Vec<_>>(),
+    );
+    let index: BTreeMap<_, _> = folds
+        .iter()
+        .enumerate()
+        .map(|(i, (id, _))| (id.as_str(), i))
+        .collect();
+    let mut rows = BTreeMap::new();
+    dir.read("cv/target_predictions_by_fold", |r: Prediction| {
+        let i = r
+            .fold_id
+            .as_deref()
+            .and_then(|id| index.get(id))
+            .ok_or_else(|| anyhow::anyhow!("unknown outer fold in target predictions"))?;
+        let row = rows
+            .entry((r.condition, r.sample_id.clone()))
+            .or_insert_with(|| TargetScores {
+                sample: r.sample_id,
+                final_prob: 0.,
+                groups: order.groups,
+                labels: labels.clone(),
+                probs: vec![f64::NAN; labels.len()],
+            });
+        ensure!(
+            row.probs[*i].is_nan() && (0.0..=1.).contains(&r.prob),
+            "invalid or duplicate outer-fold target probability"
+        );
+        row.probs[*i] = r.prob;
+        Ok(())
+    })?;
+    ensure!(
+        rows.values()
+            .all(|row| row.probs.iter().all(|p| p.is_finite())),
+        "incomplete outer-fold target probabilities"
+    );
+    Ok(rows)
+}
+
 pub struct Interval {
     pub id: String,
     pub prob: f64,
@@ -43,6 +102,7 @@ pub struct Folds {
 struct Samples {
     values: Distribution,
     by_fold: BTreeMap<String, Distribution>,
+    outer: Vec<Rc<TargetScores>>,
     scores: BTreeMap<String, Vec<(bool, f64)>>,
 }
 
@@ -83,6 +143,7 @@ pub(super) fn load(
         Ok(())
     })?;
     let mut cv_groups = BTreeMap::new();
+    let mut outer = outer_scores(dir, order)?;
     for (stage, path) in [
         ("cv", "cv/prediction_cv"),
         ("prediction", "prediction/prediction"),
@@ -110,7 +171,11 @@ pub(super) fn load(
                 state,
                 r.prob,
             );
-            let s = panels.entry((r.condition, pool)).or_default();
+            let s = panels.entry((r.condition.clone(), pool)).or_default();
+            if !cv && let Some(mut row) = outer.remove(&(r.condition, r.sample_id)) {
+                row.final_prob = r.prob;
+                s.outer.push(Rc::new(row));
+            }
             let index = state.unwrap_or(2);
             s.values[index].push(r.prob);
             let fold = r.fold_id.unwrap_or_default();
@@ -135,6 +200,27 @@ pub(super) fn load(
                 condition: condition.clone(),
                 collection: pool.clone(),
             };
+            if !s.outer.is_empty() {
+                s.outer.sort_by(|a, b| {
+                    b.final_prob
+                        .total_cmp(&a.final_prob)
+                        .then(a.sample.cmp(&b.sample))
+                });
+                if let Some(samples) = data.samples.get_mut(&key("species_probability_by_trait")) {
+                    let rows: BTreeMap<_, _> = s
+                        .outer
+                        .iter()
+                        .map(|row| (row.sample.as_str(), row))
+                        .collect();
+                    for sample in samples {
+                        sample.outer = rows.get(sample.sample.as_str()).map(|row| Rc::clone(row));
+                    }
+                }
+                data.panels.insert(
+                    key("target_probability_by_fold"),
+                    Panel::TargetFolds(std::mem::take(&mut s.outer)),
+                );
+            }
             let mut values = std::mem::take(&mut s.values);
             sort(&mut values);
             if !values[0].is_empty() || !values[1].is_empty() {

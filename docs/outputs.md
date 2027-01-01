@@ -17,6 +17,7 @@ compressed.
 | What did the model predict for each held-out sample? | `cv/prediction_cv` |
 | How well did held-out groups score? | `cv/condition_metrics`, `cv/metrics_by_validation_group` |
 | Which penalty did each fit select? | Rows with `selected=true` in `cv/selection` and `model/selection` |
+| How does each outer model score the same targets? | [`cv/target_predictions_by_fold`](prediction.md#compare-outer-models) |
 | What did the final model predict for each target? | `prediction/prediction` and [sample pools](#sample-pools) |
 | Which OGs and amino-acid sites mattered across samples? | `model/feature_importance`, `model/site_importance` and [fold stability](#outer-fold-og-importance-in-both-modes) |
 | What supports one prediction? | [Contributions](prediction.md#interpret-predictions) and [sensitivity to block removal](prediction.md#sensitivity-to-individual-training-blocks) |

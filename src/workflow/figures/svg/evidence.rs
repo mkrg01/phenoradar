@@ -6,7 +6,7 @@ use super::*;
 fn range(p: &mut Canvas, start: f64, end: f64, y: f64, color: &str) {
     writeln!(p.0,r#"<line x1="{start:.3}" y1="{y:.3}" x2="{end:.3}" y2="{y:.3}" stroke-width="1.6" stroke="{color}" stroke-linecap="round"/>"#).unwrap();
 }
-fn probability(x: f64) -> String {
+pub(super) fn probability(x: f64) -> String {
     if x > 0. && x < 0.001 {
         "<0.001".into()
     } else if x > 0.999 && x < 1. {
@@ -229,7 +229,11 @@ pub(in crate::workflow::figures) fn individual(s: &Evidence, c: &Settings) -> St
     let mut p = Canvas(String::new());
     let y = header(&mut p, s, c, r);
     summary(&mut p, s, c, y + 17., r);
-    let legend = y + 60.;
+    let legend = if let Some(scores) = &s.outer {
+        super::probability::outer_points(&mut p, scores, c, y + 61., r) + 16.
+    } else {
+        y + 60.
+    };
     let top = legend + 20.;
     let b = top + h * s.terms.len() as f64;
     let mut svg = Canvas::new(

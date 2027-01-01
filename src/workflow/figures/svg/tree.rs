@@ -80,7 +80,7 @@ pub(super) fn tint(a: &str, b: &str, t: f64) -> String {
     };
     format!("#{:02X}{:02X}{:02X}", rgb(1), rgb(3), rgb(5))
 }
-fn state_color(p: f64, c: &Settings) -> String {
+pub(super) fn state_color(p: f64, c: &Settings) -> String {
     tint(
         "#F5F6F4",
         if p < 0.5 {

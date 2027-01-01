@@ -108,6 +108,24 @@ only sample IDs. Include every sample in the target FASTAs.
   active OG must match unless the model has only an intercept. A sample
   with no supported calls receives the intercept alone.
 
+## Compare outer models
+
+With target prediction enabled, `full_run` applies each fitted outer CV model
+to the same `discovery_inference` and `external_test` samples. Each model uses
+its own preprocessing, feature weights and selected penalties. These samples
+do not enter model selection or CV metrics.
+
+Compare the probabilities in [the fold heatmap](figures.md#compare-target-predictions)
+or export the scores. Join `fold_id` to `cv/plan` for the training and validation groups.
+
+```sh
+"$pr" inspect runs/expression --table cv/target_predictions_by_fold
+```
+
+The final model supplies the reported prediction. Agreement across folds
+measures sensitivity to training data and model selection. The training
+sets overlap, so the fraction of positive calls is not a probability estimate.
+
 ## Sensitivity to individual training blocks
 
 In both modes, `final_fit` and `full_run` write

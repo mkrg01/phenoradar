@@ -178,8 +178,18 @@ impl Slopes<'_> {
     }
 }
 
-// Score a deletion refit on the original target axis. The same bounded
+// Score a deletion or outer fit on the original target axis. The same bounded
 // scoring panels as portable prediction avoid a target-by-site matrix.
+pub(in crate::amino) fn outer_logits(
+    slots: &[Option<usize>],
+    n: usize,
+    x: &AminoDesign<'_>,
+    intercept: f64,
+    slopes: Slopes<'_>,
+) -> Result<Vec<f64>> {
+    refit_logits(x.store, slots, n, x, intercept, slopes)
+}
+
 pub(in crate::amino) fn refit_logits(
     store: &Store,
     slots: &[Option<usize>],
@@ -500,7 +510,7 @@ pub(in crate::amino) fn predict_config<C: Sync>(
         "predict takes target inputs only"
     );
     let (mut r, has_reference) = open(model, c.dataset.amino_acid.aggregation)?;
-    let store = Store::load_inputs(&c, views::Requests::new(), false)?;
+    let store = Store::load_inputs(&c, views::Requests::new(), crate::amino::InputUse::Scoring)?;
     if let Some(parent) = out.parent() {
         fs::create_dir_all(parent)?
     }

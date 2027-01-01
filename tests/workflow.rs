@@ -1134,6 +1134,64 @@ fn studies_share_fits_and_fill_zeros_only_within_the_retained_union() {
 }
 
 #[test]
+fn outer_models_score_targets_separately_in_both_modes() {
+    for mode in MODES {
+        let tmp = tempdir().unwrap();
+        let d = tmp.path();
+        let cfg = fixture(d, mode, HOLDOUT)
+            + "  - {name: Sparse, regularization: lasso, lambda_scale: ratio, lambda: 0.2}\n  - {name: Elastic, regularization: elastic_net, alpha: 0.5, lambda_scale: ratio, lambda: 0.3}\nfinal_fit: {block_robustness: false}\n";
+        fs::write(d.join("run.yml"), &cfg).unwrap();
+        cli(d, &["run", "-c", "run.yml", "--out", "run"], true);
+        let root = d.join("run");
+        // The single outer model and final fit use exactly the same training groups.
+        let outer = records(&root, "cv/target_predictions_by_fold");
+        let final_rows = records(&root, "prediction/prediction");
+        assert_eq!(outer.len(), 8);
+        for row in &outer {
+            let id = &row["sample_id"];
+            assert!(matches!(id.as_str(), "g" | "h"));
+            assert_eq!(
+                row["pool"],
+                if id == "h" {
+                    "discovery_inference"
+                } else {
+                    "external_test"
+                }
+            );
+            let other = final_rows
+                .iter()
+                .find(|r| same(row, r, &["condition", "sample_id"]))
+                .unwrap();
+            close(number(row, "prob"), number(other, "prob"));
+            close(number(row, "logit"), number(other, "logit"));
+        }
+        assert!(
+            records(&root, "cv/prediction_cv")
+                .iter()
+                .all(|r| matches!(r["sample_id"].as_str(), "e" | "f"))
+        );
+        assert!(!root.join("prediction/prediction_robustness.tsv").exists());
+        assert!(
+            records(&root, "figures/index")
+                .iter()
+                .filter(|r| r["path"].ends_with("target_probability_by_fold.svg"))
+                .count()
+                == 8
+        );
+        fs::write(
+            d.join("off.yml"),
+            cfg.replace("block_robustness: false", "predict: false"),
+        )
+        .unwrap();
+        cli(d, &["run", "-c", "off.yml", "--out", "off"], true);
+        assert!(!d.join("off/cv/target_predictions_by_fold.tsv").exists());
+        for table in ["cv/prediction_cv", "cv/selection", "cv/condition_metrics"] {
+            assert_eq!(records(&root, table), records(&d.join("off"), table));
+        }
+    }
+}
+
+#[test]
 fn block_robustness_matches_independent_refits_in_both_modes() {
     for mode in MODES {
         let tmp = tempdir().unwrap();
@@ -1612,6 +1670,16 @@ fn evidence_uses_the_matching_training_fold_and_replots_without_inputs() {
             .unwrap();
         assert!(read(&root.join("figures"), &candidate["path"]).contains("class=\"training-box\""));
         assert!(!candidate["refit_prob_min"].is_empty());
+        let svg = read(&root.join("figures"), &candidate["path"]);
+        assert_eq!(svg.matches("class=\"outer-probability\"").count(), 2);
+        assert!(svg.contains("Outer CV fold") && svg.contains(">Final<"));
+        let rows = records(&root, "cv/target_predictions_by_fold");
+        for row in rows
+            .iter()
+            .filter(|r| same(r, candidate, &["condition", "sample_id"]))
+        {
+            assert!(svg.contains(&format!("{} · {:.6}", row["fold_id"], number(row, "prob"))));
+        }
         assert!(
             root.join("figures/condition_01/cv/cv_contribution_by_group_heatmap.svg")
                 .exists()

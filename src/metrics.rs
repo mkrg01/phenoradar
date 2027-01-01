@@ -195,6 +195,47 @@ fn size_label(k: Option<usize>) -> String {
     k.map_or_else(|| "all".into(), |v| v.to_string())
 }
 
+/// Scores for samples outside the CV population. Never feed them into metrics.
+pub(crate) struct TargetReport {
+    writer: Table,
+    ids: Vec<(String, &'static str)>,
+}
+
+impl TargetReport {
+    pub fn new(out: Reports<'_>, targets: &[crate::data::Target]) -> Result<Self> {
+        let mut writer = out.writer("target_predictions_by_fold.tsv")?;
+        writer.write_record([
+            "condition",
+            "fold_id",
+            "sample_id",
+            "pool",
+            "prob",
+            "logit",
+            "pred_label_fixed_threshold",
+        ])?;
+        let ids = targets.iter().map(|t| (t.id.clone(), t.pool)).collect();
+        Ok(Self { writer, ids })
+    }
+
+    pub fn add(&mut self, condition: &str, fold: &str, logits: &[f64]) -> Result<()> {
+        ensure!(
+            logits.len() == self.ids.len() && logits.iter().all(|z| z.is_finite()),
+            "invalid outer-fold target predictions"
+        );
+        for ((id, pool), &z) in self.ids.iter().zip(logits) {
+            let p = sigmoid(z);
+            self.writer
+                .serialize((condition, fold, id, pool, p, z, u8::from(p >= 0.5)))?;
+        }
+        Ok(())
+    }
+
+    pub fn flush(&mut self) -> Result<()> {
+        self.writer.flush()?;
+        Ok(())
+    }
+}
+
 pub struct Report {
     predictions: Table,
     folds: Table,

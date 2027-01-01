@@ -431,16 +431,30 @@ impl Plan {
         let profiles = self.reports.presentation.figures.profile_top_features;
         match &self.analysis {
             AnalysisKind::Expression(c) if stage == Stage::CvOnly => {
-                let (inputs, _) = Inputs::prepare(c.clone(), false)?;
+                let (inputs, targets) = Inputs::prepare(c.clone(), false)?;
                 eprintln!("TPM cache: {:?}", inputs.cache_status);
-                inputs.run(out)?;
+                inputs.run_cv(
+                    out,
+                    if self.stage == Stage::FullRun {
+                        &targets
+                    } else {
+                        &[]
+                    },
+                )?;
                 profiles::expression(&inputs, out, false, profiles)
             }
             AnalysisKind::Expression(c) => Inputs::fit_config(c.clone(), out, top, profiles),
             AnalysisKind::Targets(c) => {
                 final_fit::predict_config(c.clone(), model.context("missing --model")?, out, top)
             }
-            AnalysisKind::Amino(c) => c.execute(stage, out, model, top, profiles),
+            AnalysisKind::Amino(c) => c.execute(
+                stage,
+                out,
+                model,
+                top,
+                profiles,
+                self.stage == Stage::FullRun,
+            ),
         }
     }
 }

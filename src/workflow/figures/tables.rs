@@ -13,7 +13,7 @@ pub(super) use diagnostics::{Curve, Performance};
 mod predictions;
 use super::{Names, label};
 use anyhow::{Result, ensure};
-pub(super) use predictions::{Distribution, Folds, Interval};
+pub(super) use predictions::{Distribution, Folds, Interval, TargetScores};
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -60,6 +60,7 @@ pub(super) enum Panel {
     Probabilities(Distribution),
     Phylogeny(Vec<Comparison>, bool),
     ByFold(Folds),
+    TargetFolds(Vec<std::rc::Rc<TargetScores>>),
     Contrasts(Contrasts),
     Sensitivity(Vec<(String, f64, f64)>),
     Histogram([usize; 10]),

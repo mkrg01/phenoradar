@@ -37,7 +37,7 @@ pub(crate) struct Pool<'a> {
 
 #[derive(Clone, Copy)]
 enum Mode<'a> {
-    Run,
+    Run(&'a [Target]),
     Tune,
     Fit(&'a [Target], usize, usize),
 }
@@ -71,7 +71,7 @@ impl Inputs {
             !refit || config.study.training_group_counts.is_empty(),
             "omit study when fitting a final model"
         );
-        let predict = refit && config.final_fit.predict;
+        let predict = config.final_fit.predict;
         let (mut samples, mut targets) = data::metadata(&config, &base, predict)?;
         if base.is_empty() && !refit {
             base = split::outer(&config.split, &samples)?;
@@ -116,7 +116,11 @@ impl Inputs {
     }
 
     pub fn run(&self, out: &Path) -> Result<()> {
-        self.execute(out, Mode::Run)
+        self.run_cv(out, &[])
+    }
+
+    pub(crate) fn run_cv(&self, out: &Path, targets: &[Target]) -> Result<()> {
+        self.execute(out, Mode::Run(targets))
     }
 
     /// Tune once on the union of training groups, without outer evaluation.
@@ -181,9 +185,15 @@ impl Inputs {
         let mut times = out.writer("timing.tsv")?;
         times.write_record(["condition", "fit_id", "stage", "seconds"])?;
         times.serialize(("all", "all", "load", self.load_seconds))?;
-        let mut output = if matches!(mode, Mode::Run) {
+        let mut target_data = None;
+        let mut output = if let Mode::Run(targets) = mode {
             write_plan(out, &self.folds, &self.coordinates)?;
-            Some(Output::new(out, self)?)
+            let mut output = Output::new(out, self)?;
+            if !targets.is_empty() {
+                target_data = Some(data::cv_targets(&self.config, targets, &self.data.names)?);
+                output.targets = Some(crate::metrics::TargetReport::new(out, targets)?);
+            }
+            Some(output)
         } else {
             None
         };
@@ -288,7 +298,7 @@ impl Inputs {
                         penalties.push(choices[i]);
                     }
                 }
-                pool.fit_job(train, prep, folds, &rows, &penalties)
+                pool.fit_job(train, prep, folds, &rows, &penalties, target_data.as_ref())
                     .inspect(|_| progress.advance())
                     .with_context(|| format!("condition {name}, fold {}", self.folds[folds[0]].id))
             })?;
@@ -375,6 +385,7 @@ impl Pool<'_> {
         folds: &[usize],
         rows: &BTreeMap<String, Vec<usize>>,
         penalties: &[Penalty],
+        targets: Option<&Expression>,
     ) -> Result<FitResult> {
         let begin = Instant::now();
         let mut problem = Problem::new(&train, self.inputs.config.solvers());
@@ -447,7 +458,18 @@ impl Pool<'_> {
                 values.retain_ranked_points();
                 values
             });
+            let mut target_logits = vec![];
+            if let Some(targets) = targets {
+                // Bound the dense scoring workspace independently of the target count.
+                let batch = (2_000_000 / model.beta.len().max(1)).clamp(1, 1024);
+                for first in (0..targets.recorded.len()).step_by(batch) {
+                    let rows: Vec<_> =
+                        (first..(first + batch).min(targets.recorded.len())).collect();
+                    target_logits.extend(model.logits(&train.transform.apply(targets, &rows)));
+                }
+            }
             models.push(Prediction {
+                target_logits,
                 training: crate::metrics::TrainingLoss::new(
                     &train.labels,
                     &model.logits(&train.x),
@@ -501,6 +523,7 @@ struct FitResult {
 }
 
 struct Prediction {
+    target_logits: Vec<f64>,
     training: crate::metrics::TrainingLoss,
     contributions: Option<Values>,
     intercept: f64,
@@ -514,6 +537,7 @@ struct Prediction {
 }
 
 struct Output {
+    targets: Option<crate::metrics::TargetReport>,
     cv: Option<Cv>,
     local: Option<Local>,
     fits: Table,
@@ -548,6 +572,7 @@ impl Output {
         Ok(Self {
             fits,
             members,
+            targets: None,
             report: Report::new(out, !inputs.config.study.training_group_counts.is_empty())?,
             cv: inputs
                 .contributions()
@@ -577,6 +602,9 @@ impl Output {
         }
         for (fi, validation) in &model.predictions {
             let fold = &inputs.folds[*fi].id;
+            if let Some(report) = &mut self.targets {
+                report.add(name, fold, &model.target_logits)?;
+            }
             self.fits.serialize((
                 name,
                 fold,
@@ -630,6 +658,9 @@ impl Output {
         self.fits.flush()?;
         self.members.flush()?;
         self.report.flush()?;
+        if let Some(report) = &mut self.targets {
+            report.flush()?;
+        }
         if let Some(t) = self.cv.take() {
             t.finish()?;
         }

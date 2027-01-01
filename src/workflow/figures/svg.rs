@@ -372,6 +372,19 @@ pub(super) fn pages(title: &str, panel: &Panel, style: &Settings) -> Vec<String>
             })
             .collect();
     }
+    if let Panel::TargetFolds(rows) = panel
+        && rows.len() > 55
+    {
+        return rows
+            .chunks(55)
+            .enumerate()
+            .map(|(i, page)| {
+                let mut canvas = probability::targets(&format!("{title} · {}", i + 1), page, style);
+                canvas.0.push_str("</svg>\n");
+                canvas.0
+            })
+            .collect();
+    }
     vec![draw(title, panel, style)]
 }
 
@@ -402,6 +415,7 @@ pub(super) fn draw(title: &str, panel: &Panel, colors: &Settings) -> String {
         Panel::Sensitivity(v) => evidence::sensitivity(title, v, colors),
         Panel::Contrasts(v) => evidence::contrasts(title, v, colors),
         Panel::ByFold(v) => probability::by_fold(title, v, colors),
+        Panel::TargetFolds(rows) => probability::targets(title, rows, colors),
         Panel::Histogram(bins) => probability::histogram(title, bins, colors),
         Panel::Confusion(cells) => diagnostics::confusion(title, cells, colors),
         Panel::Curve(v) => diagnostics::curve(title, v, colors),

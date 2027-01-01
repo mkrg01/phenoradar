@@ -38,7 +38,7 @@ use std::{
 pub(super) type Condition = crate::config::Condition<Weighting>;
 
 pub fn fit(file: &Path, out: &Path) -> Result<()> {
-    fit_config(Config::<Condition>::load(file)?, out, false, 0, 0)
+    fit_config(Config::<Condition>::load(file)?, out, false, 0, 0, false)
 }
 
 pub(super) fn fit_config(
@@ -47,6 +47,7 @@ pub(super) fn fit_config(
     refit: bool,
     top: usize,
     profiles: usize,
+    score_targets: bool,
 ) -> Result<()> {
     ensure!(
         !c.write_site_means && c.profile_samples.is_none(),
@@ -106,7 +107,7 @@ pub(super) fn fit_config(
         &c.dataset.metadata.labeled()?,
         conditions.iter().map(|a| a.training_subset_col.as_deref()),
         &folds,
-        predict,
+        predict || score_targets,
     )?;
     if refit {
         split::group_rows(&samples, &folds)?;
@@ -170,7 +171,13 @@ pub(super) fn fit_config(
             }
         }
     }
-    let mut store = Store::with_views(&c, requested)?;
+    let cv_targets = score_targets && !targets.is_empty();
+    let usage = if cv_targets {
+        super::InputUse::Scoring
+    } else {
+        super::InputUse::Training
+    };
+    let mut store = Store::load_inputs(&c, requested, usage)?;
 
     let mapped = store.map_samples(&samples)?;
     let reports = Reports {
@@ -183,6 +190,13 @@ pub(super) fn fit_config(
         .residue_tables
         .enabled(refit || (save && !cv));
     let mut tables = Tables::open(reports, features, residues, &samples, opts)?;
+    if cv_targets {
+        tables.targets = Some(OuterTargets {
+            slots: target_slots(&store, targets.iter().map(|t| t.id.as_str()))?,
+            n: targets.len(),
+            report: crate::metrics::TargetReport::new(reports, &targets)?,
+        });
+    }
     data::write_manifest(
         reports,
         &c.dataset.metadata.labeled()?,
@@ -409,6 +423,9 @@ pub(super) fn fit_config(
         t.flush()?;
     }
     tables.predictions.flush()?;
+    if let Some(t) = &mut tables.targets {
+        t.report.flush()?;
+    }
     if let Some(effects) = &mut tables.effects {
         effects.flush()?;
     }
@@ -445,7 +462,11 @@ pub(super) fn fit_config(
             let needs_refits = audit.is_some() && groups.len() > 1;
             let training = (!c.cache.enabled || needs_refits).then_some(store);
             let raw = if c.cache.enabled {
-                Some(Store::load_inputs(&c, Requests::new(), false)?)
+                Some(Store::load_inputs(
+                    &c,
+                    Requests::new(),
+                    super::InputUse::Scoring,
+                )?)
             } else {
                 None
             };
@@ -523,17 +544,8 @@ impl<'s> DatasetView<'s> {
         raw: &Store,
         audit: &mut Audit,
     ) -> Result<()> {
-        let axis: BTreeMap<_, _> = raw
-            .samples
-            .iter()
-            .enumerate()
-            .map(|(i, s)| (s.as_str(), i))
-            .collect();
-        let mut slots = vec![None; raw.samples.len()];
+        let slots = target_slots(raw, audit.ids())?;
         let n = audit.ids().count();
-        for (i, id) in audit.ids().enumerate() {
-            slots[*axis.get(id).context("target metadata changed")?] = Some(i);
-        }
         for fold in omissions(groups) {
             for ids in subsets.values() {
                 let mut results = vec![];
@@ -766,6 +778,7 @@ impl<'a> Training<'a> {
 }
 
 struct Fit {
+    target_logits: Vec<f64>,
     contributions: Option<Values>,
     training: Vec<f64>,
     validation: Vec<f64>,
@@ -788,7 +801,31 @@ struct FinalReports {
     features: Table,
 }
 
+fn target_slots<'a>(
+    store: &Store,
+    ids: impl Iterator<Item = &'a str>,
+) -> Result<Vec<Option<usize>>> {
+    let axis: BTreeMap<_, _> = store
+        .samples
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (s.as_str(), i))
+        .collect();
+    let mut slots = vec![None; store.samples.len()];
+    for (i, id) in ids.enumerate() {
+        slots[*axis.get(id).context("target metadata changed")?] = Some(i);
+    }
+    Ok(slots)
+}
+
+struct OuterTargets {
+    slots: Vec<Option<usize>>,
+    n: usize,
+    report: crate::metrics::TargetReport,
+}
+
 struct Tables<'a> {
+    targets: Option<OuterTargets>,
     cv: Option<Cv>,
     local: Option<Local>,
     opts: Options,
@@ -865,6 +902,7 @@ impl<'a> Tables<'a> {
         ])?;
         Ok(Self {
             samples,
+            targets: None,
             report: None,
             opts,
             cv: None,
@@ -932,6 +970,9 @@ impl<'a> Tables<'a> {
             );
             for (j, &(fold, coordinate)) in outer.iter().enumerate() {
                 self.id += 1;
+                if let Some(t) = &mut self.targets {
+                    t.report.add(&arm.name, &fold.id, &fit.target_logits)?;
+                }
                 self.predict("training", &data.train, &fit.training)?;
                 if let Some(v) = &fit.contributions {
                     if let Some(cv) = &mut self.cv {
@@ -1127,6 +1168,10 @@ impl<'a> Tables<'a> {
         solution: Solution<'_>,
         solve_time: std::time::Duration,
     ) -> Result<Fit> {
+        let score_targets = |intercept, slopes: Slopes<'_>| match &self.targets {
+            Some(t) => super::design::bundle::outer_logits(&t.slots, t.n, x, intercept, slopes),
+            None => Ok(vec![]),
+        };
         match solution {
             Solution::Ridge(m, validation) => {
                 let validation_logits = if data.held_out.is_empty() {
@@ -1141,9 +1186,11 @@ impl<'a> Tables<'a> {
                     RidgeSlopes::Primal(b) => b,
                 };
                 let seconds = (solve_time + recovery.elapsed()).as_secs_f64();
+                let target_logits = score_targets(m.intercept, Slopes::Dense(&beta))?;
                 let (nonzero, scores) =
                     self.summarize(name, x, &data.weights, Slopes::Dense(&beta))?;
                 Ok(Fit {
+                    target_logits,
                     contributions: self.explain(
                         name,
                         m.intercept,
@@ -1171,9 +1218,11 @@ impl<'a> Tables<'a> {
                 } else {
                     x.logits(&data.held_out, m.intercept, &m.coefficients)?
                 };
+                let target_logits = score_targets(m.intercept, Slopes::Sparse(&m.coefficients))?;
                 let (nonzero, scores) =
                     self.summarize(name, x, &data.weights, Slopes::Sparse(&m.coefficients))?;
                 Ok(Fit {
+                    target_logits,
                     contributions: self.explain(
                         name,
                         m.intercept,

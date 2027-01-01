@@ -195,7 +195,8 @@ impl Analysis {
             }
             .check(stage, |w| *w == super::design::Weighting::SiteCross, out)?;
         }
-        let store = super::Store::load_inputs(c, super::views::Requests::new(), false)?;
+        let store =
+            super::Store::load_inputs(c, super::views::Requests::new(), super::InputUse::Scoring)?;
         if let Some(path) = model {
             bundle::validate_targets(path, c.dataset.amino_acid.aggregation, &store)?;
         }
@@ -219,19 +220,21 @@ impl Analysis {
         model: Option<&Path>,
         top: usize,
         profiles: usize,
+        full_run: bool,
     ) -> Result<()> {
         let mut c = self.0.clone();
         if stage == Stage::Predict {
             return bundle::predict_config(c, model.context("missing --model")?, out, top);
         }
         let refit = stage.refit();
+        let score_targets = full_run && !refit && c.final_fit.as_ref().is_some_and(|f| f.predict);
         c.save_model = Some(refit);
         if refit {
             c.cv_importance = Some(false);
         } else {
             c.final_fit = None;
         }
-        training::fit_config(c, out, refit, top, profiles)
+        training::fit_config(c, out, refit, top, profiles, score_targets)
     }
 }
 

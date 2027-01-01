@@ -33,6 +33,35 @@ pub struct Expression {
     pub recorded: Vec<usize>,
 }
 
+/// Keep the training OG order for every outer transform. A missing target
+/// column has no observations and enters the transform as zero before clipping.
+pub(crate) fn cv_targets(c: &Config, targets: &[Target], names: &[String]) -> Result<Expression> {
+    let mut ids = targets.iter().map(|t| t.id.clone()).collect();
+    let wanted = names.iter().map(String::as_bytes).collect();
+    let (data, _) = load_targets(
+        &c.dataset.orthogroup_tpm,
+        &c.cache,
+        c.threads,
+        &mut ids,
+        &wanted,
+    )?;
+    let mut by_name: HashMap<_, _> = data.names.into_iter().zip(data.columns).collect();
+    let n = targets.len();
+    let columns = names
+        .iter()
+        .map(|name| {
+            by_name
+                .remove(name)
+                .unwrap_or_else(|| Column::new(n, vec![0; n.div_ceil(64)], vec![], vec![]))
+        })
+        .collect();
+    Ok(Expression {
+        names: names.to_vec(),
+        columns,
+        recorded: data.recorded,
+    })
+}
+
 pub(crate) fn metadata_reader(path: &Path) -> Result<csv::Reader<Box<dyn Read>>> {
     let stream: Box<dyn Read> = stream::open(path)?;
     Ok(csv::ReaderBuilder::new()

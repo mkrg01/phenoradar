@@ -280,6 +280,13 @@ impl Config {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InputUse {
+    Profile,
+    Training,
+    Scoring,
+}
+
 impl Store {
     pub fn read(&self, index: usize) -> Result<Compositions> {
         self.entries
@@ -310,17 +317,13 @@ impl Store {
     }
 
     fn from_config<C: Sync>(c: &Config<C>) -> Result<Self> {
-        Self::with_views(c, views::Requests::new())
-    }
-
-    fn with_views<C: Sync>(c: &Config<C>, requested: views::Requests<'_>) -> Result<Self> {
-        Self::load_inputs(c, requested, true)
+        Self::load_inputs(c, views::Requests::new(), InputUse::Profile)
     }
 
     fn load_inputs<C: Sync>(
         c: &Config<C>,
         requested: views::Requests<'_>,
-        profile: bool,
+        usage: InputUse,
     ) -> Result<Self> {
         let budget = c
             .input_cache_mib
@@ -396,7 +399,7 @@ impl Store {
                     tpm,
                     c.threads,
                     |e, x, hit| {
-                        if profile {
+                        if usage == InputUse::Profile {
                             Profile::new(&e.og, x, &include, hit, c.preprocess.site_filter)
                         } else {
                             Ok(Profile {
@@ -409,6 +412,17 @@ impl Store {
                 )?;
                 Ok((views::Views::default(), profiles))
             } else {
+                // A cached projection can outlive its raw calls. Outer target
+                // scores use the original sample axis, never a training view.
+                if usage == InputUse::Scoring && c.cache.enabled {
+                    load(
+                        &entries.iter().collect::<Vec<_>>(),
+                        &axis,
+                        tpm,
+                        c.threads,
+                        |_, _, _| Ok(()),
+                    )?;
+                }
                 views::Views::load(&axis, requested, &entries, &dir, budget, |part| {
                     load(part, &axis, tpm, c.threads, |_, _, _| Ok(())).map(drop)
                 })

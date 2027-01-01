@@ -210,14 +210,29 @@ OGs. The color scale uses the square root of the percentage, with ticks in
 percent. The last row gives the combined share outside the top 20. A dash
 marks an undefined share.
 
+## Compare target predictions
+
+In a `full_run`, `target_probability_by_fold.svg` compares [outer CV
+predictions](prediction.md#compare-outer-models) with the final fit for each
+target pool. Rows are ordered by final probability. Columns identify the
+held-out group when each group corresponds to one fold, otherwise the fold
+ID. Hover over a cell to see the probability.
+
 ## Individual prediction figures
 
 With OG reports enabled, `figures/evidence.tsv` links each misclassification
 and each unlabeled positive call to its SVG. The upper panel shows the
-prediction and, when available, its range across block-removal refits.
+prediction and, when available, its range across block-removal refits
+with the final penalty settings held fixed.
 
-The second probability is a sensitivity check. It resets the contributions
-of **all** OGs without observation support to their weighted means among
+For targets scored during CV, each dot below the summary shows one outer
+model's probability. The diamond shows the final fit. The count at the
+right includes only outer models with probability ≥ 0.5. The OG panels
+explain the final fit. A standalone `predict` or `final_fit` has no outer
+models to display.
+
+The second probability in the upper panel is a sensitivity check. It resets
+the contributions of **all** OGs without observation support to their weighted means among
 training samples with trait 0. The model and its reported prediction stay
 unchanged. Open circles identify those OGs.
 
