@@ -1,6 +1,6 @@
 [package]
 name = "phenoradar"
-version = "0.11.0"
+version = "0.12.0"
 edition = "2024"
 description = "Predict binary traits across species from gene expression or amino-acid alignments"
 repository = "https://github.com/mkrg01/phenoradar"
