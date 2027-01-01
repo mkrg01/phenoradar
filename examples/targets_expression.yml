@@ -4,7 +4,7 @@ runtime:
   threads: 2  # positive integer
   hash_inputs: false  # true or false, also hash large TPM and alignment inputs
 
-# Paths are relative to this YAML. For phenoradar_prep 0.9.0, replace
+# Paths are relative to this YAML. For phenoradar_prep output, replace
 # the explicit input paths and columns below with this setting.
 # prep_run: analysis/run.json  # or the analysis directory
 # Predict new samples without labels, training data or a split.

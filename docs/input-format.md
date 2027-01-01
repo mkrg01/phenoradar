@@ -11,10 +11,9 @@ plain, gzip (`.gz`) or Zstandard (`.zst`).
 ## Read a phenoradar_prep analysis
 
 In the [training YAML](quickstart.md#use-your-own-data), replace the
-example `dataset` block with the following settings for a
-[version 2 manifest](https://github.com/mkrg01/phenoradar_prep/blob/main/docs/guide/phenoradar.md)
-from `phenoradar_prep`. Keep `feature_mode`, `conditions` and the other
-analysis options. Replace `C4` with your binary trait column.
+example `dataset` block with the following settings. Point `prep_run` to
+[the analysis directory or its `run.json`](https://github.com/mkrg01/phenoradar_prep/blob/main/docs/guide/phenoradar.md).
+Keep the other analysis settings. Replace `C4` with your binary trait column.
 
 ```yaml
 prep_run: path/to/analysis/run.json
@@ -24,8 +23,7 @@ dataset:
     split_group_col: phylogenetic_block_id
 ```
 
-`prep_run` accepts the path to `run.json` or its directory. Paths in
-the YAML are relative to the YAML file. Paths in the manifest are
+Paths in the YAML are relative to the YAML file. Paths in the manifest are
 relative to `run.json`. PhenoRadar reads `metadata/species_metadata.tsv`
 and matches samples by `species`, which includes the run accession.
 
@@ -34,9 +32,9 @@ and matches samples by `species`, which includes the run accession.
 | `expression` | `orthogroups/expression/tpm.tsv.zst` | Orthogroup (OG) TPMs rescaled over mapped targets |
 | `amino_acid` | `orthogroups/alignments/{orthogroup}.faa.zst` | Aligned sequences with original per-copy TPMs in FASTA headers |
 
-For custom data, KO tables or analyses without a version 2 manifest,
-set the input paths explicitly. To apply a saved model to another
-analysis, use a [prediction configuration](prediction.md#score-a-new-dataset).
+For custom data or KO tables, set the input paths explicitly.
+To apply a saved model to another analysis, use a
+[prediction configuration](prediction.md#score-a-new-dataset).
 
 ## Metadata and training subsets
 

@@ -25,7 +25,7 @@ enum Cli {
     #[command(
         group(clap::ArgGroup::new("source").args(["feature_mode", "config"]).required(true)),
         after_help = "Use --feature-mode to generate a new YAML or -c to resolve an existing one.
-For phenoradar_prep 0.9.0, see the prep_run example in the generated YAML.
+For phenoradar_prep output, see the prep_run example in the generated YAML.
 To score new samples, generate a separate template with --execution-stage predict."
     )]
     Config {
