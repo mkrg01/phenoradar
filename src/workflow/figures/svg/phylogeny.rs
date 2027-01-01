@@ -1,12 +1,11 @@
 use super::super::tables::Comparison;
-use super::{Canvas, GRID, INK, Settings, number, width, xml};
+use super::{Canvas, INK, Settings, number, width, xml};
 use std::fmt::Write;
 
-pub(super) fn scatter(title: &str, rows: &[Comparison], c: &Settings) -> Canvas {
+pub(super) fn scatter(title: &str, rows: &[Comparison]) -> Canvas {
     let mut p = Canvas::new(title, 238., 236.);
     let x = |v: f64| 31. + 198. * v;
     let y = |v: f64| 205. - 198. * v;
-    p.line(x(0.), y(0.), x(1.), y(1.), GRID);
     p.dashed(x(0.5), y(0.), x(0.5), y(1.));
     p.dashed(x(0.), y(0.5), x(1.), y(0.5));
     p.line(31., 205., 229., 205., INK);
@@ -19,27 +18,11 @@ pub(super) fn scatter(title: &str, rows: &[Comparison], c: &Settings) -> Canvas 
     }
     p.vertical(9., 106., "Molecular model probability");
     p.text(130., 228., "Phylogenetic probability", "middle");
-    for highlight in [false, true] {
-        for row in rows
-            .iter()
-            .filter(|r| (r.positive_candidate == Some(true)) == highlight)
-        {
-            write!(p.0, "<g><title>{}</title>", xml(&row.sample_id)).unwrap();
-            let (color, opacity) = if highlight {
-                (&c.colors.trait_1, 0.83)
-            } else {
-                (&c.colors.trait_0, 0.38)
-            };
-            p.circle(
-                x(row.phylo_prob.unwrap()),
-                y(row.prob),
-                1.45,
-                color,
-                true,
-                opacity,
-            );
-            p.0.push_str("</g>");
-        }
+    for row in rows {
+        write!(p.0, "<g><title>{}</title>", xml(&row.sample_id)).unwrap();
+        let phylo = row.phylo_prob.unwrap();
+        p.circle(x(phylo), y(row.prob), 1.45, INK, true, 0.55);
+        p.0.push_str("</g>");
     }
     p
 }

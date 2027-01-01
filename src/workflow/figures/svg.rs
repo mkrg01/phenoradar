@@ -397,7 +397,7 @@ pub(super) fn draw(title: &str, panel: &Panel, colors: &Settings) -> String {
         Panel::Matrix(m) => enrichment::draw(title, m, colors),
         Panel::Enrichment(v) => ranked(title, v, "Enrichment (observed / expected)", true, colors),
         Panel::Phylogeny(v, true) => phylogeny::candidates(title, v, colors),
-        Panel::Phylogeny(v, false) => phylogeny::scatter(title, v, colors),
+        Panel::Phylogeny(v, false) => phylogeny::scatter(title, v),
         Panel::Probabilities(v) => probability::by_trait(title, v, colors),
         Panel::Sensitivity(v) => evidence::sensitivity(title, v, colors),
         Panel::Contrasts(v) => evidence::contrasts(title, v, colors),
@@ -418,6 +418,35 @@ pub(super) fn draw(title: &str, panel: &Panel, colors: &Settings) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scatter_uses_one_point_style_and_axis_aligned_guides() {
+        let rows = [0.2, 0.8].map(|prob| super::super::tables::Comparison {
+            condition: String::new(),
+            sample_id: prob.to_string(),
+            prob,
+            phylo_prob: Some(0.3),
+            positive_candidate: Some(prob >= 0.5),
+        });
+        let panel = Panel::Phylogeny(rows.into(), false);
+        let svg = draw("Comparison", &panel, &Settings::default());
+        let doc = roxmltree::Document::parse(&svg).unwrap();
+        let points: Vec<_> = doc
+            .descendants()
+            .filter(|n| n.has_tag_name("circle"))
+            .collect();
+        assert_eq!(points.len(), 2);
+        for attr in ["fill", "stroke", "opacity"] {
+            assert_eq!(points[0].attribute(attr), points[1].attribute(attr));
+        }
+        assert_eq!(svg.matches("stroke-dasharray").count(), 2);
+        for line in doc.descendants().filter(|n| n.has_tag_name("line")) {
+            assert!(
+                line.attribute("x1") == line.attribute("x2")
+                    || line.attribute("y1") == line.attribute("y2")
+            );
+        }
+    }
 
     #[test]
     fn confusion_matrix_leaves_room_for_either_state_label() {

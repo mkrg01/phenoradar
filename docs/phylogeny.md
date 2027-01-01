@@ -44,9 +44,10 @@ Under `phylogeny/`, `model.tsv` gives the fitted rates and log likelihood.
 `phylogenetic_comparison.tsv` compares unlabeled targets only. An absent
 tip has status `missing_from_tree` and no estimate. The positive candidate
 table lists molecular probabilities ≥ 0.5 with tree probabilities < 0.5.
-The scatterplot highlights these samples. A second plot labels up to 20
-with the largest probability differences. These are follow-up candidates,
-not independent validation labels.
+In the scatterplot, these samples lie to the left of the vertical dashed
+line and on or above the horizontal dashed line. A second plot labels up
+to 20 candidates with the largest probability differences. These are
+follow-up candidates, not independent validation labels.
 
 ## Draw a tree with predictions
 
