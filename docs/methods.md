@@ -86,10 +86,11 @@ $10^{-13}$ in absolute value and sets scores below $10^{-14}$ to zero.
 
 ## Expression predictors
 
-Sum duplicate sample–OG TPM entries to obtain $t_{ij}$. Use the supplied
-TPM scale. For [phenoradar_prep v2 inputs](input-format.md#read-a-phenoradar_prep-analysis)
-this is TPM rescaled over OG-mapped targets. Absent entries enter the
-regression as zero. For the automatic pseudocount, count the
+Sum duplicate sample–OG TPM entries to obtain $t_{ij}$ on the supplied
+TPM scale. In `orthogroups/expression/tpm.tsv.zst`,
+[phenoradar_prep](input-format.md#read-a-phenoradar_prep-analysis) rescales
+TPMs over OG-mapped targets to sum to one million per sample.
+Absent entries enter the regression as zero. For the automatic pseudocount, count the
 distinct recorded OGs $m_i$ before filtering, including explicit zeros
 and excluding absent entries. Use the training median, averaging the
 middle two values for an even sample count. Set `preprocess.pseudocount`
