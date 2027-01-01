@@ -47,6 +47,7 @@ struct Evidence {
     raw: f64,
     mean: f64,
     support: usize,
+    tpm: Option<f64>,
 }
 
 #[derive(Default)]
@@ -58,7 +59,15 @@ pub(super) struct Contrast {
 }
 
 impl Contrast {
-    pub fn add(&mut self, k: usize, gene: usize, raw: f64, mean: f64, support: usize) {
+    pub fn add(
+        &mut self,
+        k: usize,
+        gene: usize,
+        raw: f64,
+        mean: f64,
+        support: usize,
+        tpm: Option<f64>,
+    ) {
         let value = raw - mean;
         self.total_abs += value.abs();
         if support == 0 {
@@ -72,31 +81,65 @@ impl Contrast {
                 value,
                 gene,
                 position: 0,
-                detail: Evidence { raw, mean, support },
+                detail: Evidence {
+                    raw,
+                    mean,
+                    support,
+                    tpm,
+                },
             },
         );
     }
 }
 
-// Unweighted empirical quartiles of individual training contributions,
-// using linear interpolation between ranks on the training sample scale.
-pub(super) fn quartiles(labels: &[bool], values: impl Iterator<Item = f64>) -> [[f64; 3]; 2] {
-    let mut classes = [Vec::new(), Vec::new()];
-    for (&state, value) in labels.iter().zip(values) {
-        classes[state as usize].push(value);
+// Keep full, unweighted training observations for the evidence panels.
+// Raw TPM excludes missing measurements. Deltas include every fitted sample.
+pub(super) struct Distribution {
+    gene: usize,
+    quartiles: [[f64; 3]; 2],
+    deltas: Option<[Vec<f64>; 2]>,
+    pub tpm: Option<[Vec<f64>; 2]>,
+}
+impl Distribution {
+    pub fn new(gene: usize, labels: &[bool], values: impl Iterator<Item = f64>) -> Self {
+        let mut deltas = [Vec::new(), Vec::new()];
+        for (&state, value) in labels.iter().zip(values) {
+            deltas[state as usize].push(value);
+        }
+        for v in &mut deltas {
+            v.sort_unstable_by(f64::total_cmp);
+        }
+        let quartiles = deltas
+            .each_ref()
+            .map(|v| [0.25, 0.5, 0.75].map(|p| crate::workflow::profiles::quantile(v, p)));
+        Self {
+            gene,
+            quartiles,
+            deltas: Some(deltas),
+            tpm: None,
+        }
     }
-    classes.map(|mut v| {
-        debug_assert!(!v.is_empty());
-        [0.25, 0.5, 0.75].map(|p| {
-            let k = (v.len() - 1) as f64 * p;
-            let (_, &mut x, rest) = v.select_nth_unstable_by(k as usize, f64::total_cmp);
-            if k.fract() == 0. {
-                x
-            } else {
-                x + k.fract() * (rest.iter().copied().fold(f64::INFINITY, f64::min) - x)
+}
+
+impl Values {
+    // A CV model can only explain OGs ranked on its held-out rows. Release
+    // all other point arrays before queueing this fit for ordered output.
+    pub(crate) fn retain_ranked_points(&mut self) {
+        if self.distributions.is_empty() {
+            return;
+        }
+        let ranked = self
+            .rows
+            .iter()
+            .flat_map(|r| r.delta.terms.best.iter().flatten().map(|t| t.gene))
+            .collect::<std::collections::HashSet<_>>();
+        for d in &mut self.distributions {
+            if !ranked.contains(&d.gene) {
+                d.deltas = None;
+                d.tpm = None;
             }
-        })
-    })
+        }
+    }
 }
 
 pub(super) struct Report {
@@ -136,6 +179,7 @@ impl Report {
             "training_negative_mean",
             "support_count",
             "probability_if_this_term_at_reference",
+            "tpm",
         ]))?;
         let distributions = if prefix.is_empty() {
             let mut t = out.writer("reference_distribution.tsv")?;
@@ -150,6 +194,8 @@ impl Report {
                 "q25_1",
                 "median_1",
                 "q75_1",
+                "training_delta",
+                "training_tpm",
             ])?;
             Some(t)
         } else {
@@ -209,6 +255,7 @@ impl Report {
                     evidence.mean,
                     evidence.support,
                     sigmoid(logit - t.value),
+                    evidence.tpm,
                 ))?;
             }
         }
@@ -245,8 +292,18 @@ impl Report {
         gene: impl Fn(usize) -> &'a str,
     ) -> Result<()> {
         if let Some(t) = &mut self.distributions {
-            for &(j, q) in &values.distributions {
-                t.serialize((condition, fold, model, gene(j), q))?;
+            for d in &values.distributions {
+                let points = d.deltas.as_ref().map(serde_json::to_string).transpose()?;
+                let tpm = d.tpm.as_ref().map(serde_json::to_string).transpose()?;
+                t.serialize((
+                    condition,
+                    fold,
+                    model,
+                    gene(d.gene),
+                    d.quartiles,
+                    points,
+                    tpm,
+                ))?;
             }
         }
         Ok(())
@@ -269,14 +326,16 @@ mod tests {
     #[test]
     fn training_quantiles_preserve_ties_and_use_both_classes() {
         assert_eq!(
-            quartiles(
+            Distribution::new(
+                0,
                 &[true, false, true, false, true, false, true],
                 [4., 9., 0., 1., 0., 3., 8.].into_iter()
-            ),
+            )
+            .quartiles,
             [[2., 3., 6.], [0., 2., 5.]]
         );
         assert_eq!(
-            quartiles(&[true, false], [-3., 2.].into_iter()),
+            Distribution::new(0, &[true, false], [-3., 2.].into_iter()).quartiles,
             [[2.; 3], [-3.; 3]]
         );
     }

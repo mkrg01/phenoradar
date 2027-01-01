@@ -273,8 +273,15 @@ pub(super) fn draw(title: &str, v: &View, c: &Settings) -> Canvas {
     let l = Layout::new(v);
     let tree = &v.tree;
     let compact = v.compact;
-    let has_model = tree.tips.values().any(|s| s.prob.is_some());
-    let has_ranges = tree.tips.values().any(|s| s.refit_prob_min.is_some());
+    let mut tips = l
+        .order
+        .iter()
+        .map(|&i| &tree.nodes[i])
+        .filter(|n| n.children.is_empty())
+        .map(|n| &tree.tips[&n.name]);
+    let has_model = tips.clone().any(|s| s.prob.is_some());
+    let has_ranges = tips.clone().any(|s| s.refit_prob_min.is_some());
+    let has_phylo = tips.any(|s| s.phylo_prob.is_some());
     let aa = tree.columns.values().any(|f| f.site.is_some());
     let trait_x = l.edge + 13.;
     let model_x = trait_x + 18.;
@@ -286,7 +293,14 @@ pub(super) fn draw(title: &str, v: &View, c: &Settings) -> Canvas {
         } else {
             82.
         };
-    let start = phylo_x + if compact { 20. } else { 78. };
+    let start = phylo_x
+        + if !has_phylo {
+            if compact && has_model { 6. } else { 0. }
+        } else if compact {
+            20.
+        } else {
+            78.
+        };
     let tips_x = start + tree.columns.len() as f64 * 12. + 5.;
     let label_width = if compact {
         0.
@@ -344,15 +358,24 @@ pub(super) fn draw(title: &str, v: &View, c: &Settings) -> Canvas {
         p.text(132. + shift, 22., "0", "middle");
         p.text(165. + shift, 22., "0.5", "middle");
         p.text(198. + shift, 22., "1", "middle");
-        p.vertical(trait_x + 2., 36., "Trait");
+        // Rotate about the bottom of every heading, on its own track's centre.
+        let mut header = |x: f64, name: &str| {
+            let y = TOP - 4.;
+            write!(p.0, r#"<g transform="rotate(-90 {x} {y})">"#).unwrap();
+            p.text(x, y + 2.35, name, "start");
+            p.0.push_str("</g>");
+        };
+        header(trait_x, "Trait");
         if has_model {
-            p.vertical(model_x + 7.5, 36., "Model")
+            header(model_x + 5.5, "Model");
         }
         if has_ranges {
-            p.vertical(model_x + 22.5, 33., "Refit min");
-            p.vertical(model_x + 37.5, 33., "Refit max")
+            header(model_x + 20.5, "Refit min");
+            header(model_x + 35.5, "Refit max");
         }
-        p.vertical(phylo_x + 7.5, 36., "ASR");
+        if has_phylo {
+            header(phylo_x + 5.5, "ASR");
+        }
     } else {
         split(&mut p, 108. + shift, 10., 0.55, c);
         p.text(115. + shift, 12.5, "Ancestral state", "start");
@@ -368,19 +391,21 @@ pub(super) fn draw(title: &str, v: &View, c: &Settings) -> Canvas {
             }
             axis(&mut p, model_x, l.bottom, "Model P(1)");
         }
-        axis(&mut p, phylo_x, l.bottom, "Phylogeny P(1)");
+        if has_phylo {
+            axis(&mut p, phylo_x, l.bottom, "Phylogeny P(1)");
+        }
     }
     if !tree.columns.is_empty() {
         p.text(
             start + 6. * tree.columns.len() as f64,
-            30.,
+            if compact { 36. } else { 30. },
             if aa { "Site" } else { "OG" },
             "middle",
         );
         for (k, rank) in tree.columns.keys().enumerate() {
             p.text(
                 start + k as f64 * 12. + 5.5,
-                44.,
+                if compact { 49. } else { 44. },
                 &rank.to_string(),
                 "middle",
             );
@@ -492,4 +517,44 @@ pub(super) fn draw(title: &str, v: &View, c: &Settings) -> Canvas {
         }
     }
     p
+}
+
+#[test]
+fn overview_headers_share_a_bottom_edge() {
+    let tree = Tree {
+        nodes: std::rc::Rc::new(
+            serde_json::from_str(r#"[{"branch_id":0,"parent":-1,"name":"a","p_1":0.8}]"#).unwrap(),
+        ),
+        tips: serde_json::from_str(
+            r#"{"a":{"condition":"A","sample_id":"a","source":"external_test",
+             "n_predictions":1,"prob":0.9,"phylo_prob":0.8,"refit_prob_min":0.7,"refit_prob_max":0.95}}"#,
+        )
+        .unwrap(),
+        columns: Default::default(),
+    };
+    let mut view = View {
+        tree: tree.into(),
+        root: 0,
+        compact: true,
+    };
+    let svg = draw("Overview", &view, &Settings::default()).0;
+    for name in ["Trait", "Model", "Refit min", "Refit max", "ASR"] {
+        assert!(svg.contains(&format!(
+            r#"y="{:.2}" text-anchor="start">{name}</text>"#,
+            TOP - 4. + 2.35
+        )));
+    }
+    let tree = std::rc::Rc::get_mut(&mut view.tree).unwrap();
+    tree.tips.get_mut("a").unwrap().phylo_prob = None;
+    assert!(
+        !draw("Overview", &view, &Settings::default())
+            .0
+            .contains(">ASR<")
+    );
+    view.compact = false;
+    assert!(
+        !draw("Tree", &view, &Settings::default())
+            .0
+            .contains("Phylogeny P(1)")
+    );
 }

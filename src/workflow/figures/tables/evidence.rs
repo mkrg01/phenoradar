@@ -1,10 +1,39 @@
 //! Match only misclassifications and unlabeled positives to the correct fit.
 use super::*;
+use std::rc::Rc;
+
+pub struct TrainingPoints {
+    pub delta: [Vec<f64>; 2],
+    pub expression: Option<[Vec<f64>; 2]>,
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct Totals {
+    pub baseline: f64,
+    pub positive: f64,
+    pub negative: f64,
+    pub logit: f64,
+}
+
+impl Totals {
+    pub fn share(&self, magnitude: f64) -> f64 {
+        let total = self.positive - self.negative;
+        if total > 0. {
+            100. * magnitude / total
+        } else {
+            0.
+        }
+    }
+}
 
 pub struct Term {
     pub row: Row,
     pub delta: f64,
+    pub raw: f64,
+    pub baseline: f64,
     pub supported: bool,
+    pub tpm: Option<f64>,
+    pub points: Option<Rc<TrainingPoints>>,
     pub ranges: Option<[[f64; 3]; 2]>,
 }
 pub struct Evidence {
@@ -16,8 +45,17 @@ pub struct Evidence {
     pub reference: Option<f64>,
     pub stability: Option<(f64, f64, bool)>,
     pub terms: Vec<Term>,
+    pub totals: Totals,
     pool: String,
     model: Option<usize>,
+}
+
+impl Evidence {
+    pub fn is_amino_acid(&self) -> bool {
+        // Only amino acid fits assign a model_id. An expression prediction
+        // may have no recorded TPM for any of its displayed OGs.
+        self.model.is_some()
+    }
 }
 
 #[derive(Default)]
@@ -30,6 +68,10 @@ struct Summary {
     sample_id: String,
     model_id: Option<usize>,
     probability_if_unsupported_terms_at_reference: f64,
+    logit: f64,
+    negative_reference_logit: f64,
+    positive_delta: f64,
+    negative_delta: f64,
 }
 #[derive(Deserialize)]
 struct Effect {
@@ -39,8 +81,11 @@ struct Effect {
     model_id: Option<usize>,
     feature: String,
     delta: f64,
+    raw_contribution: f64,
+    training_negative_mean: f64,
     rank: usize,
     support_count: usize,
+    tpm: Option<f64>,
 }
 #[derive(Deserialize)]
 struct DistributionRow {
@@ -54,6 +99,8 @@ struct DistributionRow {
     q25_1: f64,
     median_1: f64,
     q75_1: f64,
+    training_delta: Option<String>,
+    training_tpm: Option<String>,
 }
 impl Candidates {
     pub fn add(
@@ -83,6 +130,7 @@ impl Candidates {
                 reference: None,
                 stability: None,
                 terms: vec![],
+                totals: Totals::default(),
             },
         );
     }
@@ -107,6 +155,12 @@ impl Candidates {
                 );
                 s.reference = Some(r.probability_if_unsupported_terms_at_reference);
                 s.model = r.model_id;
+                s.totals = Totals {
+                    baseline: r.negative_reference_logit,
+                    positive: r.positive_delta,
+                    negative: r.negative_delta,
+                    logit: r.logit,
+                };
             }
             Ok(())
         })? {
@@ -134,8 +188,12 @@ impl Candidates {
                         coefficient: None,
                     },
                     delta: t.delta,
+                    raw: t.raw_contribution,
+                    baseline: t.training_negative_mean,
                     supported: t.support_count > 0,
                     ranges: None,
+                    points: None,
+                    tpm: t.tpm,
                 });
             }
             Ok(())
@@ -145,8 +203,28 @@ impl Candidates {
         } else {
             "model/reference_distribution"
         };
+        let mut observations = BTreeMap::new();
         dir.read(file, |r: DistributionRow| {
-            if let Some(q) = ranges.get_mut(&(r.condition, r.fold_id, r.model_id, r.feature)) {
+            let key = (r.condition, r.fold_id, r.model_id, r.feature);
+            if let Some(q) = ranges.get_mut(&key) {
+                if let Some(raw) = r.training_delta {
+                    let delta: [Vec<f64>; 2] = serde_json::from_str(&raw)?;
+                    let mut expression = r
+                        .training_tpm
+                        .as_deref()
+                        .map(serde_json::from_str::<[Vec<f64>; 2]>)
+                        .transpose()?;
+                    if let Some(v) = &mut expression {
+                        for group in v {
+                            for x in group.iter_mut() {
+                                ensure!(*x >= 0., "invalid evidence TPM");
+                                *x = (*x + 1.).log2();
+                            }
+                            group.sort_unstable_by(f64::total_cmp);
+                        }
+                    }
+                    observations.insert(key, Rc::new(TrainingPoints { delta, expression }));
+                }
                 *q = Some([
                     [r.q25_0, r.median_0, r.q75_0],
                     [r.q25_1, r.median_1, r.q75_1],
@@ -161,7 +239,9 @@ impl Candidates {
             s.terms
                 .sort_by(|a, b| b.delta.total_cmp(&a.delta).then(a.row.id.cmp(&b.row.id)));
             for t in &mut s.terms {
-                t.ranges = ranges[&(condition.clone(), fold.clone(), s.model, t.row.id.clone())];
+                let key = (condition.clone(), fold.clone(), s.model, t.row.id.clone());
+                t.ranges = ranges[&key];
+                t.points = observations.get(&key).cloned();
             }
             let key = Key {
                 coefficient_group: None,

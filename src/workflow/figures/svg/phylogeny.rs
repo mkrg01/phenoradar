@@ -4,8 +4,8 @@ use std::fmt::Write;
 
 pub(super) fn scatter(title: &str, rows: &[Comparison], c: &Settings) -> Canvas {
     let mut p = Canvas::new(title, 238., 236.);
-    let x = |v: f64| 35. + 190. * v;
-    let y = |v: f64| 201. - 190. * v;
+    let x = |v: f64| 31. + 198. * v;
+    let y = |v: f64| 205. - 198. * v;
     p.line(x(0.), y(0.), x(1.), y(1.), GRID);
     p.dashed(x(0.5), y(0.), x(0.5), y(1.));
     p.dashed(x(0.), y(0.5), x(1.), y(0.5));

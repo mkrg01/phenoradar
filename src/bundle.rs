@@ -148,7 +148,7 @@ impl Saved {
                                     &m.beta,
                                     0..x.ncols(),
                                     m.reference.as_deref().unwrap_or_default(),
-                                    |j, i| aligned[j].is_some_and(|col| col.is_recorded(start + i)),
+                                    |j, i| aligned[j].and_then(|col| col.recorded_tpm(start + i)),
                                 );
                                 values
                             });

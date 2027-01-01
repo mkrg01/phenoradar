@@ -70,8 +70,8 @@ pub(super) fn confusion(title: &str, cells: &[[usize; 2]; 2], c: &Settings) -> C
 
 pub(super) fn curve(title: &str, v: &Curve, c: &Settings) -> Canvas {
     let mut p = Canvas::new(title, 252., 258.);
-    let x = |v: f64| 32. + 208. * v;
-    let y = |v: f64| 230. - 208. * v;
+    let x = |v: f64| 30. + 212. * v;
+    let y = |v: f64| 232. - 212. * v;
     p.line(30., 20., 30., 232., INK);
     p.line(30., 232., 242., 232., INK);
     for i in 0..=5 {
@@ -199,7 +199,7 @@ pub(super) fn performance(title: &str, v: &Performance, c: &Settings) -> Canvas 
             let step = 10f64.powf(m.log10().floor() - 1.);
             (m / step).ceil() * step
         };
-        let x = |t: f64| l + 2. + 58. * (t - min) / (max - min);
+        let x = |t: f64| l + (r - l) * (t - min) / (max - min);
         p.text(l + 31., 12., name, "middle");
         for tick in [min, (min + max) * 0.5, max] {
             p.line(x(tick), 16., x(tick), end, GRID);

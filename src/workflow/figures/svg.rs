@@ -77,6 +77,12 @@ fn state_padding(c: &Settings) -> [f64; 2] {
         .map(|label| (label.chars().map(width).sum::<f64>().ceil() - 27.).max(0.))
 }
 
+// Use the tallest label once per panel so the geometry never encodes label length.
+fn row_height<'a>(labels: impl Iterator<Item = &'a str>, room: f64) -> f64 {
+    let lines = labels.map(|s| wrap(s, room).len()).max().unwrap_or(1);
+    3.5 + 8.5 * lines as f64
+}
+
 fn wrap(text: &str, limit: f64) -> Vec<String> {
     let mut lines = vec![];
     let mut line = String::new();
@@ -148,7 +154,7 @@ fn ratio_axis(min: f64, max: f64) -> (Vec<f64>, f64, f64, Scale) {
         ticks.extend((1..=hi).filter(|i| i % stride == 0).map(|i| 2f64.powi(i)));
         let scale = Scale::Log2OnePlus;
         let end = scale.position(max.max(*ticks.last().unwrap()));
-        (ticks, -0.22, end + 0.22, scale)
+        (ticks, 0., end + 0.22, scale)
     } else if min > 0. && (max > 3. || min < 0.45) {
         let lo = min.log2().floor() as i32;
         let hi = max.max(1.).log2().ceil() as i32;
@@ -168,7 +174,7 @@ fn ratio_axis(min: f64, max: f64) -> (Vec<f64>, f64, f64, Scale) {
         let n = ((max.max(1.) - lo) / step).ceil().max(1.) as usize;
         (
             (0..=n).map(|i| lo + step * i as f64).collect(),
-            lo - step * 0.18,
+            (lo - step * 0.18).max(0.),
             lo + step * (n as f64 + 0.18),
             Scale::Linear,
         )
@@ -180,7 +186,7 @@ fn ranked(title: &str, items: &[Point], axis: &str, enrich: bool, c: &Settings) 
         .iter()
         .map(|e| e.label.chars().map(width).sum::<f64>())
         .fold(0., f64::max)
-        .clamp(68., 232.);
+        .clamp(68., 270.);
     let left = (label_width + 13.).ceil();
     let effective = items.iter().any(|r| r.effective_ogs.is_some());
     let right = left
@@ -192,11 +198,12 @@ fn ranked(title: &str, items: &[Point], axis: &str, enrich: bool, c: &Settings) 
             236.
         };
     let mut y = if enrich { 18. } else { 5. };
+    let row_height = row_height(items.iter().map(|e| e.label.as_str()), label_width);
     let labels: Vec<_> = items
         .iter()
         .map(|e| {
             let lines = wrap(&e.label, label_width);
-            let row_height = 12. + 8.5 * (lines.len() - 1) as f64;
+
             y += row_height;
             (y - row_height / 2., lines)
         })
@@ -451,7 +458,8 @@ mod tests {
             assert_eq!(ticks[0], 0.);
             assert!(ticks.contains(&1.));
             assert!(ticks.windows(2).all(|p| p[0] < p[1]));
-            assert!(lo < scale.position(0.) && scale.position(max) < hi);
+            assert_eq!(lo, scale.position(0.));
+            assert!(scale.position(max) < hi);
             assert!(scale.position(0.) < scale.position(1.));
             assert!(ticks.iter().all(|&t| scale.position(t) < hi));
         }

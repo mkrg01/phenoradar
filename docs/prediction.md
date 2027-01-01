@@ -195,6 +195,9 @@ training set. For amino acids, first sum the sites within the OG.
   separately. `support_count` is 1 for a recorded TPM (including zero)
   and 0 for an omitted value. For amino acids it counts active sites with
   some training-known residue mass. A mixture can provide partial support.
+  With no support, the amino acid contribution is zero. For example, if
+  the trait-0 mean is −2, the displayed delta is 0 − (−2) = +2. This
+  reflects the choice of baseline and gives no evidence for a specific residue.
 - `negative_reference_logit` is the intercept plus all OG baselines.
   Add `positive_delta` and `negative_delta` to recover the logit.
   The two `other_*` fields account for terms outside the displayed ranks.

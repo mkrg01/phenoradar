@@ -17,6 +17,8 @@ pub(in crate::workflow::figures) struct Group {
     pub group_col: String,
     pub group_id: String,
     pub n_samples: usize,
+    pub n_pred_negative: usize,
+    pub n_pred_positive: usize,
     pub prob_min: f64,
     pub prob_q1: f64,
     pub prob_median: f64,

@@ -7,18 +7,21 @@ const B: f64 = 171.;
 const TOP: f64 = 21.;
 
 fn y(v: f64) -> f64 {
-    B - 3. - (B - TOP - 6.) * v
+    B - (B - TOP) * v
 }
 fn axes(p: &mut Canvas, r: f64, c: &Settings) {
+    axes_at(p, L, r, c);
+}
+fn axes_at(p: &mut Canvas, left: f64, r: f64, c: &Settings) {
     for i in 0..=5 {
         let v = i as f64 / 5.;
-        p.line(L, y(v), r, y(v), GRID);
-        p.line(L - 2.5, y(v), L, y(v), INK);
-        p.text(L - 5., y(v) + 2.3, &number(v), "end");
+        p.line(left, y(v), r, y(v), GRID);
+        p.line(left - 2.5, y(v), left, y(v), INK);
+        p.text(left - 5., y(v) + 2.3, &number(v), "end");
     }
-    p.dashed(L, y(0.5), r, y(0.5));
-    p.line(L, TOP, L, B, INK);
-    p.line(L, B, r, B, INK);
+    p.dashed(left, y(0.5), r, y(0.5));
+    p.line(left, TOP, left, B, INK);
+    p.line(left, B, r, B, INK);
     p.vertical(
         9.,
         (TOP + B) / 2.,
@@ -26,7 +29,7 @@ fn axes(p: &mut Canvas, r: f64, c: &Settings) {
     );
 }
 
-fn summary(v: &[f64]) -> [f64; 5] {
+pub(super) fn summary(v: &[f64]) -> [f64; 5] {
     let quantile = |f| crate::workflow::profiles::quantile(v, f);
     let (q1, m, q3) = (quantile(0.25), quantile(0.5), quantile(0.75));
     let span = 1.5 * (q3 - q1);
@@ -85,7 +88,7 @@ pub(super) fn box_points(
             if n > 100 { 1.18 } else { 1.52 },
             Some((2.65, INK)),
         ),
-        Style::Fold => (0.18, 0.08, 0.92, Some((1.85, color))),
+        Style::Fold => (0.18, 0.10, 0.92, None),
         Style::Expression => (0.34, 0.28, 0.75, None),
     };
     let (w, spread) = (w * step, spread * step);
@@ -161,31 +164,40 @@ pub(super) fn by_trait(title: &str, data: &Distribution, c: &Settings) -> Canvas
 pub(super) fn by_fold(title: &str, data: &Folds, c: &Settings) -> Canvas {
     let n = data.rows.len();
     let step = (478. / n as f64).clamp(20., 70.);
-    let [extra0, extra1] = super::state_padding(c);
-    let r = L + (step * n as f64).max(142. + extra0 + extra1);
+    let label_width = c
+        .trait_state_labels
+        .iter()
+        .map(|s| s.chars().map(width).sum::<f64>())
+        .fold(0., f64::max);
+    let left = L.max(label_width + 23.);
+    let r = left + (step * n as f64).max(142.);
     let longest = data
         .rows
         .iter()
         .map(|(label, _)| c.fold(label, data.groups).chars().map(width).sum::<f64>())
         .fold(0., f64::max);
     let rotated = longest > step - 3.;
-    let bottom = B + if rotated { longest + 19. } else { 24. };
-    let mut p = Canvas::new(title, r + 9., bottom + 27.);
-    axes(&mut p, r, c);
-    let mid = (L + r) / 2.;
+    let bottom = B + if rotated { longest + 18. } else { 22. };
+    let mut p = Canvas::new(title, r + 9., bottom + 14.);
+    let mid = (left + r) / 2.;
+    p.0.push_str(r#"<g transform="translate(0 8)">"#);
+    axes_at(&mut p, left, r, c);
+    for (j, color) in [&c.colors.trait_0, &c.colors.trait_1]
+        .into_iter()
+        .enumerate()
+    {
+        let y = 1. + 9. * j as f64;
+        p.text(left - 12., y, &format!("n ({})", c.inline_state(j)), "end");
+        p.rect(left - 9., y - 5., 6., 5., color);
+    }
     for (i, (label, vs)) in data.rows.iter().enumerate() {
         let label = c.fold(label, data.groups);
-        let x = L + (i as f64 + 0.5) * (r - L) / n as f64;
+        let x = left + (i as f64 + 0.5) * (r - left) / n as f64;
         for (z, color) in [&c.colors.trait_0, &c.colors.trait_1]
             .into_iter()
             .enumerate()
         {
-            p.text(
-                x,
-                bottom + z as f64 * 9.,
-                &vs[z].len().to_string(),
-                "middle",
-            );
+            p.text(x, 1. + z as f64 * 9., &vs[z].len().to_string(), "middle");
             distribution(
                 &mut p,
                 &vs[z],
@@ -208,36 +220,14 @@ pub(super) fn by_fold(title: &str, data: &Folds, c: &Settings) -> Canvas {
             p.tick(x, B, label);
         }
     }
-    let start = mid - 55. - (extra0 + extra1) / 2.;
-    for (x, color, s) in [
-        (start, &c.colors.trait_0, c.state(0)),
-        (start + 40. + extra0, &c.colors.trait_1, c.state(1)),
-    ] {
-        p.rect(x, 7., 7., 5., color);
-        p.text(x + 10., 12., s, "start");
-    }
-    let mean = start + 84. + extra0 + extra1;
-    p.diamond(mean, 9.5, 2.6, INK);
-    p.text(mean + 6., 12., "Mean", "start");
     let axis = c.held_out();
-    for z in 0..2 {
-        let yy = bottom + z as f64 * 9.;
-        p.rect(
-            L - 12.,
-            yy - 4.8,
-            6.,
-            5.,
-            [&c.colors.trait_0, &c.colors.trait_1][z],
-        );
-        p.text(L - 16., yy, "n", "end");
-    }
-    let bottom = bottom + 21.;
     p.text(
         mid,
         bottom,
         if data.groups { &axis } else { "CV fold" },
         "middle",
     );
+    p.0.push_str("</g>");
     p
 }
 

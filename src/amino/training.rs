@@ -1115,6 +1115,7 @@ impl<'a> Tables<'a> {
             v.use_training_reference(fitted);
         }
         x.contributions(slopes, Some(&data.held_out), &mut v)?;
+        v.retain_ranked_points();
         Ok(Some(v))
     }
 

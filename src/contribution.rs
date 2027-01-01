@@ -106,6 +106,7 @@ struct Row {
     og: Ranked,
     site: Ranked,
     current: f64,
+    tpm: Option<f64>,
     support: usize,
     delta: reference::Contrast,
 }
@@ -122,7 +123,7 @@ pub(crate) struct Values {
     groups: BTreeMap<String, Contrast>,
     retained: Vec<usize>,
     reference_sum: f64,
-    distributions: Vec<(usize, [[f64; 3]; 2])>,
+    distributions: Vec<reference::Distribution>,
     training_labels: Vec<bool>,
     // Only training amino-acid models need to accumulate means while
     // streaming sites. Held-out rows always use the fitted means.
@@ -182,7 +183,7 @@ impl Values {
         beta: &[f64],
         genes: impl Iterator<Item = usize>,
         means: &[f64],
-        recorded: impl Fn(usize, usize) -> bool,
+        recorded: impl Fn(usize, usize) -> Option<f64>,
     ) {
         debug_assert_eq!(x.nrows(), self.rows.len());
         for (j, (gene, &b)) in genes.zip(beta).enumerate() {
@@ -192,7 +193,8 @@ impl Values {
             for (i, (r, &v)) in self.rows.iter_mut().zip(x.col_as_slice(j)).enumerate() {
                 r.current = v * b;
                 if !means.is_empty() {
-                    r.support = usize::from(recorded(j, i));
+                    r.tpm = recorded(j, i);
+                    r.support = usize::from(r.tpm.is_some());
                 }
             }
             self.finish_with_mean(gene, means.get(j).copied().unwrap_or(0.));
@@ -231,14 +233,21 @@ impl Values {
         train: &crate::features::Training,
         beta: &[f64],
         reference: &[f64],
+        data: &crate::data::Expression,
     ) {
         for (j, &b) in beta.iter().enumerate() {
             if b != 0. {
                 let values = train.x.col_as_slice(j).iter().map(|x| b * x - reference[j]);
-                self.distributions.push((
-                    train.transform.features[j].index,
-                    reference::quartiles(&train.labels, values),
-                ));
+                let gene = train.transform.features[j].index;
+                let mut dist = reference::Distribution::new(gene, &train.labels, values);
+                let mut tpm = [Vec::new(), Vec::new()];
+                for (&idx, &y) in train.rows.iter().zip(&train.labels) {
+                    if let Some(v) = data.columns[gene].recorded_tpm(idx) {
+                        tpm[y as usize].push(v);
+                    }
+                }
+                dist.tpm = Some(tpm);
+                self.distributions.push(dist);
             }
         }
     }
@@ -268,8 +277,11 @@ impl Values {
         };
         if !self.training_labels.is_empty() {
             let values = self.rows.iter().map(|r| r.current - mean);
-            self.distributions
-                .push((gene, reference::quartiles(&self.training_labels, values)));
+            self.distributions.push(reference::Distribution::new(
+                gene,
+                &self.training_labels,
+                values,
+            ));
         }
         self.finish_with_mean(gene, mean);
     }
@@ -293,7 +305,8 @@ impl Values {
             let value = std::mem::take(&mut row.current);
             let support = std::mem::take(&mut row.support);
             if self.options.og > 0 {
-                row.delta.add(self.options.og, gene, value, mean, support);
+                row.delta
+                    .add(self.options.og, gene, value, mean, support, row.tpm.take());
             }
             if self.options.local() {
                 row.og.add(

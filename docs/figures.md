@@ -29,8 +29,8 @@ figures:
   group_labels: {"01": "Poales"}
   profile_top_features: 6
   colors:
-    trait_0: "#293449"
-    trait_1: "#00865F"
+    trait_0: "#252B37"
+    trait_1: "#00A878"
     accent: "#11678D"
 ```
 
@@ -136,7 +136,9 @@ groups are omitted from these summaries with a warning.
 confusion cells, probability quantiles and the highest-probability sample
 by condition and pool. Repeated validations use each sample's mean probability
 before applying 0.5. Studies separate training sizes and repeats. The group
-plot shows the median, interquartile range and range, up to 40 groups per SVG.
+plot shows the median, interquartile range and range for up to 40 groups.
+The counts on the right give the total number of samples and the number
+predicted in each state at the 0.5 threshold.
 
 ## Prediction figures
 
@@ -148,10 +150,9 @@ each held-out prediction, including repeated validations of one sample.
 Prediction dots run from low to high probability within each group. Each
 prediction has its own rank, including ties and outliers. Boxes span the middle
 50%, with a median line and whiskers to the furthest observations within
-1.5 interquartile ranges. Diamonds mark means and the dashed line marks 0.5.
-Fold panels omit the box for groups with fewer than three samples.
-The two rows below the axis give sample counts by observed trait, using
-the same colors as the dots.
+1.5 interquartile ranges. The dashed line marks 0.5. Diamonds mark means
+in the trait summary. Fold panels show counts by observed trait above the
+plot and omit means. They show boxes for groups with at least three samples.
 
 CV panels use held-out group IDs when each identifies one fold, otherwise
 fold IDs. Macro ROC and precision–recall curves average folds containing
@@ -161,7 +162,8 @@ both labels. Pooled curves use all labeled predictions together.
   each selected outer fit. Each sample counts equally and penalties are excluded.
   Final training and test losses come from `model/metrics_final.tsv`.
 - `performance_metrics_cv_vs_external_test.svg` compares CV macro and pooled
-  results with labeled external samples. Undefined metrics appear as dashes.
+  results with labeled external samples. Hover over a column heading for
+  counts by observed trait. Undefined metrics appear as dashes.
 - `feature_counts.svg` lists exact counts per fit, separating retained sites
   from residue features in amino-acid mode. When nonzero coefficient counts
   vary, a dot plot compares them across fits. It uses a log scale if all
@@ -210,21 +212,44 @@ marks an undefined share.
 
 ## Individual prediction figures
 
-With OG reports enabled, `figures/evidence.tsv` links each labeled error
-and unlabeled positive call to its SVG. The top panel compares the model
-probability with the probability after setting **all** unsupported OGs to
-their training references. Whiskers show the range of completed block-removal
-refits when available. No refit range is inferred for CV errors.
+With OG reports enabled, `figures/evidence.tsv` links each misclassification
+and each unlabeled positive call to its SVG. The upper panel shows the
+prediction and, when available, its range across block-removal refits.
 
-Below, up to five OGs per direction show the largest departures from their
-training trait-0 means. Open markers denote zero observation support. The
-colored lines and ticks show the middle 50% and median of individual training
-deltas within each trait. These empirical quartiles use each training sample
-once, before top-k filtering. The reference means use fitting weights.
-`cv/reference_distribution.tsv` uses the corresponding outer training fold.
-Final predictions use `model/reference_distribution.tsv`. The plot omits
-these intervals when the corresponding table is unavailable, including
-for standalone prediction.
+The second probability is a sensitivity check. It resets the contributions
+of **all** OGs without observation support to their weighted means among
+training samples with trait 0. The model and its reported prediction stay
+unchanged. Open circles identify those OGs.
+
+- In expression mode, a missing sample–OG record has no support.
+  A recorded TPM of zero has support. The expression panel shows
+  log₂(TPM + 1) before clipping or scaling for the model. Missing
+  measurements are omitted from the boxes and shown as NA for the sample.
+- In amino acid mode, an OG lacks support when none of its active sites
+  have any residue mass matching a residue seen in training at that site.
+  Its raw contribution is zero. Its Δ can still be positive if the trait-0
+  mean is negative. Hover over an OG in the SVG to see both values.
+
+For each OG, Δ is the sample's contribution minus the training trait-0
+mean for that OG. The intercept plus all those means gives the baseline.
+Adding the positive and negative Δ totals gives the predicted log odds.
+**Share** is |Δ| divided by the sum of |Δ| over all OGs. Up to five OGs
+per direction are shown. The “Other OGs” row combines the remaining signed Δ values
+and their shares separately.
+
+Colored points show individual training samples, ordered by value within
+each trait. Boxes use the same quartiles and whiskers as the probability
+plots. Each sample counts once. The reference means use fitting weights.
+CV uses only the corresponding outer training set. Final predictions use
+the final training set. Standalone prediction omits training distributions
+when they are unavailable.
+
+In `reference_distribution.tsv`, `training_delta` and `training_tpm` store
+separate arrays for traits 0 and 1. Each array describes a distribution.
+Their positions do not identify matched samples. CV saves points for
+ranked OGs and quartiles for all active OGs. The final fit saves points
+for all active OGs. The sample TPM is in `reference_og.tsv` or
+`prediction_reference_og.tsv` for expression models.
 
 For unlabeled positives with complete refits, `candidate_sensitivity.svg`
 compares the minimum probability across the full and block-removal fits

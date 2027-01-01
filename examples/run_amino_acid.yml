@@ -155,8 +155,8 @@ figures:
     #   - {name: subset, branch_id: 12}  # internal ID from phylogeny/asr.tsv
     #   - {name: relatives, tips: [sample_a, sample_b]}  # two or more distinct tip IDs
   colors:  # quoted "#RRGGBB", omit individual entries to use defaults
-    trait_0: "#293449"  # observed state 0
-    trait_1: "#00865F"  # observed state 1
+    trait_0: "#252B37"  # observed state 0
+    trait_1: "#00A878"  # observed state 1
     accent: "#11678D"  # importance, enrichment and unlabeled predictions
 
 # Resource limits and solvers

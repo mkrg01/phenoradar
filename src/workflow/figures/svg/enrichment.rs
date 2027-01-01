@@ -47,7 +47,7 @@ pub(super) fn draw(title: &str, m: &Matrix, c: &Settings) -> Canvas {
         .iter()
         .map(|r| extent(&r.0))
         .fold(0., f64::max)
-        .clamp(130., 210.);
+        .clamp(130., 259.);
     let left = margin + 12.;
     let columns: Vec<_> = m.labels.iter().map(|s| wrap(s, 131.)).collect();
     let longest = columns
@@ -66,13 +66,14 @@ pub(super) fn draw(title: &str, m: &Matrix, c: &Settings) -> Canvas {
         })
         .collect();
     let top = (longest + 13.).max(42.);
+    let h = super::row_height(m.rows.iter().map(|r| r.0.as_str()), margin);
     let mut bottom = top;
     let rows: Vec<_> = m
         .rows
         .iter()
         .map(|(label, _)| {
             let lines = wrap(label, margin);
-            let h = lines.len() as f64 * 8.3 + 4.5;
+
             bottom += h;
             (bottom - h, h, lines)
         })
@@ -183,11 +184,12 @@ pub(super) fn stability(
     let freq = right + 44.;
     let adj = freq + 46.;
     let mut pos = 17.;
+    let h = super::row_height(rows.iter().map(|r| r.label.as_str()), label_width).max(15.);
     let labels: Vec<_> = rows
         .iter()
         .map(|r| {
             let words = wrap(&r.label, label_width);
-            let h = (8.4 * words.len() as f64 + 3.).max(15.);
+
             pos += h;
             (pos - h / 2., words)
         })

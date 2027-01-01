@@ -1,58 +1,58 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="88.900mm" height="70.203mm" viewBox="0 0 252 199" font-family="Arial, Liberation Sans, sans-serif" font-size="7" fill="#20262B" role="img">
 <title>Weighted Ridge · cv · species_probability_by_trait </title>
 <rect width="252" height="199" fill="#FFFFFF"/>
-<line x1="32.00" y1="168.00" x2="244.00" y2="168.00" stroke="#DDE1E4" stroke-width="0.5"/>
-<line x1="29.50" y1="168.00" x2="32.00" y2="168.00" stroke="#20262B" stroke-width="0.5"/>
-<text x="27.00" y="170.30" text-anchor="end">0</text>
-<line x1="32.00" y1="139.20" x2="244.00" y2="139.20" stroke="#DDE1E4" stroke-width="0.5"/>
-<line x1="29.50" y1="139.20" x2="32.00" y2="139.20" stroke="#20262B" stroke-width="0.5"/>
-<text x="27.00" y="141.50" text-anchor="end">0.2</text>
-<line x1="32.00" y1="110.40" x2="244.00" y2="110.40" stroke="#DDE1E4" stroke-width="0.5"/>
-<line x1="29.50" y1="110.40" x2="32.00" y2="110.40" stroke="#20262B" stroke-width="0.5"/>
-<text x="27.00" y="112.70" text-anchor="end">0.4</text>
-<line x1="32.00" y1="81.60" x2="244.00" y2="81.60" stroke="#DDE1E4" stroke-width="0.5"/>
-<line x1="29.50" y1="81.60" x2="32.00" y2="81.60" stroke="#20262B" stroke-width="0.5"/>
-<text x="27.00" y="83.90" text-anchor="end">0.6</text>
-<line x1="32.00" y1="52.80" x2="244.00" y2="52.80" stroke="#DDE1E4" stroke-width="0.5"/>
-<line x1="29.50" y1="52.80" x2="32.00" y2="52.80" stroke="#20262B" stroke-width="0.5"/>
-<text x="27.00" y="55.10" text-anchor="end">0.8</text>
-<line x1="32.00" y1="24.00" x2="244.00" y2="24.00" stroke="#DDE1E4" stroke-width="0.5"/>
-<line x1="29.50" y1="24.00" x2="32.00" y2="24.00" stroke="#20262B" stroke-width="0.5"/>
-<text x="27.00" y="26.30" text-anchor="end">1</text>
+<line x1="32.00" y1="171.00" x2="244.00" y2="171.00" stroke="#DDE1E4" stroke-width="0.5"/>
+<line x1="29.50" y1="171.00" x2="32.00" y2="171.00" stroke="#20262B" stroke-width="0.5"/>
+<text x="27.00" y="173.30" text-anchor="end">0</text>
+<line x1="32.00" y1="141.00" x2="244.00" y2="141.00" stroke="#DDE1E4" stroke-width="0.5"/>
+<line x1="29.50" y1="141.00" x2="32.00" y2="141.00" stroke="#20262B" stroke-width="0.5"/>
+<text x="27.00" y="143.30" text-anchor="end">0.2</text>
+<line x1="32.00" y1="111.00" x2="244.00" y2="111.00" stroke="#DDE1E4" stroke-width="0.5"/>
+<line x1="29.50" y1="111.00" x2="32.00" y2="111.00" stroke="#20262B" stroke-width="0.5"/>
+<text x="27.00" y="113.30" text-anchor="end">0.4</text>
+<line x1="32.00" y1="81.00" x2="244.00" y2="81.00" stroke="#DDE1E4" stroke-width="0.5"/>
+<line x1="29.50" y1="81.00" x2="32.00" y2="81.00" stroke="#20262B" stroke-width="0.5"/>
+<text x="27.00" y="83.30" text-anchor="end">0.6</text>
+<line x1="32.00" y1="51.00" x2="244.00" y2="51.00" stroke="#DDE1E4" stroke-width="0.5"/>
+<line x1="29.50" y1="51.00" x2="32.00" y2="51.00" stroke="#20262B" stroke-width="0.5"/>
+<text x="27.00" y="53.30" text-anchor="end">0.8</text>
+<line x1="32.00" y1="21.00" x2="244.00" y2="21.00" stroke="#DDE1E4" stroke-width="0.5"/>
+<line x1="29.50" y1="21.00" x2="32.00" y2="21.00" stroke="#20262B" stroke-width="0.5"/>
+<text x="27.00" y="23.30" text-anchor="end">1</text>
 <g stroke-dasharray="2.5 2.5"><line x1="32.00" y1="96.00" x2="244.00" y2="96.00" stroke="#868F97" stroke-width="0.5"/>
 </g><line x1="32.00" y1="21.00" x2="32.00" y2="171.00" stroke="#20262B" stroke-width="0.5"/>
 <line x1="32.00" y1="171.00" x2="244.00" y2="171.00" stroke="#20262B" stroke-width="0.5"/>
 <g transform="rotate(-90 9 96)">
 <text x="9.00" y="96.00" text-anchor="middle">Predicted probability of trait 1</text>
 </g><g class="distribution" data-n="5">
-<line x1="85.00" y1="168.00" x2="85.00" y2="168.00" stroke="#5A626C" stroke-width="0.5"/>
-<line x1="70.42" y1="168.00" x2="99.58" y2="168.00" stroke="#5A626C" stroke-width="0.5"/>
-<line x1="85.00" y1="168.00" x2="85.00" y2="168.00" stroke="#5A626C" stroke-width="0.5"/>
-<line x1="70.42" y1="168.00" x2="99.58" y2="168.00" stroke="#5A626C" stroke-width="0.5"/>
-<rect class="iqr" x="55.850" y="167.9994" width="58.300" height="0.0006" fill="#293449" fill-opacity="0.23" stroke="#293449" stroke-width="0.55" stroke-opacity="0.72"/>
-<circle cx="66.98000" cy="168.00000" r="1.52" fill="#293449" opacity="0.74"/>
-<circle cx="75.99000" cy="168.00000" r="1.52" fill="#293449" opacity="0.74"/>
-<circle cx="85.00000" cy="167.99991" r="1.52" fill="#293449" opacity="0.74"/>
-<circle cx="94.01000" cy="167.99936" r="1.52" fill="#293449" opacity="0.74"/>
-<circle cx="103.02000" cy="167.99678" r="1.52" fill="#293449" opacity="0.74"/>
-<line class="median" x1="55.850" x2="114.150" y1="167.9999" y2="167.9999" stroke="#20262B" stroke-width="0.8"/>
-<polygon points="85.000,165.349 87.650,167.999 85.000,170.649 82.350,167.999" fill="#20262B" stroke="#FFFFFF" stroke-width="0.4"/>
+<line x1="85.00" y1="171.00" x2="85.00" y2="171.00" stroke="#5A626C" stroke-width="0.5"/>
+<line x1="70.42" y1="171.00" x2="99.58" y2="171.00" stroke="#5A626C" stroke-width="0.5"/>
+<line x1="85.00" y1="171.00" x2="85.00" y2="171.00" stroke="#5A626C" stroke-width="0.5"/>
+<line x1="70.42" y1="171.00" x2="99.58" y2="171.00" stroke="#5A626C" stroke-width="0.5"/>
+<rect class="iqr" x="55.850" y="170.9993" width="58.300" height="0.0007" fill="#252B37" fill-opacity="0.23" stroke="#252B37" stroke-width="0.55" stroke-opacity="0.72"/>
+<circle cx="66.98000" cy="171.00000" r="1.52" fill="#252B37" opacity="0.74"/>
+<circle cx="75.99000" cy="171.00000" r="1.52" fill="#252B37" opacity="0.74"/>
+<circle cx="85.00000" cy="170.99990" r="1.52" fill="#252B37" opacity="0.74"/>
+<circle cx="94.01000" cy="170.99934" r="1.52" fill="#252B37" opacity="0.74"/>
+<circle cx="103.02000" cy="170.99665" r="1.52" fill="#252B37" opacity="0.74"/>
+<line class="median" x1="55.850" x2="114.150" y1="170.9999" y2="170.9999" stroke="#20262B" stroke-width="0.8"/>
+<polygon points="85.000,168.349 87.650,170.999 85.000,173.649 82.350,170.999" fill="#20262B" stroke="#FFFFFF" stroke-width="0.4"/>
 </g>
 <text x="85.00" y="15.00" text-anchor="middle">n = 5</text>
 <text x="85.00" y="183.00" text-anchor="middle">Trait 0</text>
 <g class="distribution" data-n="5">
-<line x1="191.00" y1="24.00" x2="191.00" y2="24.00" stroke="#5A626C" stroke-width="0.5"/>
-<line x1="176.43" y1="24.00" x2="205.57" y2="24.00" stroke="#5A626C" stroke-width="0.5"/>
-<line x1="191.00" y1="24.00" x2="191.00" y2="24.00" stroke="#5A626C" stroke-width="0.5"/>
-<line x1="176.43" y1="24.00" x2="205.57" y2="24.00" stroke="#5A626C" stroke-width="0.5"/>
-<rect class="iqr" x="161.850" y="24.0000" width="58.300" height="0.0000" fill="#00865F" fill-opacity="0.23" stroke="#00865F" stroke-width="0.55" stroke-opacity="0.72"/>
-<circle cx="172.98000" cy="24.04329" r="1.52" fill="#00865F" opacity="0.74"/>
-<circle cx="181.99000" cy="24.00000" r="1.52" fill="#00865F" opacity="0.74"/>
-<circle cx="191.00000" cy="24.00000" r="1.52" fill="#00865F" opacity="0.74"/>
-<circle cx="200.01000" cy="24.00000" r="1.52" fill="#00865F" opacity="0.74"/>
-<circle cx="209.02000" cy="24.00000" r="1.52" fill="#00865F" opacity="0.74"/>
-<line class="median" x1="161.850" x2="220.150" y1="24.0000" y2="24.0000" stroke="#20262B" stroke-width="0.8"/>
-<polygon points="191.000,21.359 193.650,24.009 191.000,26.659 188.350,24.009" fill="#20262B" stroke="#FFFFFF" stroke-width="0.4"/>
+<line x1="191.00" y1="21.00" x2="191.00" y2="21.00" stroke="#5A626C" stroke-width="0.5"/>
+<line x1="176.43" y1="21.00" x2="205.57" y2="21.00" stroke="#5A626C" stroke-width="0.5"/>
+<line x1="191.00" y1="21.00" x2="191.00" y2="21.00" stroke="#5A626C" stroke-width="0.5"/>
+<line x1="176.43" y1="21.00" x2="205.57" y2="21.00" stroke="#5A626C" stroke-width="0.5"/>
+<rect class="iqr" x="161.850" y="21.0000" width="58.300" height="0.0000" fill="#00A878" fill-opacity="0.23" stroke="#00A878" stroke-width="0.55" stroke-opacity="0.72"/>
+<circle cx="172.98000" cy="21.04510" r="1.52" fill="#00A878" opacity="0.74"/>
+<circle cx="181.99000" cy="21.00000" r="1.52" fill="#00A878" opacity="0.74"/>
+<circle cx="191.00000" cy="21.00000" r="1.52" fill="#00A878" opacity="0.74"/>
+<circle cx="200.01000" cy="21.00000" r="1.52" fill="#00A878" opacity="0.74"/>
+<circle cx="209.02000" cy="21.00000" r="1.52" fill="#00A878" opacity="0.74"/>
+<line class="median" x1="161.850" x2="220.150" y1="21.0000" y2="21.0000" stroke="#20262B" stroke-width="0.8"/>
+<polygon points="191.000,18.359 193.650,21.009 191.000,23.659 188.350,21.009" fill="#20262B" stroke="#FFFFFF" stroke-width="0.4"/>
 </g>
 <text x="191.00" y="15.00" text-anchor="middle">n = 5</text>
 <text x="191.00" y="183.00" text-anchor="middle">Trait 1</text>

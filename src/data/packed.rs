@@ -35,8 +35,13 @@ impl Column {
     }
 
     /// True for a recorded sample–OG pair, including a measured zero.
+    pub(crate) fn recorded_tpm(&self, row: usize) -> Option<f64> {
+        let tpm = self[row];
+        (tpm > 0. || self.zeros.binary_search(&(row as u32)).is_ok()).then_some(tpm)
+    }
+
     pub fn is_recorded(&self, row: usize) -> bool {
-        self[row] > 0. || self.zeros.binary_search(&(row as u32)).is_ok()
+        self.recorded_tpm(row).is_some()
     }
 
     pub(crate) fn count_in(&self, mask: &[(usize, u64)]) -> u32 {

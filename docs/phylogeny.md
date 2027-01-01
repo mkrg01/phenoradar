@@ -60,7 +60,8 @@ encodes the child node probability.
   mean probability, recorded with the count in `phylogeny/tree_prediction.tsv`.
   CV takes precedence over a second prediction of the same holdout.
 - Diamonds show target predictions. Whiskers span completed block-removal
-  refits. The phylogenetic probability column is reserved for unknown tips.
+  refits. The phylogenetic probability column appears only when the
+  displayed tree contains tips with unknown trait states.
 - Feature columns follow **final-fit** OG importance, even beside CV points.
   Expression colours show log₂(TPM + 1) for display only. The amino-acid
   view uses the most important site per OG (1-based alignment columns,

@@ -4,8 +4,9 @@ use super::{
     diagnostics::show_score,
     models, number,
     probability::{Style, box_points},
-    width, wrap,
+    width, wrap, xml,
 };
+use std::fmt::Write;
 
 pub(super) fn draw(title: &str, v: &Audit, c: &Settings) -> Canvas {
     match v {
@@ -14,23 +15,8 @@ pub(super) fn draw(title: &str, v: &Audit, c: &Settings) -> Canvas {
         Audit::Loss(rows, groups, final_fit) => loss(title, rows, *groups, *final_fit, c),
         Audit::Counts(rows, aa, groups) => counts(title, rows, *aa, *groups, c),
         Audit::Comparison(metrics, counts) => {
-            let note = format!(
-                "CV rows   ·   {} (n = {})   {} (n = {})       |       External test   ·   {} (n = {})   {} (n = {})",
-                c.state(0),
-                counts[0][0],
-                c.state(1),
-                counts[0][1],
-                c.state(0),
-                counts[1][0],
-                c.state(1),
-                counts[1][1]
-            );
-            let lines = wrap(&note, 430.);
-            let mut p = Canvas::new(title, 452., 132. + 9. * lines.len() as f64);
-            p.line(8., 126., 444., 126., GRID);
-            for (i, s) in lines.iter().enumerate() {
-                p.text(226., 135. + 9. * i as f64, s, "middle");
-            }
+            let mut p = Canvas::new(title, 452., 125.);
+            p.line(8., 15., 444., 15., GRID);
             let x = |v: f64| 97. + 157. * v;
             let colors = [INK, &c.colors.accent, &c.colors.trait_1];
             for (i, label) in ["CV macro", "CV pooled", "External test"]
@@ -38,12 +24,22 @@ pub(super) fn draw(title: &str, v: &Audit, c: &Settings) -> Canvas {
                 .enumerate()
             {
                 let x = 307. + i as f64 * 55.;
+                // Keep the cohort sizes available on hover without a figure footnote.
+                let [n0, n1] = counts[usize::from(i == 2)];
+                writeln!(
+                    p.0,
+                    "<g><title>{label} · {} (n = {n0}) · {} (n = {n1})</title>",
+                    xml(c.state(0)),
+                    xml(c.state(1))
+                )
+                .unwrap();
                 match i {
                     0 => p.diamond(x - 20., 7.7, 2.2, colors[i]),
                     1 => p.rect(x - 21.55, 6.15, 3.1, 3.1, colors[i]),
                     _ => p.circle(x - 20., 7.7, 1.7, colors[i], true, 1.),
                 }
                 p.text(x - 15., 10., label, "start");
+                p.0.push_str("</g>");
             }
             for (j, label) in [
                 "Balanced accuracy",
@@ -266,21 +262,36 @@ pub(super) fn groups_plot(title: &str, rows: &[Group], c: &Settings) -> Canvas {
             .chain([rows[0].group_col.as_str()]),
     );
     let r = l + 182.;
-    let b = 18. + 11. * rows.len() as f64;
-    let mut p = Canvas::new(title, r + 30., b + 28.);
+    let b = 28. + 11. * rows.len() as f64;
+    let unit = rows
+        .iter()
+        .map(|g| g.n_samples.to_string().len() as f64 * 4.3 + 8.)
+        .fold(22., f64::max);
+    let mut edge = r + 9.;
+    let headers = ["n", c.state(0), c.state(1)];
+    let cols = headers.map(|label| {
+        let w = (label.chars().map(width).sum::<f64>() + 9.).max(unit);
+        edge += w;
+        edge - w / 2.
+    });
+    let mut p = Canvas::new(title, edge + 4., b + 28.);
     let x = |v: f64| l + (r - l) * v;
     models::axis(
         &mut p,
-        [l, r, 13., b],
+        [l, r, 23., b],
         &format!("Predicted probability of {}", c.inline_state(1)),
         1.,
         false,
     );
-    p.dashed(x(0.5), 13., x(0.5), b);
-    p.text(l - 6., 8., &rows[0].group_col, "end");
-    p.text(r + 20., 8., "n", "end");
+    p.dashed(x(0.5), 23., x(0.5), b);
+    p.text(l - 6., 18., &rows[0].group_col, "end");
+    let mid = (cols[1] + cols[2]) / 2.;
+    p.text(mid, 8., "Predicted", "middle");
+    for (x, label) in cols.into_iter().zip(headers) {
+        p.text(x, 18., label, "middle");
+    }
     for (i, g) in rows.iter().enumerate() {
-        let y = 20. + 11. * i as f64;
+        let y = 30. + 11. * i as f64;
         p.text(l - 6., y + 2.3, &g.group_id, "end");
         p.line(x(g.prob_min), y, x(g.prob_max), y, "#849397");
         p.rect(
@@ -291,7 +302,12 @@ pub(super) fn groups_plot(title: &str, rows: &[Group], c: &Settings) -> Canvas {
             "#96B4C3",
         );
         p.circle(x(g.prob_median), y, 1.95, &c.colors.accent, true, 1.);
-        p.text(r + 20., y + 2.3, &g.n_samples.to_string(), "end");
+        for (x, count) in cols
+            .into_iter()
+            .zip([g.n_samples, g.n_pred_negative, g.n_pred_positive])
+        {
+            p.text(x, y + 2.3, &count.to_string(), "middle");
+        }
     }
     p
 }

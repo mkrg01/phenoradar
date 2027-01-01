@@ -178,7 +178,7 @@ impl Tables {
             let reference = expression_reference(&train, &model.beta);
             if let Some(t) = &mut self.local {
                 let mut v = Values::new(Options::expression(self.top), train.rows.len());
-                v.expression_distributions(&train, &model.beta, &reference);
+                v.expression_distributions(&train, &model.beta, &reference, &input.data);
                 t.distributions(name, "", None, &v, |j| &input.data.names[j])?;
                 v.expression(
                     &train.x,
@@ -187,7 +187,7 @@ impl Tables {
                     &reference,
                     |j, i| {
                         input.data.columns[train.transform.features[j].index]
-                            .is_recorded(train.rows[i])
+                            .recorded_tpm(train.rows[i])
                     },
                 );
                 for (i, (&idx, &z)) in train.rows.iter().zip(&logits).enumerate() {

@@ -427,7 +427,12 @@ impl Pool<'_> {
                     vec![]
                 };
                 if opts.og > 0 {
-                    values.expression_distributions(&train, &model.beta, &reference);
+                    values.expression_distributions(
+                        &train,
+                        &model.beta,
+                        &reference,
+                        &self.inputs.data,
+                    );
                 }
                 values.expression(
                     &x,
@@ -436,9 +441,10 @@ impl Pool<'_> {
                     &reference,
                     |j, i| {
                         self.inputs.data.columns[train.transform.features[j].index]
-                            .is_recorded(held.indices[i])
+                            .recorded_tpm(held.indices[i])
                     },
                 );
+                values.retain_ranked_points();
                 values
             });
             models.push(Prediction {

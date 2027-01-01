@@ -188,7 +188,7 @@ pub(super) fn learning(title: &str, v: &Learning, c: &Settings) -> Canvas {
             )
         };
         let min = if j == 1 { -1. } else { 0. };
-        let y = |a: f64| bottom - 3. - 87. * (a - min) / (max - min);
+        let y = |a: f64| bottom - 93. * (a - min) / (max - min);
         p.text(left + 63., top - 6., label, "middle");
         for tick in [min, (min + max) * 0.5, max] {
             p.text(left - 4., y(tick) + 2.3, &precise(tick), "end");

@@ -6,17 +6,14 @@ pub(super) fn label_positions(rows: &[Row], top: f64) -> (f64, Vec<f64>, f64) {
         .iter()
         .map(|r| r.label.chars().map(width).sum::<f64>())
         .fold(0., f64::max)
-        .clamp(68., 232.)
+        .clamp(68., 270.)
         .ceil()
         + 13.;
-    let mut y = top;
-    let mut positions = vec![];
-    for r in rows {
-        let h = 12. + 8.5 * (wrap(&r.label, left - 13.).len() - 1) as f64;
-        positions.push(y + h / 2.);
-        y += h;
-    }
-    (left, positions, y)
+    let h = row_height(rows.iter().map(|r| r.label.as_str()), left - 13.);
+    let positions = (0..rows.len())
+        .map(|i| top + (i as f64 + 0.5) * h)
+        .collect();
+    (left, positions, top + rows.len() as f64 * h)
 }
 pub(super) fn label(p: &mut Canvas, s: &str, l: f64, y: f64) {
     let lines = wrap(s, l - 13.);
@@ -347,7 +344,8 @@ pub(super) fn selection(title: &str, v: &Selection, c: &Settings) -> Canvas {
         let t = 20. + (i / cols) as f64 * h + band;
         let bottom = t + height;
         let x = |u: f64| l + 5. + (u - lo) / (hi - lo) * (r - l - 10.);
-        let position = |u: f64| bottom - (u - a + pad) / (b - a + 2. * pad) * height;
+        let lower_pad = if !log && a >= 0. { pad.min(a) } else { pad };
+        let position = |u: f64| bottom - (u - a + lower_pad) / (b - a + pad + lower_pad) * height;
         let y = |u: f64| position(scale(u));
         if !id.is_empty() {
             let caption = wrap(id, span - 12.);

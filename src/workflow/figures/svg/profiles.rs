@@ -130,7 +130,7 @@ fn heatmap(title: &str, data: &Profiles, v: View, c: &Settings) -> Canvas {
             (value.abs() / max).min(1.),
         )
     };
-    let w = if aa { 139. } else { 153. };
+    let w = if aa { 186. } else { 220. };
     let axis = Axis::new(
         c,
         data,
@@ -146,15 +146,44 @@ fn heatmap(title: &str, data: &Profiles, v: View, c: &Settings) -> Canvas {
             15.
         },
     );
-    let mut y = if diff { 52. } else { 26. } + axis.height;
-    let mut layout = vec![];
-    for f in &data.features {
-        let lines = wrap(&heading(f), w);
-        let n = f.residues.len().max(1);
-        let h = (n as f64 * if aa { 9.5 } else { 18. }).max(lines.len() as f64 * 8.25 + 3.);
-        layout.push((y, h, lines));
-        y += h + if aa { 3. } else { 1.4 };
-    }
+    let top = if diff { 49. } else { 26. };
+    let headings: Vec<_> = data.features.iter().map(heading).collect();
+    let min_height = if aa {
+        9.5 * data
+            .features
+            .iter()
+            .map(|f| f.residues.len())
+            .max()
+            .unwrap_or(1) as f64
+    } else {
+        18.
+    };
+
+    let labels: Vec<_> = headings
+        .iter()
+        .map(|text| {
+            let mut lines = wrap(text, w);
+            // Do not orphan the site number on its own line.
+            if aa
+                && lines.len() > 1
+                && let Some((first, last)) = text.rsplit_once("   ·   Site ")
+            {
+                lines = wrap(first, w);
+                lines.push(format!("Site {last}"));
+            }
+            lines
+        })
+        .collect();
+    let h = labels
+        .iter()
+        .map(|lines| 3.5 + 8.5 * lines.len() as f64)
+        .fold(min_height, f64::max);
+    let stride = h + if aa { 3. } else { 1.4 };
+    let y = top + stride * headings.len() as f64;
+    let layout = labels
+        .into_iter()
+        .enumerate()
+        .map(|(i, lines)| (top + stride * i as f64, h, lines));
     let r = axis.right();
     let label = if aa {
         "Mean frequency"
@@ -175,7 +204,11 @@ fn heatmap(title: &str, data: &Profiles, v: View, c: &Settings) -> Canvas {
     let x = (r - 105.)
         .max(212.)
         .max(legend_end + 25. + label.chars().map(width).sum::<f64>());
-    let mut p = Canvas::new(title, (r + 6.).max(336.).max(x + 111.), y + 17.);
+    let mut p = Canvas::new(
+        title,
+        (r + 6.).max(336.).max(x + 111.),
+        y + axis.height + 17.,
+    );
     if !diff {
         legend(&mut p, 6., 12., c);
     }
@@ -186,10 +219,10 @@ fn heatmap(title: &str, data: &Profiles, v: View, c: &Settings) -> Canvas {
     p.text(x + 85., 12., &number(max), "start");
     if diff {
         p.text(x + 41., 20., "0", "middle");
-        axis.labels(c, &mut p, 24.);
+
         // These are cohort sizes, not OG-specific nonmissing denominators.
         for (j, color) in states(c).iter().enumerate() {
-            let base = 24. + axis.height + 7. + j as f64 * 9.;
+            let base = 31. + j as f64 * 9.;
             p.text(
                 axis.left - 16.,
                 base,
@@ -204,17 +237,10 @@ fn heatmap(title: &str, data: &Profiles, v: View, c: &Settings) -> Canvas {
             }
         }
     } else {
-        axis.labels(c, &mut p, 18.);
         for i in 0..data.groups.len() {
             for (j, color) in states(c).iter().enumerate() {
                 let x = axis.mid(i) + (j as f64 - 1.) * (axis.step - 2.) / 2.;
-                p.rect(
-                    x + 0.25,
-                    20. + axis.height,
-                    (axis.step - 3.) / 2.,
-                    3.,
-                    color,
-                );
+                p.rect(x + 0.25, 20., (axis.step - 3.) / 2., 3., color);
             }
         }
     }
@@ -290,9 +316,10 @@ fn heatmap(title: &str, data: &Profiles, v: View, c: &Settings) -> Canvas {
             }
         }
     }
+    axis.labels(c, &mut p, y);
     p.text(
         (r + axis.left) / 2.,
-        y + 10.,
+        y + axis.height + 10.,
         &c.group_display_name,
         "middle",
     );
@@ -433,6 +460,8 @@ fn alignment(title: &str, data: &Profiles, c: &Settings) -> Canvas {
     let left = 39.;
     let right = 500.;
     let span = right - left;
+    // Only the height encodes importance. Use the same stem width for every OG.
+    const STEM: f64 = 0.7;
     let h = 55.;
     let mut y = 17.;
     let mut labels = vec![];
@@ -486,8 +515,13 @@ fn alignment(title: &str, data: &Profiles, c: &Settings) -> Canvas {
             p.rect(centre - step / 2., base + 1., step.max(0.36), 2.5, MUTED);
             if v > 0. {
                 writeln!(p.0, "<g><title>Site {} · {}%</title>", i + 1, number(v)).unwrap();
-                let w = (step * 0.7).clamp(0.48, 3.);
-                p.rect(centre - w / 2., y(v), w, base - y(v), &c.colors.accent);
+                p.rect(
+                    centre - STEM / 2.,
+                    y(v),
+                    STEM,
+                    base - y(v),
+                    &c.colors.accent,
+                );
                 p.0.push_str("</g>");
             }
         }
@@ -524,4 +558,40 @@ pub(super) fn draw(title: &str, data: &Profiles, v: View, c: &Settings) -> Canva
         View::Alignment => alignment(title, data, c),
         _ => heatmap(title, data, v, c),
     }
+}
+
+#[test]
+fn alignment_length_does_not_change_stem_width() {
+    let features = [151, 1004]
+        .into_iter()
+        .map(|n| {
+            let mut sites = vec![(0., false); n];
+            sites[87] = (6., true);
+            Feature {
+                sites,
+                peak: 88,
+                ..Default::default()
+            }
+        })
+        .collect();
+    let rows = Profiles {
+        cv: false,
+        groups: vec![],
+        features,
+    };
+    let svg = alignment("Sites", &rows, &Settings::default()).0;
+    let widths: Vec<_> = svg
+        .split("<title>Site 88 ")
+        .skip(1)
+        .map(|row| {
+            row.split_once("width=")
+                .unwrap()
+                .1
+                .split_whitespace()
+                .next()
+                .unwrap()
+        })
+        .collect();
+    assert_eq!(widths.len(), 2);
+    assert_eq!(widths[0], widths[1]);
 }

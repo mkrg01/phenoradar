@@ -22,10 +22,24 @@ struct Colors {
 impl Default for Colors {
     fn default() -> Self {
         Self {
-            trait_0: "#293449".into(),
-            trait_1: "#00865F".into(),
+            trait_0: "#252B37".into(),
+            trait_1: "#00A878".into(),
             accent: "#11678D".into(),
         }
+    }
+}
+
+#[test]
+fn training_and_prediction_templates_use_default_colors() {
+    let defaults = serde_json::to_value(Colors::default()).unwrap();
+    for template in [
+        include_str!("../../examples/run_expression.yml"),
+        include_str!("../../examples/run_amino_acid.yml"),
+        include_str!("../../examples/targets_expression.yml"),
+        include_str!("../../examples/targets_amino_acid.yml"),
+    ] {
+        let config: serde_json::Value = serde_saphyr::from_str(template).unwrap();
+        assert_eq!(config["figures"]["colors"], defaults);
     }
 }
 
@@ -98,11 +112,17 @@ impl Settings {
         if group { self.group(id) } else { id }
     }
     fn held_out(&self) -> String {
-        if self.group_display_name == "Group" {
-            "Held-out group".into()
-        } else {
-            format!("Held-out {}", self.group_display_name)
+        // Sentence case for ordinary nouns, preserving initialisms and proper labels.
+        let name = &self.group_display_name;
+        let mut chars = name.chars();
+        if let Some(first) = chars.next()
+            && first.is_uppercase()
+            && chars.clone().next().is_some_and(char::is_lowercase)
+            && !chars.clone().any(char::is_uppercase)
+        {
+            return format!("Held-out {}{}", first.to_lowercase(), chars.as_str());
         }
+        format!("Held-out {name}")
     }
 
     pub(super) fn validate(&self) -> Result<()> {

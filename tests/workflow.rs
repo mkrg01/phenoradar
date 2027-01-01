@@ -1047,7 +1047,11 @@ fn portable_prediction_replays_signed_terms_for_held_out_and_new_rows() {
             if file == "prediction_reference_og" && mode == "amino_acid" {
                 for t in &a {
                     match t["sample_id"].as_str() {
-                        "f" | "g" => assert_eq!(t["support_count"], "0"),
+                        "f" | "g" => {
+                            assert_eq!(t["support_count"], "0");
+                            close(number(t, "raw_contribution"), 0.);
+                            close(number(t, "delta"), -number(t, "training_negative_mean"));
+                        }
                         "e" | "h" => assert!(number(t, "support_count") > 0.),
                         _ => panic!(),
                     }
@@ -1585,10 +1589,18 @@ fn evidence_uses_the_matching_training_fold_and_replots_without_inputs() {
                 .count();
             assert_eq!(svg.matches(r#"class="og""#).count(), expected);
             assert_eq!(
-                svg.contains("Training median and IQR"),
+                svg.contains("class=\"training-box\""),
                 expected > 0,
                 "{mode} {item:?}"
             );
+            if expected > 0 {
+                assert!(svg.contains("Share (%)"));
+                assert!(svg.contains(" · Raw = ") && svg.contains(" mean = "));
+                assert!(svg.contains("Positive Δ") && svg.contains("Negative Δ"));
+                assert_eq!(svg.contains("log₂(TPM + 1)"), mode == "expression");
+                assert_eq!(svg.contains("Missing OGs at"), mode == "expression");
+                assert_eq!(svg.contains("Unmatched OGs at"), mode == "amino_acid");
+            }
             shown += expected;
             assert!(item["refit_prob_min"].is_empty());
             close(number(r, "prob"), number(item, "prob"));
@@ -1598,9 +1610,7 @@ fn evidence_uses_the_matching_training_fold_and_replots_without_inputs() {
             .iter()
             .find(|s| s["pool"] == "discovery_inference" && s["sample_id"] == "h")
             .unwrap();
-        assert!(
-            read(&root.join("figures"), &candidate["path"]).contains("Training median and IQR")
-        );
+        assert!(read(&root.join("figures"), &candidate["path"]).contains("class=\"training-box\""));
         assert!(!candidate["refit_prob_min"].is_empty());
         assert!(
             root.join("figures/condition_01/cv/cv_contribution_by_group_heatmap.svg")
@@ -3158,8 +3168,27 @@ fn grouped_reports_losses_and_diagnostic_figures_replay_in_both_modes() {
                 .unwrap_or_else(|| panic!("missing {name} in {mode}"));
             let svg = read(&run.join("figures"), &r["path"]);
             assert_eq!(svg, read(&d.join("again"), &r["path"]));
+            if name == "performance_metrics_cv_vs_external_test" {
+                assert!(!svg.contains("CV rows"));
+                for heading in ["CV macro", "CV pooled", "External test"] {
+                    assert!(svg.contains(&format!("<title>{heading} · C₃ (n = ")));
+                }
+            }
+            if name == "probability_by_summary_group" {
+                for text in ["Predicted", "C₃", "C₄", ">n</text>"] {
+                    assert!(svg.contains(text), "{text}");
+                }
+            }
             if name == "species_probability_by_fold_and_trait" {
-                for text in ["C₃", "C₄", "A &amp; B", "Held-out Block"] {
+                assert!(!svg.contains(">Mean</text>"));
+                for text in [
+                    "C₃",
+                    "C₄",
+                    "A &amp; B",
+                    "Held-out block",
+                    "n (C₃)",
+                    "n (C₄)",
+                ] {
                     assert!(svg.contains(text), "{text}");
                 }
             }

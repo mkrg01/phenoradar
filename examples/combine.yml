@@ -10,4 +10,4 @@ output_compression: zstd  # zstd or none
 #   trait_state_labels: ["Trait 0", "Trait 1"]
 #   group_display_name: Group
 #   group_labels: {}  # map group IDs to display names
-#   colors: {trait_0: "#293449", trait_1: "#00865F", accent: "#11678D"}  # hex RGB
+#   colors: {trait_0: "#252B37", trait_1: "#00A878", accent: "#11678D"}  # hex RGB
