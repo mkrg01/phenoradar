@@ -2,7 +2,7 @@
 
 To try PhenoRadar, [install it](install.md) and [run the examples](quickstart.md).
 The walkthrough shows [how to interpret a prediction](quickstart.md#follow-an-unlabeled-sample)
-for an unlabeled sample. Commands use [`"$pr"` for the executable](quickstart.md#set-up-the-command).
+for an unlabeled sample.
 
 ## Start with your own data
 

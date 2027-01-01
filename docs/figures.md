@@ -5,7 +5,7 @@ This example uses the [quickstart](quickstart.md) expression run.
 Choose a new output directory for each redraw.
 
 ```sh
-"$pr" plot runs/expression --out runs/redrawn
+phenoradar plot runs/expression --out runs/redrawn
 ```
 
 See [tree overlays](phylogeny.md#draw-a-tree-with-predictions) and
@@ -53,7 +53,7 @@ Supplying `group_labels` or a list replaces that entire mapping or list.
 Use `--kegg-dir annotations/kegg` to fill missing KEGG term labels.
 
 ```sh
-"$pr" plot runs/expression -c colors.yml --out revised_figures
+phenoradar plot runs/expression -c colors.yml --out revised_figures
 ```
 
 ## Model selection and learning curves

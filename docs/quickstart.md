@@ -5,22 +5,11 @@ groups and [follow a prediction](#follow-an-unlabeled-sample) for an
 unlabeled sample. To start with a `phenoradar_prep` run, go to
 [Use your own data](#use-your-own-data).
 
-## Set up the command
-
-The guides use `"$pr"` to run PhenoRadar. For a [downloaded archive](install.md#prebuilt-downloads),
-open a terminal in the extracted directory and set `pr` to the executable.
-
-```sh
-pr=./phenoradar
-```
-
-For a [source build](install.md#build-from-source), use the repository
-root and the `pr` value from the build instructions.
-
-Run the commands below in the same shell. Choose a fresh output directory
-for each analysis.
-
 ## Fit the bundled examples
+
+After [installing PhenoRadar](install.md), run these commands from the
+extracted directory or the root of the source repository. Choose a fresh
+output directory for each analysis.
 
 Each example uses three groups. PhenoRadar holds out one group at a time
 to evaluate predictions. Within the two training groups, a second round
@@ -33,10 +22,10 @@ selects λ again using all three groups.
 | [Amino acid](../examples/run_amino_acid.yml) | 6 labeled samples with aligned protein sequences | Weighted LASSO |
 
 ```sh
-"$pr" validate -c examples/run_expression.yml
-"$pr" validate -c examples/run_amino_acid.yml
-"$pr" run -c examples/run_expression.yml --out runs/expression
-"$pr" run -c examples/run_amino_acid.yml --out runs/amino_acid
+phenoradar validate -c examples/run_expression.yml
+phenoradar validate -c examples/run_amino_acid.yml
+phenoradar run -c examples/run_expression.yml --out runs/expression
+phenoradar run -c examples/run_amino_acid.yml --out runs/amino_acid
 ```
 
 These small examples can trigger warnings about selecting the smallest
@@ -49,10 +38,10 @@ Verify the saved files, display the expression scores and export the
 amino-acid model selection table.
 
 ```sh
-"$pr" inspect runs/expression --summary --verify
-"$pr" inspect runs/amino_acid --summary --verify
-"$pr" inspect runs/expression --table cv/condition_metrics
-"$pr" inspect runs/amino_acid --table model/selection > selection.tsv
+phenoradar inspect runs/expression --summary --verify
+phenoradar inspect runs/amino_acid --summary --verify
+phenoradar inspect runs/expression --table cv/condition_metrics
+phenoradar inspect runs/amino_acid --table model/selection > selection.tsv
 ```
 
 1. Open `runs/expression/figures/index.html`. Search for `confusion matrix`
@@ -78,10 +67,10 @@ validation, then scores it with the final model. Search for `unlabeled`
 in `runs/expression/figures/index.html` or inspect the tables directly.
 
 ```sh
-"$pr" inspect runs/expression --table prediction/targets
-"$pr" inspect runs/expression --table prediction/prediction
-"$pr" inspect runs/expression --table prediction/prediction_og_contribution
-"$pr" inspect runs/expression --table prediction/prediction_robustness
+phenoradar inspect runs/expression --table prediction/targets
+phenoradar inspect runs/expression --table prediction/prediction
+phenoradar inspect runs/expression --table prediction/prediction_og_contribution
+phenoradar inspect runs/expression --table prediction/prediction_robustness
 ```
 
 - The sample belongs to `discovery_inference`. Both model orthogroups
@@ -102,9 +91,9 @@ sample and an additional sample, `new_sample`. The saved model applies
 the transformations learned during training.
 
 ```sh
-"$pr" validate -c examples/targets_expression.yml --model runs/expression/model/model.prm
-"$pr" predict -c examples/targets_expression.yml --model runs/expression/model/model.prm --out runs/new
-"$pr" inspect runs/new --table prediction/prediction
+phenoradar validate -c examples/targets_expression.yml --model runs/expression/model/model.prm
+phenoradar predict -c examples/targets_expression.yml --model runs/expression/model/model.prm --out runs/new
+phenoradar inspect runs/new --table prediction/prediction
 ```
 
 You should see the same probability for `unlabeled` and a prediction
@@ -115,11 +104,11 @@ the new sequences must use the training alignment columns.
 
 ## Use your own data
 
-[Set up the command](#set-up-the-command) and generate a training template.
+[Install PhenoRadar](install.md) and generate a training template in your working directory.
 Use `--feature-mode amino_acid` for protein alignments.
 
 ```sh
-"$pr" config --feature-mode expression --out analysis.yml
+phenoradar config --feature-mode expression --out analysis.yml
 ```
 
 1. For a [phenoradar_prep analysis](input-format.md#read-a-phenoradar_prep-analysis),
@@ -144,8 +133,8 @@ Use `--feature-mode amino_acid` for protein alignments.
 3. Review the resolved settings and validate the inputs before fitting.
 
 ```sh
-"$pr" config -c analysis.yml --out resolved.yml
-"$pr" validate -c analysis.yml
+phenoradar config -c analysis.yml --out resolved.yml
+phenoradar validate -c analysis.yml
 ```
 
 Check the counts by group and trait state, especially `external_test`
@@ -155,8 +144,8 @@ populate the amino-acid cache. Filtering and solver convergence are
 checked during training.
 
 ```sh
-"$pr" run -c analysis.yml --out runs/my-study
-"$pr" inspect runs/my-study --summary --verify
+phenoradar run -c analysis.yml --out runs/my-study
+phenoradar inspect runs/my-study --summary --verify
 ```
 
 Open `runs/my-study/figures/index.html` to review held-out performance

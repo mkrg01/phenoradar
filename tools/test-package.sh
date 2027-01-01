@@ -2,23 +2,23 @@
 # Run inside a freshly extracted package. The CLI must work without host tools.
 set -eu
 label=$1
-program=./phenoradar
-run_cli() { PATH=/no-external-tools "$program" "$@"; }
+bindir=$PWD
+run_cli() { PATH="$bindir" phenoradar "$@"; }
 test "$(run_cli --version)" = "phenoradar $label"
 for doc in README.md docs/quickstart.md docs/guide.md docs/images/model_selection_grid.svg LICENSE THIRD_PARTY_NOTICES.txt; do
     test -s "$doc"
 done
-grep -Fxq 'pr=./phenoradar' docs/quickstart.md
-if grep -Fn './target/release/phenoradar' docs/*.md; then
-    echo 'Packaged guide still refers to a source build' >&2
+if grep -En '\$pr("|`|$)|^pr=|\./target/release/phenoradar' README.md docs/*.md; then
+    echo 'Use phenoradar on PATH in command examples' >&2
     exit 1
 fi
 if test "$(uname -s)" = Darwin; then
-    lipo "$program" -verify_arch arm64 x86_64
-    codesign --verify --strict --all-architectures "$program"
+    lipo "$bindir/phenoradar" -verify_arch arm64 x86_64
+    codesign --verify --strict --all-architectures "$bindir/phenoradar"
 fi
 for mode in expression amino_acid; do
     config="examples/run_$mode.yml"
+    grep -Fxq "phenoradar validate -c $config" docs/quickstart.md
     targets="examples/targets_$mode.yml"
     model="runs/$mode/model/model.prm"
     run_cli config --feature-mode "$mode" > template.yml
@@ -62,7 +62,7 @@ if test -f phenoradar-avx2; then
     check_binary amino_acid phenoradar
     mkdir portable
     cp phenoradar portable/
-    program=./portable/phenoradar
+    bindir=$PWD/portable
     run_cli run -c examples/run_expression.yml --out runs/portable
     run_cli inspect runs/portable --verify --summary
     check_binary portable phenoradar

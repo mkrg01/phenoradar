@@ -35,7 +35,7 @@ predictions, supply a tree and a trait table with matching IDs.
 Omit `--run` for reconstruction alone.
 
 ```sh
-"$pr" asr --tree species.nwk --traits traits.tsv --model ER --run runs/expression --out runs/tree
+phenoradar asr --tree species.nwk --traits traits.tsv --model ER --run runs/expression --out runs/tree
 ```
 
 Under `phylogeny/`, `model.tsv` gives the fitted rates and log likelihood.

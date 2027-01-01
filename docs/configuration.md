@@ -242,8 +242,8 @@ Run these examples on the same labels and groups. Each compares Block all,
 Pair all and Pair one with and without weighting for the three penalties.
 
 ```sh
-"$pr" run -c examples/expression_study.yml --out runs/expr-study
-"$pr" run -c examples/amino_acid_study.yml --out runs/aa-study
+phenoradar run -c examples/expression_study.yml --out runs/expr-study
+phenoradar run -c examples/amino_acid_study.yml --out runs/aa-study
 ```
 
 Use the same metadata, split, study sizes, seed and repeats. Check

@@ -20,7 +20,7 @@ To annotate a completed fit, save just the `structure` section as
 `runs/amino_acid` with your run directory.
 
 ```sh
-"$pr" annotate-sites runs/amino_acid -c structures.yml --out runs/structures
+phenoradar annotate-sites runs/amino_acid -c structures.yml --out runs/structures
 ```
 
 Both detailed and compact site reports work. For each condition the default

@@ -20,8 +20,8 @@ transformations learned during training. These examples use the
 [quickstart models](quickstart.md#fit-the-bundled-examples).
 
 ```sh
-"$pr" predict -c examples/targets_expression.yml --model runs/expression/model/model.prm --out runs/new-expression
-"$pr" predict -c examples/targets_amino_acid.yml --model runs/amino_acid/model/model.prm --out runs/new-aa
+phenoradar predict -c examples/targets_expression.yml --model runs/expression/model/model.prm --out runs/new-expression
+phenoradar predict -c examples/targets_amino_acid.yml --model runs/amino_acid/model/model.prm --out runs/new-aa
 ```
 
 ### Targets from phenoradar_prep
@@ -44,7 +44,7 @@ Generate a template and edit the paths. Use
 `--feature-mode amino_acid` for proteins.
 
 ```sh
-"$pr" config --feature-mode expression --execution-stage predict --out targets.yml
+phenoradar config --feature-mode expression --execution-stage predict --out targets.yml
 ```
 
 Expression targets use top-level `orthogroup_tpm` and optional `metadata`.
@@ -56,9 +56,9 @@ For either input format, validate the targets against the saved model
 before scoring. These commands use the expression model.
 
 ```sh
-"$pr" validate -c targets.yml --model runs/expression/model/model.prm
-"$pr" predict -c targets.yml --model runs/expression/model/model.prm --out runs/targets
-"$pr" inspect runs/targets --table prediction/prediction
+phenoradar validate -c targets.yml --model runs/expression/model/model.prm
+phenoradar predict -c targets.yml --model runs/expression/model/model.prm --out runs/targets
+phenoradar inspect runs/targets --table prediction/prediction
 ```
 
 ## Expression targets
@@ -78,8 +78,8 @@ for each sample, especially when some OGs are missing.
 ## Save and apply amino-acid models
 
 ```sh
-"$pr" fit -c examples/amino_acid_final.yml --out runs/aa-final
-"$pr" predict -c examples/amino_acid_predict.yml --model runs/aa-final/model/model.prm --out runs/aa-new
+phenoradar fit -c examples/amino_acid_final.yml --out runs/aa-final
+phenoradar predict -c examples/amino_acid_predict.yml --model runs/aa-final/model/model.prm --out runs/aa-new
 ```
 
 The final fit saves `model/model.prm`. Set `final_fit.predict: false`
@@ -119,7 +119,7 @@ Compare the probabilities in [the fold heatmap](figures.md#compare-target-predic
 or export the scores. Join `fold_id` to `cv/plan` for the training and validation groups.
 
 ```sh
-"$pr" inspect runs/expression --table cv/target_predictions_by_fold
+phenoradar inspect runs/expression --table cv/target_predictions_by_fold
 ```
 
 The final model supplies the reported prediction. Agreement across folds
@@ -250,8 +250,8 @@ For learning curves, omitted contribution settings default
 to off. To extract compressed reports, use the standard table keys.
 
 ```sh
-"$pr" inspect runs/expression --table cv/cv_contribution > contrasts.tsv
-"$pr" inspect runs/amino_acid --table model/og_contribution > training.tsv
+phenoradar inspect runs/expression --table cv/cv_contribution > contrasts.tsv
+phenoradar inspect runs/amino_acid --table model/og_contribution > training.tsv
 ```
 
 See also [prediction figures](figures.md#prediction-figures) and

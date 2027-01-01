@@ -6,9 +6,9 @@ with a table key to read a report as plain TSV, even when the file is
 compressed.
 
 ```sh
-"$pr" inspect runs/expression --summary --verify
-"$pr" inspect runs/expression --table cv/condition_metrics
-"$pr" inspect runs/expression --table model/selection
+phenoradar inspect runs/expression --summary --verify
+phenoradar inspect runs/expression --table cv/condition_metrics
+phenoradar inspect runs/expression --table model/selection
 ```
 
 | Question | Start here |
@@ -39,8 +39,8 @@ compressed.
 Compare the final rankings in the [bundled runs](quickstart.md#fit-the-bundled-examples).
 
 ```sh
-"$pr" inspect runs/expression --table model/feature_importance
-"$pr" inspect runs/amino_acid --table model/site_importance
+phenoradar inspect runs/expression --table model/feature_importance
+phenoradar inspect runs/amino_acid --table model/site_importance
 ```
 
 The expression model ranks `up` first. In the amino-acid model, the
@@ -93,7 +93,7 @@ the original output directory and add `--resume`. For a completed run,
 use `inspect` to read the results or choose a new directory to rerun it.
 
 ```sh
-"$pr" run -c analysis.yml --out runs/my-study --resume
+phenoradar run -c analysis.yml --out runs/my-study --resume
 ```
 
 Keep `.phenoradar/` in place. Resuming requires the same executable, YAML,

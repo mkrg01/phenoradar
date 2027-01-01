@@ -27,9 +27,9 @@ To try enrichment on the [quickstart](quickstart.md) expression run,
 use the [bundled annotations and settings](../examples/enrichment.yml).
 
 ```sh
-"$pr" enrich runs/expression -c examples/enrichment.yml --out runs/review
-"$pr" inspect runs/review --table cv/enrichment_stability > stability.tsv
-"$pr" plot runs/review --out revised_enrichment
+phenoradar enrich runs/expression -c examples/enrichment.yml --out runs/review
+phenoradar inspect runs/review --table cv/enrichment_stability > stability.tsv
+phenoradar plot runs/review --out revised_enrichment
 ```
 
 - `scope: auto` uses the stages of the run. Choose `cv`, `final` or `both`

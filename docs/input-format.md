@@ -146,7 +146,7 @@ after aggregation. Either aggregation works with `site_cross` or `none`.
 ## Prepare amino-acid inputs
 
 ```sh
-"$pr" prepare-aa -c examples/amino_acid.yml --out runs/amino
+phenoradar prepare-aa -c examples/amino_acid.yml --out runs/amino
 ```
 
 You can also pass a generated training or target YAML with
@@ -175,7 +175,7 @@ model. The dedicated preparation format below also supports fold reports.
 ### Check training and validation folds
 
 ```sh
-"$pr" prepare-aa -c examples/amino_acid_folds.yml --out runs/aa-folds
+phenoradar prepare-aa -c examples/amino_acid_folds.yml --out runs/aa-folds
 ```
 
 Add `split`, `trait_state_col` and `split_group_col` as in the example.

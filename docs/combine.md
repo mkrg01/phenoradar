@@ -14,10 +14,10 @@ Keep `full_run` enabled for both. Leave unknown trait states blank in
 the shared metadata.
 
 ```sh
-"$pr" run -c expression.yml --out runs/study-expression
-"$pr" run -c amino_acid.yml --out runs/study-amino-acid
-"$pr" combine runs/study-expression runs/study-amino-acid --out runs/study-combined
-"$pr" inspect runs/study-combined --table cv/condition_metrics
+phenoradar run -c expression.yml --out runs/study-expression
+phenoradar run -c amino_acid.yml --out runs/study-amino-acid
+phenoradar combine runs/study-expression runs/study-amino-acid --out runs/study-combined
+phenoradar inspect runs/study-combined --table cv/condition_metrics
 ```
 
 For paired targets, read `prediction/prediction` in the combined run.
@@ -27,17 +27,16 @@ samples where the two models predict different states.
 
 ## Try the bundled example
 
-Start with `pr` and `runs/amino_acid` from the
-[quickstart](quickstart.md). The companion
+Use `runs/amino_acid` from the [quickstart](quickstart.md). The companion
 [expression example](../examples/paired_expression.yml) uses the same
 six samples and three blocks. The main expression example uses different IDs.
 
 ```sh
-"$pr" run -c examples/paired_expression.yml --out runs/paired_expression
-"$pr" combine runs/paired_expression runs/amino_acid --out runs/combined
-"$pr" inspect runs/combined --summary --verify
-"$pr" inspect runs/combined --table cv/condition_metrics
-"$pr" inspect runs/combined --table cv/logit_components
+phenoradar run -c examples/paired_expression.yml --out runs/paired_expression
+phenoradar combine runs/paired_expression runs/amino_acid --out runs/combined
+phenoradar inspect runs/combined --summary --verify
+phenoradar inspect runs/combined --table cv/condition_metrics
+phenoradar inspect runs/combined --table cv/logit_components
 ```
 
 Look for three pooled rows, each with six validation observations.
