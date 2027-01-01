@@ -26,7 +26,40 @@ impl Totals {
     }
 }
 
+pub struct Site {
+    pub position: usize,
+    pub counts: [usize; 2],
+    pub groups: [BTreeMap<char, f64>; 2],
+    pub sample: BTreeMap<char, f64>,
+}
+
+#[derive(Deserialize)]
+struct SiteRow {
+    model_id: usize,
+    sample_id: String,
+    feature: String,
+    position_1based: usize,
+    n_0: usize,
+    n_1: usize,
+    frequency_0: String,
+    frequency_1: String,
+    frequency_sample: String,
+}
+
+fn residues(raw: &str) -> Result<BTreeMap<char, f64>> {
+    let m: BTreeMap<char, f64> = serde_json::from_str(raw)?;
+    ensure!(
+        m.is_empty()
+            || (m.keys().all(char::is_ascii_uppercase)
+                && m.values().all(|&v| v > 0.)
+                && (m.values().sum::<f64>() - 1.).abs() < 1e-5),
+        "invalid reference site frequencies"
+    );
+    Ok(m)
+}
+
 pub struct Term {
+    pub sites: Vec<Site>,
     pub row: Row,
     pub delta: f64,
     pub raw: f64,
@@ -113,9 +146,7 @@ impl Candidates {
         state: Option<usize>,
         probability: f64,
     ) {
-        // Labeled errors and unlabeled positive calls use the same threshold.
-        let positive = probability >= 0.5;
-        if state.map_or(!positive, |y| (y == 1) == positive) {
+        if !crate::contribution::show_evidence(state, probability) {
             return;
         }
         self.0.insert(
@@ -173,7 +204,7 @@ impl Candidates {
         // training distribution from the truncated per-sample term reports.
         let mut ranges = BTreeMap::new();
         dir.read(&format!("{prefix}reference_og"), |t: Effect| {
-            if t.rank > 5 {
+            if t.rank > crate::contribution::DISPLAY_RANK {
                 return Ok(());
             }
             let k = (t.condition, t.fold_id, t.sample_id);
@@ -184,6 +215,7 @@ impl Candidates {
                 );
                 ranges.insert((k.0, k.1, t.model_id, t.feature.clone()), None);
                 s.terms.push(Term {
+                    sites: vec![],
                     row: Row {
                         label: names.label(&t.feature),
                         id: t.feature,
@@ -234,6 +266,25 @@ impl Candidates {
             }
             Ok(())
         })?;
+        let mut sites = BTreeMap::<_, Vec<Site>>::new();
+        dir.read(&format!("{prefix}reference_sites"), |r: SiteRow| {
+            let groups = [residues(&r.frequency_0)?, residues(&r.frequency_1)?];
+            let counts = [r.n_0, r.n_1];
+            ensure!(
+                r.position_1based > 0 && (0..2).all(|j| (counts[j] == 0) == groups[j].is_empty()),
+                "invalid reference site or sample count"
+            );
+            sites
+                .entry((r.model_id, r.sample_id, r.feature))
+                .or_default()
+                .push(Site {
+                    position: r.position_1based,
+                    counts,
+                    groups,
+                    sample: residues(&r.frequency_sample)?,
+                });
+            Ok(())
+        })?;
         for ((condition, fold, _), mut s) in self.0 {
             if cv && order.groups {
                 s.group = order.labels.get(&fold).cloned();
@@ -242,6 +293,17 @@ impl Candidates {
                 .sort_by(|a, b| b.delta.total_cmp(&a.delta).then(a.row.id.cmp(&b.row.id)));
             for t in &mut s.terms {
                 let key = (condition.clone(), fold.clone(), s.model, t.row.id.clone());
+                if let Some(model) = s.model
+                    && let Some(mut rows) =
+                        sites.remove(&(model, s.sample.clone(), t.row.id.clone()))
+                {
+                    rows.sort_by_key(|r| r.position);
+                    ensure!(
+                        rows.len() <= 2 && rows.windows(2).all(|w| w[0].position != w[1].position),
+                        "invalid or duplicate reference sites"
+                    );
+                    t.sites = rows;
+                }
                 t.ranges = ranges[&key];
                 t.points = observations.get(&key).cloned();
             }

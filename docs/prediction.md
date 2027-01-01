@@ -166,7 +166,8 @@ a known label. Use [`inspect --table`](outputs.md) to read compressed reports.
 2. **Check stability.** If `prediction/prediction_robustness` is available,
    check `status` and `n_refits` before interpreting `robust`. A blank value
    means the check is incomplete or unavailable.
-3. **Identify the evidence.** Read `prediction/prediction_og_contribution`
+3. **Identify the evidence.** Open the [individual prediction figure](figures.md#individual-prediction-figures)
+   for a misclassification or an unlabeled positive. Read `prediction/prediction_og_contribution`
    for signed contributions to this prediction. To compare the sample with
    training samples lacking the trait, use
    [`prediction/prediction_reference_og`](#og-contributions-relative-to-training-negatives).

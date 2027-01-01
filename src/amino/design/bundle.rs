@@ -474,6 +474,7 @@ pub(in crate::amino) fn automatic<C: Sync>(
     c: &Config<C>,
     store: Store,
     out: Reports<'_>,
+    sites: Option<super::importance::SelectedSites>,
     evaluation: Evaluation<'_>,
 ) -> Result<()> {
     let (mut r, has_reference) = open(
@@ -492,7 +493,11 @@ pub(in crate::amino) fn automatic<C: Sync>(
                 Some(evaluation),
                 c.contributions(false),
             )
-        })
+        })?;
+    if let Some(keys) = sites {
+        store.evidence_sites(c, out, false, keys)?;
+    }
+    Ok(())
 }
 
 pub fn predict(file: &Path, model: &Path, out: &Path) -> Result<()> {

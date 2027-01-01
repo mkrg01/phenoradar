@@ -277,6 +277,7 @@ fn separate_predictions(out: &Path) -> Result<()> {
         "prediction_og_expression.tsv",
         "prediction_reference_summary.tsv",
         "prediction_reference_og.tsv",
+        "prediction_reference_sites.tsv",
         "prediction_site_contribution.tsv",
     ] {
         for suffix in ["", ".zst"] {

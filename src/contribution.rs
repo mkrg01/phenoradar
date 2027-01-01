@@ -13,6 +13,14 @@ use std::{
     collections::{BTreeMap, BTreeSet, BinaryHeap},
 };
 
+pub(crate) const DISPLAY_RANK: usize = 5;
+
+/// Labeled errors and unlabeled positive calls share the fixed threshold.
+pub(crate) fn show_evidence(state: Option<usize>, probability: f64) -> bool {
+    let positive = probability >= 0.5;
+    state.map_or(positive, |y| (y == 1) != positive)
+}
+
 pub const DEFAULT_K: usize = 20;
 
 #[derive(Clone, Copy, Default)]

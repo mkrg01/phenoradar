@@ -1,4 +1,5 @@
 //! Grouped CV and a single final model per condition for the shared CLI.
+mod evidence;
 mod profiles;
 mod sequence_map;
 use super::{Config, design::bundle, input, training};

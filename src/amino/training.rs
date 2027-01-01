@@ -8,7 +8,7 @@ use super::{
     Config, Store,
     design::{
         AminoDesign, Gram, Weighting,
-        importance::{Effects, Slopes},
+        importance::{Effects, SiteReports, Slopes},
     },
     views::{Requests, Scope},
 };
@@ -190,6 +190,9 @@ pub(super) fn fit_config(
         .residue_tables
         .enabled(refit || (save && !cv));
     let mut tables = Tables::open(reports, features, residues, &samples, opts)?;
+    if opts.og > 0 && !study && (cv || (refit && !targets.is_empty())) {
+        tables.site_reports.selected = Some(Default::default());
+    }
     if cv_targets {
         tables.targets = Some(OuterTargets {
             slots: target_slots(&store, targets.iter().map(|t| t.id.as_str()))?,
@@ -213,7 +216,7 @@ pub(super) fn fit_config(
             "position_1based",
             "raw_importance",
         ])?;
-        tables.site_scores = Some(scores);
+        tables.site_reports.compact = Some(scores);
     }
     if top > 0
         && let Some(e) = &mut tables.effects
@@ -419,7 +422,7 @@ pub(super) fn fit_config(
         t.flush()?;
     }
     tables.models.flush()?;
-    if let Some(t) = &mut tables.site_scores {
+    if let Some(t) = &mut tables.site_reports.compact {
         t.flush()?;
     }
     tables.predictions.flush()?;
@@ -438,6 +441,9 @@ pub(super) fn fit_config(
     if let Some(f) = &mut tables.final_reports {
         f.members.flush()?;
         f.features.flush()?;
+    }
+    if cv && let Some(keys) = tables.site_reports.selected.take() {
+        store.evidence_sites(&c, reports, true, keys)?;
     }
     if profiles > 0 && features && !study {
         store.group_profiles(&c, reports, &samples, refit, profiles)?;
@@ -506,6 +512,7 @@ pub(super) fn fit_config(
                 &c,
                 raw.or(training).unwrap(),
                 reports,
+                tables.site_reports.selected.take(),
                 final_fit::Evaluation {
                     targets: &targets,
                     metrics: tables.final_reports.as_mut().map(|t| &mut t.metrics),
@@ -838,7 +845,7 @@ struct Tables<'a> {
     id: usize,
     models: Table,
     effects: Option<Effects>,
-    site_scores: Option<Table>,
+    site_reports: SiteReports,
     predictions: Table,
 }
 
@@ -914,7 +921,7 @@ impl<'a> Tables<'a> {
             id: 0,
             models,
             effects,
-            site_scores: None,
+            site_reports: SiteReports::default(),
             predictions,
         })
     }
@@ -1107,7 +1114,7 @@ impl<'a> Tables<'a> {
                 w,
                 slopes,
                 self.enrichment.as_mut().map(|r| (r, name)),
-                self.site_scores.as_mut(),
+                &mut self.site_reports,
             );
         }
         let n = match slopes {

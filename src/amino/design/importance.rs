@@ -9,6 +9,14 @@ use anyhow::{Result, ensure};
 use rayon::prelude::*;
 use std::io::Write;
 
+pub(in crate::amino) type SelectedSites = std::collections::HashMap<(usize, String), Vec<usize>>;
+
+#[derive(Default)]
+pub(in crate::amino) struct SiteReports {
+    pub compact: Option<Table>,
+    pub selected: Option<SelectedSites>,
+}
+
 pub(in crate::amino) struct Effects {
     residue_tables: Option<(Sink, Sink)>,
     pub tree_sites: Option<crate::workflow::phylogeny::features::Sites>,
@@ -63,6 +71,23 @@ struct Score<'a> {
     og: &'a str,
     index: usize,
     raw: f64,
+}
+
+// Retain only two positive scores per OG while the fitted scores are in memory.
+fn leading_sites(scores: &[Score<'_>]) -> Vec<usize> {
+    let best = |skip| {
+        scores
+            .iter()
+            .filter(|s| s.raw > 0. && s.index != skip)
+            .max_by(|a, b| a.raw.total_cmp(&b.raw).then(b.index.cmp(&a.index)))
+    };
+    let Some(first) = best(0) else { return vec![] };
+    let mut sites = vec![first.index];
+    if let Some(next) = best(first.index) {
+        sites.push(next.index);
+        sites.sort_unstable();
+    }
+    sites
 }
 
 fn ranks(out: &mut Table, model: usize, mut scores: Vec<Score<'_>>) -> Result<()> {
@@ -145,7 +170,7 @@ impl Effects {
         w: &[f64],
         slopes: Slopes<'_>,
         enrichment: Option<(&mut crate::enrichment::Report, &str)>,
-        mut compact: Option<&mut Table>,
+        reports: &mut SiteReports,
     ) -> Result<(usize, Vec<crate::importance::Score>)> {
         match slopes {
             Slopes::Dense(b) => ensure!(b.len() == x.features, "invalid coefficient count"),
@@ -158,7 +183,10 @@ impl Effects {
         let mut nonzero = 0;
         let write_residues = tables.as_ref().is_some_and(|t| t.residue_tables.is_some());
         let detail = tables.is_some();
-        let collect = detail || enrichment.is_some() || compact.is_some();
+        let collect = detail
+            || enrichment.is_some()
+            || reports.compact.is_some()
+            || reports.selected.is_some();
         let mut raw = Vec::new();
         if enrichment.is_some() {
             raw.reserve_exact(x.site_count());
@@ -189,7 +217,12 @@ impl Effects {
                 })
                 .collect::<Result<Vec<_>>>()?;
             for part in parts {
-                if let Some(out) = compact.as_mut() {
+                if let Some(keys) = &mut reports.selected
+                    && part.og.raw > 0.
+                {
+                    keys.insert((model, part.og.og.to_owned()), leading_sites(&part.sites));
+                }
+                if let Some(out) = reports.compact.as_mut() {
                     for s in &part.sites {
                         out.serialize((model, s.og, s.index, s.raw))?;
                     }
@@ -351,6 +384,21 @@ mod tests {
     use std::fs;
 
     #[test]
+    fn top_two_active_sites_break_ties_by_position_then_display_in_sequence_order() {
+        let make = |index, raw| Score {
+            og: "a",
+            index,
+            raw,
+        };
+        assert_eq!(
+            leading_sites(&[make(5, 3.), make(6, 2.), make(1, 2.), make(2, 0.)]),
+            [1, 5]
+        );
+        assert_eq!(leading_sites(&[make(8, 0.), make(2, 1.)]), [2]);
+        assert!(leading_sites(&[make(4, 0.)]).is_empty());
+    }
+
+    #[test]
     fn common_offsets_and_cancelling_sites() {
         let d = tempfile::tempdir().unwrap();
         let p = d.path();
@@ -379,7 +427,7 @@ mod tests {
                 &[1., 1., 2.],
                 Slopes::Dense(&b),
                 None,
-                None,
+                &mut SiteReports::default(),
             )
             .unwrap();
         }
@@ -434,7 +482,7 @@ mod tests {
             &[1., 1., 2.],
             Slopes::Dense(&[2., 0., 0., 2.]),
             Some((&mut r, "cancelling")),
-            None,
+            &mut SiteReports::default(),
         )
         .unwrap();
         let enrichment = read("enrichment.tsv");

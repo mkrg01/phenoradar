@@ -1631,6 +1631,28 @@ fn evidence_uses_the_matching_training_fold_and_replots_without_inputs() {
             errors.len(),
             samples.iter().filter(|r| r["stage"] == "cv").count()
         );
+        if mode == "amino_acid" {
+            let profiles = records(&root, "cv/reference_sites");
+            assert!(!profiles.is_empty());
+            for site in &profiles {
+                // Both folds train on a single pair. Neither includes the flipped labels.
+                assert_eq!(site["n_0"], "1");
+                assert_eq!(site["n_1"], "1");
+                assert!(errors.iter().any(|r| r["sample_id"] == site["sample_id"]));
+                if site["position_1based"] == "1" {
+                    assert_eq!(site["frequency_0"], r#"{"A":1.0}"#);
+                    assert_eq!(site["frequency_1"], r#"{"C":1.0}"#);
+                }
+            }
+            let final_sites = records(&root, "prediction/prediction_reference_sites");
+            assert!(final_sites.iter().any(|r| r["sample_id"] == "h"));
+            // The final fit uses the union of training groups 01 and 02 only.
+            assert!(
+                final_sites
+                    .iter()
+                    .all(|r| r["n_0"] == "2" && r["n_1"] == "2")
+            );
+        }
         let terms = records(&root, "cv/reference_og");
         let mut shown = 0;
         for r in errors {
@@ -1646,18 +1668,22 @@ fn evidence_uses_the_matching_training_fold_and_replots_without_inputs() {
                 })
                 .count();
             assert_eq!(svg.matches(r#"class="og""#).count(), expected);
+            let class = if mode == "expression" {
+                "training-expression"
+            } else {
+                "residue-profile"
+            };
             assert_eq!(
-                svg.contains("class=\"training-box\""),
+                svg.contains(&format!("class=\"{class}\"")),
                 expected > 0,
                 "{mode} {item:?}"
             );
             if expected > 0 {
-                assert!(svg.contains("Share (%)"));
+                assert!(svg.contains("Cumulative log odds") && svg.contains("Other OGs"));
                 assert!(svg.contains(" · Raw = ") && svg.contains(" mean = "));
-                assert!(svg.contains("Positive Δ") && svg.contains("Negative Δ"));
                 assert_eq!(svg.contains("log₂(TPM + 1)"), mode == "expression");
-                assert_eq!(svg.contains("Missing OGs at"), mode == "expression");
-                assert_eq!(svg.contains("Unmatched OGs at"), mode == "amino_acid");
+                assert_eq!(svg.contains("Residue frequency"), mode == "amino_acid");
+                assert!(!svg.contains("at baseline"));
             }
             shown += expected;
             assert!(item["refit_prob_min"].is_empty());
@@ -1668,7 +1694,14 @@ fn evidence_uses_the_matching_training_fold_and_replots_without_inputs() {
             .iter()
             .find(|s| s["pool"] == "discovery_inference" && s["sample_id"] == "h")
             .unwrap();
-        assert!(read(&root.join("figures"), &candidate["path"]).contains("class=\"training-box\""));
+        let class = if mode == "expression" {
+            "training-expression"
+        } else {
+            "residue-profile"
+        };
+        assert!(
+            read(&root.join("figures"), &candidate["path"]).contains(&format!("class=\"{class}\""))
+        );
         assert!(!candidate["refit_prob_min"].is_empty());
         let svg = read(&root.join("figures"), &candidate["path"]);
         assert_eq!(svg.matches("class=\"outer-probability\"").count(), 2);

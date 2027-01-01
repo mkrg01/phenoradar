@@ -5,7 +5,7 @@ pub(super) mod profiles;
 pub(super) mod tree;
 pub(super) use contrasts::Contrasts;
 mod evidence;
-pub(super) use evidence::Evidence;
+pub(super) use evidence::{Evidence, Site, Term};
 mod models;
 pub(super) use models::{Effects, Joint, Row, Selection};
 mod diagnostics;

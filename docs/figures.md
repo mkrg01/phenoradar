@@ -220,48 +220,40 @@ ID. Hover over a cell to see the probability.
 
 ## Individual prediction figures
 
-With OG reports enabled, `figures/evidence.tsv` links each misclassification
-and each unlabeled positive call to its SVG. For targets scored during CV,
-each black dot shows the probability from one outer model. The diamond
-and its value show the final fit. The dashed line marks 0.5. The OG panel
-explains the final fit.
+With OG reports enabled, `figures/evidence.tsv` links misclassifications
+and unlabeled positive calls to individual figures. For targets scored by
+the outer models, each dot shows one model's probability. The diamond
+shows the final fit. The dashed line marks 0.5. For a validation error,
+the figure explains the prediction from the fold that held out the sample.
 
-For samples without outer target predictions, the upper panel shows the
-prediction and a sensitivity check. This check resets the contributions of
-OGs without observation support to their weighted means among trait-0
-training samples. Open circles identify these OGs. The sensitivity result
-and any [block-removal range](prediction.md#sensitivity-to-individual-training-blocks)
-are also available in `figures/evidence.tsv`.
+Read the waterfall from the trait-0 mean log odds to the sample's log
+odds. Each step is an OG's contribution minus its weighted mean in
+trait-0 training samples (Δ). Up to five OGs per direction are shown.
+**Other OGs** sums the remaining signed differences. Hover over a row
+for the raw contribution, reference mean and share of total absolute Δ.
 
-- In expression mode, a missing sample–OG record has no support.
-  A recorded TPM of zero has support. The expression panel shows
-  log₂(TPM + 1) before clipping or scaling for the model. Missing
-  measurements are omitted from the boxes and shown as NA for the sample.
-- In amino acid mode, an OG lacks support when none of its active sites
-  have any residue mass matching a residue seen in training at that site.
-  Its raw contribution is zero. Its Δ can still be positive if the trait-0
-  mean is negative. Hover over an OG in the SVG to see both values.
+The middle columns compare the sample with the training set for that
+fit. Each observed training sample counts once.
 
-For each OG, Δ is the sample's contribution minus the training trait-0
-mean for that OG. The intercept plus all those means gives the baseline.
-Adding the positive and negative Δ totals gives the predicted log odds.
-**Share** is |Δ| divided by the sum of |Δ| over all OGs. Up to five OGs
-per direction are shown. The “Other OGs” row combines the remaining signed Δ values
-and their shares separately.
+- **Expression.** Half violins show log₂(TPM + 1) before model scaling
+  or clipping. Dots show observations, ticks mark medians and a diamond
+  marks the sample. A cross indicates a missing TPM. Zero is observed.
+- **Amino acids.** Up to two sites per OG are selected by training
+  importance, with ties resolved by alignment position. They appear in
+  sequence order. The bars show mean residue frequencies by trait.
+  A dash indicates no call. Hover for frequencies, including mixtures.
+  The waterfall includes all active sites in the OG.
 
-Colored points show individual training samples, ordered by value within
-each trait. Boxes use the same quartiles and whiskers as the probability
-plots. Each sample counts once. The reference means use fitting weights.
-CV uses only the corresponding outer training set. Final predictions use
-the final training set. Standalone prediction omits training distributions
-when they are unavailable.
+Hatching marks OGs without a measured TPM or without a matching training
+residue at any active site. An amino acid OG with zero raw contribution
+can still have a positive Δ if its reference mean is negative.
+The [sensitivity checks](prediction.md#sensitivity-to-individual-training-blocks)
+remain available in `figures/evidence.tsv`.
 
-In `reference_distribution.tsv`, `training_delta` and `training_tpm` store
-separate arrays for traits 0 and 1. Each array describes a distribution.
-Their positions do not identify matched samples. CV saves points for
-ranked OGs and quartiles for all active OGs. The final fit saves points
-for all active OGs. The sample TPM is in `reference_og.tsv` or
-`prediction_reference_og.tsv` for expression models.
+Training distributions come from `reference_distribution.tsv`.
+Amino acid profiles are saved in `cv/reference_sites.tsv` and
+`prediction/prediction_reference_sites.tsv`. Standalone prediction
+omits unavailable training distributions.
 
 For unlabeled positives with complete refits, `candidate_sensitivity.svg`
 compares the minimum probability across the full and block-removal fits
